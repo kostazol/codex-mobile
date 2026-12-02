@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "repository": "kostazol/codex-mobile-public",
+  "repository": "kostazol/codex-mobile",
   "private": false,
   "packageName": "dev.codex.mobile.debug",
   "signerSha256": "ffbe3a9ce9c9accd7bd76550bd9720adba207dd4666a1e7939282d0cdc0e0872"
