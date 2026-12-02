@@ -338,6 +338,79 @@ function Test-InstalledRepairCompatibility {
 }
 
 Test-InstalledRepairCompatibility
+
+function Test-AdoptedStateProfile {
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileAdoptionTest-' + [guid]::NewGuid().ToString('N'))
+    $installPath = Join-Path $root 'Windows'
+    $state = Join-Path $installPath 'bff'
+    $checkout = Join-Path $root 'Existing Checkout'
+    $external = Join-Path $checkout '.local\bff'
+    $overlap = Join-Path $installPath '.local\bff'
+    $aliasRoot = Join-Path $root 'Linked Checkout'
+    $settingsPath = Join-Path $installPath 'bridge.settings.json'
+    $descriptor = Join-Path $installPath 'launch.json'
+    $cli = Join-Path $installPath 'app\CodexMobileBridge.Cli.exe'
+    $codexHome = Join-Path $root 'codex-home'
+    $nativeExecutable = Join-Path $codexHome 'packages\app-server-daemon\current\bin\codex.exe'
+    $launch = @{ schema = 1; cli = $cli; settings = $settingsPath; stateDirectory = $state }
+    $configuration = @{
+        schema = 2; profileId = 'windows-install'; preview = $false; stateDirectory = $state; protectedStateDirectory = $state
+        runtimeDirectory = Join-Path $installPath 'runtime'; codexHome = $codexHome; codexExecutable = $nativeExecutable
+    }
+    function Save-AdoptionProfile($Directory) {
+        $launch.stateDirectory = $configuration.stateDirectory = $configuration.protectedStateDirectory = $Directory
+        Save-AdoptionRecords
+    }
+    function Save-AdoptionRecords {
+        [IO.File]::WriteAllText($descriptor, ($launch | ConvertTo-Json))
+        [IO.File]::WriteAllText($settingsPath, ($configuration | ConvertTo-Json))
+    }
+    try {
+        foreach ($directory in $state, $external, $overlap) { [void][IO.Directory]::CreateDirectory($directory) }
+        Save-AdoptionRecords
+        if ((Read-InstalledSetupProfile).stateDirectory -cne $state) { throw 'The regular installed state directory changed.' }
+
+        Save-AdoptionProfile $external
+        Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup adopted external state without a marker.'
+        $launch.adoptedState = 'true'
+        Save-AdoptionRecords
+        Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup accepted an untyped adoption marker.'
+
+        $launch.adoptedState = $true
+        Save-AdoptionRecords
+        if ((Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory -cne $external) { throw 'Setup did not bind the existing state.' }
+        Require-Refusal { Read-InstalledSetupProfile } 'Setup silently changed an already bound state directory.'
+        $state = $external
+        $bound = Read-InstalledSetupProfile
+        if ($bound.stateDirectory -cne $external -or $bound.launch.adoptedState -ne $true) { throw 'Setup lost its adopted state binding.' }
+
+        $configuration.protectedStateDirectory = Join-Path $installPath 'bff'
+        Save-AdoptionRecords
+        Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup accepted a different protected state directory.'
+        $configuration.protectedStateDirectory = $true
+        Save-AdoptionRecords
+        Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup accepted an untyped protected state directory.'
+
+        foreach ($rejected in @('.local\bff', '\\example.invalid\share\.local\bff', "$checkout\..\Existing Checkout\.local\bff",
+                ($external + '\'), $overlap, (Join-Path $root 'missing\.local\bff'))) {
+            Save-AdoptionProfile $rejected
+            Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup accepted an invalid adopted state path.'
+        }
+        [void](New-Item -ItemType Junction -Path $aliasRoot -Target $checkout)
+        Save-AdoptionProfile (Join-Path $aliasRoot '.local\bff')
+        Require-Refusal { Read-InstalledSetupProfile -ResolveStateDirectory } 'Setup followed a linked adopted state ancestor.'
+    }
+    finally {
+        if ([IO.Directory]::Exists($aliasRoot)) { [IO.Directory]::Delete($aliasRoot) }
+        foreach ($file in $descriptor, $settingsPath) { [IO.File]::Delete($file) }
+        foreach ($directory in $overlap, (Split-Path -Parent $overlap), (Join-Path $installPath 'bff'), $installPath,
+                $external, (Split-Path -Parent $external), $checkout, $root) {
+            if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }
+        }
+    }
+}
+
+Test-AdoptedStateProfile
 Assert-CompatibleStartupReply ('{"startup":{"enabled":true,"mode":"startup-folder","autoRecovery":true},"supervision":{"state":"protected"}}' | ConvertFrom-Json)
 Assert-CompatibleStartupReply ('{"startup":{"enabled":false,"mode":"disabled","autoRecovery":false},"supervision":{"state":"notRunning"}}' | ConvertFrom-Json)
 Require-Refusal {

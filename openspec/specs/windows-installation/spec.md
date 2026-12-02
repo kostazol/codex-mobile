@@ -22,6 +22,13 @@ state, paired devices, settings and Windows sign-in policy.
 - **AND** Setup qualifies the current installation and affected execution boundary,
   drains the owned Bridge, retains the previous binaries and verifies the new owner
 
+#### Scenario: Preserve the independent App Server during a Bridge-only update
+
+- **WHEN** the owner chooses a Bridge-only update with a qualified independent
+  App Server running
+- **THEN** Setup replaces the Bridge package and leaves the App Server process
+  and selected native package in place.
+
 #### Scenario: Show App Server compatibility without interrupting work
 
 - **WHEN** Bridge learns the selected managed App Server package and the version
@@ -75,6 +82,17 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
 - **WHEN** the user runs Setup with the prerequisites and a free port
 - **THEN** Setup initializes an independent Bridge profile and reads back
   the exact logon registration and live Bridge supervision.
+
+#### Scenario: Keep qualified adopted state at its original path
+
+- **WHEN** a qualified existing Windows installation has the explicit boolean
+  `adoptedState: true` in its launch descriptor and its state directory matches
+  the protected state directory in Bridge settings
+- **THEN** repair and upgrade continue using the same canonical, absolute
+  `<checkout>\.local\bff` directory and preserve paired devices and existing
+  absolute upload and native attachment references
+- **AND** a fresh installation always uses the private state directory selected
+  by Setup under the managed Windows installation.
 
 #### Scenario: A prerequisite is missing
 

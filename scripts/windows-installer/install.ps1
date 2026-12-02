@@ -308,19 +308,43 @@ function Open-SetupLock {
     catch [IO.IOException] { throw 'Another Codex Mobile Setup is running.' }
 }
 
-function Read-InstalledSetupProfile {
-    Assert-SafePath $state
+function Read-InstalledSetupProfile([switch]$ResolveStateDirectory) {
+    Assert-SafePath $installPath
     foreach ($path in $settingsPath, $descriptor) { Assert-SafeFile $path }
     $saved = Get-Content -Raw -LiteralPath $descriptor | ConvertFrom-Json
     $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
-    if ($saved.schema -ne 1 -or $saved.cli -ne $cli -or $saved.settings -ne $settingsPath -or
-        $saved.stateDirectory -ne $state -or $settings.stateDirectory -ne $state -or $settings.preview -or
-        $settings.runtimeDirectory -ne (Join-Path $installPath 'runtime') -or
-        $settings.codexExecutable -ne $nativeExecutable -or $settings.codexHome -ne $codexHome -or
-        $settings.profileId -ne 'windows-install') {
+    $installedState = Join-Path $installPath 'bff'
+    $adoption = $saved.PSObject.Properties['adoptedState']
+    if ($adoption -and $adoption.Value -isnot [bool]) { throw 'The installed state adoption marker is invalid.' }
+    if ($adoption -and $adoption.Value) {
+        $declared = $saved.stateDirectory
+        if ($declared -isnot [string] -or $declared -notmatch '\A[A-Za-z]:\\(?:[^<>:"/\\|?*\x00-\x1f]+\\)*\.local\\bff\z' -or
+            $declared -match '[. ]\\') {
+            throw 'Adopted Bridge state must use a normalized local .local\bff path.'
+        }
+        $installedState = [IO.Path]::GetFullPath($declared)
+        $installedRoot = [IO.Path]::GetFullPath($installPath).TrimEnd('\')
+        $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($installedState))
+        if ($installedState -cne $declared -or $drive.DriveType -notin 'Fixed', 'Removable', 'Ram' -or
+            $installedState -ieq $installedRoot -or $installedState.StartsWith($installedRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
+            $installedRoot.StartsWith($installedState + '\', [StringComparison]::OrdinalIgnoreCase) -or
+            -not [IO.Directory]::Exists($installedState) -or $saved.schema -isnot [int] -or
+            $settings.schema -isnot [int] -or $settings.schema -ne 2 -or $settings.preview -isnot [bool] -or
+            $settings.stateDirectory -isnot [string] -or $settings.protectedStateDirectory -isnot [string] -or
+            $settings.stateDirectory -cne $installedState -or $settings.protectedStateDirectory -cne $installedState) {
+            throw 'The installed Bridge did not verify its adopted state directory.'
+        }
+    }
+    Assert-SafePath $installedState
+    if ($saved.schema -ne 1 -or $cli -ne $saved.cli -or $settingsPath -ne $saved.settings -or
+        $installedState -ne $saved.stateDirectory -or $installedState -ne $settings.stateDirectory -or
+        (-not $ResolveStateDirectory -and $installedState -ne $state) -or $settings.preview -or
+        (Join-Path $installPath 'runtime') -ne $settings.runtimeDirectory -or
+        $nativeExecutable -ne $settings.codexExecutable -or $codexHome -ne $settings.codexHome -or
+        'windows-install' -ne $settings.profileId) {
         throw 'An unknown installation occupies the target directory.'
     }
-    return @{ launch = $saved; settings = $settings }
+    return @{ launch = $saved; settings = $settings; stateDirectory = $installedState }
 }
 
 function Read-InstalledSetup {
@@ -387,7 +411,8 @@ function Assert-ExpectedAppServerPin($Pin) {
 function Invoke-ExistingPairingChoice {
     $lock = Open-SetupLock
     try {
-        $profile = Read-InstalledSetupProfile
+        $profile = Read-InstalledSetupProfile -ResolveStateDirectory
+        $state = $profile.stateDirectory
         $newOrigin = $Origin
         if (-not $originWasSpecified) {
             $current = Get-PhoneOrigin $profile.launch.origin
@@ -476,6 +501,8 @@ function Install-WindowsBridge {
         [IO.Directory]::CreateDirectory($base) | Out-Null
         $lock = Open-SetupLock
         try {
+            if ((Test-Path -LiteralPath $installPath) -ne $existingAtStart) { throw 'The installed profile changed while Setup was open. Run Setup again.' }
+            if ($existingAtStart) { $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory }
             if ($UpdateAppServer) {
                 Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update
             } else { Invoke-SetupBridgeUpdate }
@@ -517,9 +544,10 @@ function Install-WindowsBridge {
     [IO.Directory]::CreateDirectory($base) | Out-Null
     $lock = Open-SetupLock
     try {
-        Assert-StartupAllowed $state
         $existing = Test-Path -LiteralPath $installPath
         if ($existingAtStart -and -not $existing) { throw 'The installed profile moved while Setup was open. Run Setup again.' }
+        if ($existing) { $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory }
+        Assert-StartupAllowed $state
         if ($existing -and $LocalCodexLb -and -not (Test-LocalCodexLbRuntime $installPath)) {
             throw 'Use the local codex-lb runtime update to enable this mode on an existing installation.'
         }

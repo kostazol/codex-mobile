@@ -50,10 +50,12 @@ aliases** under the same Windows account.
   The SDK is only required on the build machine.
 - Install **Codex Desktop 26.1120.6357.0** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
   An unqualified Desktop build requires a new compatibility check.
-- Install **managed App Server 0.172.0 x64** for this Windows account.
+- The tested managed App Server for this release is **0.173.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
-  and checks its SHA-256.
+  and checks its exact version and SHA-256. A previously qualified installation
+  can keep the exact legacy 0.172.0 build during a Bridge-only update.
+  [Release compatibility manifest](../config/app-server-compatibility.json)
 
 For a Windows profile intentionally using the custom `codex-lb` provider
 without a ChatGPT sign-in, use `CodexMobileSetup.exe -LocalCodexLb` on the
@@ -65,26 +67,10 @@ unavailable in this mode. To enable it on an existing installation, apply
 the matching local codex-lb runtime update. Setup repair keeps the installed
 runtime and mode.
 
-For a user without a managed App Server, the pinned official OpenAI install
-script has a daemon-only mode. Run these commands in a regular PowerShell
-session as the intended Windows user.
-[Pinned OpenAI installer](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/scripts/install/install.ps1)
-
-```powershell
-$installer = Join-Path $env:TEMP 'codex-install-0.172.0.ps1'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/openai/codex/3d86e43b075adeba2193ec5c22ac92f55afd82e6/scripts/install/install.ps1' -OutFile $installer
-$previousDaemonOnly = $env:CODEX_INSTALL_DAEMON_ONLY
-$previousCodexHome = $env:CODEX_HOME
-try {
-    $env:CODEX_INSTALL_DAEMON_ONLY = '1'
-    $env:CODEX_HOME = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $installer -Release '0.172.0'
-}
-finally {
-    $env:CODEX_INSTALL_DAEMON_ONLY = $previousDaemonOnly
-    $env:CODEX_HOME = $previousCodexHome
-}
-```
+For a Windows user without a managed App Server, close Codex and Bridge and
+run `CodexMobileSetup.exe -UpdateAppServer` from that account. Setup uses the
+verified, pinned OpenAI daemon-only installer. Once the prerequisite is
+installed, run Setup again to install Bridge and the shared launcher.
 
 ## HTTPS for the phone
 
@@ -129,6 +115,20 @@ registration, and paired devices. An Android profile already paired with
 the previous origin keeps its saved address. Use the new origin at the
 Android pairing screen when connecting that profile.
 
+## Keep an existing checkout's private state
+
+A qualified existing Bridge can use the standard Windows installation layout
+for its binaries while keeping its original absolute `<checkout>\.local\bff`
+directory. The installed `launch.json` sets the boolean `adoptedState` to
+`true`. Its `stateDirectory` and the installed `bridge.settings.json` fields
+`stateDirectory` and `protectedStateDirectory` must all identify that same
+canonical, existing local directory outside the managed installation tree.
+
+Setup uses that path for repair and upgrades. Keeping the original path and
+phone HTTPS origin preserves pairing and existing absolute references in
+uploads and native messages. The adoption marker applies only to a qualified
+installed profile. Fresh Setup chooses its own private `bff` directory.
+
 ## Install a Bridge update
 
 Open your deployment's configured GitHub release repository and download
@@ -143,7 +143,8 @@ Public channels support anonymous reads. For a private channel, sign in through
 Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
 the Setup asset against the release manifest and GitHub's asset metadata before
 opening it. Setup preserves the existing settings, pairing and Windows startup
-state and retains the previous Bridge binaries for rollback.
+state and retains the previous Bridge binaries for rollback. A Bridge-only
+update leaves the independent App Server running on its existing package.
 
 ## Managed App Server releases
 
