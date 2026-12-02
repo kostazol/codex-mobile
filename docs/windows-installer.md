@@ -131,15 +131,15 @@ Android pairing screen when connecting that profile.
 
 ## Install a Bridge update
 
-Open the private [Codex Mobile releases](https://github.com/example-owner/codex-mobile/releases)
-and download `CodexMobileSetup.exe` and its SHA-256 file from the same release.
+Open your deployment's configured GitHub release repository and download
+`CodexMobileSetup.exe` and its SHA-256 file from the same release.
 Check the executable hash against the sidecar, run Setup in the Windows
 account that owns Bridge, and select **Update Bridge**. Use this once for a
 previous installation that has no update button.
 
-Later, click **Update Bridge** in the Bridge window. The Windows account needs
-read access to the private repository through a current Git Credential Manager
-or GitHub CLI sign-in. Bridge selects a newer published Windows release,
+Later, click **Update Bridge** in the Bridge window. Public channels support
+anonymous reads. For a private channel, sign in through Git Credential Manager
+or GitHub CLI with repository read access. Bridge selects a newer published Windows release,
 compares the release manifest with GitHub's asset metadata, and verifies the
 download before it opens Setup. Setup checks the owned installation and active
 work, retains the previous binaries for rollback, and preserves the existing

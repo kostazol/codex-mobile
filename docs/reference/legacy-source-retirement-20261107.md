@@ -17,9 +17,11 @@ The704 pre-existing Node checks, C# compatibility vectors and reverse readers
 must survive retirement. They cannot be replaced by mock expectations written
 from the new implementation. `contracts/legacy-reference.json` pins the exact
 published0.11.35 source commit9582d8b27fc90a09e369f0710ae6c5a4355ce66d.
-`prepareLegacyReference()` reads only its allowlisted blobs from local Git,
-without replace objects, network access or checkout changes. It refuses linked
-tree entries, modified/extra cached inputs and modified compiled output.
+`prepareLegacyReference()` reads only its allowlisted blobs from local Git.
+When that revision is absent, it verifies the checked-in snapshot against the
+pinned manifest and exact Git blob IDs. Both routes run without replace objects,
+network access or checkout changes. The tooling rejects links and unexpected
+or modified files.
 
 Private source reconstruction stays under `.local/legacy-reference`; generated
 JS/declarations stay under `dist/legacy`. Neither is committed or shipped with
@@ -29,9 +31,9 @@ fixture generation and security type checking. Existing route-owner strings in
 the migration inventory identify historical source, read from the frozen cache.
 They do not claim that deleted files are current production components.
 
-Use a full Git clone. A source ZIP or shallow clone missing that commit fails
-with an explicit diagnostic; no test is skipped and no unpinned download is used.
-Retain a suspicious cache for inspection. Owned obsolete build outputs are moved
+Use a Git clone for validation and source identity checks. Test preparation
+requires either the pinned Git object or the full verified snapshot. Retain a
+suspicious cache for inspection. Owned obsolete build outputs are moved
 aside on a legitimate generator/compiler/lock change, never recursively deleted
 from an arbitrary path.
 

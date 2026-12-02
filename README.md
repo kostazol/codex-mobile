@@ -14,9 +14,9 @@ drafts and the permanent device pairing. See the
 
 ## Use the current versions
 
-- Install the APK from the [private release channel](https://github.com/example-owner/codex-mobile/releases).
-  Check the [current handoff](docs/handoff.md) for the latest verified APK,
-  the matching PC package and its activation state.
+- This repository contains the Android and Windows source. Build a preview
+  locally or use an APK and Windows package from your deployment's release
+  channel. See [local operation](docs/handoff.md) for configuration.
 - Pair through the current PC server with a one-use enrollment secret. Use the
   configured HTTPS origin in the app. Normal upgrades preserve the existing
   device key, drafts and saved reading window.
@@ -32,9 +32,10 @@ recovery. Start any hosting investigation with the
 
 ## Develop locally
 
-Use a full Git clone. Test tooling reconstructs the retired TypeScript PC
-server at the exact Git revision in `contracts/legacy-reference.json` into
-ignored directories. The frozen server is a test oracle. Production uses C#.
+Test tooling uses the exact Git revision in `contracts/legacy-reference.json`
+when that revision is available locally. This repository includes a verified
+snapshot of its allowlisted test files for clean clones. The frozen TypeScript
+server is a test oracle. Production uses C#.
 [Source retirement and integrity](docs/reference/legacy-source-retirement-20261107.md)
 
 Run these commands from the repository root on Windows.
