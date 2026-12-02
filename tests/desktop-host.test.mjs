@@ -26,8 +26,11 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /NumericUpDown/);
   assert.match(window, /await supervisor.ChangePortAsync\(/);
   assert.match(window, /Clipboard.SetText\(supervisor.Settings.Address\)/);
-  assert.match(window, /update.Click[^\n]+UpdateBridgeAsync\(/);
-  assert.match(window, /await client.DownloadAsync\(candidate, executable, deadline.Token\);/);
+  assert.match(window, /checkUpdates\.Click[^\n]+CheckForUpdatesAsync\(\)/);
+  assert.match(window, /installBridge\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Bridge\)/);
+  assert.match(window, /installAppServer\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.AppServer\)/);
+  assert.match(window, /installBoth\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Both\)/);
+  assert.match(window, /await client\.DownloadAsync\(release, executable, deadline\.Token\);/);
 });
 
 test('the portable tray supervisor preserves isolation recovery ownership and cancellation', { timeout: 60000 }, async () => {
