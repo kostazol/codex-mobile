@@ -110,11 +110,19 @@ internal sealed class StatusWindow : Form
             }
         };
         versionTimer.Tick += async (_, _) => await RefreshAppServerAsync();
-        Disposed += (_, _) => { versionTimer.Dispose(); lifetime.Cancel(); lifetime.Dispose(); };
+        Disposed += ReleaseVersionResources;
         FormClosing += (_, e) =>
         {
             if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         };
+    }
+
+    private void ReleaseVersionResources(object? sender, EventArgs args)
+    {
+        Disposed -= ReleaseVersionResources;
+        versionTimer.Dispose();
+        lifetime.Cancel();
+        lifetime.Dispose();
     }
 
     protected override void OnHandleCreated(EventArgs e)
