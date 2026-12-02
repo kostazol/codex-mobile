@@ -1,0 +1,309 @@
+package dev.codex.mobile
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContextWrapper
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The production Compose screen and encrypted store with three independent synthetic PC APIs. */
+class ServerConnectionsScenarioTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private class Pc(name: String, private val transcriptionAvailable: Boolean? = false, private val codexClosed: Boolean = false) {
+        private val reference = ComposerReferenceApi()
+        val origin = "https://$name.example.invalid"
+        val title = "$name conversation"
+        val enrollmentCode = "$name-enrollment".padEnd(43, 'A')
+        val session = reference.session.copy(serverId = "$name-server", accountEpoch = "$name-host",
+            deviceId = "$name-device", accessToken = "$name-access", refreshToken = "$name-refresh",
+            capabilities = reference.session.capabilities.copy(dictation = transcriptionAvailable != false))
+        val pairCount = AtomicInteger()
+        val logoutCount = AtomicInteger()
+        val reachability = AtomicReference(ComputerReachability.Reachable)
+        val api = object : MobileApi by reference {
+            override suspend fun computerReachability() = reachability.get()
+
+            override suspend fun pair(secret: String, operationId: String): Session {
+                assertEquals(enrollmentCode, secret)
+                pairCount.incrementAndGet()
+                return session
+            }
+
+            override suspend fun identity(token: String): Identity {
+                assertEquals(session.accessToken, token)
+                return Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            }
+
+            override suspend fun dictationAvailable(token: String): Boolean {
+                assertEquals(session.accessToken, token)
+                return transcriptionAvailable ?: throw ApiFailure(503, "Synthetic transcription check failed")
+            }
+
+            override suspend fun desktopStatus(token: String): DesktopApplicationStatus {
+                assertEquals(session.accessToken, token)
+                return DesktopApplicationStatus(1, supported = true, running = !codexClosed,
+                    hostInstance = "00000000-0000-4000-8000-000000000003", canStart = codexClosed, unavailableReason = null)
+            }
+
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                assertEquals(session.accessToken, token)
+                return Reply(ChatPage(1, emptyList(), listOf(Chat(CHAT, title, 1, "idle")),
+                    revision = "$title-list", observedAt = 1, activityCoverage = "complete"))
+            }
+
+            override suspend fun logout(token: String) {
+                logoutCount.incrementAndGet()
+            }
+        }
+    }
+
+    @Test fun addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain() = runBlocking {
+        val first = Pc("first", transcriptionAvailable = true)
+        val second = Pc("second")
+        val third = Pc("third", transcriptionAvailable = null, codexClosed = true)
+        val servers = listOf(first, second, third).associateBy { it.origin }
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = object : ContextWrapper(base) {
+            override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "server-connections-scenario").apply { mkdirs() }
+        }
+        val disk = EncryptedStore(isolated)
+        disk.save(SavedState(serverUrl = first.origin, session = first.session,
+            selectedId = CHAT, drafts = mapOf(CHAT to FIRST_DRAFT)))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ servers.getValue(it).api }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(state, controller) }
+            }
+            compose.onNodeWithTag("draft-input").assertTextEquals(FIRST_DRAFT)
+
+            openSettings(hasChat = true)
+            assertSettingsHeader(R.string.ui_settings)
+            for (page in listOf("settings-dictation" to R.string.settings_dictation_tab, "settings-appearance" to R.string.ui_appearance)) {
+                compose.onNodeWithTag(page.first).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+                assertSettingsHeader(page.second, child = true)
+                compose.onNodeWithTag("settings-back").assertIsEnabled().performClick()
+            }
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats)).performClick()
+
+            addServer(second, controller, pasteLink = true)
+            compose.waitUntil(5000) { controller.state.value.catalog?.recent?.singleOrNull()?.title == second.title }
+            compose.onNodeWithTag("chat-$CHAT").assertTextContains(second.title).assertIsEnabled().performClick()
+            compose.waitUntil(5000) { controller.state.value.selectedId == CHAT && controller.state.value.composer?.canSend == true }
+            assertEquals("", controller.state.value.draft)
+            compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement(SECOND_DRAFT)
+            compose.waitUntil(5000) { controller.state.value.draft == SECOND_DRAFT }
+
+            addServer(third, controller)
+            second.reachability.set(ComputerReachability.Unreachable)
+            openSettings(hasChat = false)
+            compose.onNodeWithTag("settings-notifications").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            assertSettingsHeader(R.string.push_settings_title, child = true)
+            val activeProfileId = pushProfileId(third.origin, third.session.serverId, third.session.deviceId)
+            val activeProfile = compose.onNodeWithTag("settings-notification-profile-$activeProfileId")
+            val activeMarker = compose.onNodeWithTag("settings-notification-active-$activeProfileId", useUnmergedTree = true)
+            val notificationPc = compose.onNodeWithTag("settings-notification-pc")
+            val notificationComputers = compose.onNodeWithTag("settings-notification-computers")
+            val settingsBack = compose.onNodeWithTag("settings-back")
+            activeProfile.performScrollTo().assertIsDisplayed()
+                .assertTextContains(third.origin.removePrefix("https://"), substring = false)
+            activeMarker.assertIsDisplayed()
+            activeProfile.assertIsEnabled().performClick()
+            val notificationTitle = third.origin.removePrefix("https://")
+            assertSettingsHeader(notificationTitle, child = true)
+            notificationPc.assertIsDisplayed().assertTextEquals(notificationTitle)
+            compose.onNodeWithTag("push-enabled").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("push-vibration").assertDoesNotExist()
+            compose.onNodeWithTag("push-vibration-sheet").assertDoesNotExist()
+            settingsBack.assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithTag("push-vibration").performScrollTo().assertIsDisplayed()
+            notificationComputers.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            assertSettingsHeader(R.string.settings_computers, child = true)
+            servers.keys.forEach { origin -> compose.onNodeWithTag("saved-server-$origin").performScrollTo().assertIsDisplayed() }
+            compose.onNode(hasTestTag("settings-computer-active-${third.origin}") and
+                hasText(compose.activity.getString(R.string.settings_active_for_chats)) and
+                hasAnyAncestor(hasTestTag("saved-server-${third.origin}")), useUnmergedTree = true).assertIsDisplayed()
+
+            val firstCard = compose.onNodeWithTag("saved-server-${first.origin}")
+            assertComputerLabel("settings-computer-connectivity-${third.origin}", R.string.settings_computer_reachable)
+            assertComputerLabel("settings-computer-connectivity-${second.origin}", R.string.settings_computer_unreachable)
+            firstCard.performScrollTo()
+            val connectivity = assertComputerLabel("settings-computer-connectivity-${first.origin}", R.string.settings_computer_reachable)
+            val dictation = assertComputerLabel("settings-computer-dictation-${first.origin}", R.string.settings_computer_supports_dictation)
+            assertTrue("Reachability should be shown before dictation",
+                connectivity.bottom <= dictation.top || connectivity.right <= dictation.left)
+            compose.waitUntil(5000) {
+                val statuses = controller.state.value.dictationServerStatuses
+                statuses[second.origin] == DictationServerStatus.Unavailable &&
+                    statuses[third.origin] == DictationServerStatus.Unknown
+            }
+            for (pc in listOf(second, third)) {
+                compose.onNodeWithTag("settings-computer-dictation-${pc.origin}", useUnmergedTree = true)
+                    .assertDoesNotExist()
+            }
+
+            compose.onNodeWithTag("saved-server-${third.origin}").performScrollTo()
+                .assertIsDisplayed().assertIsEnabled().performClick()
+            assertSettingsHeader(R.string.settings_computer, child = true)
+            assertComputerLabel("settings-computer-connectivity-${third.origin}", R.string.settings_computer_reachable)
+            assertComputerLabel("settings-computer-active-${third.origin}", R.string.settings_active_for_chats)
+            assertComputerLabel("desktop-status", R.string.desktop_application_stopped)
+            compose.onNodeWithTag("desktop-start").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            assertEquals(third.origin, controller.state.value.serverUrl)
+            settingsBack.assertIsDisplayed().assertIsEnabled().performClick()
+
+            firstCard.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            assertSettingsHeader(R.string.settings_computer, child = true)
+            val activate = compose.onNodeWithTag("settings-activate-server")
+            activate.performScrollTo().assertIsDisplayed().assertIsEnabled()
+            assertEquals(third.origin, controller.state.value.serverUrl)
+            settingsBack.assertIsDisplayed().assertIsEnabled().performClick()
+            firstCard.performScrollTo().assertIsDisplayed()
+            settingsBack.assertIsDisplayed().assertIsEnabled().performClick()
+            activeProfile.performScrollTo().assertIsDisplayed()
+                .assertTextContains(third.origin.removePrefix("https://"), substring = false)
+            activeMarker.assertIsDisplayed()
+            notificationComputers.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            firstCard.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            activate.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { controller.state.value.serverUrl == first.origin && controller.state.value.selectedId == CHAT }
+            compose.onNodeWithTag("draft-input").assertTextEquals(FIRST_DRAFT)
+
+            second.reachability.set(ComputerReachability.Reachable)
+            openServerPicker(hasChat = true)
+            compose.onNodeWithTag("saved-server-${second.origin}").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { controller.state.value.serverUrl == second.origin && controller.state.value.selectedId == CHAT }
+            compose.onNodeWithTag("draft-input").assertTextEquals(SECOND_DRAFT)
+
+            val restored = disk.load()
+            assertEquals(second.session.refreshToken, restored.session?.refreshToken)
+            assertEquals(mapOf(first.origin to first.session.refreshToken, third.origin to third.session.refreshToken),
+                restored.inactiveServers.associate { it.serverUrl to it.session?.refreshToken })
+            assertEquals(listOf(0, 1, 1), servers.values.map { it.pairCount.get() })
+            assertEquals(listOf(0, 0, 0), servers.values.map { it.logoutCount.get() })
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
+    private fun addServer(pc: Pc, controller: MobileController, pasteLink: Boolean = false) {
+        openSettings(hasChat = true)
+        compose.onNodeWithTag("settings-computers").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("server-add").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("pair-mode-link").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("server-input").assertDoesNotExist()
+        compose.onNodeWithTag("secret-input").assertDoesNotExist()
+        compose.onNodeWithTag("pair-button").assertDoesNotExist()
+        if (pasteLink) {
+            val clip = checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+            val previous = compose.runOnIdle { clip.primaryClip }
+            val origin = URLEncoder.encode(pc.origin, "UTF-8")
+            try {
+                compose.runOnIdle { clip.setPrimaryClip(ClipData.newPlainText("Pairing", "codexmobile://pair?v=2")) }
+                compose.onNodeWithTag("pair-link-paste").performScrollTo().assertIsEnabled().performClick()
+                compose.onNodeWithTag("pair-error").assertTextContains(compose.activity.getString(R.string.servers_invalid_pairing_link))
+                compose.onNodeWithTag("pair-link-origin").assertDoesNotExist()
+                compose.onNodeWithTag("pair-button").assertDoesNotExist()
+                compose.runOnIdle {
+                    clip.setPrimaryClip(ClipData.newPlainText("Pairing", "codexmobile://pair?v=1&origin=$origin&secret=${pc.enrollmentCode}"))
+                }
+                compose.onNodeWithTag("pair-link-paste").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+                compose.onNodeWithTag("pair-link-origin").assertTextEquals(pc.origin)
+                compose.onNodeWithTag("secret-input").assertDoesNotExist()
+                assertEquals(0, pc.pairCount.get())
+            } finally {
+                compose.runOnIdle {
+                    if (previous == null) clip.clearPrimaryClip() else clip.setPrimaryClip(previous)
+                }
+            }
+        } else {
+            compose.onNodeWithTag("pair-mode-manual").assertIsEnabled().performClick().assertIsSelected()
+            compose.onNodeWithTag("pair-link-paste").assertDoesNotExist()
+            compose.onNodeWithTag("server-input").performTextReplacement(pc.origin)
+            compose.onNodeWithTag("pair-mode-link").performScrollTo().performClick()
+            compose.onNodeWithTag("pair-mode-manual").performScrollTo().performClick()
+            compose.onNodeWithTag("server-input").assertTextContains(pc.origin)
+            compose.onNodeWithTag("secret-input").performTextReplacement(pc.enrollmentCode)
+        }
+        compose.onNodeWithTag("pair-button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(5000) { controller.state.value.session?.serverId == pc.session.serverId }
+    }
+
+    private fun openSettings(hasChat: Boolean) {
+        openDrawer(hasChat)
+        compose.onNodeWithTag("drawer-settings").assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    private fun assertComputerLabel(tag: String, labelId: Int): androidx.compose.ui.geometry.Rect {
+        val label = compose.activity.getString(labelId)
+        val matcher = hasTestTag(tag) and hasText(label)
+        compose.waitUntil(5000) {
+            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        return compose.onNode(matcher, useUnmergedTree = true).performScrollTo()
+            .assertIsDisplayed().assertTextEquals(label).fetchSemanticsNode().boundsInRoot
+    }
+
+    private fun assertSettingsHeader(titleId: Int, child: Boolean = false) =
+        assertSettingsHeader(compose.activity.getString(titleId), child)
+
+    private fun assertSettingsHeader(title: String, child: Boolean) {
+        val canvas = compose.onNodeWithTag("chat-canvas").fetchSemanticsNode().boundsInRoot
+        val text = compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag("remote-header")), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("$title title should be centered on the screen", canvas.center.x, text.center.x, 1f)
+        val back = if (child) compose.onNodeWithTag("settings-back")
+        else compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
+        val control = back.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+        assertTrue("$title Back button should be left of the title", control.right <= text.left)
+    }
+
+    private fun openServerPicker(hasChat: Boolean) {
+        openDrawer(hasChat)
+        compose.onNodeWithTag("drawer-servers").assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    private fun openDrawer(hasChat: Boolean) {
+        val label = compose.activity.getString(if (hasChat) R.string.ui_back_chats else R.string.ui_open_chats)
+        compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    private companion object {
+        const val CHAT = "reference-chat"
+        const val FIRST_DRAFT = "Original PC draft"
+        const val SECOND_DRAFT = "Second PC draft"
+    }
+}

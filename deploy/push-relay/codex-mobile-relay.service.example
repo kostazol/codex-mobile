@@ -1,0 +1,41 @@
+[Unit]
+Description=Codex Mobile C# push relay
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=codex-mobile-relay
+Group=codex-mobile-relay
+# Replace only with an inspected, immutable, absolute release directory.
+WorkingDirectory=REPLACE_RELEASE/runtime
+ExecStart=REPLACE_RELEASE/runtime/CodexMobile.Server --push-relay --Relay:CredentialFile=%d/firebase.json --Relay:IngressKeyFile=%d/gateway-key
+EnvironmentFile=/etc/codex-mobile-relay/relay.env
+LoadCredential=firebase.json:/etc/codex-mobile-relay/firebase.json
+LoadCredential=gateway-key:/etc/codex-mobile-relay/gateway-key
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# The C# host allows 65 seconds to settle admitted FCM work and durable receipts.
+TimeoutStopSec=75
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/codex-mobile-relay
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

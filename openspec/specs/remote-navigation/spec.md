@@ -1,0 +1,509 @@
+# remote-navigation Specification
+
+## Purpose
+Provide familiar native navigation, explicit project membership and bounded
+source activity while preserving the existing Desktop owner's control.
+
+## Requirements
+
+### Requirement: Semantic automatic chat titles
+After the first acknowledged message to an empty default-named chat, the BFF
+SHALL request a concise semantic title in the request's language through bounded
+native ephemeral metadata generation. The result SHALL fit 60 characters and
+SHALL NOT add a turn to the user's chat or delay its delivery acknowledgement.
+
+#### Scenario: First text or attachment request
+- **WHEN** an empty New chat accepts its first text, image or file message
+- **THEN** metadata generation summarizes the request and available attachment
+  names and updates only the unchanged automatic placeholder/default name.
+
+#### Scenario: Naming fails or the user renames the chat
+- **WHEN** generation fails, authority changes, or an explicit name replaces the
+  placeholder while generation is pending
+- **THEN** accepted input stays accepted, the current name is preserved and no
+  message or uncertain metadata command is automatically replayed.
+
+### Requirement: Rename the current chat
+Android SHALL provide a localized Rename chat action in the current header menu.
+The authenticated BFF SHALL use a source-bound, journaled native name mutation.
+The same chat ID, project membership and message draft SHALL be retained.
+
+#### Scenario: Rename and reopen
+- **WHEN** a valid new name is saved through the header menu
+- **THEN** the header and lists show it after reopening the same chat.
+
+#### Scenario: Uncertain acknowledgement
+- **WHEN** the client checks a saved rename request again
+- **THEN** the BFF reuses its receipt and confirms an exact source name match
+  without sending a second name mutation.
+
+#### Scenario: Access expires after confirmed rename
+- **WHEN** native acknowledgement and persisted-name verification succeed before
+  the captured request token expires
+- **THEN** the effect is durably accepted independently of response authorization;
+  an authorized exact retry after refresh returns that result without another rename.
+
+### Requirement: Server-native chat archiving
+
+The authenticated PC API SHALL archive an exact chat through its native channel
+using a source-bound operation ID and durable receipt. An archived result SHALL
+require positive native archive-state confirmation. Archiving SHALL preserve
+history, attachments, quiet exclusions and unrelated executions. Repeated or
+uncertain operations SHALL NOT replay a potentially dispatched archive command.
+
+#### Scenario: Archive a settled chat and retry its operation
+
+- **WHEN** the chat has no active turn, input, goal, queued work or unresolved
+  delivery and its native writer is released
+- **THEN** the server archives it once, verifies native archived membership and
+  absence from the unarchived catalog, and returns the saved result on an exact
+  retry or after a server restart.
+
+#### Scenario: A writer or incomplete observation prevents safe archiving
+
+- **WHEN** work is active, queues are incomplete, owner/archive state cannot be
+  verified, or the verified owner's supported archive operation is unavailable
+- **THEN** the server reports the concrete unavailable boundary without
+  stopping or resuming another executor, changing a database directly, hiding
+  the chat locally as success or falling back to UI automation.
+
+#### Scenario: A settled chat retains a Desktop owner
+
+- **WHEN** the exact Desktop owner is current and idle with complete empty queues,
+  no pending input and an inactive goal
+- **THEN** the server requests `set_thread_archived` through the documented local
+  app-tools channel and requires an exact thread acknowledgement plus positive
+  native archive-state confirmation.
+- **AND** owner, source or device changes before dispatch refuse the operation.
+
+#### Scenario: Both app servers have unloaded a settled chat
+
+- **WHEN** the Desktop follower connection is absent and fresh native and local
+  Desktop app-tools observations report the same terminal chat unloaded with
+  complete empty queues and an inactive goal
+- **THEN** the server repeats readiness and requests `thread/archive` on the
+  managed app server, requiring affirmative native archived membership and
+  unarchived absence.
+- **AND** a foreign writer that acquires the chat before dispatch causes a
+  known refusal. A tracked idle Bridge writer may finish its normal release
+  using the same archive operation ID.
+
+#### Scenario: Desktop removes its documented archive operation
+
+- **WHEN** the authenticated app-tools channel explicitly reports that
+  `set_thread_archived` is unsupported
+- **THEN** the server returns the existing `desktop_incompatible` error with
+  `requiredAction: adapt_pc_server` and preserves that known refusal on retries.
+
+#### Scenario: The archive acknowledgement is lost
+
+- **WHEN** native dispatch may have occurred but the result is uncertain
+- **THEN** a subsequent same-operation check reads the actual archive state and
+  confirms only positive matching evidence, without dispatching another archive.
+
+#### Scenario: Archive races a native writer for the same chat
+
+- **WHEN** archive and a Bridge send, queue, goal, consent or retry mutation overlap
+- **THEN** a shared same-chat exclusion prevents their native commands from
+  overlapping through archive acknowledgement and catalog verification.
+- **AND** a writer that already holds the chat prevents archive, an archive
+  holder refuses a new writer before its first command, and other chats remain
+  independent in both observation modes and for Desktop-routed Bridge commands.
+
+### Requirement: Explicit project navigation
+The BFF SHALL expose authenticated bounded project metadata and filtered chat pages
+using explicit source membership. Android SHALL offer projects and projectless
+chats separately from its compact recent-chat switcher.
+
+#### Scenario: Switch between recent chats with project membership
+- **WHEN** the server returns a project name for a recent chat
+- **THEN** the switcher shows its project name and includes it in chat search.
+
+#### Scenario: Create a chat in No project
+- **WHEN** the user opens No project with chat creation available
+- **THEN** the folder offers New chat even when it contains no chats.
+- **AND** a successful explicit projectless creation appears in that folder
+  after a fresh read or restart, without requiring a project or directory match.
+
+#### Scenario: Open a mobile-created chat in Desktop
+- **WHEN** the Bridge has confirmed a new chat or explicit branch on its
+  fallback server, and no work is running or queued there
+- **THEN** it releases its own subscription so Desktop can open the saved chat
+  by its original ID. The Desktop project assignment remains discoverable.
+
+#### Scenario: Open a project with older chats
+- **WHEN** a user selects a project not represented in the first recent page
+- **THEN** the client loads that project's chats through a bounded server filter
+  and can request subsequent pages without inventing membership from a directory.
+
+#### Scenario: A selected project no longer exists under its saved ID
+- **WHEN** a named project chat request for the current server and current
+  selection returns HTTP 404 with `project_unavailable`
+- **THEN** the client clears that folder selection and refreshes the catalog of
+  that server so the user can choose a current project.
+- **AND** a response from a previous server or selection cannot replace the
+  current view. The account, pairing, drafts, and pending operations are retained.
+- **AND** a temporary project read failure stays in the selected folder and can
+  be retried there.
+
+#### Scenario: A pending Desktop assignment cannot reach its coordinator
+- **WHEN** a pending chat's Desktop project lookup or availability publication
+  fails with a retryable Desktop unavailability
+- **THEN** the worker retains that chat's durable intent and continues processing
+  later eligible intents within the same bounded scan under current authority.
+- **AND** it preserves the original operation identity and dispatch fences.
+
+#### Scenario: Project metadata is unavailable
+- **WHEN** the source cannot supply explicit project metadata
+- **THEN** the client shows an unavailable/retry state rather than an empty success.
+
+#### Scenario: The Desktop profile omits saved chat assignments
+- **WHEN** the readable Desktop profile exposes its local projects object and omits
+  `thread-project-assignments`, and the local Desktop tools can supply a complete
+  project catalog and chat history
+- **THEN** the BFF can use the same Desktop project identifiers for browsing and
+  for loading a named folder, including when the native App Server uses different
+  project identifiers.
+- **AND** the BFF joins Desktop assignments by exact native chat ID. Existing
+  explicit assignments retain precedence. Unknown chat membership remains unknown.
+- **AND** the general chat list supplies the same verified project ID and label
+  as the named folder, so the chat header and recent-chat picker display the
+  same project when opened from either list.
+- **AND** an unavailable or incomplete Desktop snapshot leaves the bounded native
+  project list usable when it is available. A folder with unverified membership
+  reports it as unavailable.
+
+#### Scenario: Desktop migrates project IDs before thread assignments
+- **WHEN** the native project catalog uses new IDs while saved thread memberships
+  retain legacy IDs and native thread metadata has no project ID
+- **THEN** the BFF resolves memberships through Desktop's explicit migration map
+  for the local Codex home, ignoring other hosts and deleted projects
+- **AND** every filtered chat page retains exact membership without using names or cwd.
+
+#### Scenario: Create a chat in an explicitly linked Desktop project
+- **WHEN** the user selects a current local Desktop project and the PC can
+  verify its unique explicit link to an App Server project and that project's roots
+- **THEN** the Bridge creates an empty chat with the verified native project ID
+  and returns the public project ID selected by the user.
+- **AND** the Bridge records the Desktop assignment intent durably for its
+  existing post-first-turn synchronization, with exact readback and no replay
+  after an uncertain dispatch.
+- **AND** missing or ambiguous identity evidence stops creation before native
+  dispatch. The selected project remains browsable when its membership is known.
+
+#### Scenario: Create a chat with a confirmed signed-out local Desktop
+- **WHEN** the verified shared `codex-lb` source has no OpenAI account and the
+  current local Desktop confirms the signed-out profile and the exact linked project
+- **THEN** the Bridge can create the empty project chat and retain its Desktop
+  assignment intent across the first turn.
+- **AND** a different Desktop owner or an unverifiable link stops synchronization
+  before a membership write.
+
+#### Scenario: Desktop history has a project assignment missing from native metadata
+- **WHEN** authenticated local Desktop history reports a project ID for an exact
+  local Codex chat and the native catalog can resolve that ID
+- **THEN** the BFF can display the matching project in the recent switcher and
+  include the chat in its project folder.
+- **AND** explicit projectless membership and existing source assignments retain
+  precedence. Unavailable Desktop history leaves the existing source data usable.
+- **AND** a shared App Server configuration retains this read-only metadata
+  source while selecting native turn observations and commands.
+
+#### Scenario: Find a project not yet loaded on the phone
+- **WHEN** the user types part of a project's name in Projects
+- **THEN** the server searches the complete bounded catalog case-insensitively
+  before pagination and returns only matching projects
+- **AND** the user can open a match and page through its chats without changing
+  the current chat until a chat is selected.
+
+#### Scenario: Change or clear the project search
+- **WHEN** a search changes while an older request or page is pending
+- **THEN** older results cannot replace the current search or its pagination
+- **AND** search results cannot overwrite the saved unfiltered project catalog
+- **AND** clearing the query restores browsing all projects.
+
+### Requirement: Familiar composer and navigation
+Android SHALL put device settings in full navigation, keep the conversation header
+compact, expose named selected plugins and offer model/effort in a combined picker.
+The same editable draft SHALL survive expanding/collapsing and opening menus.
+
+#### Scenario: Select plugins while drafting
+- **WHEN** a user searches and selects enabled plugins
+- **THEN** selected names remain visible and individually removable without sending.
+
+### Requirement: Copy the selected session's details
+The conversation menu SHALL copy the selected session's exact thread ID, its
+Desktop deep link, and its source-reported working directory as separate actions.
+The same menu SHALL be available in a read-only child session. ID and link copies
+SHALL use the current selection without making a network request.
+
+#### Scenario: Copy the directory of an opened child
+- **WHEN** the user requests the working directory of an open subagent
+- **THEN** the server reads only that child's authenticated native metadata and
+  Android copies its exact path without deriving a value from the parent or project.
+- **AND** an unavailable path or response from a retired selection leaves the
+  clipboard unchanged.
+
+### Requirement: Visible source activity
+Android SHALL display current source activity and expand available bounded per-turn
+reasoning summaries/tool status, including explicit truncation and failures.
+Historical detail absent from summary reads SHALL NOT be fabricated or claimed
+as fully available.
+The BFF MUST NOT expose raw private reasoning content or infer thoughts.
+
+#### Scenario: Observe an active tool operation
+- **WHEN** the existing owner reports activity and available items change
+- **THEN** the visible chat updates source summaries/status without starting,
+  resuming, acquiring ownership or marking that chat read.
+
+#### Scenario: Activity transport fails
+- **WHEN** refresh fails after activity was displayed
+- **THEN** shown content remains available with an honest stale/unavailable state.
+
+#### Scenario: The selected row has a stale catalog phase
+- **WHEN** current activity for the selected chat differs from its catalog row
+- **THEN** every list uses that activity phase for the same chat, including idle
+  and waiting transitions, while retaining the title, project and queue marker.
+- **AND** a two-line title and enlarged text leave the status visible; cached
+  activity or activity belonging to another selection cannot override a row.
+
+#### Scenario: An unopened recent chat is active outside the Desktop observation
+- **WHEN** the native recent-list row reports current activity and its Desktop
+  observation is absent or unknown
+- **THEN** the catalog preserves the native running, waiting or idle phase without
+  requiring the user to open the chat or fetching its transcript.
+- **AND** a known Desktop phase remains authoritative; an unavailable native phase
+  stays unknown, and a catalog fallback never becomes a retained Desktop phase.
+- **AND** subsequent recent-list refreshes reflect native completion and change
+  the response revision when the visible phase changes.
+
+#### Scenario: Active sessions arrive with the first catalog response
+- **WHEN** the phone connects or refreshes its unfiltered catalog
+- **THEN** the server discovers bounded loaded native sessions independently of
+  recent pagination and acquires current Desktop observations before replying.
+- **AND** every discovered running, waiting or queued session is in priority,
+  including an older loaded session outside the first ten recent rows, without
+  duplicates in recent or requiring selection, history, resume or writer access.
+- **AND** subagent executions remain in the parent's child-session view, and
+  process-local or bounded discovery retains honest observed coverage.
+
+#### Scenario: A recent continuation contains an older copy of a loaded chat
+- **WHEN** the exact loaded-thread read and a recent page contain the same chat
+- **THEN** the catalog uses the phase from the exact loaded read when no current
+  Desktop owner phase exists. A stale recent row cannot hide active work or
+  leave a working indicator after completion.
+- **AND** priority membership and the catalog revision reflect that phase, with
+  the existing native continuation cursor and no duplicate rows.
+
+#### Scenario: A direct native observation has cached running activity
+- **WHEN** the exact shared App Server read reports an older running chat is
+  now idle
+- **THEN** the unfiltered and project catalogs use its fresh native phase.
+  A previously cached direct observation cannot keep it in active priority or
+  suppress the matching recent row.
+
+#### Scenario: The first catalog observation misses a separately owned Desktop session
+- **WHEN** the Desktop history catalog reports a local Codex chat as active
+  that has no confirmed activity in the current catalog response
+- **THEN** bounded discovery confirms the exact chat through the paired native
+  account and a current Desktop turn read before adding it to priority.
+- **AND** stale, foreign or unavailable observations do not change membership or
+  confer write access, and recent pagination keeps its native cursor.
+
+#### Scenario: A previously observed Desktop owner disappears
+- **WHEN** current discovery reports that the previous owner is absent
+- **THEN** its retained phase and ownership cease to be authoritative, so current
+  native activity is visible immediately and old running activity cannot stick.
+
+#### Scenario: An idle separate Desktop session has a shared queued message
+- **WHEN** the catalog confirms an idle local Desktop owner and a current native
+  queue read validates a waiting row for the exact chat
+- **THEN** the row carries the queue marker and joins unfiltered priority,
+  with existing membership and pagination retained on filtered pages.
+- **AND** only a currently validated native row supplies the native marker.
+  Empty, malformed or unavailable reads preserve the legacy queue observation.
+
+#### Scenario: An optional loaded chat cannot be read
+- **WHEN** one loaded metadata read fails transiently or optional discovery exceeds its bounded deadline
+- **THEN** independently acquired valid activity and the readable recent page remain available with observed coverage, without accepting malformed identities, excessive metadata or a changed source.
+
+#### Scenario: A native project chat becomes active
+- **WHEN** a recent chat with explicit native project membership moves into priority
+- **THEN** its project metadata survives that promotion, while explicit Desktop assignment and projectless intent retain precedence.
+
+#### Scenario: A project page opens before its chats are observed
+- **WHEN** the client requests a project or projectless page without selecting its chats
+- **THEN** the server acquires bounded fresh metadata and current Desktop activity for the returned rows; known Desktop authority takes precedence, native activity fills unknown authority and unavailable activity remains unknown.
+- **AND** activity can change within the pinned membership snapshot without changing its membership or cursor, resuming a chat or acquiring a writer.
+
+### Requirement: Explicit subagent session discovery
+The BFF SHALL expose authenticated child-session metadata using audited explicit
+parent relationships. A list SHALL fit 64 KiB, include honest status and indicate
+bounded or unavailable source coverage. Ordinary agent-created chats SHALL NOT
+be classified as subagents without an explicit parent relationship.
+
+#### Scenario: Open the parent's subagents
+- **WHEN** the user opens Subagents for a conversation
+- **THEN** the app lists only its actual direct child sessions with source names
+  and available status, without requesting every child's transcript.
+
+#### Scenario: Child source cannot be read
+- **WHEN** discovery fails or is unsupported
+- **THEN** the app retains any displayed data as stale and offers a suitable
+  unavailable/retry state rather than presenting a successful empty list.
+
+### Requirement: Read-only child inspection and parent return
+Android SHALL open a selected child's bounded history and preserve the parent
+draft and reading position. Child inspection SHALL NOT execute commands, resume
+or start work, acquire ownership or mark the child read. Back navigation SHALL
+use at most four parent frames within eight MiB of encoded history and SHALL be
+scoped to the stable host/device identity. A native login change SHALL NOT clear
+the phone's host registration or compatible navigation state.
+
+#### Scenario: Inspect and return while drafting
+- **WHEN** the user opens a subagent and returns to its parent
+- **THEN** the parent draft, selected chat and reading position remain intact.
+
+#### Scenario: Account changes during child loading
+- **WHEN** the native source changes while an old child request is pending
+- **THEN** that request cannot replace the current transcript; the BFF rejects it
+  with source_changed while the authorized phone retains its prior saved view.
+
+#### Scenario: Phone changes server or registration
+- **WHEN** the user changes the phone's BFF server or device registration
+- **THEN** old responses cannot restore another host's parent navigation path.
+
+#### Scenario: Reopen a selected child after process recreation
+- **WHEN** compatible encrypted state contains a child and parent path
+- **THEN** the app restores the child view and safe parent return while refreshing
+  only bounded current snapshots, without persisting expanded history.
+
+### Requirement: Saved PC server selection on Android
+
+Android Settings SHALL show a card for each saved PC, including the active PC.
+Opening a card SHALL leave the active workspace intact. Localized actions SHALL
+add, activate and name PCs. The list SHALL support more than two PCs. Only the
+active connection SHALL own open conversations and foreground actions. Android
+SHALL restore the active connection and each connection's optional local name
+after process recreation.
+
+#### Scenario: Add and revisit PC servers
+
+- **WHEN** a user already paired with one PC enrolls a second PC and then a third
+- **THEN** all three have individual cards with the active PC indicated.
+- **AND** inspecting an earlier PC keeps the active workspace, while explicitly
+  activating it opens its own workspace without a new pairing code.
+
+#### Scenario: Check a saved PC before opening its details
+
+- **WHEN** the user opens Computers
+- **THEN** each verified network status is shown before feature information and
+  is based on the paired origin's PC server response, independently of the
+  Codex application or the active chat selection.
+- **AND** a card shows a dictation label only for confirmed support. Named PCs
+  show their addresses in their details, while unnamed PCs use the address as
+  their label.
+- **AND** leaving Computers cancels its probes. Reading status does not start
+  Codex, switch PCs, or change pairing or notification settings.
+
+#### Scenario: An added server does not enroll
+
+- **WHEN** adding a new PC is cancelled or its enrollment fails
+- **THEN** every existing saved connection remains available with its own credentials and chat state.
+
+#### Scenario: Enter an already saved server address
+
+- **WHEN** an entered address resolves to an already saved origin
+- **THEN** Android keeps one saved connection for that origin and can activate it without another enrollment request.
+
+#### Scenario: Name a saved PC from Android Settings
+
+- **WHEN** a user saves a display name for a paired PC
+- **THEN** Settings, the server picker and chat source labels use that name.
+- **AND** the saved origin, credentials, chats and exact operation journal remain
+  associated with that same connection. Older saved profiles and profiles with a
+  cleared name use their existing address label.
+
+#### Scenario: Two PCs use the same chat ID
+
+- **WHEN** the selected PC changes and both PCs have a chat with the same ID
+- **THEN** each workspace loads its own selection, available saved history and draft.
+- **AND** returning to the first PC makes its prior draft, completed attachments and pending operations available under that PC's session rules.
+
+#### Scenario: Restore the selected PC
+
+- **WHEN** Android recreates the process after changing the selected PC
+- **THEN** it restores that PC's workspace and can switch to the other saved connections.
+
+### Requirement: Android application updates
+
+Android Settings SHALL provide an app update page with the installed version,
+private release access, an automatic check preference and a manual check.
+Configured automatic checks SHALL run during foreground use with a bounded
+cadence. This preference applies to the installation across saved PCs.
+
+#### Scenario: The private preview has a newer APK
+
+- **WHEN** the configured GitHub credential can read the existing private
+  preview repository and a published preview contains a newer APK
+- **THEN** Android offers the version for download from Settings.
+- **AND** the app keeps the credential in encrypted app-local storage and
+  sends it only to the GitHub API. Release downloads require the published
+  checksum and the installed application's package and signing identity.
+- **AND** Android's package installer controls the final confirmation. A
+  compatible update preserves the installation and its saved state.
+
+#### Scenario: Release access or verification fails
+
+- **WHEN** private release access is unavailable, the APK fails verification
+  or Android blocks installation from this source
+- **THEN** Settings shows the applicable recovery state, and failed
+  verification prevents installation.
+
+### Requirement: Active chats across saved PCs on Android
+
+With multiple saved PCs, the quick chat switcher SHALL open on All and combine
+priority and recent rows from paired PCs in separate sections with server name
+labels. Its horizontally scrollable filter row SHALL apply to both sections.
+The full catalog, older chat pages and projects SHALL use an explicit PC scope.
+One saved PC SHALL keep the ordinary picker.
+
+#### Scenario: Browse active chats across three or more PCs
+
+- **WHEN** the switcher opens with several saved PCs
+- **THEN** All shows available active chats from every paired PC, using its
+  authenticated catalog priority and server name. The filter row can be swiped
+  horizontally to reach off-screen PCs.
+- **AND** changing the PC filter or returning to All does not switch the open
+  conversation or acquire a writer.
+
+#### Scenario: Find recent chats across the selected PCs
+
+- **WHEN** the quick switcher receives current first-page catalogs from the
+  reachable PCs in the chosen filter
+- **THEN** it shows up to ten recent rows in descending last-updated order below
+  the active section, including when the active section is empty.
+- **AND** a chat present in both sections appears in the active section, using
+  saved connection and chat ID as the identity.
+
+#### Scenario: A saved PC cannot return current activity
+
+- **WHEN** an independently requested catalog is unavailable or needs reconnection
+- **THEN** the switcher identifies that PC's unavailable state and shows current
+  rows from the other reachable PCs.
+
+#### Scenario: Chats share an ID on different PCs
+
+- **WHEN** different PCs report active or recent chats with the same chat ID
+- **THEN** the switcher keeps separate rows using the saved connection and chat ID.
+- **AND** opening a row selects that exact connection and chat before loading its
+  history and exposing its draft or foreground actions.
+
+#### Scenario: Open the ordinary browser for one PC
+
+- **WHEN** a user explicitly chooses a PC for browsing
+- **THEN** that PC's ordinary catalog provides its recent and inactive chats,
+  older pages and project membership. The open conversation, its draft and the
+  PC filter stay in place while the user browses.
+- **AND** opening a browsed chat activates its source PC, and its message history
+  loads through the ordinary conversation view.

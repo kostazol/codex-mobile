@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "repository": "",
+  "private": true,
+  "packageName": "dev.codex.mobile.debug",
+  "signerSha256": "ffbe3a9ce9c9accd7bd76550bd9720adba207dd4666a1e7939282d0cdc0e0872"
+}

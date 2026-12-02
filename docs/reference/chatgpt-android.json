@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "packageName": "com.openai.chatgpt",
+  "acceptedSignerSha256": [
+    "B24F4BFBB3CF293F938703B9D87027C1102CC36DC4FA206910E08927DB40473C"
+  ],
+  "trustSource": "https://chatgpt.com/.well-known/assetlinks.json",
+  "trustCheckedAt": "2026-10-29",
+  "versionName": "1.2026.293",
+  "versionCode": "2629319",
+  "distribution": "user-required APKPure latest endpoint; page-derived regional download verified 2026-10-29",
+  "officialStore": "https://play.google.com/store/apps/details?id=com.openai.chatgpt",
+  "archive": {
+    "file": "chatgpt-1.2026.293.xapk",
+    "sha256": "38cd3cbec61a59da3a4c7b2c6d7242dcabaaa2fb04245810d0510369012df892"
+  },
+  "packages": [
+    {
+      "file": "com.openai.chatgpt.apk",
+      "sha256": "c4a6ffdde56ee170ef0e7c1152ce7a98bc2d789bb1f30816def470dd3c421630"
+    },
+    {
+      "file": "config.arm64_v8a.apk",
+      "sha256": "01939f07e968ebac1f46149944212c3f9d730cc8745ef4d9184f4af938290c0c"
+    },
+    {
+      "file": "config.en.apk",
+      "sha256": "47344ac44ee96ed685bc28faf25d53b2c881b4bd8c3b998d8648da57736d7585"
+    },
+    {
+      "file": "config.mdpi.apk",
+      "sha256": "8580d170bc44757da63ffaf09a9d551fd4bd9073c288b33fba4afeaae6a20cb1"
+    }
+  ],
+  "status": "partial-user-runtime-reference",
+  "runtimeObserved": true,
+  "uiEquivalence": "unverified",
+  "observedRuntimeProfiles": [
+    {
+      "id": "user-android-20261029",
+      "versionName": "1.2026.293",
+      "versionSource": "user-confirmed",
+      "widthPx": 1116,
+      "heightPx": 2480,
+      "locale": "ru",
+      "theme": "dark",
+      "density": null,
+      "fontScale": null,
+      "fontSizeSetting": "large",
+      "displaySizeSetting": "system-default",
+      "scaleSettingsSource": "user-corrected 2026-10-29: Nubia Z60 Ultra, font size Large, weight Default, display size default; numeric device metrics not read",
+      "states": [
+        "C02",
+        "C03",
+        "M03",
+        "I02",
+        "L01",
+        "Q01"
+      ],
+      "acceptance": "visible-state-only; gestures and exact device metrics unverified",
+      "deviceModel": "Nubia Z60 Ultra",
+      "fontWeightSetting": "default"
+    }
+  ],
+  "note": "Package bytes were verified 2026-10-29. User screenshots show compact/expanded input, effort menu and recording; the user confirmed version 1.2026.293. The subsequently supplied 23:21 original capture also shows one compact queue pill (Q01). This is partial visible-state observation, not accepted visual or interaction equivalence; queue gestures and our Desktop integration remain unverified.",
+  "versionPage": "https://apkpure.com/ru/chatgpt/com.openai.chatgpt/download",
+  "observedVersionPage": "https://apkpure.net/ru/chatgpt/com.openai.chatgpt/download",
+  "requestedDownload": "https://d.apkpure.com/b/XAPK/com.openai.chatgpt?version=latest",
+  "observedDownload": "https://d-ru.apkpure.net/b/XAPK/com.openai.chatgpt?version=latest",
+  "lastDownloadedAt": "2026-10-29"
+}

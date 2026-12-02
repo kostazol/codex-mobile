@@ -1,0 +1,254 @@
+import {readDeliveryRequest,recordDeliveryEvent} from './delivery-timeline.mjs';
+import {closeSync,openSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
+import {readFile,writeFile,mkdir,open,unlink} from 'node:fs/promises';
+import path from 'node:path';import {randomUUID} from 'node:crypto';
+import {createImpactPlan} from './impact-plan.mjs';
+import {hash,stable} from './impact-util.mjs';
+import {impactDirectory,safeImpactDirectory,archiveProof,validateProof,readJson} from './impact-proof.mjs';
+import {impactStages,stageExecutionKey} from './impact-stages.mjs';
+import {compileInputs,executionSchema} from './impact-inputs.mjs';
+import {collectImpactStage,collectorIdentity} from './impact-collect.mjs';
+import {executeImpactStage} from './impact-executor.mjs';
+import {canShareNativeEmulator,createSharedNativeEmulator} from './impact-executors/native.mjs';
+import {buildCacheMatches,requirePreparedImpactApk} from './impact-build.mjs';
+import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
+import {ensureSigningKey,requireCachedGradleDistribution} from './impact-command.mjs';
+import {ensureFixtureAssets} from './impact-fixtures.mjs';
+import {removeImpactAcceptanceHost} from './impact-acceptance-host.mjs';
+import {environment} from './bootstrap.mjs';
+export {impactStages,stageExecutionKey} from './impact-stages.mjs';
+export {nativeSelection} from './impact-selectors.mjs';
+export {requireSelectedJvm} from './impact-collect.mjs';
+export {buildCacheMatches,requirePreparedImpactApk} from './impact-build.mjs';
+export {executeImpactStage as runImpactStage} from './impact-executor.mjs';
+const json=file=>readJson(file);
+
+async function offlineWorkerEnvironment(root,runDir,checkGradle) {
+ if(checkGradle)await requireCachedGradleDistribution(root,(await environment()).GRADLE_USER_HOME);
+ const localFeed=path.join(runDir,'offline-nuget-feed'),config=path.join(runDir,'offline-nuget.config');
+ await mkdir(localFeed);
+ await writeFile(config,'<configuration><packageSources><clear /></packageSources></configuration>\n',{flag:'wx'});
+ return {CODEX_MOBILE_OFFLINE_VALIDATION:'1',RestoreConfigFile:config,RestoreSources:localFeed,
+  RestoreAdditionalProjectSources:'',RestoreIgnoreFailedSources:'false'};
+}
+
+function bindPerformanceCohorts(stage,proofs){
+ if(stage.kind!=='performance-check')return;
+ const before=proofs.find(proof=>proof.stage==='performance-before');
+ const measure=proofs.find(proof=>proof.stage==='performance-measure');
+ if(!before||!measure)throw Error('Missing original controlled performance cohorts');
+ stage.performanceExecutionIds={before:before.reference.id,measure:measure.reference.id};
+ return {before,measure};
+}
+async function rawProof(root,reference,stage){
+ const verifiedText=new Map();
+ const proof=await validateProof(root,reference,{stage:stage.id,key:stage.key,verifiedText});
+ if(proof.executionSchema!==executionSchema||proof.phase!=='raw-exit'||proof.processExitCode!==0)throw Error('Old or incomplete raw execution');
+ return {proof,verifiedText};
+}
+async function writeBuild(root,stage,reference,proof,collection){await writeFile(path.join(await safeImpactDirectory(root),'build.json'),stable({schema:2,compileInputs:proof.compileInputs,apkSha256:collection.distribution.sha256,testsSha256:proof.instrumentationApkSha256,key:stage.key,execution:reference}));}
+
+async function reuseStage(root, stage, stamp, collect, collector, options) {
+ if (options.force) return null;
+ let reference, checked;
+ try {
+  const index=await json(stamp);
+  reference=index.reference??index;
+  checked=await rawProof(root,reference,stage);
+  if(index.collectionRejectedBy===collector) return null;
+  if(stage.kind==='build'&&!await buildCacheMatches(root,checked.proof)) return null;
+ } catch { return null; }
+ const {proof,verifiedText}=checked;
+ try { return {reference,proof,collection:await collect(root,stage,proof,{...options,verifiedText})}; }
+ catch(error){
+  if(stage.kind==='security') return null;
+  await writeFile(stamp,stable({schema:2,reference,collectionRejectedBy:collector}));
+  throw error;
+ }
+}
+
+async function preserveStageFailure(root, runDir, plan, entry, error) {
+ if (entry.startedAt===undefined) return;
+ const files=[...(error.outputs??[])];
+ try {
+  if(!files.length){
+   const log=path.join(runDir,entry.stage.id+'.log');
+   await readFile(log);
+   files.push(path.relative(root,log).replaceAll('\\','/'));
+  }
+  error.rawFailure=await archiveProof(root,{stage:entry.stage.id,key:entry.stage.key,passed:false,executionSchema,phase:'failed-exit',producer:plan.producer,sourceSha256:plan.sourceSha256,elapsedMs:entry.finishedAt-entry.startedAt},files);
+ } catch { /* A failure without usable raw output still fails the attempt. */ }
+}
+
+/** Save successful execution BEFORE collection, so collector repairs reuse raw bytes. */
+export async function runImpactValidation(root,plan,options={}) {
+ const functionalOnly=Boolean(options.functionalOnly||options.offline);
+ const directory=await safeImpactDirectory(root),lockFile=path.join(root,'.local/validation-runner.lock');let lock;
+ try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Another validation runner is active');throw e;}
+ const startedAt=new Date().toISOString(),attempt=randomUUID(),runDir=path.join(directory,'runs',attempt);let currentStage,batchFailures;
+ const interruption=new AbortController();
+ const stop=signal=>interruption.abort(Error('Validation interrupted by '+signal));
+ const requireRunning=()=>interruption.signal.throwIfAborted();
+ let sharedNativeEmulator;
+ async function closeSharedNativeEmulator() {
+  const emulator=sharedNativeEmulator;
+  sharedNativeEmulator=undefined;
+  await emulator?.close();
+ }
+ process.on('SIGINT',stop);
+ process.on('SIGTERM',stop);
+ try{
+  await lock.writeFile(String(process.pid));
+  if((await createImpactPlan(root,{base:plan.base,modules:plan.requested})).id!==plan.id)throw Error('Impact plan changed before execution');
+  await mkdir(runDir,{recursive:true});
+  const workerEnvironment=options.offline?await offlineWorkerEnvironment(root,runDir,plan.targets.client&&!options.executeStage):undefined;
+  await writeFile(path.join(directory,'plan.json'),stable(plan));
+  await writeFile(path.join(directory,'execution.json'),stable({schema:2,passed:false,state:'running',planId:plan.id,startedAt,attempt}));await writeFile(path.join(directory,'admission.json'),stable({schema:2,passed:false,state:'running',planId:plan.id}));
+  const fixturesPrepared=plan.targets.client&&!options.executeStage;
+  if(fixturesPrepared){await ensureSigningKey(root);await ensureFixtureAssets(root,path.join(runDir,'fixture-assets.log'));}
+  const request=await readDeliveryRequest(root);await recordDeliveryEvent(root,{type:'validation-started',attempt,planId:plan.id},request?.id);
+  const stages=await impactStages(root,plan,options),references=[],pending=[],actions=[],collector=options.collectorIdentity??await collectorIdentity(root),collect=options.collectStage??collectImpactStage;
+  const worker=options.executeStage??executeImpactStage;
+  const shareNativeProfiles=!options.ci&&!options.upgradeFrom&&!options.executeStage;
+  for(let index=0;index<stages.length;index++){
+   requireRunning();
+   const batch=[stages[index]];
+   const first=batch[0],isolatedCSharp=first.kind==='server'||first.id==='node-csharp'&&first.files.length===1;
+   const sharedProfile=shareNativeProfiles&&canShareNativeEmulator(first);
+   if(!sharedProfile)await closeSharedNativeEmulator();
+   else if(!sharedNativeEmulator&&stages[index+1]&&canShareNativeEmulator(stages[index+1])){
+    sharedNativeEmulator=createSharedNativeEmulator(root,runDir,{signal:interruption.signal});
+   }
+   if(!options.ci&&isolatedCSharp&&stages[index+1]?.id==='jvm-lint') batch.push(stages[++index]);
+   const entries=[];
+   for(const stage of batch){
+    currentStage=stage;
+    if(stage.kind==='manual'||stage.kind==='security'&&functionalOnly||stage.kind==='live'&&options.offline){pending.push(stage.id);continue;}
+    const performanceProofs=bindPerformanceCohorts(stage,references);
+    stage.key=await stageExecutionKey(root,stage);
+    const stamp=path.join(directory,stage.id+'-last.json');
+    entries.push({stage,stamp,performanceProofs,cached:await reuseStage(root,stage,stamp,collect,collector,options)});
+   }
+   // Even when one worker fails, drain the other before archiving and releasing
+   // the attempt. The parent alone writes proof objects, stamps and receipts.
+   const results=await Promise.allSettled(entries.map(async entry=>{
+    if(entry.cached) return;
+    requireRunning();
+    await unlink(entry.stamp).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    requireRunning();
+    console.log('RUN '+entry.stage.id);
+    entry.startedAt=Date.now();
+    try { return await worker(root,plan,entry.stage,runDir,{...options,fixturesPrepared,workerEnvironment,performanceProofs:entry.performanceProofs,sharedNativeEmulator}); }
+    finally { entry.finishedAt=Date.now(); }
+   }));
+   const failures=[];
+   for(const [position,entry] of entries.entries()){
+    const {stage,stamp,cached}=entry, outcome=results[position];
+    currentStage=stage;
+    try {
+     if(outcome.status==='rejected'){
+      await preserveStageFailure(root,runDir,plan,entry,outcome.reason);
+      throw outcome.reason;
+     }
+     let finished=cached;
+     if(!finished){
+      const result=outcome.value;
+      if(await stageExecutionKey(root,stage)!==stage.key)throw Error('Execution inputs changed during '+stage.id);
+      const apkKinds=['build','native','legacy-ui','live','performance','performance-check'];
+      const body={stage:stage.id,key:stage.key,passed:true,executionSchema,phase:'raw-exit',processExitCode:0,executionRoot:root,producer:plan.producer,sourceSha256:plan.sourceSha256,startedAt:new Date(entry.startedAt).toISOString(),finishedAt:new Date(entry.finishedAt).toISOString(),elapsedMs:entry.finishedAt-entry.startedAt,testStartedAt:result.startedAt,...(stage.kind==='build'?{compileInputs:await compileInputs(root)}:{}),...(apkKinds.includes(stage.kind)?{candidateApkSha256:hash(await readFile(path.join(root,distributionPaths.apk))),instrumentationApkSha256:hash(await readFile(path.join(root,distributionPaths.testApk)))}:{})};
+      const reference=await archiveProof(root,body,result.outputs);
+      await writeFile(stamp,stable({schema:2,reference}));
+      const {proof,verifiedText}=await rawProof(root,reference,stage);
+      try { finished={reference,proof,collection:await collect(root,stage,proof,{...options,verifiedText})}; }
+      catch(error){await writeFile(stamp,stable({schema:2,reference,collectionRejectedBy:collector}));throw error;}
+     }
+     console.log((cached?'REUSE ':'PASS ')+stage.id);
+     const {reference,proof,collection}=finished,state=cached?'reused':'executed';
+     const collected={...collection,collector,rawExecutionId:reference.id,collectedAt:new Date().toISOString()};
+     references.push({stage:stage.id,key:stage.key,reference,collection:collected});
+     actions.push({stage:stage.id,state,executionId:reference.id,producer:proof.producer,originalElapsedMs:proof.elapsedMs});
+     if(stage.kind==='build')await writeBuild(root,stage,reference,proof,collection);
+     await recordDeliveryEvent(root,{type:'validation-stage',attempt,stage:stage.id,state,executionId:reference.id},request?.id);
+    } catch(error){failures.push({stage,error});}
+   }
+   if(failures.length){
+    currentStage=failures[0].stage;
+    if(failures.length>1)batchFailures=failures.map(({stage,error})=>({stage:stage.id,error:error.message,rawFailure:error.rawFailure}));
+    throw failures[0].error;
+   }
+  }
+  await closeSharedNativeEmulator();
+  requireRunning();
+  if((await createImpactPlan(root,{base:plan.base,modules:plan.requested})).id!==plan.id)throw Error('Source or impact plan changed during validation');
+  const receipt={schema:2,passed:pending.length===0&&!functionalOnly,functionalPassed:true,state:pending.length?'incomplete':'complete',attempt,planId:plan.id,plan,options:{ci:options.ci??false,functionalOnly,...(options.offline?{offline:true}:{}),upgradeFrom:options.upgradeFrom,baselineTests:options.baselineTests},proofs:references,pendingManual:pending,actions,requestId:request?.id??null,startedAt,finishedAt:new Date().toISOString()};
+  const bytes=stable(receipt);
+  requireRunning();
+  // Commit the completed receipt before handling another event. Until this
+  // point an observed interruption prevents admission and any further dispatch.
+  writeFileSync(path.join(directory,'admission.json'),stable({
+   schema:2,passed:false,state:receipt.passed?'awaiting-admission':'incomplete',
+   attempt,planId:plan.id,finishedAt:receipt.finishedAt,pendingManual:pending,
+  }));
+  writeFileSync(path.join(runDir,'execution.json'),bytes,{flag:'wx'});
+  writeFileSync(path.join(directory,'execution.json'),bytes);
+  return receipt;
+ }catch(error){
+  let sharedEmulatorCleanupError;
+  try { await closeSharedNativeEmulator(); } catch(cleanup) { sharedEmulatorCleanupError=cleanup.message; }
+  const failed={schema:2,passed:false,state:'failed',attempt,planId:plan.id,stage:currentStage?.id,error:error.message,rawFailure:error.rawFailure,batchFailures,sharedEmulatorCleanupError,startedAt,finishedAt:new Date().toISOString()};
+  await writeFile(path.join(directory,'execution.json'),stable(failed));await writeFile(path.join(directory,'admission.json'),stable({schema:2,passed:false,state:'failed',planId:plan.id}));await writeFile(path.join(runDir,'execution.json'),stable(failed),{flag:'wx'}).catch(()=>{});throw error;
+ }
+ finally {
+  try { await removeImpactAcceptanceHost(root,runDir); }
+  catch (error) { console.warn('Could not remove the impact C# acceptance package: '+error.message); }
+  finally {
+   try { try { await lock.close(); } finally { await unlink(lockFile); } }
+   finally { process.off('SIGINT',stop); process.off('SIGTERM',stop); }
+  }
+ }
+}
+export async function admitImpactValidation(root,options={}) {
+ const executionFile=options.executionFile??path.join(root,impactDirectory,'execution.json');
+ const executionBytes=await readFile(executionFile),execution=JSON.parse(executionBytes);
+ if(execution.schema!==2||!execution.passed||execution.options?.functionalOnly||execution.options?.offline||execution.pendingManual?.length)throw Error('Impact validation is incomplete for delivery');
+ const plan=await createImpactPlan(root,{base:execution.plan.base,modules:execution.plan.requested});if(plan.id!==execution.planId)throw Error('Current source or matrix differs from tested plan');
+ const args={...execution.options,...options},stages=await impactStages(root,plan,args),collected=[];let distribution=null,security=null;
+ for(const stage of stages){
+  bindPerformanceCohorts(stage,execution.proofs);
+  stage.key=await stageExecutionKey(root,stage);
+  const entry=execution.proofs.find(x=>x.stage===stage.id&&x.key===stage.key);
+  if(!entry)throw Error('Missing required impact stage '+stage.id);
+  const {proof,verifiedText}=await rawProof(root,entry.reference,stage);
+  const collection=await (options.collectStage??collectImpactStage)(root,stage,proof,{...args,verifiedText});
+  collected.push({stage:stage.id,rawExecutionId:entry.reference.id,...collection});
+  if(stage.kind==='build'&&plan.targets.apk)distribution=collection.distribution;
+  if(stage.kind==='security'){const output=proof.outputs.find(x=>path.posix.basename(x.original)==='security.json');security={file:output.file,sha256:output.sha256,validUntil:collection.security.report.validUntil};}
+ }
+ if(!security)throw Error('Missing fresh security admission');if(plan.targets.apk){await requirePreparedImpactApk(root);const actual=await (options.inspect??inspectDistributionApk)(path.join(root,distributionPaths.apk),{baseline:args.upgradeFrom});if(actual.sha256!==distribution.sha256)throw Error('Candidate APK changed');}
+ const admission={schema:1,kind:'impact-admission',passed:true,executionSchema:2,executionSha256:hash(executionBytes),planId:plan.id,sourceSha256:plan.sourceSha256,producer:plan.producer,policySha256:plan.policySha256,distribution,security,proofs:execution.proofs,collection:{identity:options.collectorIdentity??await collectorIdentity(root),records:collected},coverage:plan.coverage,checkedAt:new Date().toISOString(),publicationAuthorized:false};
+ const target=path.join(await safeImpactDirectory(root),'admission.json');
+ const lockFile=path.join(root,'.local/validation-runner.lock');
+ let lock;
+ // A new run can replace the execution receipt while proof collection awaits.
+ try{lock=openSync(lockFile,'wx');}catch(error){if(error.code==='EEXIST')throw Error('Another validation runner is active');throw error;}
+ try {
+  writeFileSync(lock,String(process.pid));
+  if(!readFileSync(executionFile).equals(executionBytes))throw Error('Validation execution changed during admission');
+  writeFileSync(target,stable(admission));
+ } finally {
+  try{closeSync(lock);}finally{unlinkSync(lockFile);}
+ }
+ return admission;
+}
+export async function impactCommand(root,args,{force=false}={}) {
+ const words=[...args],action=words.shift()??'run';if(!['plan','run','admit','status'].includes(action))throw Error('Use validation plan|run|admit|status');
+ const options={modules:[],force},take=()=>{const x=words.shift();if(!x||x.startsWith('--'))throw Error('Missing validation argument');return x;};
+ while(words.length){const flag=words.shift();if(flag==='--base')options.base=take();else if(flag==='--module')options.modules.push(take());else if(flag==='--ci')options.ci=true;else if(flag==='--functional-only')options.functionalOnly=true;else if(flag==='--offline')options.offline=true;else if(flag==='--upgrade-from')options.upgradeFrom=path.resolve(take());else if(flag==='--baseline-test-apk')options.baselineTests=path.resolve(take());else throw Error('Unknown validation argument '+flag);}
+ if(options.offline&&(action!=='run'||options.ci))throw Error('--offline is available for a local validation run');
+ if(Boolean(options.upgradeFrom)!==Boolean(options.baselineTests))throw Error('Provide both upgrade APK and matching baseline test APK');
+ if(action==='status'){console.log(await readFile(path.join(root,impactDirectory,'execution.json'),'utf8'));return;}
+ if(action==='admit'){if(options.functionalOnly)throw Error('Functional-only cannot admit delivery');console.log(stable(await admitImpactValidation(root,options)));return;}
+ const plan=await createImpactPlan(root,options);if(action==='plan'){console.log(JSON.stringify(plan,null,2));return plan;}
+ const result=await runImpactValidation(root,plan,{...options,force:force||options.modules.length>0});if(!result.passed){console.log(stable({passed:false,functionalPassed:result.functionalPassed,pending:result.pendingManual,scope:'Functional/automated checks only; not delivery admission'}));return result;}
+ console.log(stable(await admitImpactValidation(root,options)));return result;
+}

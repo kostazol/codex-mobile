@@ -1,0 +1,84 @@
+using System.Text;
+using System.Text.Json;
+using CodexMobile.Contracts;
+using static CodexMobile.Core.History.HistoryWire;
+
+namespace CodexMobile.Core.History;
+
+public sealed record HistoryIndexEntry(string Epoch, string ThreadId, string TurnId, string Fingerprint, long At, TimelineEvent[] Root, Dictionary<string, TimelineEvent[]> Groups, int Size, bool Partial);
+
+/// <summary>Desktop hierarchy over already projected events. It cannot read or execute a source.</summary>
+public static class LazyGroupProjection
+{
+    public static string? Category(TimelineEvent value, bool live)
+    {
+        if (value.Kind != "activity" || value.Activity is not { Kind: "tool", Image: null } activity || !live && activity.Status != "completed") return null;
+        return activity.Title switch { "File changes" => "files", "Terminal" => "commands", "Web search" => "web", _ => live && activity.Groupable == true ? "tools" : null };
+    }
+    private static bool Persistent(TimelineEvent value) => value.Kind == "message" && value.Message is { } message && (message.Role == "user" || message.Questions is { Length: > 0 } || message.QuestionReplies is { Length: > 0 });
+    public static TimelineEvent Group(string epoch, string id, string turnId, string key, string kind, int? count, string[] categories, bool partial, object? contents = null)
+    {
+        var hash = Hash(new object[] { epoch, id, turnId, key, Revision(contents ?? "pending") }); return new(hash, "group") { Group = new(hash, key, kind, count, partial, categories) };
+    }
+    public static HistoryIndexEntry Build(string epoch, string id, HistoryTurn turn, string fingerprint, TimelineEvent[] source, bool partial, long now)
+    {
+        var live = turn.Status != "completed"; var events = source.Where(value => !live || value.Kind != "activity" || value.Activity?.Kind != "reasoning").ToArray(); var groups = new Dictionary<string, TimelineEvent[]>(StringComparer.Ordinal);
+        TimelineEvent[] Actions(TimelineEvent[] rows)
+        {
+            var result = new List<TimelineEvent>();
+            for (var index = 0; index < rows.Length;)
+            {
+                if (Category(rows[index], live) is null) { result.Add(rows[index++]); continue; }
+                var end = index + 1; while (end < rows.Length && Category(rows[end], live) is not null) end++;
+                var members = rows[index..end]; var running = members.Any(value => value.Kind == "activity" && value.Activity?.Status == "running");
+                if (members.Length == 1 && !running && !live) result.Add(members[0]);
+                else
+                {
+                    var categories = members.Select(value => Category(value, live)).Where(value => value is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
+                    var group = Group(epoch, id, turn.Id, "work:" + turn.Id + ":" + (live ? members[0] : members[^1]).Id, "actions", members.Length, categories, partial, members);
+                    if (live) group = group with { Group = group.Group! with { Running = running } }; groups[group.Id] = members; result.Add(group);
+                }
+                index = end;
+            }
+            return result.ToArray();
+        }
+        var final = events.Length - 1; var hasFinal = !live && final >= 0 && events[final].Kind == "message" && events[final].Message?.Role == "assistant";
+        var foldable = hasFinal ? events.Select((value, index) => index < final && !Persistent(value) ? index : -1).Where(index => index >= 0).ToArray() : [];
+        TimelineEvent[] root;
+        if (foldable.Length == 0) root = Actions(events);
+        else
+        {
+            var start = foldable[0]; var members = events[start..final]; var group = Group(epoch, id, turn.Id, "previous:" + turn.Id + ":" + events[final].Id, "work", foldable.Length, [], partial, members);
+            groups[group.Id] = Actions(members); root = [..events[..start], group, ..members.Where(Persistent).Select(value => value with { FoldedBy = group.Id }), events[final]];
+        }
+        return new(epoch, id, turn.Id, fingerprint, now, root, groups, Bytes(new { root, groups = groups.Select(pair => new object[] { pair.Key, pair.Value }).ToArray() }), partial);
+    }
+    public static TimelinePage Response(HistoryIndexEntry entry, TimelineEvent[] nodes, string? cursor = null, string? groupId = null)
+    {
+        var revision = Revision(nodes); var end = nodes.Length;
+        if (cursor is not null)
+        {
+            try
+            {
+                var value = Decode(cursor);
+                if (Text(value, "epoch") != entry.Epoch || Text(value, "thread") != entry.ThreadId || Text(value, "turn") != entry.TurnId || Text(value, "group") != (groupId ?? "") || Text(value, "revision") != revision || !value.TryGetProperty("end", out var position) || position.ValueKind != JsonValueKind.Number || !position.TryGetDouble(out var number) || !double.IsFinite(number) || number != Math.Truncate(number) || number < 1 || number > nodes.Length) throw new InvalidDataException();
+                end = (int)number;
+            }
+            catch { throw Changed("This history group changed. Reload it."); }
+        }
+        var start = end; var used = 2; var maximum = groupId is null ? 60 : 512;
+        while (start > 0 && end - start < maximum)
+        {
+            var size = Bytes(nodes[start - 1]) + (start < end ? 1 : 0); if (used + size > 120000 && start < end) break; used += size; start--;
+        }
+        var events = Clone(nodes[start..end]);
+        if (Bytes(events) > 120000 && events.All(value => value.Message is null) || Bytes(events) > HistoryReadLimits.ResponseBytes - 8192) throw Unavailable();
+        var olderCursor = start > 0 ? Encode(new { epoch = entry.Epoch, thread = entry.ThreadId, turn = entry.TurnId, group = groupId ?? "", revision, end = start }) : null;
+        var page = new TimelinePage(1, entry.ThreadId, entry.TurnId, events, olderCursor, entry.Partial, "", entry.At) { Grouped = true, GroupId = groupId };
+        // Anonymous data retains the legacy revision object's conditional field order.
+        var data = new Dictionary<string, object?> { ["schemaVersion"] = 1, ["threadId"] = entry.ThreadId, ["turnId"] = entry.TurnId, ["events"] = events, ["olderCursor"] = olderCursor, ["truncated"] = page.Truncated, ["grouped"] = true }; if (groupId is not null) data["groupId"] = groupId;
+        return page with { Revision = Revision(data) };
+    }
+    public static ApiFault Unavailable() => new(503, "history_index_unavailable", "This history group could not be prepared. Open it to retry.", true);
+    public static ApiFault Changed(string message) => new(409, "group_changed", message, true);
+}

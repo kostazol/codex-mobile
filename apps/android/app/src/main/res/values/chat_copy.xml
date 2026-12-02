@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_copy_menu">Copy…</string>
+    <string name="chat_copy_back">Back to chat options</string>
+    <string name="chat_copy_id">Copy session ID</string>
+    <string name="chat_copy_deep_link">Copy deep link</string>
+    <string name="chat_copy_working_directory">Copy working directory</string>
+    <string name="chat_copy_working_directory_loading">Reading the working directory…</string>
+    <string name="chat_copy_working_directory_unavailable">Working directory unavailable</string>
+</resources>

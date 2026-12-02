@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_download_save">Сохранить на телефон</string>
+    <string name="file_download_saving">Сохраняем файл…</string>
+    <string name="file_download_saved">Файл сохранён</string>
+    <string name="file_download_failed">Не удалось сохранить файл</string>
+    <string name="file_download_confirm_title">Сохранить этот файл?</string>
+    <string name="file_download_checking">Проверяем размер файла…</string>
+    <string name="file_download_size_bytes">%1$s Б</string>
+    <string name="file_download_size">%1$s (%2$s Б)</string>
+    <string name="file_download_choose_folder">Выбрать папку</string>
+    <string name="file_download_changed">Файл изменился. Нажмите «Сохранить на телефон» ещё раз, чтобы проверить размер.</string>
+</resources>

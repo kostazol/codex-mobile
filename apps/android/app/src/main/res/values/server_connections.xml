@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="servers_title">Servers</string>
+    <string name="servers_add">Add server</string>
+    <string name="servers_active">Active</string>
+    <string name="servers_rename_action">Rename %1$s</string>
+    <string name="servers_rename_title">Rename server</string>
+    <string name="servers_name">Server name</string>
+    <string name="servers_name_hint">Leave blank to display the server address.</string>
+    <string name="servers_name_invalid">Enter a single line of up to %1$d characters.</string>
+    <string name="servers_rename_failed">Could not save the server name. Try again.</string>
+    <string name="servers_switch_failed">Could not switch servers. Try again.</string>
+    <string name="servers_already_active">This server is already active.</string>
+    <string name="servers_pair_by_link">By link</string>
+    <string name="servers_pair_manually">Manually</string>
+    <string name="servers_paste_pairing_link">Paste link</string>
+    <string name="servers_replace_pairing_link">Replace link</string>
+    <string name="servers_pair_link_hint">Copy a pairing link from Codex Mobile Bridge on your PC.</string>
+    <string name="servers_invalid_pairing_link">Copy a new pairing link from Codex Mobile Bridge and paste it here.</string>
+</resources>

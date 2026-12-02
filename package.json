@@ -1,0 +1,36 @@
+{
+  "name": "codex-mobile",
+  "version": "0.11.19",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0 <25"
+  },
+  "scripts": {
+    "spec": "openspec"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "1.15.0",
+    "@types/node": "22.20.5",
+    "@types/ws": "8.18.2",
+    "ajv": "8.20.0",
+    "typescript": "6.0.2",
+    "wrangler": "4.156.0"
+  },
+  "dependencies": {
+    "fastify": "5.12.7",
+    "stream-json": "3.8.0",
+    "ws": "8.23.0"
+  },
+  "overrides": {
+    "@fission-ai/openspec": {
+      "cross-spawn": "7.1.0"
+    },
+    "miniflare@5.20261023.3-beta": {
+      "ws": "$ws"
+    }
+  },
+  "imports": {
+    "#legacy-bff/*": "./dist/legacy/services/bff/*.js"
+  }
+}

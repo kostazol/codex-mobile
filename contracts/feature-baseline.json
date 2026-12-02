@@ -1,0 +1,4510 @@
+{
+  "schema": 1,
+  "features": [
+    {
+      "id": "questions.voice-stop-review",
+      "behavior": "Question Stop/checkmark transcribes only into its editable answer, keeps the exact form and choice, permits edits and another recording, never moves Send/Skip into the former Stop touch area and rejects stale Skip callbacks until capture/transcription retires.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "aStaleSkipCannotRetireAQuestionDuringRecordedDictation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuestionScenarioTest",
+          "test": "closeRetainsQuestionSkipPersistsAndDictationTargetsOnlyAnswer"
+        }
+      ]
+    },
+    {
+      "id": "server.windows-bridge-settings",
+      "behavior": "Codex Mobile Bridge identifies its ChatGPT Desktop source in English and Russian and embeds the existing mobile brand in its executable, window and notification icon. Users can apply a port in the native window, with 8787 shown as the production default. Port changes serialize with host commands, preflight every configured listener, drain only the owned child, require authenticated storage readiness and atomically persist only port settings. Failed starts or persistence restore the previous selected port, concurrent configuration edits and unknown fields are preserved, and reload, recovery and local status use the selected port. Preview production exclusions remain enforced.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "desktop-host.test.mjs",
+          "test": "Windows Bridge identifies ChatGPT Desktop and ships a branded configurable-port window"
+        },
+        {
+          "layer": "node",
+          "suite": "desktop-host.test.mjs",
+          "test": "the portable tray supervisor preserves isolation recovery ownership and cancellation"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-hosted-runtime.test.mjs",
+          "test": "the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node"
+        }
+      ]
+    },
+    {
+      "id": "server.windows-tray-host",
+      "behavior": "A per-user tray owns only its isolated foreground BFF. Source outages reconnect without restarting it, process crashes retry with bounded backoff, stale observations cannot cross generations and host pipe loss drains the BFF. Background bootstrap survives the automation caller's kill-on-close job. Explicit Windows logon startup uses an exact owned current-user Startup shortcut and one native per-session supervisor, with bounded host-crash recovery, the actual interactive session and successful explicit quit. Preview cannot register startup and foreign startup commands cannot be changed.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "desktop-host.test.mjs",
+          "test": "the portable tray supervisor preserves isolation recovery ownership and cancellation"
+        },
+        {
+          "layer": "node",
+          "suite": "desktop-cli.test.mjs",
+          "test": "Bridge CLI controls only its current local host with structured output and replay-safe actions"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-hosted-runtime.test.mjs",
+          "test": "the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-package.test.mjs",
+          "test": "portable relay release contains a self-contained Linux x64 C# runtime with exact file hashes and no private deployment state"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-package.test.mjs",
+          "test": "server packaging rejects an unsupported runtime before creating release files"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-package.test.mjs",
+          "test": "relay packaging refuses a deployment template changed during preparation before publishing its manifest"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-host-paths.test.mjs",
+          "test": "C# release preparation rejects linked roots before ACL or package mutations"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "a hosted BFF drains on parent pipe loss without leaving its state lease"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "pinned SAST covers the Windows host and rejects shared process tree termination"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance-stop.test.mjs",
+          "test": "CSharp acceptance rejects an already failed owned process and invalidates its green receipts"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance-stop.test.mjs",
+          "test": "CSharp acceptance rejects a failed EOF shutdown and invalidates its green receipts"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance-stop.test.mjs",
+          "test": "CSharp acceptance rejects a signalled child and cannot retain a green feature receipt"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance-stop.test.mjs",
+          "test": "CSharp acceptance times out only its owned child joins its exit and invalidates success"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance-stop.test.mjs",
+          "test": "CSharp acceptance accepts and rechecks a clean EOF exit without erasing valid evidence"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "production handoff refuses missing aggregate evidence before admitting any transition"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "handoff admits every current gate once and any failed gate prevents later transition work"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "complete code evidence binds actual accepted Node JVM and named CSharp results to frozen source"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "code evidence refuses missing failed stale or incomplete aggregate and JVM completion receipts"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "code evidence refuses changed missing failed skipped or unexecuted accepted Node and JVM checks"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "code evidence refuses missing changed failed incomplete and unbound CSharp runtime results"
+        },
+        {
+          "layer": "node",
+          "suite": "server-acceptance-evidence.test.mjs",
+          "test": "code evidence producers refuse changed source baseline or Node run identity before issuing a new receipt"
+        }
+      ]
+    },
+    {
+      "id": "server.portable-service-lifecycle",
+      "behavior": "The same BFF runtime starts before its source, preserves permanent pairing and command receipts, reconnects RPC/IPC without replay, and stops through an authenticated portable bridge. Windows hosting uses an isolated pinned wrapper and explicit profile paths.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "BFF starts without a source and preserves pairing across offline restart and recovery"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "RPC reconnects after lost acknowledgement without replaying the command"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "PC shutdown is authenticated, source independent and waits for response completion"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "IPC reconnect restores retained interests and close never reconnects"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "reconnect backoff is bounded and resets after a successful connection"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "Windows service configuration uses the shared entry point and rejects expansion injection"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "managed provider bootstrap only starts an audited daemon and respects cancellation"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "a refused daemon start cannot hide an already-running audited proxy"
+        },
+        {
+          "layer": "node",
+          "suite": "service-lifecycle.test.mjs",
+          "test": "the foreground BFF process stops through the portable authenticated bridge and releases its lease"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "the retired PC server is absent from working sources and normal startup selects C#"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "the frozen oracle uses exact Git history and coalesces preparation without following the working source"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "modified frozen source and compiled output cannot be silently admitted"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "missing revisions and invalid snapshot paths fail without network retrieval"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "Git symlink objects cannot enter the reference even without a native symlink checkout"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "the current PC admin client stays on loopback and never forwards its credential through redirects"
+        },
+        {
+          "layer": "node",
+          "suite": "legacy-retirement.test.mjs",
+          "test": "a real PC administration redirect never delivers the credential to another listener"
+        }
+      ]
+    },
+    {
+      "id": "navigation.chat-rename",
+      "behavior": "The current chat overflow offers a localized rename action with an aligned pencil icon. Authenticated source-bound writes retain their operation identity across lost acknowledgements and recreation, refresh cached titles, and preserve the selected chat and its draft.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatRenameStateTest",
+          "test": "productionCSharpRenameCapabilityAndReceiptKeepIdentityDraftAndHeaderConsistent"
+        },
+        {
+          "layer": "node",
+          "suite": "chat-rename.test.js",
+          "test": "chat rename is authenticated, journaled and visible in fresh project and recent lists"
+        },
+        {
+          "layer": "node",
+          "suite": "chat-rename.test.js",
+          "test": "an uncertain rename is confirmed by source readback without replaying the native change"
+        },
+        {
+          "layer": "node",
+          "suite": "chat-rename.test.js",
+          "test": "native rename works through direct and Desktop adapters without acquiring a session writer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatRenameStateTest",
+          "test": "renameUpdatesStoredHeaderAndCatalogWithoutTouchingTheMessageDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatRenameStateTest",
+          "test": "lostRenameAcknowledgementKeepsTheSameOperationAfterRecreation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatRenameStateTest",
+          "test": "renameWaitsForDurableAdmissionAndLateSuccessCannotChangeTheSelectedChat"
+        },
+        {
+          "layer": "ui",
+          "profile": "project-create",
+          "suite": "dev.codex.mobile.ChatRenameScenarioTest",
+          "test": "headerMenuRenamesTheSameChatAndRetainsItsDraftAfterRecreation"
+        }
+      ]
+    },
+    {
+      "id": "server.private-readiness",
+      "behavior": "PC-only readiness distinguishes source and storage failures with fixed counters, while public liveness remains independent.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "shared-transport.test.js",
+          "test": "shared transport admits only exact audited 0.165 0.166 and 0.167 releases before session reads"
+        },
+        {
+          "layer": "node",
+          "suite": "bff-readiness.test.mjs",
+          "test": "PC readiness separates source and storage health and redacts background failures"
+        }
+      ]
+    },
+    {
+      "id": "server.state-lease-recovery",
+      "behavior": "Concurrent BFF starts and offline snapshots share exclusive state admission. Only a dead BFF lease may be reclaimed automatically.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "state-lease.test.mjs",
+          "test": "concurrent startup recovers a dead BFF lease exactly once and excludes snapshots"
+        }
+      ]
+    },
+    {
+      "id": "server.shutdown-drain",
+      "behavior": "Shutdown stops background admission and waits for queue settlement and push persistence before releasing storage ownership.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "bff-shutdown.test.mjs",
+          "test": "BFF shutdown waits for a dispatched fallback queue item to settle"
+        },
+        {
+          "layer": "node",
+          "suite": "bff-shutdown.test.mjs",
+          "test": "push observer shutdown drains IPC notification persistence and refuses later callbacks"
+        }
+      ]
+    },
+    {
+      "id": "server.request-source-admission",
+      "behavior": "A request accepted before a Codex source change cannot dispatch or reserve a command under the replacement source.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "a request admitted before an account switch cannot dispatch or reserve a command"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "fallback queue refuses a stale HTTP edit after waiting for its writer"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "an upload chunk waiting for storage cannot write after an account switch"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "stop connect and fallback answer retain the source across Desktop owner routing"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "session resume checks the captured source after loading writable metadata"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "fallback send rejects a source change during the final session read"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "the operations journal rejects a stale source after waiting for admission"
+        },
+        {
+          "layer": "node",
+          "suite": "request-source-admission.test.mjs",
+          "test": "the branches journal rejects a stale source after waiting for admission"
+        }
+      ]
+    },
+    {
+      "id": "chat.turn-failure-retry",
+      "behavior": "Terminal failures remain visible above the composer. A current Desktop capacity failure can be continued once with no duplicate user input or attachments.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "turn-retry.test.mjs",
+          "test": "terminal capacity failure is visible with bounded codes and no upstream details"
+        },
+        {
+          "layer": "node",
+          "suite": "turn-retry.test.mjs",
+          "test": "Desktop retries only the current capacity failure with an empty continuation"
+        },
+        {
+          "layer": "node",
+          "suite": "turn-retry.test.mjs",
+          "test": "compact failure and retry receipts are shared safely across paired devices"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "failedTurnIsVisibleAndRetryIsScopedToCurrentWritableChat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "failedRestoreCannotOverwritePairingDraftOrCommandAndCanBeRetried"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "permanentRestoreFailureKeepsPairingAndWritesBlocked"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "newerPrivateStateSchemaIsRecognizedBeforeDecodingItsFields"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PresentationLocaleScenarioTest",
+          "test": "russianSystemLocaleLocalizesDisclosureStatusCopyAndPluralForms"
+        }
+      ]
+    },
+    {
+      "id": "storage.protected-journal-admission",
+      "behavior": "Only previously committed rows other than the committing key may be archived. Saturated active work and storage-only settlements cannot expose a refused command as unknown or remove a new fork checkpoint; exact retries, reopen, source/payload binding and ordinary compaction remain intact.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "journal-active-archival.test.mjs",
+          "test": "active command saturation cannot archive a refused new reservation or strand its exact retry"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-active-archival.test.mjs",
+          "test": "reopening after refused saturated admission cannot invent unknown delivery or replay older held work"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-active-archival.test.mjs",
+          "test": "pending storage-only settlements cannot expose a newly refused reservation through cold archival"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-active-archival.test.mjs",
+          "test": "active branch saturation retains a newly admitted fork through dispatch and checkpoint"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-active-archival.test.mjs",
+          "test": "failed saturated branch reservation remains absent from the archive and retries creation exactly once"
+        }
+      ]
+    },
+    {
+      "id": "tooling.performance-delivery",
+      "behavior": "Delivery requires both current controlled native modes, independently reread raw samples and traces, retained original app/tool APKs and compiler evidence, unchanged preparation and explicit emulator scope alongside all native and security gates. Completed phases are reusable only with unchanged scoped inputs and artifacts; producer provenance, security freshness and complete final admission remain mandatory.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance delivery requires both current controlled modes with unchanged native preparation and explicit diagnostic scope"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance delivery rejects missing producer stale mixed skipped and falsely representative cohorts"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance delivery independently rereads all JSON traces inventories and completed native outputs"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance delivery rejects modified trace bytes truncated native output and stale summary despite a passing report"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance delivery rejects omitted extra failed reordered and differently bound raw captures"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "performance evidence refuses cross-cohort traversal absolute paths and resolved directory escapes"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "CI runs both controlled measurements before aggregate admission and retains only owned performance artifacts"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "server-only changes preserve reference Android and performance evidence while invalidating C# native evidence"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "validation identities retain build, fixture, native tests, new files, deletions and the scope implementation"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "performance tool changes invalidate performance without rerunning functional Android profiles"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "validation resumes after a failed phase and rejects modified saved artifacts"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "an input mutation during a successful command cannot earn a reusable validation phase"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "tracking-ref movement does not rescan an identical reachable history; a new reachable commit still invalidates it"
+        },
+        {
+          "layer": "node",
+          "suite": "release-validation.test.mjs",
+          "test": "a stale security admission prevents phase reuse even when cached file hashes still match"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "scoped native receipts reuse unchanged Android inputs across server commits and reject stale runtime or binaries"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-delivery.test.mjs",
+          "test": "scoped performance receipts preserve original producer hashes while admitting unchanged benchmark inputs after server changes"
+        }
+      ]
+    },
+    {
+      "id": "tooling.native-artifact-inspection",
+      "behavior": "Before measured performance, fresh resolved Gradle roles and output hashes must match actual R8 or D8 artifacts. Official pinned AGP profile decoding binds DEX checksums; official R8 mapping-hash verification and exact position/signature retracing confirm startup and both conversation renderers after inlining. Reject stale, partial, relabeled, modified or globally unoptimized inputs; preserve immutable APK/mapping copies and unchanged shipping identity.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "native artifact inspection requires complete unique profile DEX resource and compiler evidence"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "application anchor resolution requires exact unique generated startup and rendering methods"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "generated source admission retains startup union and the actual shared serializer module"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "compiler role admission rejects relabeled optimized controls and mismatched incomplete R8 mappings"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "R8 full mode cannot hide global optimization obfuscation or shrinking bypasses"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "inline position selection uses actual covered residual overloads and leaves mapping semantics to official retrace"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "official retrace admission requires every exact renderer origin bound to its real query and complete summary"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "measured runtime must match shipping compiled code resources and canonical decoded profiles"
+        },
+        {
+          "layer": "node",
+          "suite": "native-artifacts.test.mjs",
+          "test": "native artifact tool selection rejects metadata-only missing duplicate and tampered JVM jars"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-artifacts.test.mjs",
+          "test": "fresh Gradle performance configuration preserves shipping R8 and distinct measured before and producer roles"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-artifacts.test.mjs",
+          "test": "performance configuration refuses stale IDs disabled optimization mixed roles modules and incomplete output hashes"
+        }
+      ]
+    },
+    {
+      "id": "tooling.native-performance-admission",
+      "behavior": "Isolated performance commands reject physical or mixed modes; exact named native results cannot be skipped, duplicated or partially reported. Collected app rules require startup and conversation code rather than library-only, wildcard or producer substitutes. All tooling runtime variants join closed public-coordinate admission, while shell-profileable targets cannot become normal distribution APKs.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "performance-coordinates.test.mjs",
+          "test": "performance inventory admits all four exact tooling variants while preserving legacy runtime coordinates"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-coordinates.test.mjs",
+          "test": "performance inventory refuses missing empty renamed and incomplete tooling variants"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-coordinates.test.mjs",
+          "test": "performance inventory refuses unresolved private and unexpected tooling coordinate fields"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-distribution.test.mjs",
+          "test": "compiled profileable shell flags are read independently of application debugging flags"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-distribution.test.mjs",
+          "test": "shipping rejects the profileable benchmark while explicit tooling admission retains every shipping protection"
+        },
+        {
+          "layer": "node",
+          "suite": "android-performance.test.mjs",
+          "test": "performance command admits only one explicit isolated mode and rejects physical or mixed UI arguments"
+        },
+        {
+          "layer": "node",
+          "suite": "android-performance.test.mjs",
+          "test": "performance admission requires exact completed named methods and rejects skipped duplicate stale and partial instrumentation"
+        },
+        {
+          "layer": "node",
+          "suite": "android-performance.test.mjs",
+          "test": "application profiles require real startup and conversation rules and reject library-only wildcard or producer substitutes"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-orchestration.test.mjs",
+          "test": "performance orchestration measures every unchanged method under its own bounded invocation and captures it before the next"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-orchestration.test.mjs",
+          "test": "performance orchestration retains partial transport and assertion evidence before stopping without replaying a method"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-capture.test.mjs",
+          "test": "performance capture uses a short native staging path and preserves exact original names bytes and hashes in deep artifacts"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-capture.test.mjs",
+          "test": "performance capture cleans its owned partial staging files and preserves transport failure without accepting partial artifacts"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-evidence.test.mjs",
+          "test": "benchmark evidence admits complete cold and sampled frame representations with negative frame overruns"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-evidence.test.mjs",
+          "test": "benchmark evidence refuses incomplete renamed duplicated inconsistent and differently configured native measurements"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-evidence.test.mjs",
+          "test": "benchmark evidence binds native JSON to this exact run source candidate target and tool APK"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-evidence.test.mjs",
+          "test": "benchmark evidence refuses missing extra unsafe empty duplicate and mismatched iteration trace inventories"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-orchestration.test.mjs",
+          "test": "performance orchestration validates captured native measurements before admitting or dispatching the next method"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-profile-budget.test.mjs",
+          "test": "profile generation has a separate bounded collection budget while startup scroll and functional timing policies remain unchanged"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-profile-budget.test.mjs",
+          "test": "performance rejects missing profile or enlarged measurement host budgets before any native dispatch"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-profile-module.test.mjs",
+          "test": "collected application profiles retain real serializer descriptors for the shared main Kotlin module"
+        },
+        {
+          "layer": "node",
+          "suite": "performance-profile-module.test.mjs",
+          "test": "collected application profiles reject variant-specific or mismatched Kotlin serializer modules without rewriting native rules"
+        }
+      ]
+    },
+    {
+      "id": "dependencies.framed-tokenizer-compatibility",
+      "behavior": "Reviewed Ajv and ESM tokenizer updates preserve versioned Android-decoded schemas, raw framed UTF-8/scalar/order semantics, bounded transcript filtering, prototype guards, exact text/image/file pending claims and original malformed/budget failures. Accepted old IPC/schema journeys remain beside new byte-split and rich-input controls.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "dependency-stream-contract.test.js",
+          "test": "framed tokenizer preserves UTF-8 scalar types and adjacent messages at arbitrary byte splits"
+        },
+        {
+          "layer": "node",
+          "suite": "dependency-stream-contract.test.js",
+          "test": "framed tokenizer keeps bounded source projection and rejects prototype fields without packing transcript text"
+        },
+        {
+          "layer": "node",
+          "suite": "dependency-stream-contract.test.js",
+          "test": "framed tokenizer rejects malformed JSON and preserves header depth key scalar and projection budgets"
+        },
+        {
+          "layer": "node",
+          "suite": "dependency-stream-contract.test.js",
+          "test": "framed tokenizer retains exact rich pending claims while discarding unrelated claim contents"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "a large Desktop transcript snapshot preserves live status without retaining transcript bodies"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "fragmented frames discard long text patches but preserve ordered status patches"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "queue claims retain bounded original inputs only for an explicitly pending claim response"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "image-bearing claims exceed the old scalar cap while unsolicited image bytes are discarded"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "default speed from Desktop is the canonical Normal tier"
+        },
+        {
+          "layer": "node",
+          "suite": "ipc.test.js",
+          "test": "oversized collaboration scalar patch requests a fresh snapshot instead of losing instructions"
+        },
+        {
+          "layer": "node",
+          "suite": "bff.test.js",
+          "test": "live BFF responses match versioned schemas and the exact fixtures decoded by Android"
+        }
+      ]
+    },
+    {
+      "id": "localization.dynamic-presentation-gate",
+      "behavior": "Paired system-language resources cover local dynamic labels, disclosure/status/editor accessibility, source-preserving code copy and English/Russian plural forms. The pinned AST gate inventories every Kotlin source, rejects incomplete parsing and proves Latin, Cyrillic and other Unicode-letter literal-flow mutations; resource controls reject missing names, types, quantities and format arguments.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "android-localization.test.mjs",
+          "test": "native dynamic labels and accessibility use resources across every parsed Kotlin source"
+        },
+        {
+          "layer": "node",
+          "suite": "android-localization.test.mjs",
+          "test": "localization catalog gate rejects missing types quantities duplicates and format arguments"
+        },
+        {
+          "layer": "node",
+          "suite": "android-localization.test.mjs",
+          "test": "native label gate refuses scanner errors malformed output and omitted source coverage"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PresentationLocaleScenarioTest",
+          "test": "russianSystemLocaleLocalizesDisclosureStatusCopyAndPluralForms"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PresentationLocaleScenarioTest",
+          "test": "englishSystemLocalePreservesDisclosureStatusCopyAndPluralForms"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PresentationLocaleScenarioTest",
+          "test": "unsupportedSystemLocaleFallsBackForDisclosureStatusCopyAndPluralForms"
+        }
+      ]
+    },
+    {
+      "id": "privacy.modern-extraction-policy",
+      "behavior": "The installed distribution explicitly binds compiled Android 12+ cloud/device extraction rules excluding every app-private credential-encrypted/device-encrypted storage domain, while retaining backup prohibition, package/signing identity and existing data.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DistributionScenarioTest",
+          "test": "installedDistributionExcludesModernCloudAndDeviceExtractionForPrivateStorage"
+        }
+      ]
+    },
+    {
+      "id": "dictation.source-selection",
+      "behavior": "The Audio transcription providers section lists confirmed PCs and reachable older Bridges that advertise dictation, with a separate refresh control for saved PCs. Independent OpenAI-compatible provider controls are always available and accept a domain, HTTPS base URL or full transcription URL. A confirmed paired PC transcribes for the original editor. The phone uses its encrypted custom provider only after every saved PC confirms dictation unavailability. Failed checks stay unknown and do not authorize fallback.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationRoutingTest",
+          "test": "confirmedSecondaryServerWinsOverActiveLegacyBridgeAndConfiguredProvider"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationRoutingTest",
+          "test": "providerIsSelectedOnlyWhenEverySavedServerConfirmsUnavailability"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationProviderTest",
+          "test": "sendsWavInOpenAiMultipartAndReturnsProviderText"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationProviderTest",
+          "test": "normalizesCodexLbAndFullEndpointUrls"
+        }
+      ]
+    },
+    {
+      "id": "localization.recorded-dictation",
+      "behavior": "System-selected Russian, English and default fallback localize recorded voice states, accessibility, retry/discard/dismiss and saved-transcript insertion. Retrying preserves original PCM and request identity, edit-before-insert preserves the independent draft and exact source transcript, and no action silently sends a message.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationLocaleScenarioTest",
+          "test": "russianSystemLocaleLocalizesRecordingRecoveryAndRetainedTranscriptInsertion"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationLocaleScenarioTest",
+          "test": "englishSystemLocalePreservesRecordingRecoveryAndRetainedTranscriptInsertion"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationLocaleScenarioTest",
+          "test": "unsupportedSystemLocaleFallsBackAcrossRecordingRecoveryAndTranscriptInsertion"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationPresentationTest",
+          "test": "transcriptionUsesCodesWithoutInspectingOrChangingDiagnosticContent"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationPresentationTest",
+          "test": "actualAudioAndPcmFailuresKeepExceptionContractsAndStructuredRecovery"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationPresentationTest",
+          "test": "longDurationPreservesEnglishAndRussianPluralSelection"
+        }
+      ]
+    },
+    {
+      "id": "architecture.history-ui-ports",
+      "behavior": "History messages/questions/branching, scoped group rows and activity/details/progress, top paging and bottom read recovery receive focused display data and narrow actions; exact source authority, terminal branch eligibility, lazy disclosure, continuation, independent recording and freshness precedence remain intact.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "messageProjectionPreservesAnswerAuthorityPendingCardsAndAllTerminalBranchSources"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "rowProjectionKeepsDisclosureContinuationAndCurrentEventScopedToTheirOwnWindow"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "pagingRecoveryAndProgressKeepTheSameReadingBoundaryAndFreshSourcePrecedence"
+        }
+      ]
+    },
+    {
+      "id": "architecture.read-storage-feedback",
+      "behavior": "A failed observation snapshot save stays a visible local-storage problem without falsely declaring the source offline; later durable full-state repair clears only local feedback, preserves genuine source failures and never uploads or dispatches a message again.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "repairedSnapshotSaveClearsOnlyStorageRecoveryWhileRealNetworkFailureRemains"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "catalogSnapshotRefusalIsVisibleUntilRepairWithoutClearingARealSourceError"
+        }
+      ]
+    },
+    {
+      "id": "architecture.application-observation",
+      "behavior": "An application read scheduler owns visibility, replacement, parallel first reads, successful cadence and first-read settlement; each primary reader retains its own failure and successful sibling result, temporary outages keep recovering with capped backoff, cancellation cannot strand recovery, retired work cannot initialize or clear the next loop, and durable private cleanup and independent drafts remain intact.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationObservationStateTest",
+          "test": "catalogFailureCannotMarkFreshMessagesOfflineAndRecoveryClearsItsOwnWarning"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationObservationStateTest",
+          "test": "parallelPrimaryFailuresRetainTheirOwnCausesAndRecoverIndependently"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationObservationStateTest",
+          "test": "identityFailureRemainsVisibleUntilTheCurrentReadOwnerRecovers"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
+          "test": "catalogFailureDoesNotMarkFreshMountedHistoryOfflineAndClearsWithoutRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationObservationStateTest",
+          "test": "replacingOrStoppingBeforeDispatchSettlesTheOriginalFirstRead"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "parallelReadsPreserveRecoveryWindowAndTheFiveSecondCadence"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "transientAndRateLimitedFailuresRetainTheirBudgetAndExplicitRecovery"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "permanentFailureStopsAutomaticReadsWithoutPreventingExplicitRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "retiredValidationCannotInitializeReportFailureOrClearTheNextLoop"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "retirementInsideIdentityOrParallelCatalogLetsPrivateCleanupFinish"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "unreadyRestoreAndCancelledScopeSettleWaitersWithoutAdmittingReads"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
+          "test": "replacedOrStoppedReadLoopSettlesItsWaiterAndPreservesTheMountedDraft"
+        }
+      ]
+    },
+    {
+      "id": "architecture.editor-ui-ports",
+      "behavior": "Composer, queue, goal, question, status, child-navigation and push UI receive focused display data/actions; nested editor contexts, source eligibility, recovery and explicit commands remain intact, while public push binding stays independent of Codex-account token rotation. A current exact question page grants answer and answer-dictation authority independently of a stale composer mode.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.EditorUiPortsTest",
+          "test": "composedEditorKeepsQueuedTextOriginalSettingsAndMainDraftSeparate"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.EditorUiPortsTest",
+          "test": "goalPortKeepsCreateEditAndExplicitControlsOutOfTheMessageQueue"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.EditorUiPortsTest",
+          "test": "questionPortKeepsTheExactAnswerAndIndependentMainDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "freshExactQuestionAllowsAnswerWhileComposerAvailabilityIsStale"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "questionDictationUsesTheFreshExactTargetWhileComposerIsQueueOnly"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.EditorUiPortsTest",
+          "test": "queuedActionPhaseIgnoresStaleAndUnrelatedSources"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.EditorUiPortsTest",
+          "test": "navigationAndPushProjectionRetainFreshnessAndPermanentDeviceIdentity"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ChildUiPortsScenarioTest",
+          "test": "narrowPushSettingsRetainEnableRecoveryTestAndSystemActions"
+        }
+      ]
+    },
+    {
+      "id": "architecture.child-ui-ports",
+      "behavior": "Voice and message-media children render from focused immutable public owner/display data and narrow actions; permission/disposal/export callbacks consult live owner snapshots, exact main/question/queue targets and source item identity are retained, and previews do not trigger commands or fetch hidden history.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChildUiPortsTest",
+          "test": "aRetainedDictationPortReadsTheCurrentConnectionAndEditorWithoutRecomposition"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChildUiPortsTest",
+          "test": "narrowDictationErrorsKeepTheExactQuestionAndQueueTarget"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChildUiPortsTest",
+          "test": "mediaProjectionResolvesOnlyTheSelectedPreviewAndRetainsItsExactBody"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChildUiPortsTest",
+          "test": "mediaPortRoutesReadPreviewReleaseAndNavigationWithoutACommand"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ChildUiPortsScenarioTest",
+          "test": "narrowVoiceControlsKeepActionsAndConsultTheLiveOwnerBeforeDisposal"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ChildUiPortsScenarioTest",
+          "test": "narrowMediaPreviewKeepsTheExactFileTextRetryAndCloseActions"
+        }
+      ]
+    },
+    {
+      "id": "architecture.application-composition",
+      "behavior": "A plain ViewModel receives application-built dependencies, owns its controller and network subscription for its actual lifetime, ignores retired callbacks and cancels late restore; recording and HTTP work honor injected execution without changing payloads or validation.",
+      "checks": [
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
+          "test": "clearedViewModelRetainsItsLastUiAndReleasesOnlyItsInjectedSubscription"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MobileViewModelTest",
+          "test": "viewModelRetainsItsControllerAndIgnoresNetworkCallbacksAfterClear"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MobileViewModelTest",
+          "test": "clearingAnOldViewModelCancelsItsLateRestoreWithoutRetiringTheNextSubscription"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MobileViewModelTest",
+          "test": "optionalPreparationFailureKeepsPrivateRestoreAndNetworkObservationAvailable"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MobileExecutionTest",
+          "test": "diskRecordingReadsTheExactPartThroughItsInjectedDispatcher"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MobileExecutionTest",
+          "test": "httpBodyValidationUsesInjectedIoBeforeAnyDocumentOrNetworkAccess"
+        }
+      ]
+    },
+    {
+      "id": "architecture.application-ownership",
+      "behavior": "Application actions retain exact job ownership across connection replacement: retired answer cleanup cannot unlock a new same-chat answer or replay its pending request, and independent drafts remain intact.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationBoundaryStateTest",
+          "test": "activeAnswerHasNoRecoveryWarningButFailedAnswerKeepsItsExactRetry"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
+          "test": "retiredAnswerCannotUnlockTheCurrentQuestionAcrossChatNavigation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationBoundaryStateTest",
+          "test": "retiredAnswerCleanupCannotReleaseTheNewConnectionsSameChatAnswer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ApplicationBoundaryStateTest",
+          "test": "answerReceiptDoesNotCloseAQuestionWithTheSameIdInAnotherTurn"
+        }
+      ]
+    },
+    {
+      "id": "architecture.dictation-ownership",
+      "behavior": "Dictation owns attempt-scoped jobs, retained audio, multipart retry/send intent and main/queue/question/goal targets through narrow ports; actual microphone admission spans connections, late work cannot alter a new attempt, and explicit recovery preserves original drafts and limits.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationOwnershipStateTest",
+          "test": "aNewHostWaitsForTheActualMicrophoneReleaseAndKeepsItsOwnAudio"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationOwnershipStateTest",
+          "test": "retiredTranscriptionCannotRevokeOrFinishTheNewHostsRecording"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationOwnershipStateTest",
+          "test": "currentTranscriptionRevocationCompletesSuspendingPrivateCleanup"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "multipartRetryRetainsStablePartsWithoutPartialInsertionOrInheritedSend"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "clearingAConnectionKeepsThePhysicalMicrophoneGateUntilActualRelease"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "lateSuccessfulTranscriptionCannotInsertSendOrCloseTheNextAttemptsAudio"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "questionQueueAndGoalTargetsRetainTheirOwnTextAndExplicitSendRules"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "invalidIdentityUtf8ResponseAndSilenceNeverInsertOrSend"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "capacityRetryUsesCachedTranscriptForDraftAnswerAndGoalUtf8Limits"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "legacyPreviewsAndLateTextRetainIndependentMainAndQuestionTargets"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DictationCoordinatorTest",
+          "test": "currentRevocationMayRetireTheFeatureAndFinishSuspendingCleanup"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationOwnershipScenarioTest",
+          "test": "newConnectionWaitsForTheOldCaptureAndKeepsItsOwnPcm"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationOwnershipScenarioTest",
+          "test": "oldTranscriptCannotCloseTheNewAudioOrReplayItsRecordingSend"
+        }
+      ]
+    },
+    {
+      "id": "voice.background-recording",
+      "behavior": "User-initiated microphone capture continues through Recents and Home while its editor remains current. The recording notification can stop and transcribe into that original editable draft without sending a chat message.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationBackgroundScenarioTest",
+          "test": "recordingContinuesThroughRecentsAndHomeAndNotificationStopTranscribes"
+        }
+      ]
+    },
+    {
+      "id": "architecture.attachment-ownership",
+      "behavior": "Connection-owned uploads retain bounded actual transfer slots, streaming policy, original cancellation authority, late-result isolation and explicit same-operation retry; metadata is durable before ready publication, with selective commits and independent drafts preserved.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "removingAnOldUploadCannotCancelATransferOnTheNewlyPairedHost"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "twoRetiredTransfersCannotConsumeTheNewHostsUploadSlots"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "failedMetadataCommitRetainsTheCompletedUploadForExplicitSaveRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "explicitTransferRetryKeepsSourceIdentityProgressAndStreamingPolicy"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "removingANoncancellableTransferKeepsItsSlotUntilTheActualJobFinishes"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "removalCapturesItsApiBeforeWaitingForTheCancelledTransfer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "oldProgressAndRevocationCannotAlterTheNewOwnersCompletedAttachment"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "currentUploadRevocationCanFinishSuspendingPrivateCleanup"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentCoordinatorTest",
+          "test": "removalDuringMetadataCommitCannotRestoreTheRemovedFile"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentRepositoryTest",
+          "test": "refusedMetadataStaysUnpublishedAndExactRetryCannotDuplicateOrReplaceIt"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentRepositoryTest",
+          "test": "committingMetadataAlsoCommitsInterveningDraftPreferencesAndUnrelatedFiles"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentOwnershipScenarioTest",
+          "test": "retiredRemovalCannotUseTheNewHostsCredentials"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentOwnershipScenarioTest",
+          "test": "retiredTransfersCannotBlockOrReplaceTheNewHostsFile"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentOwnershipScenarioTest",
+          "test": "metadataSaveRetryKeepsTheFileAndIndependentDraftWithoutUploadingAgain"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentOwnershipStateTest",
+          "test": "successfulAttachmentCommitClearsAnEarlierSharedSaveFailure"
+        }
+      ]
+    },
+    {
+      "id": "architecture.dispatch-ownership",
+      "behavior": "Send/stop and queue reads/editor/mutations own per-session jobs, typed persisted requests and exact cleanup. Old completions cannot release new work. An original committed message receipt can settle a stored send without another dispatch. Rich inputs and independent drafts remain intact, and storage failure keeps explicit same-operation recovery.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchOwnershipStateTest",
+          "test": "oldSendCleanupCannotReleaseTheNewHostsSameChatCommand"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchOwnershipStateTest",
+          "test": "oldQueueMutationCleanupCannotReleaseTheNewHostsSameChatMutation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchOwnershipStateTest",
+          "test": "storageFailureWhileRecordingANetworkErrorCannotEscapeTheCommandAndLoseItsRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "reservationFailureNeverDispatchesAndRetryRetainsPayloadWhileConsumingOnlyItsFiles"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "queueAdmissionWaitsForTheDurableReceiptAndPreservesAnInterveningDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "queueAdmissionIoFailureRetriesTheSameOperation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "queueAdmissionCapacityRefusalLeavesTheEditorAndNeverDispatches"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "knownRefusalAllowsFreshIntentButUnknownResultRequiresExplicitReview"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "retiredCommandCannotRemoveTheNextOwnersInFlightSlot"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "lateQueueReadCannotUndoAnAcceptedRichEditOrReleaseItsReplacement"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "onlyTheMatchingReadReceiptSettlesUnknownQueueIntentWithoutDispatch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "queueReceiptSaveFailureKeepsExactRecoveryForTheNextRefresh"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "retiredQueueMutationCannotRemoveTheNextOwnersInFlightSlot"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "currentWriteRevocationRetiresBothFeaturesWithoutCancellingDurableCleanup"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchRepositoryTest",
+          "test": "commandSettlementConsumesOnlyItsBoundDraftAndAttachments"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchRepositoryTest",
+          "test": "queueSettlementRejectsAnotherPayloadAndPreservesUnrelatedPrivateFields"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "latestHistorySettlesTheExactStoredRequestOnlyAfterSave"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "inconclusiveReceiptsKeepTheOriginalCommandAndItsManualReview"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "lostSendAcknowledgementChecksTheReceiptWithoutAnotherHistoryRefreshOrSend"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "receiptReadsTimeOutAndWaitForTheSameOperationInterval"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "failedReceiptSaveKeepsTheFenceThenPreservesNewerDraftAndFiles"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "aLateReceiptCannotSettleAReplacementAfterManualReviewOrPairing"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "chatRefreshSettlesTheExactSavedReceiptAndPreservesTheNewerDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "staleRetryControlCannotSendTheNewerDraftAfterReceipt"
+        }
+      ]
+    },
+    {
+      "id": "architecture.work-observation",
+      "behavior": "Activity, explicit command details and agent discovery/routes own cancellation, polling, volatile caches, snapshots and parent reading metadata without losing questions, independent drafts or any existing disclosure and navigation action.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ObservationOwnershipStateTest",
+          "test": "refreshedCapabilitiesChooseCompactActivityAtActualDispatch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ObservationOwnershipStateTest",
+          "test": "retiredActivityCannotRevokeTheNewChatOrOverwriteItsSnapshotAndDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ObservationOwnershipStateTest",
+          "test": "reopeningAgentsAndDetailsAfterNavigationKeepsTheNewReadingOwner"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ActivityCoordinatorTest",
+          "test": "activityAndDetailRevocationsFinishSuspendingPrivateCleanup"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ActivityCoordinatorTest",
+          "test": "detailsRevalidateOnlyTheirOwnFourEntryMinuteCacheAndRemainVolatile"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ActivityCoordinatorTest",
+          "test": "retiredProgressAndDetailCannotClearTheNewOwnersPendingReads"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SubagentsCoordinatorTest",
+          "test": "closedDiscoveryIsSilentAndPollingRetainsPagesUntilExplicitRefresh"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SubagentsCoordinatorTest",
+          "test": "oldAgentReadCannotAlterAReopenedOwnersPendingPageOrBackoff"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SubagentsCoordinatorTest",
+          "test": "childRoutesRetainParentMetadataAndWindowsWhileRejectingUnlistedOrDeepLinks"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SubagentsCoordinatorTest",
+          "test": "currentAgentRevocationCanClearItsOwnerAndFinishSuspendingCleanup"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadingPositionRepositoryTest",
+          "test": "onlySelectedAndRetainedParentsKeepBoundedDisclosuresAndPositions"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadingPositionRepositoryTest",
+          "test": "restoreRetainsKeyedAnchorsAndAccountsForSeparateLiveAndOlderRows"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ObservationOwnershipScenarioTest",
+          "test": "retiredProgressDetailsAndAgentsCannotReplaceTheNewChatAndItsParentReturn"
+        }
+      ]
+    },
+    {
+      "id": "architecture.reading-coordinators",
+      "behavior": "Primary pages, volatile media and retained parent windows own their lifetimes, failure isolation, bounded caches and exact cancellation while keeping current reading, preview and navigation behavior.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "coalescedFailureIsReportedOnceAndCannotCancelUnrelatedWork"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "cancelledLatestCannotPublishAfterSameThreadReplacement"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "retiringDuringRevocationLetsSuspendingCleanupFinishWithoutASecondFailure"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaCoordinatorTest",
+          "test": "twoLoadsAndPinnedPreviewRespectTheSixteenMiBVolatileBudget"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaCoordinatorTest",
+          "test": "retiredBytesOrErrorsCannotEnterTheNewReadingOwner"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaCoordinatorTest",
+          "test": "currentMediaRevocationCompletesSuspendingCleanupWithoutCancellingItself"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.RetainedHistoryWindowsTest",
+          "test": "parentHistoryAndBothWindowKindsAreConsumedIndependently"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.RetainedHistoryWindowsTest",
+          "test": "refusedLargeChildPreservesThePreviouslyRetainedParent"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.RetainedHistoryWindowsTest",
+          "test": "branchAncestryTrimAndClearRemoveBothKindsOfRetainedState"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ReadingOwnershipScenarioTest",
+          "test": "rootReadRevocationClearsTheMountedChatAndEncryptedState"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ReadingOwnershipScenarioTest",
+          "test": "oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft"
+        }
+      ]
+    },
+    {
+      "id": "architecture.history-ownership",
+      "behavior": "Event windows own lazy-body admission and cancellation: retired reads cannot block or clean up a new selection, and a current revocation completes durable private cleanup without cancelling itself.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryOwnershipStateTest",
+          "test": "revocationInsideATimelineReadClearsTheCurrentScreenAndDurablePairing"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryOwnershipStateTest",
+          "test": "nonCancellableGroupsFromTheOldSelectionCannotExhaustTheNewSelectionsSlots"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "closedOutlinesDeduplicateRequestsAndRetainCachedBodiesThroughExplicitRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "lateOldCleanupCannotRemoveTheNewOwnersSameGroupJob"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "currentRevocationCanClearTheFeatureThenCompleteSuspendingPrivateCleanup"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.TimelineOwnershipScenarioTest",
+          "test": "currentReadRevocationClearsTheMountedChatAndEncryptedCredentials"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.TimelineOwnershipScenarioTest",
+          "test": "oldNonCancellableGroupsCannotBlockOrReplaceTheNewChatWindow"
+        },
+        {
+          "layer": "ui",
+          "profile": "lazy-history",
+          "suite": "dev.codex.mobile.TimelineOwnershipScenarioTest",
+          "test": "currentReadRevocationClearsTheMountedChatAndEncryptedCredentials"
+        },
+        {
+          "layer": "ui",
+          "profile": "lazy-history",
+          "suite": "dev.codex.mobile.TimelineOwnershipScenarioTest",
+          "test": "oldNonCancellableGroupsCannotBlockOrReplaceTheNewChatWindow"
+        }
+      ]
+    },
+    {
+      "id": "architecture.session-ownership",
+      "behavior": "Each authorized operation retains its original host/device API; late cancellation/revocation cannot replay into or erase a new session, and credential commits preserve permanent pairing and exact recovery.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionBoundaryStateTest",
+          "test": "preferencesEditedDuringPairCommitSurviveActivationAndRestoration"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionBoundaryStateTest",
+          "test": "lateUnauthorizedCommandCannotReplayItsPayloadIntoANewlyPairedHost"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionBoundaryStateTest",
+          "test": "lateRevocationFromTheOldHostCannotEraseNewPairingOrDrafts"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionBoundaryStateTest",
+          "test": "failedPairPersistenceKeepsTheWorkingSessionUntilTheExactRetryCommits"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "concurrentRejectionsShareOneRefreshAndUseTheCapturedClientAndCommittedToken"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "failedRefreshCommitRetainsTheKnownResultAndDoesNotPublishOrRepeatNetworkWork"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "aNewPairingHasItsOwnRefreshGateAndOldNonCancellableRefreshCannotPublish"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "duplicatePairRequestsCoalesceAndAStoredCandidateRetriesWithoutRepeatingEnrollment"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "invalidatedPairingCannotPublishAfterItsNonCancellableServerReply"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "aLatePrivateRestoreCannotReplaceANewerState"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SessionBoundaryScenarioTest",
+          "test": "lateUnauthorizedSendCannotReachTheNewHostOrChangeItsDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SessionBoundaryScenarioTest",
+          "test": "lateOldRevocationCannotRemoveTheNewHostFromTheScreenOrDisk"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SessionBoundaryScenarioTest",
+          "test": "failedPairSaveKeepsTheWorkingScreenAndExactEnrollmentRetry"
+        }
+      ]
+    },
+    {
+      "id": "security.delivery-baseline",
+      "behavior": "Pinned private secret/history/SAST and public dependency gates fail closed, preserve complete coverage and exact expiring reviews, and bind delivery to fresh source/history/tool/APK evidence.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "dotnet-sdk.test.mjs",
+          "test": "a stale managed SDK cannot redirect framework dependent children away from the selected global SDK"
+        },
+        {
+          "layer": "node",
+          "suite": "security-dotnet-runtime.test.mjs",
+          "test": "dotnet servicing requires current supported official SDK runtime and both exact archive hashes"
+        },
+        {
+          "layer": "node",
+          "suite": "security-dotnet-runtime.test.mjs",
+          "test": "bundled dotnet inspection rejects old mixed missing foreign or framework-dependent runtime claims"
+        },
+        {
+          "layer": "node",
+          "suite": "security-dotnet-runtime.test.mjs",
+          "test": "dotnet servicing lookup is bounded fails closed and never reuses unavailable malformed or redirected metadata"
+        },
+        {
+          "layer": "node",
+          "suite": "security-delivery.test.mjs",
+          "test": "security receipt refuses missing or mismatched bundled-runtime servicing evidence"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-package.test.mjs",
+          "test": "portable relay release contains a self-contained Linux x64 C# runtime with exact file hashes and no private deployment state"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "secret exceptions require exact rule path and public-value digest rather than a file or line bypass"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "secret reports never expose raw matches values credential digests authors or scanner metadata"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "malformed scanner records and broad or unreasoned exceptions cannot become a clean security result"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "advisory exceptions bind exact ecosystem package version and ID and expire without hiding newer findings"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "public npm coordinates include nested development and optional packages while rejecting private sources before upload"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "Android coordinate validation requires both exact runtime variants and rejects partial unresolved or empty exports"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "dependency queries send only public coordinates preserve pagination and fail closed on incomplete service replies"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "SAST requires complete source coverage and binds exceptions to the exact rule and current file bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "SAST blocks high-confidence findings and unclassified errors while retaining lower-confidence audit counts"
+        },
+        {
+          "layer": "node",
+          "suite": "security-delivery.test.mjs",
+          "test": "security delivery refuses missing partial expired future or changed source history policy and tool receipts"
+        },
+        {
+          "layer": "node",
+          "suite": "security-delivery.test.mjs",
+          "test": "security evidence expires at the earlier daily refresh or reviewed exception deadline"
+        },
+        {
+          "layer": "node",
+          "suite": "security-delivery.test.mjs",
+          "test": "APK delivery stops before build on failed security and refuses changed inputs during the build"
+        },
+        {
+          "layer": "node",
+          "suite": "security-typescript.test.mjs",
+          "test": "conventional TypeScript type imports retain identical executable output and dynamic-code visibility"
+        },
+        {
+          "layer": "node",
+          "suite": "security-typescript.test.mjs",
+          "test": "invalid TypeScript cannot turn partial parser output into completed SAST coverage"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "real secret scanner detects deleted historical secrets and ignores neither inline allow comments nor repository ignore fingerprints"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "current secret inventory includes tracked ignored files and untracked source but excludes private ignored working data"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "security snapshots follow unstaged removals and retain their historical secret coverage"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "pinned native SAST rejects dangerous TypeScript and Kotlin beside safe alternatives without returning source text"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "binary tampering fails before execution and ambient scanner overrides are removed"
+        },
+        {
+          "layer": "node",
+          "suite": "security-scanners.test.mjs",
+          "test": "security snapshot cleanup removes only a generated private directory and preserves source paths"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "source receipts invalidate dependency build public-config and security-policy changes independently of staging"
+        },
+        {
+          "layer": "node",
+          "suite": "security-delivery.test.mjs",
+          "test": "real security and APK entry points invalidate earlier green evidence before a prerequisite failure without building"
+        },
+        {
+          "layer": "node",
+          "suite": "security-policy.test.mjs",
+          "test": "advisory HTTP success cannot hide per-query errors unknown fields or mixed pagination identities"
+        }
+      ]
+    },
+    {
+      "id": "attachments.verification-concurrency",
+      "behavior": "Large-file verification leaves independent transfers and verified attachments usable while preserving same-transfer ordering, exact bytes and scope.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "whole-file verification cannot block unrelated upload cancellation or attachment resolution"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "verification cannot attach a replacement path after hashing the original bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "verification cannot commit a file whose length changed after the read reached EOF"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "verification rejects same-size in-place changes after the read reached EOF"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "same-transfer retries serialize once while another device can use the same operation ID"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "a verifier read failure leaves a resumable transfer and releases its coordination"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "a queued same-transfer retry runs after a failed verifier without inheriting its error"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "expiry cannot unlink active verification and completion cannot revive an expired transfer"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-verification-concurrency.test.js",
+          "test": "real HTTP verification leaves unrelated uploads cancellation and attachment-backed sends available"
+        }
+      ]
+    },
+    {
+      "id": "distribution.hardened",
+      "behavior": "Distribution disables debugging and developer test activities while retaining the installed application ID, signing identity, private upgrade state and existing TLS/local-origin policy.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "distribution.test.mjs",
+          "test": "distribution inspection reads actual compiled application flags and verified signer metadata"
+        },
+        {
+          "layer": "node",
+          "suite": "distribution.test.mjs",
+          "test": "distribution gate rejects debug test backup and cleartext APKs rather than trusting a build name"
+        },
+        {
+          "layer": "node",
+          "suite": "distribution.test.mjs",
+          "test": "distribution upgrades retain the old signing identity and allow a non-debuggable replacement of a debug baseline"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "source receipts bind tracked deletions and untracked replacements independently of staging"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DistributionScenarioTest",
+          "test": "installedDistributionKeepsIdentityWithoutDebuggingBackupOrDeveloperActivities"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DistributionScenarioTest",
+          "test": "installedDistributionRetainsHttpsAndOnlyTheExistingLiteralLocalTransportExceptions"
+        }
+      ]
+    },
+    {
+      "id": "pairing.login-isolation",
+      "behavior": "Failed login limits are isolated from valid permanent phone credentials and exact pairing retries behind an untrusted-header proxy.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "login-isolation.test.js",
+          "test": "anonymous proxy login failures cannot consume valid pairing or either phone refresh budget"
+        },
+        {
+          "layer": "node",
+          "suite": "login-isolation.test.js",
+          "test": "valid login throttling is per device and recovers without rotating permanent phone credentials"
+        },
+        {
+          "layer": "node",
+          "suite": "login-isolation.test.js",
+          "test": "forwarded headers neither evade anonymous throttling nor grant PC administration"
+        },
+        {
+          "layer": "node",
+          "suite": "login-isolation.test.js",
+          "test": "exact pairing acknowledgements and explicit revocation remain available during anonymous throttling"
+        },
+        {
+          "layer": "node",
+          "suite": "login-isolation.test.js",
+          "test": "real shared HTTP proxy preserves both phone refreshes while rejecting anonymous login floods"
+        }
+      ]
+    },
+    {
+      "id": "commands.journal-durability",
+      "behavior": "Command receipts become visible only after persistence; storage-only retries cannot redispatch a known outcome or invent unknown delivery before reservation.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "failed command reservation retries the same operation after storage recovery without phantom delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "failed command completion never acknowledges unsaved success and retries persistence without redispatch"
+        },
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "restart after an unsaved completion remains uncertain and cannot repeat the owner action"
+        },
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "confirmed refusal is not exposed until its journal entry is durable and never reexecutes on retry"
+        },
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "queue reconciliation cannot publish accepted before persistence succeeds"
+        },
+        {
+          "layer": "node",
+          "suite": "command-journal-durability.test.js",
+          "test": "disk-full and ambiguous replacement faults retain exact receipts without repeating work"
+        }
+      ]
+    },
+    {
+      "id": "conversation.automatic-read-recovery",
+      "behavior": "Visible chat reads reconnect after temporary transport/HTTP outages, TLS peer disconnects and truncated bodies without a tap, with 1/2/4/8/16/30-second capped delays and at least one minute for 429. Certificate/hostname, malformed protocol/access/schema failures remain explicit. Background/navigation cancel old reads; no command, answer, queue mutation, closed history body or independent draft is replayed or changed.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "stalePooledConnectionRecoversAReadWithoutReplayingACommand"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "aTruncatedResponseIsNotPublishedAndCanRecoverOnTheNextRead"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "networkOutageKeepsRetryingWithCappedBackoffAndRecoversWithoutATap"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadObservationSchedulerTest",
+          "test": "immediateCatalogFailureCannotStarveTheParallelHistoryRead"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadRetryBackoffTest",
+          "test": "transientFailuresRemainCappedAndSuccessResetsTheDeadline"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadRetryBackoffTest",
+          "test": "permanentTlsProtocolAndAuthorizationFailuresRequireExplicitRecovery"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadRetryBackoffTest",
+          "test": "tlsPeerDisconnectsRecoverWhileCertificateAndHostnameFailuresStayExplicit"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadRetryBackoffTest",
+          "test": "rateLimitingNeverBecomesAFastRetryAfterTheThirdFailure"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "automaticReadRecoveryClearsEveryObserverWithoutATapAndPreservesPendingCommands"
+        },
+        {
+          "layer": "ui",
+          "profile": "full",
+          "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
+          "test": "temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry"
+        }
+      ]
+    },
+    {
+      "id": "conversation.read-recovery",
+      "behavior": "Current read failures share one bottom recovery surface, deduplicate equal causes, clear on successful reads and never replay commands.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "separateDesktopQuestionLimitStaysQuietAndAutomaticallyRecovers"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ConversationReadProblemsTest",
+          "test": "oneVisibleCauseRetainsAllReadTargetsAndPartialRecoveryKeepsOnlyCurrentFailures"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ConversationReadProblemsTest",
+          "test": "collapsedBodiesAndTheirMediaAreNotRecoveryTargets"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ConversationReadProblemsTest",
+          "test": "obsoleteEarlierPageFailuresDoNotLeaveAnUnretryableProblem"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "oneReadRecoveryRestartsExhaustedSourcesCoalescesTapsAndClearsOnlyRecoveredProblems"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "readRecoveryNeverReplaysAnUncertainCommandAndBackgroundReleasesItsBusyState"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "duplicateReadFailuresHaveOneBottomRetryAndDisappearOnRecovery"
+        }
+      ]
+    },
+    {
+      "id": "history.quiet-refresh",
+      "behavior": "Background reads keep navigation and the reading viewport still; only the first uncached load floats a connection indicator. Errors, explicit paging and agent activity remain visible.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "latestPollingNeverImpersonatesExplicitEarlierLoading"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "backgroundPollingKeepsHeaderAndReadingWindowStillWithoutNetworkIndicators"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "firstHistoryLoadFloatsBelowHeaderAndDisappearsAfterAnEmptyOrCachedResponse"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "chatCatalogOnlyShowsConnectionProgressBeforeItsFirstResponse"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "lazyDisclosureKeepsItsArrowSlotAndAnchorThroughPendingLoadedAndRetryStates"
+        }
+      ]
+    },
+    {
+      "id": "queue.edit.all-representations",
+      "behavior": "Edit remains reachable for waiting text/image/file messages through every supported queue representation.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "queue-compatibility.test.js",
+          "test": "accepted queue actions survive every native and Desktop attachment representation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QueueCompatibilityTest",
+          "test": "adapterProducedRichQueuesKeepEditableTextAttachmentsAndIndependentDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-text]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-image]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-file]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-mixed]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-desktop-prefix]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[server-native-mobile-inline]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-text]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-image]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-file]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-mixed]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-desktop-prefix]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-native-mobile-inline]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-text]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-image]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-file]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-mixed]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-desktop-prefix]"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueCompatibilityScenarioTest",
+          "test": "adapterProducedQueueRetainsEditAndSave[desktop-pending-mobile-inline]"
+        }
+      ]
+    },
+    {
+      "id": "queue.actions",
+      "behavior": "Edit, reorder, send and cancel retain independent drafts and survive recreation. Current native queue permissions determine the available row actions. A verified complete order retains moves when only message previews are shortened. Confirmed row and edit refusals refresh the queue and restore actions on remaining rows. Refused edits retain editor text and display any saved original supplied by the server.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "queuedActionReturnsWhenCurrentNativeRowAcquiresSendAuthority"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "queueMoveUsesWireOrderCompletenessWithLegacyTruncationFallback"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "consumedRowRefusalRefreshesAndAllowsChangingTheRemainingQueue"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "refusedEditRetainsEditorTextAndRefreshesTheSavedOriginal"
+        },
+        {
+          "layer": "node",
+          "suite": "desktop-queue.test.js",
+          "test": "native edit durably claims before restaging through Desktop and preserves neighbors"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueScenarioTest",
+          "test": "activeFollowupsRemainEditableOrderedAndSurviveRecreation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueLayoutScenarioTest",
+          "test": "narrowQueueAndRecoveryKeepEveryActionTargetWhole"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueLayoutScenarioTest",
+          "test": "queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim"
+        }
+      ]
+    },
+    {
+      "id": "queue.delivery-recovery",
+      "behavior": "Verified delivery clears only its exact uncertain operation without replay.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance.test.mjs",
+          "test": "the actual C# HTTP host preserves reads queue edit claim delivery and durable journals against a synthetic upstream"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance.test.mjs",
+          "test": "the C# acceptance host rejects linked state before creating a provider or changing protected sentinel files"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance.test.mjs",
+          "test": "a timed-out synthetic peer is retired before any later call or stale checkpoint can acquire its stream"
+        },
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claims.test.js",
+          "test": "identity receipts survive restart, remain scoped, and never inspect active claims or another source"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "verifiedDeliveryReceiptClearsOnlyMatchingUncertainOperationWithoutReplayAndSurvivesRelaunch"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-reconciliation.test.js",
+          "test": "ongoing tool output and appended agent events do not block complete delivery verification"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-reconciliation.test.js",
+          "test": "delivery arriving in the new history prefix is detected before granting recovery"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claims.test.js",
+          "test": "an incomplete pre-dispatch verification is a known refusal and retries after five seconds without a send loop"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claims.test.js",
+          "test": "a verified receipt resolves the original uncertain queue command on exact retry without repeating its claim"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claims.test.js",
+          "test": "queue journal reconciliation cannot acknowledge another payload, scope, command, refusal or running write"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-recovery-http.test.js",
+          "test": "HTTP recovery reports an undispatched verification refusal that version 21 can clear and later delivers exactly once"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce"
+        }
+      ]
+    },
+    {
+      "id": "composer.model-effort",
+      "behavior": "Model/effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "serializedCSharpNativeChatContractAllowsAndroidComposerAndInheritedSend"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "currentModelAndEffortAreDirectlyDiscoverableBesideTheDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "longCatalogCannotHideEffortAndQueuedPayloadKeepsBothSelections"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HeaderRegressionTest",
+          "test": "conversationHeaderDoesNotPermanentlyExposeDeviceSettings"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.RemoteAppearanceRegressionTest",
+          "test": "darkConversationHasBlackCanvasAndCompactIdleComposer"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "queueRowsExposeContextActionsAndEditingPreservesTheOriginalPayload"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "openSettingsRemainReachableWhenTheWindowBecomesSmall"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable"
+        }
+      ]
+    },
+    {
+      "id": "composer.speed-permission",
+      "behavior": "Changing speed/permissions preserves the draft and requires explicit submission.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "composer-speed.test.js",
+          "test": "speed change updates only chosen next-turn settings and never starts a turn or resets permissions"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice"
+        }
+      ]
+    },
+    {
+      "id": "composer.recording",
+      "behavior": "Long speech continues; full measured silence stops capture and preserves editable text.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.LongRecordingTest",
+          "test": "speechForThreeMinutesAndQuietSpeechResetTheFullMinuteOfSilence"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LongAudioRecordScenarioTest",
+          "test": "fullMinuteOfVirtualSilenceStopsAndReleasesPrivateAudioOnDiscard"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LongWaveformScenarioTest",
+          "test": "lateSpeechAndSilenceStillChangeRenderedBarsAfterTheHistoryIsFull"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AudioRecordSmokeTest",
+          "test": "microphoneProducesPcmAndCanReopenAfterFinishAndCancel"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LongWaveformScenarioTest",
+          "test": "automaticSilenceStopHasAVisibleCompletedState"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationRecoveryScenarioTest",
+          "test": "retryRetainsExactRecordingAndDiscardNeverInsertsOrSends"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationRecoveryScenarioTest",
+          "test": "explicitRecordingArrowUsesTheOrdinarySendPath"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DictationScenarioTest",
+          "test": "microphoneRecordsAndCancelsWithoutRecognitionProvider"
+        }
+      ]
+    },
+    {
+      "id": "attachments.image-viewer",
+      "behavior": "Generic workspace PNG files open in the bounded native viewer by content signature, with pinch zoom in/out, bounded pan, double-tap fit/zoom and four clockwise 90-degree positions; ordinary files and explicit original export remain available.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ImagePreviewTransformTest",
+          "test": "genericFilesUseImageSignaturesRatherThanTheirNamesOrOctetStreamMime"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ImagePreviewTransformTest",
+          "test": "pinchKeepsItsFocusAndPanCannotLoseTheImageBeyondTheViewport"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ImagePreviewTransformTest",
+          "test": "clockwiseRotationFitsAllFourPositionsAndResetsZoomAndPan"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ImagePreviewScenarioTest",
+          "test": "genericWorkspacePngOpensAsImageAndNonImagesRetainFileFallback"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ImagePreviewScenarioTest",
+          "test": "imagePinchPanDoubleTapAndFourClockwiseTurnsUseRealTouches"
+        }
+      ]
+    },
+    {
+      "id": "attachments.history",
+      "behavior": "Images/files remain viewable in native history and export without mutating source.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "attachment-pins.test.js",
+          "test": "queued and executing source work retains files until confirmed idle absence"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MessageAttachmentsScenarioTest",
+          "test": "historicalImagesAndFilesUseNativePreviewAndTemporaryReadOnlyExport"
+        }
+      ]
+    },
+    {
+      "id": "attachments.upload",
+      "behavior": "Large files and multiple draft files survive native picking and sending.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AttachmentTransferTest",
+          "test": "currentFilePolicyPreservesLargeSizesAndEightDraftFilesAcrossPersistence"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerScenarioTest",
+          "test": "familiarChatAppearanceAndRealComposerControls"
+        }
+      ]
+    },
+    {
+      "id": "history.groups",
+      "behavior": "Completed work and nested commands expand downward and preserve reading anchors.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "disclosureStaysBeforeRevealedWorkAndFinalAnswer"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DesktopHistoryScenarioTest",
+          "test": "nestedGroupsKeepTheirAnchorsAndCommandCopyAcrossNavigationAndRecreation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "userImagesAreASeparateTwoColumnGrid"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "responseLinksAndCopyRemainUsable"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "workspaceLinkOpensNativeActionsAndCopiesItsExactPath"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "pagingProgressAndRetryAreOnlyAboveTheContiguousReadingWindow"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "completedWorkDisclosureRestoresChronologyAndSingleCopyAction"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "newUnloadedTailKeepsTheReadMessageAndOffersAnExplicitLatestAction"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "reverseHistoryDisclosureGrowsDownwardWithoutMovingItsButton"
+        }
+      ]
+    },
+    {
+      "id": "history.lazy-active",
+      "behavior": "Closed active/completed groups omit bodies and load each body explicitly; active mixed outcomes and singletons stay compact while exact failure details remain reachable.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance.test.mjs",
+          "test": "the C# lazy history diagnostics count actual closed outlines and explicit group reads"
+        },
+        {
+          "layer": "node",
+          "suite": "active-history.test.js",
+          "test": "active mixed outcomes and singleton tools stay behind lazy summaries without losing failure details"
+        },
+        {
+          "layer": "node",
+          "suite": "lazy-history.test.js",
+          "test": "collapsed history returns server group counts without hidden bodies or repeated mobile event pages"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.LazyHistoryStateTest",
+          "test": "closedGroupsAndEarlyActivityNeverLoadLegacyPagesEvenWhenHistoryIsDelayed"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LazyHistoryScenarioTest",
+          "test": "activeCommentaryAndLazyActionRunsStayCompactAcrossPollingAndReopen",
+          "profile": "lazy-history"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LazyHistoryScenarioTest",
+          "test": "closedCountsLazyNestedBodiesAndCachedReopenKeepTheirActualWindowAnchor",
+          "profile": "lazy-history"
+        }
+      ]
+    },
+    {
+      "id": "history.file-download",
+      "behavior": "An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaStateTest",
+          "test": "explicitDownloadResumesAfterThePickerWithoutCachingOrChangingTheSource"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaStateTest",
+          "test": "obsoleteDownloadCannotReturnBytesAfterLeavingAndReopeningTheChat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "attachmentMetadataAndLargeDownloadUseSeparateAuthenticatedRequests"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "attachmentDownloadRejectsChangedHeadersAndNeverReplaysAPartialWrite"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MessageMediaDownloadScenarioTest",
+          "test": "workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation"
+        }
+      ]
+    },
+    {
+      "id": "history.top-paging",
+      "behavior": "Older pages load only at the top without moving the read message.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryPagingScenarioTest",
+          "test": "oneTopBoundarySupportsButtonAndRealGestureWithoutMovingTheReadMessage"
+        }
+      ]
+    },
+    {
+      "id": "history.markdown",
+      "behavior": "User links and entities remain readable and clickable. Android text selection spans adjacent Markdown list items and copies selected rendered text with its markers and line breaks. Assistant Desktop completion and created-chat directives have native rows, canonical chat links retain their labels and open exact same-PC threads, unavailable media keeps a readable label, and literal examples retain their text.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryMarkdownTest",
+          "test": "importedLinkAndSpaceEntityRenderAsReadableText"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "userMarkdownLinksAreReadableAndOpenTheirDestinationInBothThemes"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistorySelectionScenarioTest",
+          "test": "selectionHandleCopiesAcrossNumberedListItems"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryMarkdownTest",
+          "test": "recognizesExactDesktopControlsAndRejectsLookalikes"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "desktopMarkupShowsCompletionAndOpensTheExactReferencedChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "desktopMarkupInUserTextAndLiteralCodeDoesNotCreateActions"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "unavailableDesktopMediaShowsNoPrivatePathOrOpenAction"
+        }
+      ]
+    },
+    {
+      "id": "history.viewed-image",
+      "behavior": "Viewed-image tool events disclose actual source previews.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ViewedImageScenarioTest",
+          "test": "sourceImageActivityExpandsPreviewsAndRetainsMissingImages"
+        }
+      ]
+    },
+    {
+      "id": "questions.answer-history",
+      "behavior": "Question cards open the exact form, retain readable answers across relaunch and display each linked answer once while its source card is in the readable interval. A managed async form remains actionable beyond the latest page of the exact active turn within the discovery budget. Newer committed replies settle it, and delivery stays bound to the original turn. A visible shared App Server chat can attach to an exact nonsecret blocking question and submit the selected native answer once. Details separate question and answer. Unmatched, uncertain, ordinary text and attachments remain available.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "questions.test.js",
+          "test": "async questions have authenticated bounded read and durable response routes"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "acceptedAnswerSurvivesSourcePersistenceLagAndIsScopedToTheQuestionTurn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "visibleChatAttachesOneExactNativeQuestionAndRefreshesBeforeOfferingItsChoices"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "retiredNativeQuestionRefreshesWithoutARepeatedAttachOrModalError"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuestionHistoryScenarioTest",
+          "test": "sourceCardOpensExactQuestionAndKeepsReadableAnswerAfterRelaunch"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuestionScenarioTest",
+          "test": "closeRetainsQuestionSkipPersistsAndDictationTargetsOnlyAnswer"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuestionAnswerScenarioTest",
+          "test": "answerSurvivesColdLaunchAfterOnlyFixtureDismissalIsCleared"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "anAnsweredVisibleQuestionDoesNotRepeatItsReplyAsAnotherUserMessage"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "ordinaryTextUnrelatedRepliesAndUncertainPacketsRemainVisible"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "partialBatchRetainsUnmatchedAnswersAndOriginalSource"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "matchingAnswerKeepsItsAttachmentsAndTurnEndAnchor"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "aReplyRemainsReadableUntilItsClosedSourceGroupIsActuallyExpanded"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuestionHistoryTest",
+          "test": "aDifferentOlderAnswerIsNotHiddenByTheLatestQuestionAnswer"
+        }
+      ]
+    },
+    {
+      "id": "questions.pending-confirmation",
+      "behavior": "Live MCP consent remains reachable even before transcript persistence.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "pending-confirmation.test.js",
+          "test": "a live MCP confirmation is visible even when persisted history contains no question"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PendingConfirmationScenarioTest",
+          "test": "pendingConfirmationUsesNativeFormWithoutSendingConsentAsChatText",
+          "profile": "pending-confirmation"
+        }
+      ]
+    },
+    {
+      "id": "projects.search",
+      "behavior": "Project name search and project chats retain independent pagination.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "projects-activity.test.js",
+          "test": "project search covers the entire catalog before paging and binds cursors to the query"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "projectSearchIsDebouncedPagedAndDoesNotReplaceTheSavedUnfilteredCatalog"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.NavigationActivityScenarioTest",
+          "test": "projectsQuickSwitchAndActualActivityAreSeparateReachableViews"
+        }
+      ]
+    },
+    {
+      "id": "projects.create",
+      "behavior": "Both project-folder and chat-menu entry points create a distinct chat without losing drafts. The No project folder and projectless chat menu explicitly create chats without a project; recovery retains the same operation and rejects unknown source membership before creation. The first acknowledged message schedules a concise semantic title through independent native metadata generation while preserving manual names and accepted input.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "productionCSharpCreationCapabilityAndReceiptOpenTheNewChatWithoutMovingTheOldDraft"
+        },
+        {
+          "layer": "node",
+          "suite": "project-create.test.js",
+          "test": "project chat creation is authenticated, idempotent and retains its project after replay/restart"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "folderCreationOpensAnEmptyChatWithoutMovingTheOldDraftAndRapidTapsCreateOnce"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "projectlessFolderCreatesAnEmptyChatWithoutMovingTheOldDraftOrAssigningAProject"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "projectlessHttpCreationOmitsTheProjectIdAndPreservesTheProjectRequestWireShape"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "projectlessMenuCreationRetainsSourceAndUncertainRequestAcrossRecreation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "anUnknownProjectLabelCannotBeTreatedAsAnExplicitProjectlessChat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ProjectCreationStateTest",
+          "test": "returningToTheOriginChatStillRequiresExplicitOpeningAfterLateCreation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ProjectCreationScenarioTest",
+          "test": "folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject",
+          "profile": "project-create"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ProjectCreationScenarioTest",
+          "test": "projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership",
+          "profile": "project-create"
+        }
+      ]
+    },
+    {
+      "id": "projects.desktop-membership",
+      "behavior": "Project-folder and chat-menu creations retain a durable explicit project intent for synchronization with ordinary Desktop after the first real message, without moving the old draft or starting a dummy turn.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ProjectCreationScenarioTest",
+          "test": "folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject",
+          "profile": "project-create"
+        }
+      ]
+    },
+    {
+      "id": "goals.actions",
+      "behavior": "Supported goal controls preserve state; unsupported connections stay explicitly read-only. The current goal page governs its actions when composer capabilities lag behind.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "productionCSharpGoalPagesKeepAllActionsAndDesktopGuidanceThroughNativeState"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "freshGoalPermissionsRestoreControlsBeforeTheComposerRefreshes"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "observedOwnerChangeRetiresAnInFlightGoalPageBeforeItCanGrantWrites"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "composerGoalRequiresReplacementConsentAndPreservesTheMessageDraftAndFiles"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "goalComposerSurvivesRestartAndRequiresReviewOfAChangedGoal"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "goalComposerCancellationAndLateDictationCannotAlterTheIndependentDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "uncertainGoalCanLeaveComposerWithoutLosingItsReceiptOrRetainedObjective"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "recordedGoalSendUsesTheGoalOperationAndKeepsTheMessageDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "goalReadFinishingAfterBackgroundRefreshesInsteadOfLeavingTheEditorBusy"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "plusGoalUsesTheExistingEditorAndRestoresTheMessageDraftOnCancel"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "goalModeConfirmsReplacementBeforeChangingAnExistingGoal"
+        },
+        {
+          "layer": "node",
+          "suite": "goal-controls.test.js",
+          "test": "goal creation requires a known empty writable session and cannot overwrite a concurrent goal"
+        },
+        {
+          "layer": "node",
+          "suite": "goal-controls.test.js",
+          "test": "production goal adapters export the complete create and control journey for native clients"
+        },
+        {
+          "layer": "node",
+          "suite": "goal-controls.test.js",
+          "test": "authenticated create crosses the real adapter and survives lost-response retry without replacing a goal"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "productionEmptyGoalCreatesOncePreservesDraftAndRejectsConcurrentReplacement"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "productionGoalPagesCreateViewEditPauseResumeAndDeleteWithoutChangingMessages"
+        },
+        {
+          "layer": "node",
+          "suite": "goal-controls.test.js",
+          "test": "goal controls preserve budget and usage; edit activates like Desktop, pause does not interrupt a turn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "operationIdIsDurablySavedBeforeDispatchAndDoubleTapDoesNotDispatchTwice"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "retiredGoalWriteCannotSettleTheNextOwnersSameChatOperation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "installedGoalOpensDetailsAndCannotLeakIntoAnotherChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "unavailableGoalControlsRemainReadOnlyAndDoNotFollowNavigation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "measuredQuietVoiceChangesWaveformPixelsAndNewCaptureStartsSilent"
+        }
+      ]
+    },
+    {
+      "id": "push.queue-title-routing",
+      "behavior": "Push identifies the originating saved PC and chat, deduplicates within that connection and waits until queued work drains. Each enabled saved connection can post while another is selected. Notices from different connections coexist even when event IDs match. Tapping selects the originating connection and opens its chat.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "push-queue.test.js",
+          "test": "queued messages suppress intermediate completion; only the final drained turn notifies"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "completion, native input and async question notifications identify the source chat"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "late question and IPC observations cannot refill the push outbox after a source switch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushPayloadTest",
+          "test": "titleUsesTheEventSnapshotThenOnlyTheMatchingCachedChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationScenarioTest",
+          "test": "encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat"
+        }
+      ]
+    },
+    {
+      "id": "push.android-vibration",
+      "behavior": "One Android preference chooses System default, Short, Double pulse, Long or Silent for completion, input and test notices from all saved PCs. One row in the phone section shows the current preset and opens a single-choice bottom sheet on demand. The selection persists and sets the native notification channel and vibration pattern for new notices. Android settings continue to govern alerts, and pre-upgrade category blocks remain in effect.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationScenarioTest",
+          "test": "vibrationPresetsPersistAndConfigureSystemChannels"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationScenarioTest",
+          "test": "encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationOverviewScenarioTest",
+          "test": "showsSavedProfileStatusesAndRoutesDeviceSettingsSeparately"
+        }
+      ]
+    },
+    {
+      "id": "push.android-quiet-hours",
+      "behavior": "One persistent Android schedule silences individual completion, input and test notices during a daily phone-local window for all saved PCs. The window starts disabled, allows an overnight range, includes its start, and excludes its end. Posting uses the current schedule on initial delivery and retry, keeping eligible notices visible on their ordinary channels. The Android preset applies outside the window.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushQuietHoursTest",
+          "test": "sameDayWindowIncludesStartAndExcludesEnd"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushQuietHoursTest",
+          "test": "overnightWindowWrapsAcrossMidnight"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushQuietHoursTest",
+          "test": "disabledAndEqualBoundariesDoNotMute"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationScenarioTest",
+          "test": "quietHoursSilenceAlertsWithoutHidingNoticesOrChangingChannels"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationOverviewScenarioTest",
+          "test": "quietHoursEditorSavesAndDiscardsDeviceWideSchedule"
+        }
+      ]
+    },
+    {
+      "id": "push.delivery-intent",
+      "behavior": "Background enrollment and revocation reconcile each saved connection's Android notification preference without applying obsolete responses. Delivery receipts use only the originating connection's saved authority.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "csharp-acceptance.test.mjs",
+          "test": "the C# native harness requires explicit live-push opt-in and never inherits it from ambient env"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-rollback.test.mjs",
+          "test": "relay rollback consumes an actual exclusive CSharp offline snapshot and preserves current state through guarded local D1 batches"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-rollback.test.mjs",
+          "test": "relay rollback refuses incomplete altered linked or hot snapshots while preserving portable source provenance"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-rollback.test.mjs",
+          "test": "relay rollback planning requires the exact frozen provider target and never overwrites or trusts a tampered plan"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-rollback.test.mjs",
+          "test": "relay rollback rejects WAL headers before opening immutable snapshots without creating sidecars"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-state.test.mjs",
+          "test": "relay transfer fences every legacy table mutation and rejects partial or changed write fences"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-state.test.mjs",
+          "test": "relay transfer preserves exact rows Int64 and all delivery outcomes in a new private SQLite without copying freeze SQL"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-state.test.mjs",
+          "test": "relay transfer rejects malformed schema rows duplicates and lossy integer input before publishing state"
+        },
+        {
+          "layer": "node",
+          "suite": "csharp-relay-state.test.mjs",
+          "test": "relay transfer keeps unfenced copies explicitly nonfinal and never overwrites an existing target"
+        },
+        {
+          "layer": "node",
+          "suite": "push-relay-edge.test.js",
+          "test": "relay edge forwards exact opaque bytes to one fixed TLS origin and replaces all caller ingress authority"
+        },
+        {
+          "layer": "node",
+          "suite": "push-relay-edge.test.js",
+          "test": "relay edge preserves browser origin denial and never resolves a caller path as another host"
+        },
+        {
+          "layer": "node",
+          "suite": "push-relay-edge.test.js",
+          "test": "relay edge refuses invalid configuration missing provider ingress and redirects without retrying or disclosing failures"
+        },
+        {
+          "layer": "node",
+          "suite": "push-relay-edge.test.js",
+          "test": "relay edge bounds upstream bytes and hides non-API error pages without touching signed request bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "push re-enrollment waits for the previous relay revocation"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "a fresh push key replaces a pending challenge without requiring a relay revoke"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "push HTTP registration waiting behind revoke rejects a changed account before writing"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "late invalid-token receipt cannot deactivate a replacement push registration"
+        },
+        {
+          "layer": "node",
+          "suite": "push-bff.test.js",
+          "test": "revoking a device during source verification prevents relay dispatch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "queuedRegistrationAndRevocationFollowTheLatestIntent"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "reenableRequestsAFreshProofEvenIfRevocationWasCoalesced"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "legacyRecordStillAllowsItsQueuedRevocation"
+        }
+      ]
+    },
+    {
+      "id": "session.status",
+      "behavior": "Aligned chat options show only remaining quota percentages, retaining all actions and the four-quarter icon for the smaller window. Details show days, hours and minutes until the source reset deadline, its absolute local date, live monotonic updates and honest unknown/pending states without restoring quota.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuotaResetTimeTest",
+          "test": "displayedDaysComeFromTheActualResetDeadline"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SessionStatusScenarioTest",
+          "test": "quotaOnlySummaryShowsTimeUntilResetAndContextStaysInDetails"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SessionStatusSummaryLocaleTest",
+          "test": "russianCountdownIsCompactAndUnknownOrElapsedResetNeverInventsQuota"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuotaResetTimeTest",
+          "test": "detailedCountdownRetainsAllPartsOfTheReportedInterval"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuotaResetTimeTest",
+          "test": "minuteRoundingCarriesIntoHoursAndDaysWithoutDiscardingTheRemainder"
+        }
+      ]
+    },
+    {
+      "id": "pairing.saved-servers",
+      "behavior": "Android can save, name and select multiple paired servers. A phone-local name follows its connection across switches and restart. Existing or cleared names fall back to the server address. The pairing form accepts the Windows pairing link, requires explicit confirmation and keeps manual entry. Each server retains its own credentials, drafts and exact operation journal, including after switching and restart. An old connection cannot authorize work for a new selection.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PhonePairingLinkTest",
+          "test": "decodesWindowsLinkAndNormalizesOnlyTheHttpsOrigin"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PhonePairingLinkTest",
+          "test": "rejectsUntrustedOrNonOriginAddresses"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PhonePairingLinkTest",
+          "test": "rejectsUnknownOrAmbiguousLinksAndUnexpectedSecrets"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "threeConnectionsKeepTheirOwnDraftsAndReceiptsAcrossSwitchRestartAndLogout"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "savedServerSwitchRejectsLateRepliesEvenAfterReselectingTheOriginalServer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SavedServerNamesTest",
+          "test": "namesFollowProfilesAcrossSwitchAndRestoreWithoutChangingPairingOrDrafts"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SavedServerNamesTest",
+          "test": "invalidOrFailedRenameDoesNotChangeExistingName"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
+          "test": "addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        }
+      ]
+    },
+    {
+      "id": "settings.saved-pc-reachability",
+      "behavior": "Saved PC cards show verified Bridge connectivity ahead of feature information. Connectivity is independent of the Codex application and the selected chat PC. A card shows a dictation hint only for confirmed support. Details retain the named PC's address and available launch actions.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "computerProbeRecognizesTheAnonymousBridgeHealthResponse"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "computerProbeVerifiesOlderProxiesWithTheExactAnonymousSessionDenial"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "computerProbeRejectsOtherServicesAndDoesNotFollowRedirectsOrFallbackAfterVersionMismatch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "computerProbeSeparatesTransportAndGatewayOutagesFromAnUnverifiedResponse"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "cancellingAComputerProbeClosesItsReadAndDoesNotPublishAnOutage"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
+          "test": "addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        }
+      ]
+    },
+    {
+      "id": "navigation.cross-server-active",
+      "behavior": "With multiple saved PCs, Android opens the quick switcher on All and labels active and recent chats by their server name. The horizontally scrollable PC filters apply to both sections independently of the open chat and browser scope. Up to ten newest first-page recent rows appear below active rows, including while all PCs are idle. A chat in priority appears once for its own saved PC. An unavailable PC leaves reachable PCs usable. The full catalog, earlier pages and projects use an explicit PC scope. Opening a row loads its own source's chat and history even when another PC uses the same chat ID.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerActiveCatalogTest",
+          "test": "mergesOnlyPriorityRowsAndReportsOfflinePeersIndependently"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerActiveCatalogTest",
+          "test": "quickRowsLimitAndSortRecentsWithinFilterAndKeepPerServerIdentity"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerActiveCatalogTest",
+          "test": "aSlowOriginDoesNotDelayAnotherAndTimesOut"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerAuthorizationTest",
+          "test": "inactiveRefreshCommitsOnlyItsOwnProfileAndUsesTheExistingOperationId"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerAuthorizationTest",
+          "test": "anInactiveRefreshSharesItsGateWithTheNewForegroundOwner"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuickServerPickerScenarioTest",
+          "test": "allFiltersBrowseAndOpenKeepTheirServerScope"
+        }
+      ]
+    },
+    {
+      "id": "pairing.persistence",
+      "behavior": "Refresh errors and process restarts preserve the permanent device key and draft.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "account-switch.test.js",
+          "test": "local account synchronization replaces stale daemon auth once without replaying session commands"
+        },
+        {
+          "layer": "node",
+          "suite": "account-switch.test.js",
+          "test": "account epoch includes the selected workspace even when the email is unchanged"
+        },
+        {
+          "layer": "node",
+          "suite": "bff.test.js",
+          "test": "pairing is one-use, exact retries recover lost acknowledgements, tokens are hashed at rest"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "failedRefreshKeepsPermanentKeyDraftAndOperationAcrossProcessRecreation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "cancelledRefreshReservationIsPersistedAgainBeforeAnyNetworkRetry"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PermanentPairingScenarioTest",
+          "test": "cancelledRefreshReservationIsDurableBeforeTheRetriedRequest"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PermanentPairingScenarioTest",
+          "test": "refreshFailureKeepsChatAndKeyThroughControllerRecreationThenRecovers"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.OfflineScenarioTest",
+          "test": "lostTransportRetainsRealPersistedComposeView"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ProcessRestoreTest",
+          "test": "processDeathThenCurrentSnapshotRecovery"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.EncryptedStoreConcurrencyTest",
+          "test": "independentReadersCannotDiscardAnAcknowledgedEncryptedWrite"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.EncryptedStoreConcurrencyTest",
+          "test": "atomicBackupSurvivesAndCorruptedCiphertextIsPreserved"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.EncryptedStoreConcurrencyTest",
+          "test": "failedFinalRenameCannotAdmitAQueueMutationAndPriorSnapshotSurvives"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LaunchReadyScenarioTest",
+          "test": "reopenShowsTheConversationBeforeCapture"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.VerticalScenarioTest",
+          "test": "pairingPriorityRecentTailOlderAndBackgroundRecovery"
+        }
+      ]
+    },
+    {
+      "id": "subagents.navigation",
+      "behavior": "Child chats remain separate; returning preserves the parent reading position and draft.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "subagents.test.js",
+          "test": "subagent navigation has authenticated direct-child lists, readable history and no child commands"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SubagentsScenarioTest",
+          "test": "childSessionsRemainSeparateAndReturnPreservesParentReadingAndDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.SubagentsRegressionTest",
+          "test": "parentChatOffersActualSubagentNavigation"
+        }
+      ]
+    },
+    {
+      "id": "navigation.copy-session-details",
+      "behavior": "The chat and subagent overflow copy the selected thread ID, canonical Desktop deep link and exact source-reported working directory as separate actions. Unavailable or stale directory reads preserve the clipboard.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "workingDirectoryReadUsesTheExactThreadAndKeepsThePathUnchanged"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "workingDirectoryCopyDropsALateReplyEvenAfterReturningToTheSameChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ChatSessionCopyScenarioTest",
+          "test": "copiesTheExactSessionIdDesktopLinkAndWorkingDirectoryFromAChild"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ChatSessionCopyScenarioTest",
+          "test": "unavailableOrLateWorkingDirectoryDoesNotReplaceTheClipboard"
+        }
+      ]
+    },
+    {
+      "id": "regression.evidence-gate",
+      "behavior": "Missing or skipped accepted scenarios cannot pass merely because remaining tests are green.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "green test totals cannot replace a missing, skipped or todo accepted behavior"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "removing an accepted feature or its old assertion fails the baseline comparison"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "UI acceptance cannot mix profiles, old test binaries or a previous source tree"
+        },
+        {
+          "layer": "node",
+          "suite": "feature-baseline.test.mjs",
+          "test": "a misspelled UI profile cannot silently exempt a new feature from execution"
+        }
+      ]
+    },
+    {
+      "id": "activity.live",
+      "behavior": "Current work and separate participant navigation remain visible without opening debug events. A current selected activity overrides a stale catalog phase in recent and priority rows, with status space beside long titles and enlarged text.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "selectedLongAndShortNamesUseTheCurrentActivityInsteadOfAnIdleCatalogRow"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "aCurrentIdleOrWaitingActivityReplacesAStaleRunningCatalogPhase"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "cachedOrAnotherChatsActivityCannotCreateCurrentActivityForThisRow"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ChatStatusScenarioTest",
+          "test": "longTitlesKeepTheirLiveStatusVisibleInRecentAndPriorityWithLargeText"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.TimelineScenarioTest",
+          "test": "commentsToolsAndNamedAgentEventsStayChronologicalWithOlderDetailsAndReturn"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.TimelineScenarioTest",
+          "test": "adjacentFinishedSubagentsShareOneRowAndKeepIndividualDestinations"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LiveWorkRegressionTest",
+          "test": "currentWorkIsVisibleWithoutOpeningActivityOrMenus"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.LiveWorkScenarioTest",
+          "test": "inlineParticipantOpensSeparateSessionAndReturnsWithParentDraft"
+        }
+      ]
+    },
+    {
+      "id": "composer.desktop-queue-only",
+      "behavior": "Ordinary queue-only sending retains the draft and a clear editor. Desktop ownership help and the last saved model and reasoning effort appear in the actions menu. An eligible idle Desktop chat offers explicit native handoff. A retained writer reports a definite refusal and preserves the draft and queue. A later release refreshes the visible idle composer without a background write. Displayed Desktop settings never override a queued message.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "russianQueueOnlyComposerExplainsInheritedDesktopSettings"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "savedDesktopSettingsAreReadOnlyAndNeverOverrideAQueueSend"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "queueOnlyRevokesOpenImmediateActionsWhileKeepingTheDraftAndQueueEditing"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DesktopCompatibilityStateTest",
+          "test": "idleDesktopComposerRefreshesWithoutANewActivityPhaseOrAnImplicitConnect"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DesktopCompatibilityStateTest",
+          "test": "advertisedHandoffRefusalKeepsTheDraftAndConfirmedConnectRestoresSameChatControls"
+        }
+      ]
+    },
+    {
+      "id": "ui.system-locale",
+      "behavior": "Native labels follow Android system resources in Russian and English, fall back to English for unsupported languages, and keep Attach files before Goal and Plugins without changing drafts.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "android-localization.test.mjs",
+          "test": "native English and Russian resource catalogs retain every label and matching format arguments"
+        },
+        {
+          "layer": "node",
+          "suite": "android-localization.test.mjs",
+          "test": "owned native labels cannot reintroduce direct English literals or force a locale"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "russianSystemLocaleLocalizesTheWholeAddMenuWithAttachmentsFirst"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "englishSystemLocaleKeepsAttachmentsBeforeGoalAndPlugins"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "unsupportedSystemLocaleFallsBackToConsistentEnglish"
+        }
+      ]
+    },
+    {
+      "id": "settings.notification-pc-delivery",
+      "behavior": "Notifications shows the delivery status of every saved PC and marks the PC active for chats. Opening a saved PC centers its name above the delivery switch, available test action and recovery for its exact pairing without changing the chat or draft. Android permission, channel settings and vibration are phone-wide and have their main entry points in the overview.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "settingsActionsResolveAnExactSavedPairingRegardlessOfTheActiveChatServer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "settingsActionsRejectAnotherProfileAndAnOutdatedNotificationIntent"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationOverviewScenarioTest",
+          "test": "showsSavedProfileStatusesAndRoutesDeviceSettingsSeparately"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuickServerPickerScenarioTest",
+          "test": "allFiltersBrowseAndOpenKeepTheirServerScope"
+        }
+      ]
+    },
+    {
+      "id": "settings.version",
+      "behavior": "The Settings overview opens separate pages for Computers, Notifications, Dictation and Appearance. It immediately shows the installed APK version name and build number, independently of the server and across theme changes. The overview and its pages center the title across the screen and keep Back at the leading edge.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerScenarioTest",
+          "test": "familiarChatAppearanceAndRealComposerControls"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
+          "test": "addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        }
+      ]
+    },
+    {
+      "id": "settings.app-updates",
+      "behavior": "Android checks the private preview channel during foreground use when configured, offers an explicit update action and delegates installation confirmation to Android. Release metadata, exact downloaded bytes and Android package identity are verified before installation.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "checksBothPublishedDigestsAndKeepsGitHubTokenOffTheAssetHost"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AppUpdateScenarioTest",
+          "test": "discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction"
+        }
+      ]
+    },
+    {
+      "id": "composer.send-stop",
+      "behavior": "Native send, queue, stop and file picking retain working behavior.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerScenarioTest",
+          "test": "familiarChatAppearanceAndRealComposerControls"
+        }
+      ]
+    },
+    {
+      "id": "history.message-branch",
+      "behavior": "Canonical assistant responses can create one durable independent history branch, send there and return to the unchanged source draft.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageBranchTest",
+          "test": "productionCSharpBranchCapabilityAndReceiptPreserveSourceAndReturnNavigation"
+        },
+        {
+          "layer": "node",
+          "suite": "message-branch.test.js",
+          "test": "message branch is authenticated and durable replay cannot create a second chat"
+        },
+        {
+          "layer": "node",
+          "suite": "message-branch.test.js",
+          "test": "native message branch preserves the source and uses only the selected canonical boundary"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageBranchTest",
+          "test": "adapterProducedBranchActionPreservesDraftAndReturnsToSourceAfterRecreation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageBranchTest",
+          "test": "lostBranchAcknowledgementRetainsTheExactOperationAcrossRestart"
+        },
+        {
+          "layer": "ui",
+          "profile": "project-create",
+          "suite": "dev.codex.mobile.MessageBranchScenarioTest",
+          "test": "branchFromEarlierResponseOpensIndependentChatAndBackKeepsDraft"
+        }
+      ]
+    },
+    {
+      "id": "storage.auth-durability",
+      "behavior": "Authorization transitions acknowledge only committed credentials and preserve permanent keys across storage failures.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "malformed authorization state refuses startup and preserves the original file"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "failed pairing cannot return an unsaved cached credential on an exact retry"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "failed token refresh cannot return an unsaved cached credential on an exact retry"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "another enrollment cannot persist a phantom device from a failed pairing"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "failed source epoch persistence cannot become a no-op successful retry"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "failed revocation denies access refresh and cached issuance until its durable retry completes"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "HTTP pairing and refresh report retryable storage errors and only acknowledge reopenable credentials"
+        },
+        {
+          "layer": "node",
+          "suite": "auth-storage.test.mjs",
+          "test": "an ambiguous refreshed-token replacement keeps permanent pairing recoverable after reopen"
+        }
+      ]
+    },
+    {
+      "id": "storage.branch-durability",
+      "behavior": "Fork checkpoints and definitive outcomes persist before acknowledgement; exact retries never duplicate a creation.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "a failed definitive branch refusal retries storage instead of rerunning validation or caching an unsaved refusal"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "an unrelated branch commit cannot leak a pending destination into the durable journal"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "restart after an unsaved branch completion reuses its durable destination without another fork"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "restart after ambiguous branch write 2 never duplicates creation"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "restart after ambiguous branch write 3 never duplicates creation"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "failed branch reservation cannot become a phantom dispatched fork on its exact retry"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "failed branch dispatch persistence never acknowledges a volatile result and recovery cannot duplicate creation"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "failed branch checkpoint persistence never acknowledges a volatile result and recovery cannot duplicate creation"
+        },
+        {
+          "layer": "node",
+          "suite": "branch-storage.test.mjs",
+          "test": "failed branch completion persistence never acknowledges a volatile result and recovery cannot duplicate creation"
+        }
+      ]
+    },
+    {
+      "id": "storage.queue-durability",
+      "behavior": "Private queue originals and source-bound receipts remain committed; proven pre-owner refusal permits a fresh explicit intent while unknown sends never replay.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "a repaired claim journal can reopen on the same instance without losing the saved original"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "pending failed reservation stays invisible to concurrent queue reads"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "stale claim reservation and removal leave saved originals intact after waiting for the writer"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "failed completion stays private while pending and cannot leak through another successful claim"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "production shared queue settles a failed delivery receipt from exact source proof without replay"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "a proven pre-owner storage refusal keeps the native item and allows a fresh queue intent"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "recovery keeps its stable rich input after failed completion and resolves both intent IDs without another send"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "an ambiguous after-replacement completion never acknowledges or repeats a send"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "a failed claim reservation cannot publish a phantom private queue item or block an unsent retry"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "a failed claim completion cannot expose an unsaved acceptance or erase its private original"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "failed saved-message cancellation keeps the original available until durable removal"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "failed recovery reservation cannot leave a never-dispatched saved message permanently in flight"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "failed absent reconciliation cannot publish a volatile resolution"
+        },
+        {
+          "layer": "node",
+          "suite": "queue-claim-storage.test.mjs",
+          "test": "failed delivered reconciliation cannot publish a volatile resolution"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "provenQueueStorageRefusalKeepsTheOriginalAndAllowsANewIntentAcrossRecreation"
+        },
+        {
+          "layer": "node",
+          "suite": "native-storage-source.test.mjs",
+          "test": "native storage fixture reaches the production claim writer and preserves rich input through a repaired fresh intent"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueStorageRecoveryScenarioTest",
+          "test": "refusedClaimRetainsOriginalAndDraftAcrossRecreation",
+          "profile": "full"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueStorageRecoveryScenarioTest",
+          "test": "explicitFreshIntentAfterRepairDeliversOnceAndKeepsNeighbour",
+          "profile": "full"
+        }
+      ]
+    },
+    {
+      "id": "storage.indexed-journal",
+      "behavior": "Bounded hot journals retain indexed historical accepted and unknown records across migration, corruption, restart and interrupted writes without redispatch.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "legacy ten-thousand-row journals compact to indexed receipts while preserving cold unknowns and scope bindings"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "failed archive migration keeps the complete legacy journal and can retry without dispatch loss"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "failed hot migration keeps the complete legacy journal and can retry without dispatch loss"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "a required archive cannot be silently recreated when missing and restoration can retry the same instance"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "corrupt cold record bytes fail closed instead of being mistaken for a new operation"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "a cold queue settlement dominates the old tombstone and remains accepted after another compaction"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "branch archive preserves unknown creations and checkpoint-only continuation with exact source bindings"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "small journals preserve their schema-one format without starting an archive"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "the old schema-one implementation refuses an archived journal without forgetting or replaying it"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "a SQLite transaction failure rolls back its entire cold-record batch"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "real BFF health requests remain responsive while its command journal waits for a SQLite lock"
+        },
+        {
+          "layer": "node",
+          "suite": "journal-archive.test.mjs",
+          "test": "an abrupt SQLite writer death recovers its hot rollback journal without losing an unknown operation"
+        }
+      ]
+    },
+    {
+      "id": "storage.attachment-durability",
+      "behavior": "Flushed allocation and immutable metadata preserve exact attachments across failed saves; durable scoped deletion plans recover without deleting history or replaying unknown sends.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed upload completion cannot leak a volatile attachment through an unrelated commit"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed upload allocation cannot leave unjournalled private files"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed legacy upload allocation cannot leave unjournalled private files"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed attachment pin cannot leak through a later unrelated successful commit"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed pin removal keeps the original protected through unrelated commit expiry and restart"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed cancellation metadata cannot delete an original still in the durable active transfer index"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "failed expiry metadata cannot delete bytes still indexed as an active transfer"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-storage.test.mjs",
+          "test": "a repaired upload index can initialize on the same instance after a failed read"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "schema-one uploads migrate without losing bytes pins or IDs and the real old reader refuses schema two"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "failed unlink leaves a durable deletion plan that restart finishes without deleting untracked legacy bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "failed deletion-plan finalization retains a restart-safe tombstone instead of an active missing file"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "failed physical allocation resumes its durable reservation with the same file identity"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "failed proven retention remains protected until durable repair and restart (explicit retention)"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-maintenance.test.mjs",
+          "test": "failed proven retention remains protected until durable repair and restart (observed history)"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-command-storage.test.mjs",
+          "test": "attachment reservation failure before owner dispatch is an actionable durable refusal without sending"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-command-storage.test.mjs",
+          "test": "post-owner attachment storage failure stays unknown and preserves the original without replay (direct)"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-command-storage.test.mjs",
+          "test": "post-owner attachment storage failure stays unknown and preserves the original without replay (shared-busy)"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-command-storage.test.mjs",
+          "test": "post-owner attachment storage failure stays unknown and preserves the original without replay (shared-idle)"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-command-storage.test.mjs",
+          "test": "a confirmed owner refusal remains known if attachment-pin cleanup also fails"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "attachmentAdmissionRefusalRetainsRichDraftAndAllowsOnlyANewExplicitIntentAfterRecreation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest",
+          "test": "prepareUploadedDraftWithoutSending",
+          "profile": "full"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest",
+          "test": "failedPinBeforeDispatchKeepsTheUploadedDraftEditableAcrossRecreation",
+          "profile": "full"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest",
+          "test": "repairedStorageAcceptsANewExplicitIntentAndDeliversTheSameFileOnce",
+          "profile": "full"
+        }
+      ]
+    },
+    {
+      "id": "storage.capacity",
+      "behavior": "Measured concurrent growth admission retains exact transfers without history quotas; authenticated read-only capacity counters remain private, responsive and honest about unknown storage.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "storage-capacity.test.mjs",
+          "test": "capacity reservation releases after a real write error and does not deadlock a later file"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity.test.mjs",
+          "test": "a zero-growth retry requires no new reservation or successful capacity probe"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity.test.mjs",
+          "test": "capacity uses current free space rather than a permanent accumulated upload quota"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity.test.mjs",
+          "test": "operator reserve configuration accepts safe byte counts and rejects disabling malformed or overflowing values"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity.test.mjs",
+          "test": "capacity diagnostics clamp huge byte counts and distinguish invalid measurement from zero space"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity-admission.test.mjs",
+          "test": "disk reserve refusal preserves an empty transfer and the same operation resumes exact bytes after space recovers"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity-admission.test.mjs",
+          "test": "unavailable disk measurement refuses a new chunk without pretending the disk is empty or writing bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-capacity-admission.test.mjs",
+          "test": "concurrent chunks cannot oversubscribe the same measured free disk reserve"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "authenticated HTTP low-space retry keeps the partial transfer and completes the same exact file"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "HTTP identical-overlap retry remains acknowledgeable during a capacity outage while new bytes are refused"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "storage diagnostics require authorization and expose bounded counts without private payloads or writes"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "diagnostics report missing or corrupt persisted storage as unavailable without empty fallback or repair"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "storage diagnostics inspect real indexed receipts and preserve every hot archive and legacy-upload byte"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "an archive lock cannot block BFF health while storage diagnostics are pending"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "local storage status remains available without a native source and the admin CLI uses only the selected fixture"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-http.test.mjs",
+          "test": "invalid startup reserve configuration cannot create a state lock or authorization records"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.StorageCapacityRecoveryScenarioTest",
+          "test": "lowSpaceAfterFirstChunkRequiresExplicitRetryAndKeepsTheOriginal",
+          "profile": "full"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.StorageCapacityRecoveryScenarioTest",
+          "test": "probeOutageAfterFirstChunkRequiresExplicitRetryAndKeepsTheOriginal",
+          "profile": "full"
+        }
+      ]
+    },
+    {
+      "id": "storage.offline-backup",
+      "behavior": "Exclusive offline private-state snapshots preserve permanent pairing, unknown receipts, claims and exact bytes; failed validation, ownership or copying cannot publish success or leak secrets.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "a live state owner prevents every offline snapshot write and keeps its lock and bytes unchanged"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "offline backup restores exact permanent authorization unknown cold receipts and opaque bytes at the original namespace"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "a source change after copying cannot publish a complete snapshot or erase the source"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "offline backup preserves stale malformed and symlink ownership locks without reclaiming them"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot ownership excludes actual BFF startup and another snapshot until publication"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "failed backup growth cannot publish a snapshot erase the source or block a repaired retry"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot copies empty directories and schema-one metadata without migration or private output"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot rejects missing changed and escaped completed attachment references without publishing"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot retains incomplete allocations deletion plans and opaque files without inventing missing bytes"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "missing corrupt or checksum-invalid required archives cannot become complete empty snapshots"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "offline snapshot recovers a real hot rollback journal before backing up unknown receipts"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot rejects symlinked state and backup directories without writing into their targets"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot refuses linked archive sidecars before SQLite recovery can touch an outside target"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "snapshot never removes a replacement ownership lock or publishes after losing ownership"
+        },
+        {
+          "layer": "node",
+          "suite": "storage-backup.test.mjs",
+          "test": "offline snapshot CLI uses only the selected state and never renders corrupt credential contents"
+        }
+      ]
+    },
+    {
+      "id": "storage.pin-reconciliation",
+      "behavior": "Only exact durable refusal or complete stable source/history evidence releases an unchanged attachment reservation; delivery and observed paths stay retained, with private bounded coalesced PC maintenance.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "a durable exact refusal releases an orphan pin after restart without replaying or retaining the expired file"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "refusal proof requires the exact device operation and payload and survives cold archival"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "unknown accepted unsaved and in-flight results are never refusal proof"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "failed pin cleanup retains durable protection until repair and cannot leak into an unrelated save"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "a newer rearmed reservation cannot inherit stale refusal proof while reconciliation is awaiting storage"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "legacy confirmed unknown and unavailable-archive pins stay protected without blind TTL cleanup"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "production direct owner refusal records cleanup proof without exposing raw payload or changing delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "production shared owner refusal records cleanup proof without exposing raw payload or changing delivery"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "maintenance denies missing phone and forged remote administration before source reads or file changes"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "confirmed source delivery retains exact file bytes while complete source absence alone may release the pin"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "a source absence result cannot release a concurrently rearmed confirmed pin"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "production history reconciliation retains all observed file paths before proving a different client absent"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "failed delivered-pin persistence retains the original reservation and bytes across repair and restart"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "bounded confirmed-pin inspection rotates past unknown identities without starving later safe cleanup"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "an idle empty native queue uses unknown history evidence before expiring its file"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "an idle empty native queue uses delivered history evidence before expiring its file"
+        },
+        {
+          "layer": "node",
+          "suite": "attachment-pin-reconciliation.test.mjs",
+          "test": "an idle empty native queue uses absent history evidence before expiring its file"
+        }
+      ]
+    },
+    {
+      "id": "tooling.instrumentation-keep-inference",
+      "behavior": "Optimized app and native tests retain only exact inferred cross-APK references; real positive/missing-method controls, exact reviewed platform gaps, complete public test coordinates and strict unknown/broad-rule rejection are mandatory.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "instrumentation keep admission preserves exact inferred methods enums and the five reviewed platform signatures"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "instrumentation keep admission refuses unknown missing classes methods callers duplicates and diagnostic records"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "instrumentation keep admission requires real positive and missing-method controls exact tool version and complete inventories"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "instrumentation keep admission refuses blanket global wildcard malformed and foreign-holder rules"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-coordinates.test.mjs",
+          "test": "instrumentation inventory includes the full exact test runtime alongside every existing app and performance variant"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-coordinates.test.mjs",
+          "test": "instrumentation inventory rejects missing empty renamed extra and unresolved test runtime coordinates"
+        }
+      ]
+    },
+    {
+      "id": "tooling.instrumentation-binary-api",
+      "behavior": "The optimized distribution preserves names only for exactly inferred external native-test APIs, retaining the legacy obfuscatable receipt representation while rejecting mixed modes, broad keeps and global optimization bypasses.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "stable binary API inference preserves exact referenced names while keeping legacy obfuscatable receipts readable"
+        },
+        {
+          "layer": "node",
+          "suite": "instrumentation-keeps.test.mjs",
+          "test": "stable binary API inference still rejects blanket members global bypasses and holders outside the target"
+        }
+      ]
+    },
+    {
+      "id": "desktop.remote-launch",
+      "behavior": "An enrolled phone can inspect and explicitly start the registered Codex app through its PC Bridge even while the source is unavailable. Settings reads and recovery never launch or replay commands; host changes, revocation, unknown outcomes and lifecycle changes retain their fences. Legacy/direct hosts remain truthful and supported chat behavior is unchanged.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "server-migration.test.mjs",
+          "test": "C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DesktopApplicationStateTest",
+          "test": "productionCSharpDesktopStatusAndReceiptDriveTheSameExplicitAction"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DesktopApplicationStateTest",
+          "test": "lostReplyHasOneUncertainStateAndRefreshNeverReplaysACommand"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DesktopApplicationStateTest",
+          "test": "stoppedSettingsIgnoreLateRepliesAndRequireFreshStatusForAnotherStart"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DesktopLaunchScenarioTest",
+          "test": "remoteDesktopLaunchHasExplicitStartAndReadOnlyRecoveryWithoutChatControls"
+        }
+      ]
+    },
+    {
+      "id": "history.complete-message-text",
+      "behavior": "History and ordered/grouped reads preserve complete agent and user message text, including the final Markdown tail and exact copy source. Closed group bodies remain explicit and pageable; a byte admission failure never returns a silently shortened message.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompleteHistoryTransportTest",
+          "test": "allHistoryReadRoutesDeliverTheCompleteMessageOverRealSockets"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompleteHistoryTransportTest",
+          "test": "oversizedStructuredReplyKeepsItsWholeSourceEnvelope"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.CompleteHistoryScenarioTest",
+          "test": "longFinalAnswerRendersItsTailAndCopiesTheEntireSource"
+        }
+      ]
+    }
+  ]
+}

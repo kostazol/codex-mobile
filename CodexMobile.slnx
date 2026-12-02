@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/apps/" />
+  <Folder Name="/apps/desktop/" />
+  <Folder Name="/apps/desktop/cli/"><Project Path="apps/desktop/cli/CodexMobile.Bridge.Cli.csproj" /></Folder>
+  <Folder Name="/apps/desktop/core/">
+    <Project Path="apps/desktop/core/CodexMobile.Host.Core.csproj" />
+  </Folder>
+  <Folder Name="/apps/desktop/tests/">
+    <Project Path="apps/desktop/tests/CodexMobile.Host.Tests.csproj" />
+  </Folder>
+  <Folder Name="/apps/desktop/windows/">
+    <Project Path="apps/desktop/windows/CodexMobile.Bridge.csproj" />
+  </Folder>
+  <Folder Name="/server/">
+    <Project Path="server/CodexMobile.AcceptanceHost/CodexMobile.AcceptanceHost.csproj" />
+    <Project Path="server/CodexMobile.Contracts/CodexMobile.Contracts.csproj" />
+    <Project Path="server/CodexMobile.Core/CodexMobile.Core.csproj" />
+    <Project Path="server/CodexMobile.Infrastructure/CodexMobile.Infrastructure.csproj" />
+    <Project Path="server/CodexMobile.Server/CodexMobile.Server.csproj" />
+    <Project Path="server/CodexMobile.TestProvider/CodexMobile.TestProvider.csproj" />
+    <Project Path="server/CodexMobile.Tests/CodexMobile.Tests.csproj" />
+  </Folder>
+</Solution>

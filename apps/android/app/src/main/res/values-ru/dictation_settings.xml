@@ -1,0 +1,25 @@
+<resources>
+    <string name="settings_general_tab">Общие</string>
+    <string name="settings_dictation_tab">Диктовка</string>
+    <string name="dictation_providers_title">Провайдеры для расшифровки звука</string>
+    <string name="dictation_servers_refresh">Обновить список провайдеров на ПК</string>
+    <string name="dictation_server_available">Диктовка доступна · вход в ChatGPT</string>
+    <string name="dictation_server_legacy">Диктовка доступна · статус входа неизвестен</string>
+    <string name="dictation_server_unavailable">Диктовка через ChatGPT недоступна</string>
+    <string name="dictation_server_unknown">Статус диктовки неизвестен</string>
+    <string name="dictation_server_checking">Проверяем диктовку…</string>
+    <string name="dictation_provider_title">OpenAI-совместимый провайдер</string>
+    <string name="dictation_provider_hint">Телефон отправляет записи на этот адрес, когда все сохранённые ПК подтверждают, что диктовка недоступна. Подойдёт адрес Codex LB.</string>
+    <string name="dictation_provider_endpoint">Адрес провайдера</string>
+    <string name="dictation_provider_address_help">Введите домен или базовый URL. Приложение само добавит HTTPS и путь для распознавания.</string>
+    <string name="dictation_provider_model">Модель распознавания</string>
+    <string name="dictation_provider_key">Ключ API (необязательно)</string>
+    <string name="dictation_provider_key_saved">Оставьте поле пустым, чтобы использовать ключ, сохранённый для этого адреса.</string>
+    <string name="dictation_provider_save">Сохранить провайдера</string>
+    <string name="dictation_provider_custom">Свой провайдер</string>
+    <string name="dictation_provider_add">Добавить своего провайдера</string>
+    <string name="dictation_provider_edit">Изменить</string>
+    <string name="dictation_provider_remove">Удалить провайдера</string>
+    <string name="dictation_provider_save_failed">Не удалось сохранить провайдера. Проверьте адрес HTTPS, модель и ключ API.</string>
+    <string name="dictation_provider_remove_failed">Не удалось удалить провайдера. Повторите попытку.</string>
+</resources>

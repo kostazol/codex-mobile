@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_loading">Загрузка…</string>
+    <string name="ui_loading_chats">Загрузка чатов…</string>
+    <string name="history_initial_loading">Загрузка сообщений…</string>
+    <string name="history_load_earlier">Загрузить более ранние сообщения</string>
+    <string name="history_loading_earlier">Загрузка более ранних сообщений…</string>
+    <string name="history_retry_earlier">Повторить загрузку</string>
+    <string name="history_beginning">Начало переписки</string>
+    <string name="history_newer_available">Есть новые сообщения · загрузить последние</string>
+</resources>

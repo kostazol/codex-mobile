@@ -1,0 +1,12 @@
+## Local correction
+- [x] Reproduce the completed/notLoaded observation failure, preserve current Desktop authority and add independent fresh latest-turn/owner proofs, both callback orders, idle patches, active/unknown refusal and baseline controls.
+- [x] Support history-only Desktop snapshots without relying on entity ordering, bracket fresh Desktop proof with native newest-turn checks and pass 109 focused regression cases including a callback during native authority checks.
+- [x] Verify the missing-owner diagnosis and the current native read protocol.
+- [x] Add bounded native polling with Desktop input/fallback behavior.
+- [x] Preserve queue drain and add fresh idle checks after queue read and at admission.
+- [x] Cover current-engine, stale baseline, dedupe, source, capacity and shutdown regressions.
+- [x] Pass focused 51 cases and full 787 C# cases with legacy receipt readback.
+- [x] Complete scoped SAST/secret scans (7 C# files, zero findings) and strict specification validation (58 items).
+- [ ] Observe a newly triggered real completion (optional owner test pending; initial real states verified).
+- [x] Apply the separately authorized PC-only update, preserve permanent keys, and verify production/public health.
+- [x] Keep APK/tag/release/source-push publication held and commit this correction separately.

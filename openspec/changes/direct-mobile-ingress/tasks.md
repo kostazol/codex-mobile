@@ -1,0 +1,9 @@
+- [x] Add shared explicit listener configuration with safe loopback-only defaults.
+- [x] Enforce listener/peer/path admission before mobile authentication and source dispatch.
+- [x] Retain PC administration on local and remote loopback with its existing credential.
+- [x] Forward optional settings through the portable Bridge host.
+- [x] Pass focused and full C# authorization/hosting regression checks.
+- [x] Validate a separate packaged listener and current-source mobile API.
+- [x] Snapshot and switch production, preserving keys, journals, queues and startup.
+- [x] Remove only the mobile Nginx/portproxy hops and verify public/private origins.
+- [x] Document deployed topology, rollback and the separate Android recovery status.

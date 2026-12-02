@@ -1,0 +1,537 @@
+function Read-BridgeRelease([string]$App, [switch]$Optional) {
+    $file = Join-Path $App 'bridge-release.version'
+    if ($Optional -and -not (Test-Path -LiteralPath $file)) { return $null }
+    Assert-SafeFile $file
+    if ((Get-Item -LiteralPath $file -Force).Length -gt 64) { throw 'The Bridge release marker is invalid.' }
+    $name = [IO.File]::ReadAllText($file).Trim()
+    if ($name -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-preview\.([1-9][0-9]*))?\z') {
+        throw 'The Bridge release marker is invalid.'
+    }
+    $preview = if ($Matches[4]) { [int]$Matches[4] } else { $null }
+    return @{ name = $name; version = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]); preview = $preview }
+}
+
+function Test-OlderBridgeRelease($Candidate, $Installed) {
+    if ($Candidate.version -ne $Installed.version) { return $Candidate.version -lt $Installed.version }
+    if ($null -eq $Candidate.preview) { return $false }
+    return $null -eq $Installed.preview -or $Candidate.preview -lt $Installed.preview
+}
+
+function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings) {
+    Assert-SafePath $Directory
+    $result = foreach ($entry in Get-ChildItem -LiteralPath $Directory -Force -Recurse) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'A Bridge package directory contains a linked entry.' }
+        if (-not $entry.PSIsContainer) {
+            $relative = $entry.FullName.Substring($Directory.Length + 1)
+            if ($IgnoreRuntimeSettings -and $entry.DirectoryName -ieq $Directory -and $entry.Name -like 'appsettings*.json') { continue }
+            "$(Get-UpdateHash $entry.FullName) $relative"
+        }
+    }
+    return ($result | Sort-Object -CaseSensitive) -join "`n"
+}
+
+function Get-UpdateHash([string]$Path) { Assert-SafeFile $Path; return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+
+function Get-UpdateTextDigest([string]$Text) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+
+function Read-UpdateStartupShortcutHash {
+    Assert-SafePath $startupFolder
+    $scope = (Get-UpdateTextDigest ([IO.Path]::GetFullPath($state).TrimEnd('\').ToUpperInvariant())).ToLowerInvariant()
+    $shortcut = Join-Path $startupFolder "CodexMobileBridge-$scope.lnk"
+    if (Test-Path -LiteralPath $shortcut) { return Get-UpdateHash $shortcut }
+    return $null
+}
+
+function Write-UpdateTransition([string]$Directory, $Transition) {
+    $pending = Join-Path $Directory 'transition.pending'
+    $record = Join-Path $Directory 'transition.json'
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Transition | ConvertTo-Json -Depth 6))
+    $stream = [IO.FileStream]::new($pending, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096,
+        [IO.FileOptions]::WriteThrough)
+    try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
+    finally { $stream.Dispose() }
+    [IO.File]::Move($pending, $record)
+}
+
+function Get-UpdateProcess([int]$ProcessId, [string]$Image) {
+    $process = Get-Process -Id $ProcessId -ErrorAction Stop
+    if ($process.Path -ine $Image -or $process.SessionId -ne (Get-Process -Id $PID).SessionId) {
+        $process.Dispose()
+        throw 'The installed process owner could not be verified.'
+    }
+    $null = $process.Handle
+    return $process
+}
+
+function Read-UpdateJson([string]$Path, [long]$Limit) {
+    Assert-SafeFile $Path
+    if ((Get-Item -LiteralPath $Path -Force).Length -gt $Limit) { throw 'An installed Bridge record is too large.' }
+    try { return [IO.File]::ReadAllText($Path) | ConvertFrom-Json }
+    catch { throw 'An installed Bridge record could not be decoded.' }
+}
+
+function Read-UpdatePairing([string]$StateDirectory) {
+    $pairs = Read-UpdateJson (Join-Path $StateDirectory 'devices.json') (8MB)
+    if (-not $pairs.serverId -or -not $pairs.accountEpoch -or $null -eq $pairs.devices) {
+        throw 'The installed pairing identity could not be verified.'
+    }
+    $ids = @($pairs.devices | ForEach-Object {
+        if (-not $_.id -or -not $_.refreshHash -or $_.revoked -isnot [bool]) { throw 'The installed pairing record is invalid.' }
+        [pscustomobject]@{ id = $_.id; refreshHash = $_.refreshHash; revoked = $_.revoked }
+    } | Sort-Object id)
+    return [ordered]@{ serverId = $pairs.serverId; accountEpoch = $pairs.accountEpoch; devices = $ids } | ConvertTo-Json -Compress -Depth 4
+}
+
+function Read-UpdateStartup {
+    $result = Invoke-BridgeCli @('startup', 'status')
+    Assert-CompatibleStartupReply $result
+    return $result
+}
+
+function Assert-UpdateStartup($Current, $Expected, $Status) {
+    if ($Current.startup.enabled -ne $Expected.startup.enabled -or $Current.startup.mode -cne $Expected.startup.mode -or
+        $Current.startup.autoRecovery -ne $Expected.startup.autoRecovery) { throw 'The installed Bridge startup setting changed.' }
+    if ($Current.startup.enabled) {
+        if ($Current.supervision.state -cne 'protected' -or $Current.supervision.hostPid -ne $Status.hostPid -or
+            $Current.supervision.hostInstance -cne $Status.hostInstance -or -not $Current.supervision.supervisorPid) {
+            throw 'The installed Bridge supervisor could not be verified.'
+        }
+    } elseif ($Current.supervision.state -cne 'notRunning') { throw 'The direct Bridge controller could not be verified.' }
+}
+
+function Read-UpdateBackend([string]$Route, [int]$BackendId) {
+    $leaseFile = Join-Path $state 'instance.lock'
+    $adminFile = Join-Path $state 'admin.json'
+    $leaseHash = Get-UpdateHash $leaseFile
+    $adminHash = Get-UpdateHash $adminFile
+    $lease = Read-UpdateJson $leaseFile 1024
+    $admin = Read-UpdateJson $adminFile 4096
+    $listeners = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $Port -State Listen -ErrorAction Stop)
+    if ($lease.pid -ne $BackendId -or $admin.pid -ne $BackendId -or $lease.port -ne $Port -or $admin.port -ne $Port -or
+        $listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $BackendId -or $admin.token -cnotmatch '\A[a-f0-9]{64}\z') {
+        throw 'The Bridge loopback owner changed during the update.'
+    }
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.UseCookies = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(5)
+    $client.MaxResponseContentBufferSize = 32768
+    try {
+        $client.DefaultRequestHeaders.Add('X-PC-Admin', $admin.token)
+        $response = $client.GetStringAsync("http://127.0.0.1:$Port/internal/$Route").GetAwaiter().GetResult()
+        $listeners = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $Port -State Listen -ErrorAction Stop)
+        if ($listeners.Count -ne 1 -or $listeners[0].OwningProcess -ne $BackendId -or
+            (Get-UpdateHash $leaseFile) -cne $leaseHash -or (Get-UpdateHash $adminFile) -cne $adminHash) {
+            throw 'The Bridge loopback owner changed during the update.'
+        }
+        return $response | ConvertFrom-Json
+    }
+    catch { throw "The installed Bridge could not confirm $Route." }
+    finally { $client.Dispose() }
+}
+
+function Assert-UpdateSettled([int]$BackendId) {
+    $storage = (Read-UpdateBackend 'storage' $BackendId).storage
+    foreach ($entry in @(
+        @{ store = $storage.journals.operations; field = 'hotUnknownRecords' },
+        @{ store = $storage.journals.branches; field = 'hotUnknownRecords' },
+        @{ store = $storage.queueClaims; field = 'originals' },
+        @{ store = $storage.uploads; field = 'incompleteTransfers' }
+    )) {
+        $value = $entry.store.counts.($entry.field)
+        if ($entry.store.available -ne $true -or $null -eq $value -or $value -ne 0) {
+            throw 'Bridge has pending work or a journal could not be verified. Finish that work before updating.'
+        }
+    }
+}
+
+function Assert-UpdateIdle {
+    $inspector = Join-Path $PayloadDirectory 'shared-launcher\SharedDesktopLauncher.exe'
+    $launcherConfig = Join-Path $launcherFolder 'launcher.json'
+    $process = Start-Process -FilePath $inspector -WindowStyle Hidden -Wait -PassThru -ArgumentList (
+        '--check-update-idle "{0}"' -f $launcherConfig)
+    try {
+        if ($process.ExitCode -ne 0) {
+            throw 'The current App Server has active work or could not establish that it is idle. Bridge was not stopped.'
+        }
+    }
+    finally { $process.Dispose() }
+}
+
+function Get-UpdateDaemon($Qualification) {
+    $record = Read-UpdateJson (Join-Path $codexHome 'app-server-daemon\daemon.pid') 32768
+    $daemon = Get-Process -Id ([int]$record.pid) -ErrorAction Stop
+    try {
+        $releaseRoot = Join-Path $codexHome 'packages\app-server-daemon\releases'
+        $prefix = $releaseRoot.TrimEnd('\') + '\'
+        if (-not $daemon.Path -or -not $daemon.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
+            [IO.Path]::GetFileName($daemon.Path) -cne 'codex.exe' -or $daemon.SessionId -ne (Get-Process -Id $PID).SessionId -or
+            $daemon.StartTime.ToUniversalTime().ToFileTimeUtc().ToString() -cne [string]$record.processStartTime -or
+            (Get-UpdateHash $daemon.Path) -ine $Qualification.nativeSha256) {
+            throw 'The running managed App Server could not be verified.'
+        }
+        $null = $daemon.Handle
+        return $daemon
+    }
+    catch { $daemon.Dispose(); throw }
+}
+
+function Assert-UpdateProcessSet([int[]]$Expected) {
+    $session = (Get-Process -Id $PID).SessionId
+    $serverImage = Join-Path $runtime 'CodexMobile.Server.exe'
+    foreach ($process in Get-Process -Name 'CodexMobileBridge', 'CodexMobile.Server' -ErrorAction SilentlyContinue) {
+        try {
+            if (-not $process.HasExited -and $process.SessionId -eq $session -and
+                (-not $process.Path -or ($process.Path -iin $bridgeImage, $serverImage -and $process.Id -notin $Expected))) {
+                throw 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.'
+            }
+        }
+        finally { $process.Dispose() }
+    }
+}
+
+function Assert-UpdateKnownControllers($Status, $Startup) {
+    $expected = @($Status.hostPid, $Status.backend.processId)
+    if ($Startup.startup.enabled) { $expected += $Startup.supervision.supervisorPid }
+    Assert-UpdateProcessSet $expected
+}
+
+function Assert-UpdateControllersAbsent {
+    for ($pass = 0; $pass -lt 2; $pass++) {
+        Assert-UpdateProcessSet @()
+        if ((Test-Path -LiteralPath (Join-Path $state 'instance.lock')) -or (Test-Path -LiteralPath (Join-Path $state 'admin.json')) -or
+            (Invoke-BridgeCli @('status') -AllowUnavailable)) { throw 'Another Bridge owner is present.' }
+        Assert-FreePort $Port $installed.settings.mobileListener
+        if ($pass -eq 0) { Start-Sleep -Milliseconds 250 }
+    }
+}
+
+function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
+    Assert-OwnedBridge $Status
+    $observed = (Invoke-BridgeCli @('status')).status
+    if ($observed.hostInstance -cne $Status.hostInstance -or $observed.backend.processId -ne $Status.backend.processId) {
+        throw 'The Bridge process changed before its update stop.'
+    }
+    $currentStartup = Read-UpdateStartup
+    Assert-UpdateStartup $currentStartup $Startup $observed
+    $tray = Get-UpdateProcess $Status.hostPid $bridgeImage
+    $supervisor = $null
+    $backend = $null
+    try {
+        if ($currentStartup.startup.enabled) { $supervisor = Get-UpdateProcess $currentStartup.supervision.supervisorPid $bridgeImage }
+        if ($Status.backend.processId) {
+            $backend = Get-UpdateProcess $Status.backend.processId (Join-Path $runtime 'CodexMobile.Server.exe')
+            Assert-UpdateSettled $backend.Id
+            Assert-UpdateIdle
+            Assert-UpdateKnownControllers $observed $currentStartup
+            if ($daemon.HasExited -or $backend.HasExited) { throw 'The verified Bridge or App Server exited before the update drain.' }
+            Invoke-BridgeCli @('--expected-host', $Status.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'stop') | Out-Null
+            if (-not $backend.WaitForExit(10000)) { throw 'The old Bridge backend did not confirm shutdown.' }
+        } elseif (-not $EmptyBackend) { throw 'The running Bridge backend was not verified.' }
+        if ((Test-Path -LiteralPath (Join-Path $state 'instance.lock')) -or (Test-Path -LiteralPath (Join-Path $state 'admin.json'))) {
+            throw 'Bridge retained an ownership record after shutdown. Leave it in place for reconciliation.'
+        }
+        Assert-FreePort $Port $installed.settings.mobileListener
+        $stopped = (Invoke-BridgeCli @('--expected-host', $Status.hostInstance, 'status')).status
+        if ($stopped.backend.processId -or $stopped.backend.phase -cnotin 'stopped', 'error', 'conflict') {
+            throw 'The Bridge controller did not confirm that its backend stopped.'
+        }
+        Invoke-BridgeCli @('--expected-host', $Status.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'quit') | Out-Null
+        if (-not $tray.WaitForExit(10000) -or ($supervisor -and -not $supervisor.WaitForExit(10000))) {
+            throw 'The old Bridge tray or supervisor did not confirm exit.'
+        }
+        Assert-UpdateControllersAbsent
+    }
+    finally {
+        $tray.Dispose()
+        if ($supervisor) { $supervisor.Dispose() }
+        if ($backend) { $backend.Dispose() }
+    }
+}
+
+function Backup-UpdateState {
+    $previous = [Environment]::GetEnvironmentVariable('CODEX_MOBILE_STATE', 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable('CODEX_MOBILE_STATE', $state, 'Process')
+        $reply = & (Join-Path $runtime 'CodexMobile.Server.exe') --storage-backup | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $reply.backupPath) { throw 'The drained Bridge state backup did not complete.' }
+    }
+    finally { [Environment]::SetEnvironmentVariable('CODEX_MOBILE_STATE', $previous, 'Process') }
+    $backupRoot = Join-Path $state '.backups'
+    $backup = [IO.Path]::GetFullPath([string]$reply.backupPath)
+    if ((Split-Path -Parent $backup) -ine $backupRoot -or (Split-Path -Leaf $backup) -notmatch '\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\z') {
+        throw 'The Bridge state backup path could not be verified.'
+    }
+    Assert-SafePath $backup
+    $manifest = Read-UpdateJson (Join-Path $backup 'manifest.json') (8MB)
+    if ($manifest.complete -ne $true -or $manifest.sourceDirectory -ine $state -or $manifest.files.Count -ne $reply.files) {
+        throw 'The Bridge state backup did not cover the installed state.'
+    }
+    foreach ($row in $manifest.files) {
+        $relative = [string]$row.path
+        if ([IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.?(?:[\\/]|$)|:' -or $row.sha256 -cnotmatch '\A[a-f0-9]{64}\z') {
+            throw 'The Bridge state backup contains an invalid entry.'
+        }
+        $file = Join-Path (Join-Path $backup 'data') $relative
+        Assert-SafePath (Split-Path -Parent $file)
+        if ((Get-UpdateHash $file) -ine $row.sha256 -or (Get-Item -LiteralPath $file -Force).Length -ne $row.size) {
+            throw 'A Bridge state backup file failed verification.'
+        }
+    }
+    return $backup
+}
+
+function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost) {
+    $boot = (Invoke-BridgeCli @('bootstrap')).status
+    Assert-OwnedBridge $boot
+    if ($boot.hostInstance -ceq $PreviousHost) { throw 'The installed Bridge controller did not change.' }
+    if ($StartedHost) { $StartedHost.Value = $boot.hostInstance }
+    if ($boot.backend.phase -ceq 'stopped' -and -not $Startup.startup.enabled) {
+        Invoke-BridgeCli @('--expected-host', $boot.hostInstance, 'start') | Out-Null
+    }
+    $limit = [DateTime]::UtcNow.AddSeconds(50)
+    do {
+        $status = (Invoke-BridgeCli @('--expected-host', $boot.hostInstance, 'status')).status
+        Assert-OwnedBridge $status
+        if ($status.backend.phase -cin 'error', 'conflict') { throw 'The updated Bridge reported a startup error.' }
+        if ($status.backend.phase -ceq 'ready') {
+            Assert-UpdateStartup (Read-UpdateStartup) $Startup $status
+            $backend = Get-UpdateProcess $status.backend.processId (Join-Path $runtime 'CodexMobile.Server.exe')
+            try {
+                $ready = Read-UpdateBackend 'readiness' $backend.Id
+                if ($ready.source -ceq 'ready' -and $ready.storage -ceq 'ready') { return $status }
+            }
+            finally { $backend.Dispose() }
+        }
+        Start-Sleep -Milliseconds 400
+    } while ([DateTime]::UtcNow -lt $limit)
+    throw 'The updated Bridge did not reach verified source and storage readiness.'
+}
+
+function Read-UpdateRecoveryLocation([string]$History, [string]$Name, $Digests) {
+    $live = Join-Path $installPath $Name
+    $next = Join-Path (Join-Path $History 'candidate') $Name
+    $prior = Join-Path (Join-Path $History 'previous') $Name
+    $liveExists = Test-Path -LiteralPath $live
+    $nextExists = Test-Path -LiteralPath $next
+    $priorExists = Test-Path -LiteralPath $prior
+    if (([int]$liveExists + [int]$nextExists + [int]$priorExists) -ne 2 -or
+        $Digests.previous -cnotmatch '\A[A-F0-9]{64}\z' -or $Digests.candidate -cnotmatch '\A[A-F0-9]{64}\z') {
+        throw 'An interrupted update has an unrecognized package layout.'
+    }
+    $old = if ($priorExists) { $prior } else { $live }
+    $new = if ($nextExists) { $next } else { $live }
+    if ((Get-UpdateTextDigest (Get-UpdateInventory $old)) -cne $Digests.previous -or
+        (Get-UpdateTextDigest (Get-UpdateInventory $new)) -cne $Digests.candidate) {
+        throw 'An interrupted update package no longer matches its recorded inventory.'
+    }
+    return @{ live = $live; next = $next; old = $old; candidateAtLive = -not $nextExists; previousAtLive = -not $priorExists }
+}
+
+function Restore-InterruptedBridgeUpdate {
+    $unfinished = @(Get-ChildItem -LiteralPath $installPath -Directory -Force | Where-Object {
+        $_.Name -cmatch '^update-[a-f0-9]{32}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'transition.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $_.FullName 'completed.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $_.FullName 'recovered.json'))
+    })
+    if ($unfinished.Count -eq 0) { return $false }
+    if ($unfinished.Count -ne 1) { throw 'More than one unfinished Bridge update exists. Keep the saved packages for reconciliation.' }
+    $history = $unfinished[0].FullName
+    Assert-SafePath $history
+    $record = Read-UpdateJson (Join-Path $history 'transition.json') 32768
+    $previousHost = [guid]::Empty
+    if ($record.schema -ne 2 -or -not [guid]::TryParseExact($record.oldHost, 'D', [ref]$previousHost) -or
+        $record.backup -cnotmatch '\A[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\z' -or
+        $record.startup.enabled -isnot [bool] -or $record.startup.autoRecovery -ne $record.startup.enabled -or
+        $record.startup.mode -cne $(if ($record.startup.enabled) { 'startup-folder' } else { 'disabled' })) {
+        throw 'The interrupted update has no supported recovery record. Keep the saved packages for reconciliation.'
+    }
+    $installed = Read-InstalledSetupProfile
+    $Port = $installed.settings.port
+    $runtime = Join-Path $installPath 'runtime'
+    $bridgeImage = Join-Path $installPath 'app\CodexMobileBridge.exe'
+    $backupData = Join-Path (Join-Path (Join-Path $state '.backups') $record.backup) 'data'
+    Assert-SafePath $backupData
+    if ((Get-UpdateHash $settingsPath) -cne $record.settingsHash -or (Get-UpdateHash $descriptor) -cne $record.descriptorHash -or
+        (Get-UpdateTextDigest (Read-UpdatePairing $state)) -cne $record.pairingDigest -or
+        (Get-UpdateTextDigest (Read-UpdatePairing $backupData)) -cne $record.pairingDigest -or
+        [string](Read-UpdateStartupShortcutHash) -cne [string]$record.startupShortcutHash) {
+        throw 'The interrupted update settings, pairing, backup, or startup policy changed.'
+    }
+    $appPlan = Read-UpdateRecoveryLocation $history 'app' $record.app
+    $runtimePlan = Read-UpdateRecoveryLocation $history 'runtime' $record.runtime
+    $installedCli = $cli
+    $cli = Join-Path $appPlan.old 'CodexMobileBridge.Cli.exe'
+    Assert-SafeFile $cli
+    Assert-UpdateControllersAbsent
+    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable
+    $daemon = Get-UpdateDaemon $qualification
+    try {
+        if ($daemon.HasExited) { throw 'The managed App Server exited before interrupted update recovery.' }
+        foreach ($plan in $appPlan, $runtimePlan) {
+            if ($plan.candidateAtLive) { [IO.Directory]::Move($plan.live, $plan.next) }
+            if (-not $plan.previousAtLive) { [IO.Directory]::Move($plan.old, $plan.live) }
+        }
+        if ((Get-UpdateTextDigest (Get-UpdateInventory $appPlan.live)) -cne $record.app.previous -or
+            (Get-UpdateTextDigest (Get-UpdateInventory $runtimePlan.live)) -cne $record.runtime.previous) {
+            throw 'The restored Bridge package differs from the verified previous inventory.'
+        }
+        $cli = $installedCli
+        Start-UpdatedBridge @{ startup = $record.startup } $record.oldHost | Out-Null
+        if ($daemon.HasExited -or (Get-UpdateTextDigest (Read-UpdatePairing $state)) -cne $record.pairingDigest -or
+            (Get-UpdateHash $settingsPath) -cne $record.settingsHash -or (Get-UpdateHash $descriptor) -cne $record.descriptorHash -or
+            [string](Read-UpdateStartupShortcutHash) -cne [string]$record.startupShortcutHash) {
+            throw 'The restored Bridge settings, startup, App Server or pairing could not be verified.'
+        }
+        Write-NewJson (Join-Path $history 'recovered.json') @{ schema = 1; ready = $true }
+        return $true
+    }
+    finally { $daemon.Dispose() }
+}
+
+function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $PSScriptRoot) {
+    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable
+    Assert-InstalledRepairCompatibility $Installed.settings $qualification
+    Assert-WindowsRuntimePrerequisites -PayloadDirectory $PayloadDirectory
+    if (-not $Installed.nativePairing) { throw 'Update requires a standard Bridge installation with the native pairing shortcut.' }
+    $Port = $Installed.settings.port
+    $app = Join-Path $installPath 'app'
+    $runtime = Join-Path $installPath 'runtime'
+    $bridgeImage = Join-Path $app 'CodexMobileBridge.exe'
+    $candidateApp = Join-Path $PayloadDirectory 'app'
+    $candidateRuntime = Join-Path $PayloadDirectory 'runtime'
+    $previousRelease = Read-BridgeRelease $app -Optional
+    $nextRelease = Read-BridgeRelease $candidateApp
+    if ($previousRelease -and (Test-OlderBridgeRelease $nextRelease $previousRelease)) {
+        throw 'This Setup is older than the installed Bridge.'
+    }
+    $status = (Invoke-BridgeCli @('status')).status
+    Assert-OwnedBridge $status
+    $startup = Read-UpdateStartup
+    Assert-UpdateStartup $startup $startup $status
+    if ($status.backend.phase -cne 'ready') { throw 'The installed Bridge must reach readiness before an update can be verified.' }
+    if ($previousRelease -and $nextRelease.name -ceq $previousRelease.name) {
+        if ((Get-UpdateInventory $app) -cne (Get-UpdateInventory $candidateApp) -or
+            (Get-UpdateInventory $runtime -IgnoreRuntimeSettings) -cne (Get-UpdateInventory $candidateRuntime -IgnoreRuntimeSettings)) {
+            throw 'This release identifier already belongs to different Bridge package bytes.'
+        }
+        $ready = Read-UpdateBackend 'readiness' $status.backend.processId
+        if ($ready.source -cne 'ready' -or $ready.storage -cne 'ready') { throw 'The installed release could not confirm readiness.' }
+        Write-Host "Bridge $($nextRelease.name) is already installed."
+        return
+    }
+    Assert-UpdateKnownControllers $status $startup
+    $settingsHash = Get-UpdateHash $settingsPath
+    $descriptorHash = Get-UpdateHash $descriptor
+    $startupShortcutHash = Read-UpdateStartupShortcutHash
+    if ([bool]$startupShortcutHash -ne $startup.startup.enabled) { throw 'The installed startup shortcut could not be verified.' }
+    $pairing = Read-UpdatePairing $state
+    $history = Join-Path $installPath ('update-' + [guid]::NewGuid().ToString('N'))
+    $next = Join-Path $history 'candidate'
+    $prior = Join-Path $history 'previous'
+    $oldAppMoved = $oldRuntimeMoved = $candidateAppMoved = $candidateRuntimeMoved = $controllerStopAttempted = $bootAttempted = $false
+    $backup = $null
+    $candidateHost = $null
+    $daemon = Get-UpdateDaemon $qualification
+    try {
+        Assert-UpdateIdle
+        Assert-SafePath $history
+        [void][IO.Directory]::CreateDirectory($next)
+        [void][IO.Directory]::CreateDirectory($prior)
+        foreach ($directory in $candidateApp, $candidateRuntime) {
+            $inventory = Get-UpdateInventory $directory
+            Copy-Item -LiteralPath $directory -Destination $next -Recurse
+            if ((Get-UpdateInventory (Join-Path $next (Split-Path -Leaf $directory))) -cne $inventory) { throw 'The staged package bytes changed.' }
+        }
+        foreach ($file in Get-ChildItem -LiteralPath $runtime -Force -File -Filter 'appsettings*.json') {
+            $oldHash = Get-UpdateHash $file.FullName
+            $stagedSettings = Join-Path (Join-Path $next 'runtime') $file.Name
+            Copy-Item -LiteralPath $file.FullName -Destination $stagedSettings -Force
+            if ((Get-UpdateHash $stagedSettings) -cne $oldHash) { throw 'The installed runtime settings could not be preserved.' }
+        }
+        $nextAppInventory = Get-UpdateInventory (Join-Path $next 'app')
+        $nextRuntimeInventory = Get-UpdateInventory (Join-Path $next 'runtime')
+        $oldAppInventory = Get-UpdateInventory $app
+        $oldRuntimeInventory = Get-UpdateInventory $runtime
+        if ((Get-UpdateHash $settingsPath) -cne $settingsHash -or (Get-UpdateHash $descriptor) -cne $descriptorHash -or $daemon.HasExited) {
+            throw 'The installed settings or App Server changed before the update.'
+        }
+        Write-Host 'Draining the installed Bridge and preserving its state.'
+        $controllerStopAttempted = $true
+        Stop-UpdateControllers $status $startup
+        $backup = Backup-UpdateState
+        if ((Read-UpdatePairing (Join-Path $backup 'data')) -cne $pairing -or (Read-UpdatePairing $state) -cne $pairing -or
+            (Get-UpdateInventory $app) -cne $oldAppInventory -or (Get-UpdateInventory $runtime) -cne $oldRuntimeInventory -or $daemon.HasExited) {
+            throw 'The installed Bridge package, pairing, backup, or App Server changed during drain.'
+        }
+        Write-UpdateTransition $history @{
+            schema = 2; release = $nextRelease.name; backup = Split-Path -Leaf $backup; oldHost = $status.hostInstance
+            settingsHash = $settingsHash; descriptorHash = $descriptorHash; startup = $startup.startup
+            startupShortcutHash = $startupShortcutHash; pairingDigest = Get-UpdateTextDigest $pairing
+            app = @{ previous = Get-UpdateTextDigest $oldAppInventory; candidate = Get-UpdateTextDigest $nextAppInventory }
+            runtime = @{ previous = Get-UpdateTextDigest $oldRuntimeInventory; candidate = Get-UpdateTextDigest $nextRuntimeInventory }
+        }
+        [IO.Directory]::Move($app, (Join-Path $prior 'app')); $oldAppMoved = $true
+        [IO.Directory]::Move($runtime, (Join-Path $prior 'runtime')); $oldRuntimeMoved = $true
+        [IO.Directory]::Move((Join-Path $next 'app'), $app); $candidateAppMoved = $true
+        [IO.Directory]::Move((Join-Path $next 'runtime'), $runtime); $candidateRuntimeMoved = $true
+        Write-Host "Starting Bridge $($nextRelease.name)."
+        $bootAttempted = $true
+        Start-UpdatedBridge $startup $status.hostInstance ([ref]$candidateHost) | Out-Null
+        if ((Get-UpdateInventory $app) -cne $nextAppInventory -or (Get-UpdateInventory $runtime) -cne $nextRuntimeInventory -or
+            (Read-UpdatePairing $state) -cne $pairing -or (Get-UpdateHash $settingsPath) -cne $settingsHash -or
+            (Get-UpdateHash $descriptor) -cne $descriptorHash -or $daemon.HasExited) {
+            throw 'The updated Bridge did not preserve the verified package, settings, pairing, or App Server.'
+        }
+        Write-NewJson (Join-Path $history 'completed.json') @{ schema = 1; release = $nextRelease.name; ready = $true }
+        Write-Host "Bridge $($nextRelease.name) is ready. Pairing and startup were preserved. Previous files are retained."
+    }
+    catch {
+        $failure = $_
+        if (-not $controllerStopAttempted) { throw }
+        try {
+            if ($bootAttempted) {
+                $replacement = Invoke-BridgeCli @('status') -AllowUnavailable
+                if ($replacement) {
+                    if (-not $candidateHost -or $replacement.status.hostInstance -cne $candidateHost) { throw 'The controller outcome is ambiguous.' }
+                    Stop-UpdateControllers $replacement.status $startup -EmptyBackend
+                } else { Assert-UpdateControllersAbsent }
+            } elseif (-not $oldAppMoved -and -not $oldRuntimeMoved) {
+                $original = Invoke-BridgeCli @('status') -AllowUnavailable
+                if ($original) {
+                    Assert-OwnedBridge $original.status
+                    if ($original.status.hostInstance -cne $status.hostInstance -or $original.status.backend.phase -cnotin 'stopped', 'ready') {
+                        throw 'The original controller outcome is ambiguous.'
+                    }
+                    if ($original.status.backend.phase -ceq 'stopped') {
+                        Invoke-BridgeCli @('--expected-host', $status.hostInstance, 'start') | Out-Null
+                    }
+                    throw $failure
+                }
+                Assert-UpdateControllersAbsent
+            }
+            if ($candidateAppMoved) { [IO.Directory]::Move($app, (Join-Path $next 'app')) }
+            if ($candidateRuntimeMoved) { [IO.Directory]::Move($runtime, (Join-Path $next 'runtime')) }
+            if ($oldAppMoved) { [IO.Directory]::Move((Join-Path $prior 'app'), $app) }
+            if ($oldRuntimeMoved) { [IO.Directory]::Move((Join-Path $prior 'runtime'), $runtime) }
+            Start-UpdatedBridge $startup $status.hostInstance | Out-Null
+            if ((Read-UpdatePairing $state) -cne $pairing) { throw 'The restored Bridge pairing could not be verified.' }
+            if (Test-Path -LiteralPath (Join-Path $history 'transition.json')) {
+                Write-NewJson (Join-Path $history 'recovered.json') @{ schema = 1; ready = $true }
+            }
+            Write-Host 'The previous Bridge was restored and reached readiness.'
+        }
+        catch {
+            if ($_ -ne $failure) { Write-Warning "Update stopped before rollback could be verified. Preserve the update directory at $history." }
+        }
+        throw $failure
+    }
+    finally { $daemon.Dispose() }
+}

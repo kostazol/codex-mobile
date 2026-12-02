@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_download_save">Save to phone</string>
+    <string name="file_download_saving">Saving file…</string>
+    <string name="file_download_saved">File saved</string>
+    <string name="file_download_failed">Could not save the file</string>
+    <string name="file_download_confirm_title">Save this file?</string>
+    <string name="file_download_checking">Checking file size…</string>
+    <string name="file_download_size_bytes">%1$s B</string>
+    <string name="file_download_size">%1$s (%2$s B)</string>
+    <string name="file_download_choose_folder">Choose folder</string>
+    <string name="file_download_changed">The file changed. Choose Save to phone again to check its current size.</string>
+</resources>

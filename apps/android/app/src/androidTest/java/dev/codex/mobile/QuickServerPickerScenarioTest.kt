@@ -1,0 +1,327 @@
+package dev.codex.mobile
+
+import android.content.ContextWrapper
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class QuickServerPickerScenarioTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private class Pc(val key: String, val name: String, val active: Boolean = false, val offline: Boolean = false,
+        sharedRecent: Boolean = false, staleProject: Boolean = false) {
+        private val reference = ComposerReferenceApi()
+        private val projectMoved = AtomicBoolean(!staleProject)
+        val origin = "https://$key.example.invalid"
+        val session = reference.session.copy(serverId = "$key-server", accountEpoch = "$key-account",
+            deviceId = "$key-device", accessToken = "$key-access", refreshToken = "$key-refresh",
+            capabilities = reference.session.capabilities.copy(projects = true))
+        val shared = Chat(SHARED, "Conversation on $key", 3, "waiting")
+        val recent = Chat(if (sharedRecent) SHARED_RECENT else "recent-$key", "Recent chat on $key", key.single().code.toLong(),
+            "idle", project = "Project on $key", projectId = "project-$key")
+        val older = Chat("older-$key", "Older chat on $key", 1, "idle")
+        val historyRevision = "history-on-$key"
+        val api = object : MobileApi by reference {
+            override suspend fun identity(token: String): Identity {
+                assertEquals(session.accessToken, token)
+                return Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            }
+
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                assertEquals(session.accessToken, token)
+                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
+                return if (cursor == null) Reply(ChatPage(1, listOf(shared).filter { active }, listOf(recent),
+                    nextCursor = "older-page-$key", revision = "catalog-$key", observedAt = 3, activityCoverage = "complete"))
+                else {
+                    assertEquals("older-page-$key", cursor)
+                    Reply(ChatPage(1, listOf(shared).filter { active }, listOf(older), revision = "older-$key",
+                        observedAt = 3, activityCoverage = "complete"))
+                }
+            }
+
+            override suspend fun projects(token: String, cursor: String?, revision: String?, query: String?): Reply<ProjectPage> {
+                assertEquals(session.accessToken, token)
+                val id = if (projectMoved.get()) "project-$key" else "old-project-$key"
+                return Reply(ProjectPage(1, listOf(Project(id, "Project on $key")), revision = "projects-$id", observedAt = 3))
+            }
+
+            override suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String?, revision: String?): Reply<ChatPage> {
+                assertEquals(session.accessToken, token)
+                if (projectId == "old-project-$key" && projectMoved.compareAndSet(false, true)) {
+                    throw ApiFailure(404, "This project is unavailable.", code = "project_unavailable")
+                }
+                assertEquals("project-$key", projectId)
+                assertEquals(false, projectless)
+                return Reply(ChatPage(1, emptyList(), listOf(recent), revision = "project-chats-$key", observedAt = 3, activityCoverage = "complete"))
+            }
+
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                assertEquals(session.accessToken, token)
+                return Reply(HistoryPage(1, id, listOf(Turn("turn-$key", "completed",
+                    messages = listOf(Message("message-$key", "assistant", "History from server $key")))),
+                    revision = historyRevision, observedAt = 3))
+            }
+        }
+
+        fun saved(selected: String? = null) = SavedState(serverUrl = origin, session = session, selectedId = selected,
+            selectedChatSummary = shared.takeIf { selected == shared.id },
+            drafts = mapOf(SHARED to "Draft on $key", recent.id to "Recent draft on $key"), serverName = name)
+        val activeRow get() = "quick-chat-$origin-$SHARED"
+        val recentRow get() = "quick-chat-$origin-${recent.id}"
+        val notificationProfileId get() = pushProfileId(origin, session.serverId, session.deviceId)
+        fun rowKey(chatId: String) = "$origin\u0000$chatId"
+    }
+
+    @Test fun allFiltersBrowseAndOpenKeepTheirServerScope() = runBlocking<Unit> {
+        val first = Pc("a", "Main work workstation", active = true)
+        val second = Pc("b", "Living room workstation", sharedRecent = true)
+        val third = Pc("c", "Laptop for daytime travel", offline = true)
+        val fourth = Pc("d", "Secondary shared computer")
+        val last = Pc("e", "Spare home workstation", active = true, sharedRecent = true, staleProject = true)
+        val renamed = "Dedicated reporting workstation"
+        val peers = listOf(first, second, third, fourth, last).associateBy { it.origin }
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = object : ContextWrapper(base) {
+            override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "quick-server-picker-scenario").apply { mkdirs() }
+        }
+        val disk = EncryptedStore(isolated)
+        disk.save(first.saved(SHARED).copy(inactiveServers = listOf(second, third, fourth, last).map { it.saved() }))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peers.getValue(it).api }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(state, controller) }
+            }
+            compose.waitUntil(5000) { controller.state.value.history?.revision == first.historyRevision }
+            assertCurrent(controller, first)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Draft on a")
+            renameInactivePc(last, renamed)
+            assertEquals(renamed, disk.load().inactiveServers.single { it.serverUrl == last.origin }.serverName)
+            assertCurrent(controller, first)
+
+            click("chat-switcher")
+            compose.onNodeWithTag("quick-server-all").assertIsDisplayed().assertIsSelected()
+            waitForTag(first.activeRow)
+            waitForTag(last.activeRow)
+            val offline = compose.activity.getString(R.string.quick_servers_unavailable, third.name)
+            compose.waitUntil(5000) { compose.onAllNodes(hasText(offline)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(offline).assertIsDisplayed()
+            compose.onNodeWithTag(first.activeRow).assertTextContains(first.name)
+            compose.onNodeWithTag(last.activeRow).assertTextContains(renamed)
+            val orderedRecent = listOf(last, fourth, second, first).map { it.rowKey(it.recent.id) }
+            compose.waitUntil(5000) { orderedRecent.all { quickListIndex(it) >= 0 } }
+            val activeHeading = quickListIndex("quick-servers-active")
+            val recentHeading = quickListIndex("quick-servers-recent")
+            assertTrue(activeHeading >= 0 && recentHeading > activeHeading)
+            listOf(first, last).forEach { pc ->
+                assertTrue(quickListIndex(pc.rowKey(SHARED)) in (activeHeading + 1) until recentHeading)
+            }
+            val recentIndices = orderedRecent.map(::quickListIndex)
+            assertTrue(recentIndices.first() > recentHeading)
+            assertTrue(recentIndices.zipWithNext().all { (newer, older) -> newer < older })
+            assertEquals(-1, quickListIndex(third.rowKey(third.recent.id)))
+            assertEquals(-1, quickListIndex(last.rowKey(last.older.id)))
+            scrollToQuickRow(last.recentRow)
+            compose.onNodeWithTag(last.recentRow).assertIsDisplayed().assertTextContains(renamed)
+            scrollToQuickRow(second.recentRow)
+            compose.onNodeWithTag(second.recentRow).assertIsDisplayed().assertTextContains(second.name)
+
+            val activeChip = "quick-server-${last.origin}"
+            swipeToChip("quick-server-filters", activeChip)
+            click(activeChip)
+            compose.onNodeWithTag(activeChip).assertIsSelected()
+            assertEquals(-1, quickListIndex(first.rowKey(SHARED)))
+            assertEquals(-1, quickListIndex(first.rowKey(first.recent.id)))
+            assertEquals(-1, quickListIndex(second.rowKey(second.recent.id)))
+            assertTrue(quickListIndex(last.rowKey(last.recent.id)) > quickListIndex("quick-servers-recent"))
+            scrollToQuickRow(last.activeRow)
+            compose.onNodeWithTag(last.activeRow).assertIsDisplayed()
+            assertCurrent(controller, first)
+
+            click("quick-servers-browse")
+            compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
+            compose.onNodeWithTag("quick-browse-tab-Chats").assertDoesNotExist()
+            val browseChip = "quick-browse-${last.origin}"
+            swipeToChip("quick-browse-servers", browseChip)
+            click(browseChip)
+            waitForTag("chat-${last.recent.id}")
+            compose.onNodeWithTag("chat-${last.recent.id}").assertTextContains("Project on e")
+            compose.onNodeWithTag("chat-${first.recent.id}").assertDoesNotExist()
+            compose.onNodeWithTag("load-more-chats").assertDoesNotExist()
+            assertCurrent(controller, first)
+
+            click("quick-browse-tab-Projects")
+            waitForTag("quick-project-old-project-e")
+            click("quick-project-old-project-e")
+            waitForTag("quick-project-project-e")
+            compose.onNodeWithTag("quick-project-old-project-e").assertDoesNotExist()
+            assertCurrent(controller, first)
+            click("quick-project-project-e")
+            waitForTag("chat-${last.recent.id}")
+            assertCurrent(controller, first)
+
+            click("quick-browse-tab-History")
+            waitForTag("load-more-chats")
+            compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("load-more-chats"))
+            click("load-more-chats")
+            compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("load-more-chats")).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-${last.older.id}"))
+            compose.onNodeWithTag("chat-${last.older.id}").assertIsDisplayed().assertTextContains(last.older.title)
+            assertCurrent(controller, first)
+
+            click("quick-servers-back")
+            waitForTag(last.activeRow)
+            compose.onNodeWithTag(activeChip).assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithTag(first.activeRow).assertDoesNotExist()
+            click(last.activeRow)
+            compose.waitUntil(5000) { controller.state.value.history?.revision == last.historyRevision }
+            assertCurrent(controller, last)
+            compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
+            compose.onNodeWithTag("chat-switcher").assertTextContains(renamed)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Draft on e")
+
+            openSettings()
+            compose.onNodeWithTag("settings-notifications").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            val lastProfileTag = "settings-notification-profile-${last.notificationProfileId}"
+            val activeProfile = compose.onNodeWithTag(lastProfileTag)
+            val inactiveProfile = compose.onNodeWithTag("settings-notification-profile-${first.notificationProfileId}")
+            val notificationPc = compose.onNodeWithTag("settings-notification-pc")
+            activeProfile.performScrollTo().assertIsDisplayed().assertTextContains(renamed, substring = false)
+            compose.onNodeWithTag("settings-notification-active-${last.notificationProfileId}", useUnmergedTree = true)
+                .assertIsDisplayed()
+            activeProfile.assertIsEnabled().performClick()
+            notificationPc.assertIsDisplayed().assertTextEquals(renamed)
+            click("settings-back")
+
+            inactiveProfile.performScrollTo().assertIsDisplayed().assertTextContains(first.name, substring = false)
+            compose.onNodeWithTag("settings-notification-active-${first.notificationProfileId}", useUnmergedTree = true)
+                .assertDoesNotExist()
+            val selectionGeneration = controller.state.value.serverSelectionGeneration
+            inactiveProfile.assertIsEnabled().performClick()
+            notificationPc.assertIsDisplayed().assertTextEquals(first.name)
+            assertCurrent(controller, last)
+            assertEquals(selectionGeneration, controller.state.value.serverSelectionGeneration)
+
+            val back = compose.activity.onBackPressedDispatcher
+            compose.runOnIdle { back.onBackPressed() }
+            waitForTag(lastProfileTag)
+            notificationPc.assertDoesNotExist()
+            activeProfile.performScrollTo().assertIsDisplayed().assertTextContains(renamed, substring = false)
+            compose.runOnIdle { back.onBackPressed() }
+            waitForTag("settings-notifications")
+            compose.onNodeWithTag("settings-notifications").assertIsDisplayed()
+            notificationPc.assertDoesNotExist()
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
+                .assertIsDisplayed().assertIsEnabled().performClick()
+            assertCurrent(controller, last)
+
+            click("chat-switcher")
+            compose.onNodeWithTag("quick-server-all").assertIsSelected()
+            waitForTag(first.activeRow)
+            click(first.activeRow)
+            compose.waitUntil(5000) { controller.state.value.history?.revision == first.historyRevision }
+            assertCurrent(controller, first)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Draft on a")
+
+            click("chat-switcher")
+            val idleChip = "quick-server-${second.origin}"
+            compose.onNodeWithTag("quick-server-filters").performScrollToNode(hasTestTag(idleChip))
+            click(idleChip)
+            compose.waitUntil(5000) { quickListIndex(second.rowKey(second.recent.id)) >= 0 }
+            compose.onNodeWithTag("quick-servers-recent").assertIsDisplayed()
+            assertEquals(-1, quickListIndex(first.rowKey(SHARED)))
+            assertEquals(-1, quickListIndex(last.rowKey(last.recent.id)))
+            scrollToQuickRow(second.recentRow)
+            click(second.recentRow)
+            compose.waitUntil(5000) {
+                val state = controller.state.value
+                state.serverUrl == second.origin && state.selectedId == SHARED_RECENT && state.history?.revision == second.historyRevision
+            }
+            compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
+            compose.onNodeWithTag("chat-switcher").assertTextContains(second.name, substring = true)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Recent draft on b")
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
+    private fun renameInactivePc(pc: Pc, name: String) {
+        openSettings()
+        compose.onNodeWithTag("settings-computers").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("server-rename-${pc.origin}").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("server-name-input").performTextReplacement(name)
+        click("server-name-save")
+        compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("server-rename-dialog")).fetchSemanticsNodes().isEmpty() }
+        click("settings-back")
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
+            .assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    private fun openSettings() {
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
+            .assertIsDisplayed().assertIsEnabled().performClick()
+        click("drawer-settings")
+    }
+
+    private fun swipeToChip(row: String, tag: String) {
+        repeat(4) {
+            compose.onNodeWithTag(row).performTouchInput { swipeLeft() }
+            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return
+        }
+    }
+
+    private fun assertCurrent(controller: MobileController, pc: Pc) = compose.runOnIdle {
+        val state = controller.state.value
+        assertEquals(pc.origin, state.serverUrl)
+        assertEquals(SHARED, state.selectedId)
+        assertEquals("Draft on ${pc.key}", state.draft)
+        assertEquals(pc.historyRevision, state.history?.revision)
+    }
+
+    private fun waitForTag(tag: String) = compose.waitUntil(5000) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun quickListIndex(key: String) = compose.onNodeWithTag("quick-active-list")
+        .fetchSemanticsNode().config[SemanticsProperties.IndexForKey](key)
+
+    private fun scrollToQuickRow(tag: String) = compose.onNodeWithTag("quick-active-list").performScrollToNode(hasTestTag(tag))
+
+    private fun click(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
+
+    private companion object {
+        const val SHARED = "same-thread-id"
+        const val SHARED_RECENT = "same-recent-thread-id"
+    }
+}

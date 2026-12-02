@@ -1,0 +1,11 @@
+## Implementation
+- [x] Read the exact screenshot chat's goal/owner without changing its loaded set.
+- [x] Re-audit the installed Desktop's authenticated command handlers.
+- [x] Reproduce menu order and mixed-language defects with meaningful native checks.
+- [x] Put Attach files before Goal and Plugins.
+- [x] Move app-owned interface labels to English/Russian Android resources.
+- [x] Preserve native system selection and consistent English fallback.
+- [x] Explain unavailable goal controls with an actionable PC continuation route.
+- [x] Pass affected native interactions, resource integrity and compatibility gates.
+- [x] Publish the exact checked APK without restarting an unchanged backend.
+- [ ] Enable ordinary-Desktop goal continuation after an authenticated owner path is proven.

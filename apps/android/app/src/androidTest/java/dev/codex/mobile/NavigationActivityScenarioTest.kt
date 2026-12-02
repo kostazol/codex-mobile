@@ -1,0 +1,195 @@
+package dev.codex.mobile
+
+import android.os.Bundle
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class NavigationActivityScenarioTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private lateinit var controller: MobileController
+    private var activityTag = "activity-item-chat-01-terminal"
+    private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
+    private fun capture(name: String) {
+        clearKnownLauncherDialog(compose.activity, device, name.removeSuffix(".png"))
+        compose.waitForIdle(); device.waitForIdle()
+        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), name)))
+    }
+    private fun waitTag(tag: String) = compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun outline(turnId: String): TimelinePage {
+        compose.waitUntil(15000) {
+            controller.state.value.timelines[turnId]?.let { it.current && it.page?.grouped == true } == true
+        }
+        return controller.state.value.timelines.getValue(turnId).page!!
+    }
+    private fun openActivityGroup(group: HistoryGroup, itemId: String) {
+        assertNull(controller.state.value.historyGroups[group.id]?.page)
+        compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag(group.key))
+        compose.onNodeWithTag(group.key).assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(15000) {
+            controller.state.value.historyGroups[group.id]?.let { window ->
+                window.current && window.page?.events?.any { it.activity?.id == itemId } == true
+            } == true
+        }
+    }
+    private fun chooseChat(id: String) {
+        compose.onNodeWithTag("chat-$id").performClick()
+        compose.waitUntil(10000) { saved().selectedId == id }
+        waitTag("draft-input")
+    }
+    private fun activityEvidence(checkpoint: String) {
+        fun bounds(tag: String) = runCatching { compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.toString() }.getOrDefault("not composed")
+        val description = runCatching { compose.onNodeWithTag(activityTag).fetchSemanticsNode().config[SemanticsProperties.StateDescription] }.getOrDefault("not composed")
+        val state = controller.state.value
+        val text = "$checkpoint selected=${state.selectedId} row=$activityTag bounds=${bounds(activityTag)} state=$description history=${bounds("history-list")} header=${bounds("remote-header")} latest=${bounds("scroll-to-latest")} composer=${bounds("composer-shell")} detail=${state.activityDetailTarget?.itemId} detailCurrent=${state.activityDetailCurrent} anchor=${state.historyPosition}"
+        File(compose.activity.getExternalFilesDir(null), "navigation-activity-diagnostic.txt").appendText(text + "\n")
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply { putString("navigationActivityDiagnostic", text) })
+    }
+    private fun tapActivity(itemId: String, checkpoint: String) {
+        activityTag = "activity-item-$itemId"
+        val index = compose.runOnIdle { conversationRows(controller.state.value, controller.state.value.historyPosition.expandedWork.toSet()).asReversed().indexOfFirst { it.event?.activity?.id == itemId } }
+        assertTrue("The actual source activity must be loaded: $itemId", index >= 0)
+        compose.onNodeWithTag("history-list").performScrollToIndex(index)
+        compose.waitForIdle()
+        activityEvidence("before-$checkpoint")
+        capture("navigation-activity-before-$checkpoint.png")
+        val row = compose.onNodeWithTag(activityTag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val history = compose.onNodeWithTag("history-list").fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithTag("remote-header").fetchSemanticsNode().boundsInRoot
+        val latest = compose.onAllNodesWithTag("scroll-to-latest").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+        assertTrue("The complete activity row must be inside history and below the floating header: $row", row.top >= maxOf(history.top, header.bottom) - 1 && row.bottom <= history.bottom + 1)
+        val point = Offset(row.left + row.width * .25f, row.center.y)
+        assertTrue("The real activity tap must avoid the floating latest button", latest?.contains(point) != true)
+        // Match the proven timeline interaction: bottom-align the source row and
+        // touch its exposed title, never a center point covered by another control.
+        compose.onNodeWithTag(activityTag).performTouchInput { click(Offset(width * .25f, centerY)) }
+        compose.waitForIdle()
+        activityEvidence("after-$checkpoint")
+        capture("navigation-activity-after-$checkpoint.png")
+        compose.onNodeWithTag(activityTag).assert(SemanticsMatcher("The tapped activity is expanded") {
+            runCatching { it.config[SemanticsProperties.StateDescription] }.getOrNull()?.contains("; expanded;") == true
+        })
+    }
+
+    @Test fun projectsQuickSwitchAndActualActivityAreSeparateReachableViews() {
+        compose.runOnIdle { controller = ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
+        try { checkProjectsAndActivity() }
+        catch (failure: Throwable) {
+            runCatching { activityEvidence("failure") }
+            runCatching { capture("navigation-activity-failure.png") }
+            throw failure
+        }
+    }
+    private fun checkProjectsAndActivity() {
+        waitTag("draft-input")
+        assertEquals("chat-01", saved().selectedId)
+        compose.onNodeWithContentDescription("Device settings").assertDoesNotExist()
+        compose.onNodeWithTag("mode-picker").assertDoesNotExist()
+        waitTag("activity-progress")
+        compose.onNodeWithTag("activity-progress").assertIsDisplayed()
+        waitTag("activity-headline")
+        compose.onNodeWithTag("activity-headline").assertIsDisplayed().assertTextContains("Reading table contract")
+        val active = outline("chat-01-turn-35")
+        assertTrue("Active history keeps reasoning headings out of the timeline", active.events.none { it.activity?.kind == "reasoning" })
+        compose.onNodeWithTag("activity-summary-chat-01-reasoning").assertDoesNotExist()
+        compose.onNodeWithTag("activity-item-chat-01-reasoning").assertDoesNotExist()
+        compose.onNodeWithTag("activity-item-chat-01-terminal").assertDoesNotExist()
+        capture("navigation-activity-closed-work.png")
+        capture("chat-active-work.png")
+        val actions = active.events.firstNotNullOf { it.group?.takeIf { descriptor -> descriptor.key == "work:chat-01-turn-35:chat-01-terminal" } }
+        openActivityGroup(actions, "chat-01-terminal")
+        tapActivity("chat-01-terminal", "terminal")
+        waitTag("activity-detail-command")
+        compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag("activity-detail-command"))
+        compose.onNodeWithTag("activity-detail-command").assertTextEquals("synthetic-check --inspect")
+        compose.onNodeWithTag("activity-detail-output").assertTextContains("Checks passed.", substring = true)
+        capture("remote-command-detail.png")
+        compose.onNodeWithTag("copy-activity-command").performClick()
+        compose.onNodeWithTag("copy-activity-command").assertTextContains("Copied", substring = true)
+        compose.onNodeWithTag("activity-detail-close").performClick()
+        compose.onNodeWithTag("activity-detail-command").assertDoesNotExist()
+
+        compose.onNodeWithTag("chat-switcher").performClick()
+        compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
+        compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+        compose.onNodeWithTag("chat-chat-01").assertIsDisplayed().assertTextContains("Project Alpha")
+        compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertTextContains("Project Beta")
+        capture("chat-quick-switcher.png")
+        val chatSearch = compose.onNodeWithTag("chat-search")
+        chatSearch.performTextInput("project alpha")
+        compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-03"))
+        compose.onNodeWithTag("chat-chat-03").assertIsDisplayed().assertTextContains("Project Alpha")
+        chooseChat("chat-03")
+        compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
+        val completed = outline("chat-03-turn-35")
+        compose.onNodeWithTag("activity-item-chat-03-failed-tool").assertDoesNotExist()
+        val previous = completed.events.firstNotNullOf { it.group?.takeIf { descriptor -> descriptor.kind == "work" } }
+        openActivityGroup(previous, "chat-03-failed-tool")
+        compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag("activity-item-chat-03-failed-tool"))
+        // Failed tools remain explicit in their actual chronological positions.
+        compose.onNodeWithTag("activity-item-chat-03-failed-tool").assertIsDisplayed().assertTextContains("Failed", substring = true)
+        tapActivity("chat-03-failed-tool", "failed-terminal")
+        waitTag("activity-detail-command")
+        compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag("activity-detail-command"))
+        compose.onNodeWithTag("activity-detail-command").assertTextEquals("synthetic-check --fail")
+        compose.onNodeWithTag("activity-detail-close").performClick()
+        capture("chat-completed-work.png")
+
+        compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.onNodeWithTag("drawer-projects").performClick()
+        waitTag("project-project-alpha")
+        compose.onNodeWithTag("project-search").performTextInput("bEtA")
+        compose.waitUntil(15000) { controller.state.value.projects?.projects?.map { it.id } == listOf("project-beta") && !controller.state.value.projectsBusy }
+        compose.onNodeWithTag("project-project-alpha").assertDoesNotExist()
+        compose.onNodeWithTag("project-project-beta").assertIsDisplayed()
+        capture("chat-project-search.png")
+        compose.onNodeWithTag("clear-project-search").performClick()
+        waitTag("project-project-alpha")
+        capture("chat-projects.png")
+        compose.onNodeWithTag("project-project-alpha").performClick()
+        waitTag("chat-chat-01")
+        compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
+        // Drive the real scroll/paging path, then open a chat outside recent page one.
+        val projectChats = compose.onNodeWithTag("chat-list")
+        // An instantaneous semantic jump can expose the last row without
+        // entering the user-scroll state that drives automatic pagination.
+        repeat(3) { projectChats.performTouchInput { swipeUp() } }
+        compose.waitUntil(10000) {
+            runCatching { compose.onNodeWithTag("chat-list").fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "17 chats" }.getOrDefault(false)
+        }
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-18"))
+        compose.onNodeWithTag("chat-chat-18").assertIsDisplayed()
+        capture("chat-project-history.png")
+        compose.onNodeWithText("Codex").assertIsDisplayed()
+        compose.onNodeWithTag("drawer-projects").assertIsDisplayed()
+        chooseChat("chat-18")
+        compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 18", substring = true)
+
+        compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.onNodeWithTag("project-back").performClick()
+        compose.onNodeWithTag("project-none").performClick()
+        waitTag("chat-chat-25")
+        compose.onNodeWithTag("chat-chat-01").assertDoesNotExist()
+        chooseChat("chat-25")
+        compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 25", substring = true)
+
+        compose.onNodeWithTag("chat-switcher").performClick()
+        chooseChat("chat-01")
+        compose.onNodeWithTag("draft-input").assertTextContains("Remember this private draft")
+        // Leave the full navigator on Chats for the following composer scenario.
+        compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.onNodeWithTag("drawer-chats").performClick()
+        chooseChat("chat-01")
+    }
+}

@@ -1,0 +1,130 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace CodexMobile.Bridge;
+
+public sealed record CodexProcessIdentity(int SessionId, string Executable);
+
+public interface ICodexProcessDiscovery
+{
+    int CurrentSessionId { get; }
+    IReadOnlyList<CodexProcessIdentity> ReadProcesses();
+}
+
+/// <summary>Read only the current Windows session; unreadable/exited processes are not evidence of Desktop availability.</summary>
+public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
+{
+    public int CurrentSessionId { get { using var current = Process.GetCurrentProcess(); return current.SessionId; } }
+
+    public IReadOnlyList<CodexProcessIdentity> ReadProcesses()
+    {
+        var session = CurrentSessionId;
+        var processes = Process.GetProcessesByName("ChatGPT");
+        var result = new List<CodexProcessIdentity>();
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.SessionId != session) continue;
+                    var file = process.MainModule?.FileName;
+                    if (file is not null) result.Add(new(session, file));
+                }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+        return result;
+    }
+}
+
+public sealed class CodexLauncher : CodexMobile.Host.IBridgeApplication
+{
+    public const string AppId = "OpenAI.Codex_2p2nqsd0c76g0!App";
+    private const string ProtocolQueueWakeExecutable = @"\OpenAI.Codex_26.1117.3838.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
+    private static readonly string[] NativeQueueWakeExecutables =
+    [
+        @"\OpenAI.Codex_26.1117.4957.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe",
+        @"\OpenAI.Codex_26.1120.5083.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe",
+        @"\OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe",
+    ];
+    private const string Protocol = "codex";
+    private const uint AssociationIsProtocol = 0x1000;
+    private const uint AssociationAppId = 21;
+    private readonly ICodexProcessDiscovery discovery;
+    private readonly Func<string?> protocolAppId;
+
+    public CodexLauncher(ICodexProcessDiscovery? discovery = null)
+        : this(discovery ?? new WindowsCodexProcessDiscovery(), ReadProtocolAppId) { }
+
+    internal CodexLauncher(ICodexProcessDiscovery discovery, Func<string?> protocolAppId)
+    {
+        this.discovery = discovery;
+        this.protocolAppId = protocolAppId;
+    }
+
+    private IEnumerable<string> RunningExecutables()
+    {
+        var session = discovery.CurrentSessionId;
+        foreach (var process in discovery.ReadProcesses())
+        {
+            if (process.SessionId == session
+                && process.Executable.Contains("\\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase)
+                && process.Executable.EndsWith("\\app\\ChatGPT.exe", StringComparison.OrdinalIgnoreCase)) yield return process.Executable;
+        }
+    }
+
+    public bool IsRunning() => RunningExecutables().Any();
+    public Task<bool> StartAsync()
+    {
+        if (IsRunning()) return Task.FromResult(false);
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        Process.Start(new ProcessStartInfo(explorer) { UseShellExecute = true, ArgumentList = { "shell:AppsFolder\\" + AppId } })?.Dispose();
+        return Task.FromResult(true);
+    }
+
+    private enum QueueWakeMode { Unavailable, Native, Protocol }
+
+    private QueueWakeMode ResolveQueueWake(string threadId)
+    {
+        if (threadId?.Length != 36 || !Guid.TryParseExact(threadId, "D", out _)) return QueueWakeMode.Unavailable;
+
+        var executables = RunningExecutables().Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+        if (executables.Length != 1) return QueueWakeMode.Unavailable;
+
+        var executable = executables[0];
+        // The audited app-server watches external writes to the shared native queue.
+        if (NativeQueueWakeExecutables.Any(path => executable.EndsWith(path, StringComparison.OrdinalIgnoreCase))) return QueueWakeMode.Native;
+        return executable.EndsWith(ProtocolQueueWakeExecutable, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(protocolAppId(), AppId, StringComparison.OrdinalIgnoreCase)
+            ? QueueWakeMode.Protocol : QueueWakeMode.Unavailable;
+    }
+
+    public bool AvailableQueueWake(string threadId) => ResolveQueueWake(threadId) != QueueWakeMode.Unavailable;
+
+    public bool WakeQueue(string threadId)
+    {
+        var mode = ResolveQueueWake(threadId);
+        if (mode == QueueWakeMode.Unavailable) return false;
+        if (mode == QueueWakeMode.Native) return true;
+        // The exact thread UUID is the only variable component of the URI.
+        using var process = Process.Start(new ProcessStartInfo($"{Protocol}://threads/wake/{threadId}") { UseShellExecute = true });
+        return true;
+    }
+
+    private static string? ReadProtocolAppId()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var association = new StringBuilder(512);
+        var size = (uint)association.Capacity;
+        return AssocQueryString(AssociationIsProtocol, AssociationAppId, Protocol, null, association, ref size) == 0
+            ? association.ToString() : null;
+    }
+
+    [DllImport("shlwapi.dll", EntryPoint = "AssocQueryStringW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int AssocQueryString(uint flags, uint kind, string association, string? verb,
+        StringBuilder output, ref uint length);
+}

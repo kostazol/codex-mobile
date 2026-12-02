@@ -1,0 +1,132 @@
+using System.Text;
+using System.Text.Json;
+using CodexMobile.Contracts;
+using CodexMobile.Core;
+using CodexMobile.Core.Codex;
+using CodexMobile.Core.Persistence;
+using CodexMobile.Core.Status;
+using CodexMobile.Core.Catalog;
+using CodexMobile.Infrastructure.Codex.Catalog;
+using CodexMobile.Core.Subagents;
+using CodexMobile.Infrastructure.Codex.Subagents;
+using CodexMobile.Core.History;
+using CodexMobile.Core.Observation;
+using CodexMobile.Core.Commands;
+using CodexMobile.Core.Queues;
+using CodexMobile.Infrastructure.Codex.Observation;
+using CodexMobile.Infrastructure.Codex.History;
+using CodexMobile.Infrastructure.Codex.Composer;
+using CodexMobile.Core.Composer;
+using CodexMobile.Infrastructure.Codex.Queues;
+using CodexMobile.Infrastructure.Codex.Chats;
+
+namespace CodexMobile.Infrastructure.Codex;
+
+/// <summary>Feature composition over the portable source context; unrelated features remain in their owning modules.</summary>
+public sealed partial class NativeCodexSource(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, NativeCatalog? catalog = null, NativeSubagents? subagents = null, NativeActivityDetails? details = null, NativeHistoricalMedia? media = null, bool uploads = false, NativeTimeline? timeline = null, NativeHistory? history = null, NativeActivity? activity = null, NativeQuestions? questions = null, NativeTurnRetry? retry = null, NativeQuestionAnswers? answers = null, NativeMessages? messages = null, NativeQueues? queues = null, NativeGoals? goals = null, NativeChatLifecycle? chats = null, NativeDictation? dictation = null, Func<CodexMobile.Core.Push.IPushSubscriptions>? pushSubscriptions = null, Action? startProjectMemberships = null, NativeChatArchive? archive = null) : ICodexSource, ISourceSnapshotProvider, ISessionStatusSource, IProjectCatalogSource, IThreadCatalogSource, ISubagentSource, IActivityDetailSource, IHistoricalAttachmentSource, ITimelineSource, IHistorySource, IThreadWorkingDirectorySource, IActivitySource, IQuestionSource, ITurnRetrySource, IQuestionAnswerSource, IComposerOptionsSource, IComposerSpeedSource, IConnectSessionSource, ILegacyQueueRecoveryPolicy
+{
+    private readonly object disposalGate = new();
+    private NativeSourceContext HookContext => context;
+    private Task? disposal;
+    public NativeStoredContext? StoredContext { private get; init; }
+    public bool LocalCodexLb { private get; init; }
+    bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !LocalCodexLb;
+    // The host starts recovery only after acquiring its private-state lease.
+    public void StartProjectMemberships() => startProjectMemberships?.Invoke();
+    // This is a partial migration candidate, never a claim that unavailable
+    // legacy features have been ported. The cutover manifest remains pending.
+    public Capabilities Capabilities => new() { SessionStatus = true, Projects = catalog is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !LocalCodexLb && dictation is not null };
+    public SourceHealth Health => context.Health;
+    public Task<string> IdentityAsync(CancellationToken cancellationToken) => context.IdentityAsync(cancellationToken);
+    public SourceSnapshot CaptureSnapshot(string expectedEpoch)
+    { var scope = context.Capture(expectedEpoch); return new(scope.Epoch, scope.Version, () => context.Check(scope)); }
+    private static int Bytes(JsonElement value) => Encoding.UTF8.GetByteCount(LegacyJson.Stringify(value));
+    public async Task<SessionStatusPage> SessionStatusAsync(string threadId, string expectedEpoch, CancellationToken cancellationToken)
+    {
+        var scope = context.Capture(expectedEpoch);
+        var metadata = await context.ReadAsync(scope, "thread/read", new { threadId, includeTurns = false }, cancellationToken).ConfigureAwait(false);
+        var thread = UsageProjection.Field(metadata, "thread");
+        if (UsageProjection.Text(UsageProjection.Field(thread, "id")) != threadId || Bytes(thread) > 1048576)
+            throw new ApiFault(502, "subagent_source_invalid", "Codex supplied unavailable or oversized thread metadata.");
+        var summary = observations.Observed().FirstOrDefault(value => value.Id == threadId) ?? new(threadId, UsageProjection.Text(UsageProjection.Field(thread, "name")) is { Length: > 0 } name ? name[..Math.Min(160, name.Length)] : "Chat", 0, "unknown", false, null);
+        context.Check(scope);
+        // Both measurements are independent. A quota outage must not erase a
+        // valid context sample, nor imply a full remaining balance.
+        var usageTask = ReadUsageAsync(summary, thread, scope, cancellationToken);
+        var rateTask = ReadLimitsAsync(scope, cancellationToken);
+        await Task.WhenAll(usageTask, rateTask).ConfigureAwait(false);
+        await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false);
+        var rate = await rateTask.ConfigureAwait(false);
+        return new(1, threadId, UsageProjection.Context(await usageTask.ConfigureAwait(false)), rate.Limits, rate.LimitsUnavailableReason, rate.Truncated, clock.GetUtcNow().ToUnixTimeMilliseconds());
+    }
+    private async Task<ContextMeasurement?> ReadUsageAsync(ThreadSummary summary, JsonElement thread, NativeReadScope scope, CancellationToken cancellationToken)
+    {
+        ContextMeasurement? live = null;
+        try { live = await observations.ContextAsync(summary, scope.Version, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (ApiFault error) when (error.Code == "source_changed") { throw; }
+        catch { /* A retired or unavailable peer can leave a saved sample. */ }
+        if (live is { Window: > 0, TotalTokens: not null } || StoredContext is null) return live;
+        try { return await StoredContext.ReadAsync(summary.Id, thread, cancellationToken).ConfigureAwait(false) ?? live; }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException or JsonException) { return live; }
+    }
+    private async Task<LimitMeasurements> ReadLimitsAsync(NativeReadScope scope, CancellationToken cancellationToken)
+    {
+        if (LocalCodexLb) return new([], "ChatGPT usage limits are unavailable with the local codex-lb provider.", false);
+        try
+        {
+            var rate = await context.ReadAsync(scope, "account/rateLimits/read", new { excludeResetCreditDetails = true }, cancellationToken).ConfigureAwait(false);
+            var accountId = UsageProjection.Field(rate, "accountId");
+            if (rate.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array) || Bytes(rate) > 131072 || UsageProjection.Truthy(accountId) && !string.IsNullOrEmpty(scope.AccountId) && UsageProjection.Text(accountId) != scope.AccountId) return MissingLimits();
+            return UsageProjection.Limits(rate);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (ApiFault error) when (error.Code == "source_changed") { throw; }
+        catch { return MissingLimits(); }
+    }
+    private static LimitMeasurements MissingLimits() => new([], "Usage limits could not be read from the current Codex account. Retry.", false);
+    public Task<ProjectPage> ProjectsAsync(string expectedEpoch, string? cursor, string query, CancellationToken cancellationToken) => catalog?.ProjectsAsync(expectedEpoch, cursor, query, cancellationToken)
+        ?? Task.FromException<ProjectPage>(new ApiFault(501, "not_supported", "Projects are not supported by this backend."));
+    public Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken) => catalog?.ThreadsAsync(expectedEpoch, cursor, filter, cancellationToken)
+        ?? Task.FromException<ThreadPage>(new ApiFault(503, "migration_incomplete", "The chat catalog has not been composed for this migration candidate."));
+    public Task<SubagentPage> SubagentsAsync(string id, string epoch, string? cursor, CancellationToken ct) => subagents?.SubagentsAsync(id, epoch, cursor, ct)
+        ?? Task.FromException<SubagentPage>(new ApiFault(501, "not_supported", "Update the PC backend to view subagents."));
+    public Task<ActivityDetail> ActivityDetailAsync(string id, string turnId, string itemId, string epoch, CancellationToken ct) => details?.ActivityDetailAsync(id, turnId, itemId, epoch, ct)
+        ?? Task.FromException<ActivityDetail>(new ApiFault(501, "not_supported", "Update the PC backend to view activity details."));
+    public ValueTask DisposeAsync() { lock (disposalGate) return new(disposal ??= DisposeCoreAsync()); }
+    public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct) => timeline?.EventsAsync(id, turnId, epoch, cursor, ct)
+        ?? Task.FromException<TimelinePage>(new ApiFault(501, "not_supported", "Update the PC backend to view ordered turn events."));
+    public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) => history?.HistoryAsync(id, epoch, cursor, summaryOnly, ct)
+        ?? Task.FromException<HistoryPage>(new ApiFault(503, "migration_incomplete", "The history reader has not been composed for this migration candidate."));
+    public async Task<ThreadWorkingDirectoryPage> WorkingDirectoryAsync(string id, string epoch, CancellationToken ct)
+    {
+        HistoryQuery.Validate(id, null);
+        var scope = context.Capture(epoch);
+        var metadata = await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false);
+        var cwd = NativeReadJson.Text(NativeReadJson.Field(metadata, "cwd"));
+        await context.RequireAsync(scope, ct).ConfigureAwait(false);
+        return new(1, id, cwd is { Length: <= 32767 } && !string.IsNullOrWhiteSpace(cwd) && !cwd.Any(char.IsControl) ? cwd : null);
+    }
+    public Task<ActivitySnapshot> ActivityAsync(string id, string epoch, CancellationToken ct) => activity?.ActivityAsync(id, epoch, ct) ?? Task.FromException<ActivitySnapshot>(new ApiFault(501, "not_supported", "Activity summaries are not supported by this backend."));
+    public Task<QuestionPage> QuestionsAsync(string id, string epoch, CancellationToken ct) => questions?.QuestionsAsync(id, epoch, ct) ?? Task.FromException<QuestionPage>(new ApiFault(501, "not_supported", "Update the PC backend to view questions."));
+    public Task ObserveQuestionsAsync(string id, string turnId, CommandContext authority, CancellationToken ct) =>
+        questions?.ObserveQuestionsAsync(id, turnId, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Native question observation is unavailable."));
+    public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnRetryAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Retry is unavailable for this session."));
+    public Task AnswerAsync(string id, AnswerRequest request, CommandContext authority, CancellationToken ct) => answers?.AnswerAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to answer questions."));
+    public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => messages?.ComposerAsync(id, epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the composer."));
+    public Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct) => messages?.ChangeSpeedAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to change speed."));
+    public Task ConnectSessionAsync(string id, CommandContext authority, CancellationToken ct) => messages?.ConnectSessionAsync(id, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Session connection is unavailable."));
+    public Task ConnectDesktopHandoffAsync(string id, CommandContext authority, CancellationToken ct) =>
+        messages?.ConnectDesktopHandoffAsync(id, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Desktop session handoff is unavailable."));
+    public Task<AttachmentContent> ReadAttachmentAsync(string id, string turnId, string itemId, string attachmentId, string epoch, Func<Task> verify, CancellationToken ct) => media?.ReadAttachmentAsync(id, turnId, itemId, attachmentId, epoch, verify, ct)
+        ?? Task.FromException<AttachmentContent>(new ApiFault(501, "not_supported", "Update the PC backend to open message attachments."));
+    public Task UseDownloadAsync(string id, string turnId, string itemId, string attachmentId, string epoch, Func<Task> verify, Func<CancellationToken, Task> verifyTransfer,
+        Func<AttachmentDownload, CancellationToken, Task> use, CancellationToken ct)
+        => media?.UseDownloadAsync(id, turnId, itemId, attachmentId, epoch, verify, verifyTransfer, use, ct)
+        ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to download message attachments."));
+    private async Task DisposeCoreAsync()
+    {
+        var closing = context.DisposeAsync().AsTask();
+        await Task.WhenAll(closing, catalog?.DisposeAsync().AsTask() ?? Task.CompletedTask, subagents?.DisposeAsync().AsTask() ?? Task.CompletedTask, details?.DisposeAsync().AsTask() ?? Task.CompletedTask, media?.DisposeAsync().AsTask() ?? Task.CompletedTask, timeline?.DisposeAsync().AsTask() ?? Task.CompletedTask, history?.DisposeAsync().AsTask() ?? Task.CompletedTask, activity?.DisposeAsync().AsTask() ?? Task.CompletedTask, questions?.DisposeAsync().AsTask() ?? Task.CompletedTask, retry?.DisposeAsync().AsTask() ?? Task.CompletedTask, answers?.DisposeAsync().AsTask() ?? Task.CompletedTask, messages?.DisposeAsync().AsTask() ?? Task.CompletedTask, queues?.DisposeAsync().AsTask() ?? Task.CompletedTask, goals?.DisposeAsync().AsTask() ?? Task.CompletedTask, chats?.DisposeAsync().AsTask() ?? Task.CompletedTask, archive?.DisposeAsync().AsTask() ?? Task.CompletedTask).ConfigureAwait(false);
+    }
+}

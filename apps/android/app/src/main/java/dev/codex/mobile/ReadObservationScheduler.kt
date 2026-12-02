@@ -1,0 +1,121 @@
+package dev.codex.mobile
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+internal data class ObservationAvailability(val ready: Boolean, val connected: Boolean)
+
+/** Read-only application coordination; individual features retain their own jobs.
+ * Catalog/history own their failure feedback. failed reports identity/setup errors. */
+internal interface ApplicationReads {
+    fun prepare()
+    suspend fun validateIdentity()
+    fun begin()
+    fun refreshSecondaryReads() {}
+    fun projectChats(reset: Boolean)
+    suspend fun catalog(reset: Boolean)
+    suspend fun history(reset: Boolean)
+    suspend fun failed(error: Exception)
+}
+
+/** Owns visibility, loop identity, first-read settlement, cadence and backoff. */
+internal class ReadObservationScheduler(
+    private val scope: CoroutineScope,
+    private val availability: () -> ObservationAvailability,
+    private val reads: ApplicationReads
+) {
+    private class Run(val firstRead: CompletableDeferred<Unit>?) { lateinit var job: Job }
+    private var run: Run? = null
+    var visible = false
+        private set
+
+    fun foreground(validateIdentity: Boolean = true, preserveHistory: Boolean = false, firstRead: CompletableDeferred<Unit>? = null) {
+        visible = true
+        stop()
+        val available = availability()
+        if (!available.ready || !available.connected) { firstRead?.complete(Unit); return }
+        reads.prepare()
+        val owner = Run(firstRead)
+        run = owner
+        owner.job = scope.launch(start = CoroutineStart.LAZY) {
+            var first = true
+            var initialized = false
+            val retry = ReadRetryBackoff()
+            try {
+                while (current(owner)) {
+                    var primaryFailureReported = false
+                    try {
+                        if (!initialized && validateIdentity) {
+                            reads.validateIdentity()
+                            ensureCurrent(owner)
+                        }
+                        if (!initialized) { reads.begin(); initialized = true }
+                        reads.refreshSecondaryReads()
+                        reads.projectChats(reset = first)
+                        coroutineScope {
+                            val catalog = async { readFailure { reads.catalog(reset = first) } }
+                            val history = async { readFailure { reads.history(reset = first && !preserveHistory) } }
+                            // An expected fast outage must not starve the sibling
+                            // before it dispatches. Cancellation still retires both.
+                            listOf(catalog.await(), history.await()).firstOrNull { it != null }?.let {
+                                primaryFailureReported = true
+                                throw it
+                            }
+                        }
+                        ensureCurrent(owner)
+                        firstRead?.complete(Unit)
+                        first = false; retry.reset()
+                        delay(5000)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        if (!current(owner)) return@launch
+                        // Primary owners already reported their own failures. Reporting
+                        // again here can overwrite a successful sibling observation.
+                        if (!primaryFailureReported) reads.failed(error)
+                        firstRead?.complete(Unit)
+                        val wait = retry.failed(error) ?: break
+                        if (!current(owner)) break
+                        delay(wait)
+                    }
+                }
+            } finally {
+                firstRead?.complete(Unit)
+                if (run === owner) run = null
+            }
+        }
+        // Also settles a scope cancelled before LAZY dispatch, when finally cannot run.
+        owner.job.invokeOnCompletion { firstRead?.complete(Unit) }
+        owner.job.start()
+    }
+
+    fun background() { visible = false; stop() }
+
+    fun stop(except: Job? = null) {
+        val previous = run ?: return
+        run = null
+        previous.firstRead?.complete(Unit)
+        // Revocation may originate in a catalog/history child. Retire its loop
+        // without cancelling the ancestor of that child's durable cleanup.
+        if (except == null || !previous.job.contains(except)) previous.job.cancel()
+    }
+
+    private fun current(owner: Run) = run === owner && visible && availability().connected
+    private suspend fun readFailure(read: suspend () -> Unit): Exception? = try { read(); null }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) { error }
+    private suspend fun ensureCurrent(owner: Run) {
+        currentCoroutineContext().ensureActive()
+        if (!current(owner)) throw CancellationException("Observation owner changed.")
+    }
+    private fun Job.contains(target: Job): Boolean = this === target || children.any { it.contains(target) }
+}

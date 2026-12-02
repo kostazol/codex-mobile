@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><AssemblyName>CodexMobileBridge</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/codex-mobile.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../core/CodexMobile.Host.Core.csproj"/></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/codex-mobile.ico" LogicalName="CodexMobile.Bridge.Icon" /></ItemGroup>
+  <ItemGroup><None Update="add-phone.version" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+</Project>

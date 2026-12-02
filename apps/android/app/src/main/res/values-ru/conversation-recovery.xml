@@ -1,0 +1,4 @@
+<resources>
+    <string name="conversation_update_failed">Не удалось обновить чат</string>
+    <string name="conversation_problem_details">Проблемы обновления</string>
+</resources>

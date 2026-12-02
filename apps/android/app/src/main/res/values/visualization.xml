@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_visualization_open">View interactive preview</string>
+    <string name="ui_visualization_open_failed">This visualization could not be displayed.</string>
+</resources>

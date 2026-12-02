@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="../Directory.Build.props" />
+  <PropertyGroup><RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers></PropertyGroup>
+</Project>

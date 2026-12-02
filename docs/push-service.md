@@ -1,0 +1,321 @@
+# Shared native push service
+
+The [hosting inventory](hosting-inventory.md) records the exact account/project,
+console links and tariffs rechecked2026-11-06: Cloudflare Workers Free/D1 remains
+the production relay and Firebase remains Spark. The Google VM is separate staging;
+it has not replaced that Worker. Use the inventory to locate actual resources.
+
+The C# migration candidate now implements the protocol in the portable server's
+separate `--push-relay` host. It has not replaced the deployed Worker. See
+[relay implementation and deployment boundary](reference/csharp-push-relay-20261106.md).
+The deployment snapshot below is historical evidence, not live verification.
+
+Status (2026-10-30): maintainer Firebase and Cloudflare resources are deployed.
+The enabled relay is `https://relay.example.com` and its
+public health check passes. The preview APK client configuration is populated.
+The first configured GitHub prerelease was `v0.11.7-preview.1`. Real FCM receipt/routing
+passed in the Google Play emulator; physical-phone acceptance remains pending.
+Cloud deployment alone does not prove receipt. Repository visibility remains
+private; release access follows repository permissions until the owner chooses
+to open the source and distribution publicly.
+
+The [2026-11-14 reliability correction](reference/completion-push-reliability-20261114.md)
+records local source fixes for automatic observation, durable admission, known
+relay rejection and Android notification posting. It distinguishes reproduced
+failures and candidate verification from activation of the existing PC/Worker
+and installation of the Android candidate. That source record does not update
+the historical deployment checkpoint below.
+
+## Current deployment
+
+- Firebase project `example-value`, sender number `example-value`, Spark plan.
+  Analytics is off; FCM HTTP v1 is enabled.
+- Registered preview package `dev.codex.mobile.debug`, Android app
+  `example-value`. Register the production package
+  separately before changing the shipped application ID.
+- Dedicated sender `codex-mobile-push@example-value.iam.gserviceaccount.com`
+  has only Firebase Cloud Messaging API Admin for sending. Its private JSON is
+  the Worker's `FIREBASE_SERVICE_ACCOUNT` secret, never client configuration.
+- Worker `codex-mobile-push`, D1 `codex-mobile-push`
+  (`00000000-0000-4000-8000-000000000001`); migration `0001.sql` applied.
+  Deployment `00000000-0000-4000-8000-000000000001` enables delivery. Request
+  observability remains off; hourly retention cleanup runs at minute 17.
+- No paid plan was activated. The obsolete, unused Google-generated key was
+  deleted with owner approval. The active locally generated key expires on
+  **2027-10-30**; rotate it before that date using the procedure below.
+
+## Deployment ownership
+
+One maintainer operates a Firebase project and Cloudflare Worker/D1 instance.
+Users install the native APK, pair with their PC, allow notifications and enable
+them in Settings. They do not create cloud projects or handle sender credentials.
+The PC must remain running and online; Android force-stop requires reopening.
+
+Firebase Cloud Messaging is a no-cost product. Worker/D1 hosting has independent
+quotas and billing. No paid plan is required by this implementation or activated
+automatically. Confirm capacity/billing before public launch.
+
+## Maintainer bootstrap
+
+Use `scripts/mobile.ps1` on Windows or `scripts/mobile.sh` on Linux:
+
+1. `bootstrap` installs locked project dependencies, including Wrangler 4.156.0.
+2. `push-relay prepare` creates private `.local/push-relay/wrangler.json` without
+   overwriting an existing configuration. All public source paths are resolved.
+3. Sign into Firebase as the product owner. Create a project with Analytics off.
+   Register `dev.codex.mobile.debug` for the current preview APK and separately
+   `dev.codex.mobile` before a release-package build. Use each app's matching
+   Firebase application ID. Download client configuration; copy its project ID,
+   application ID, sender/project number and API key into `config/push-public.json`.
+   These are public client identifiers, not the service-account private key.
+4. Create a dedicated service account with only Firebase Cloud Messaging API
+   Admin permissions in that project. Enable FCM HTTP v1. Keep its JSON private.
+   Prepare an untracked private JSON file with one property,
+   `FIREBASE_SERVICE_ACCOUNT`, whose value is the entire service-account JSON as
+   a JSON string. Do not put the key in shell arguments, APK, Git or screenshots.
+5. `push-relay login` prints an authorization URL rather than opening another
+   browser. It requests only Account Read, User Read, Workers Scripts Write,
+   D1 Write and Background Access. `whoami` warnings about missing *default*
+   Wrangler scopes are intentional; do not broaden rights to silence them.
+   Then `push-relay create-db`. Put the returned D1 database ID
+   into the private Wrangler config. `push-relay migrate` applies the versioned
+   schema to that new database. Existing application/proxy services are untouched.
+6. `push-relay secrets <absolute-private-file>` uploads the one secret. Set
+   `PUSH_ENABLED` to `true` in private Wrangler config, then `push-relay check`
+   and `push-relay deploy`. Keep Worker request logging disabled; request bodies,
+   FCM tokens, challenge proofs and private keys must never be logged.
+7. Set `relayOrigin` in the public product config to the deployed HTTPS origin.
+   APK builds embed the Firebase client fields. The BFF reads the same product
+   config, with an optional `CODEX_MOBILE_PUSH_RELAY` override for private relays.
+   Changing relay with existing bindings fails closed and requires explicit push
+   re-enrollment; it does not replace the PC/phone pairing.
+8. Run `verify`, `push-relay check`, `apk`, then the device acceptance below.
+   Publish the configured APK and BFF together only after real delivery passes.
+
+Owner sign-in/initial terms and any payment-plan choice are owner steps. Do not
+borrow OpenChamber's Firebase identifiers, sender credentials or public relay.
+The Android implementation initializes Firebase explicitly, so the Google Gradle
+plugin and a committed google-services.json are not required.
+
+### Key rotation and download failures
+
+If a console-generated JSON download is lost, do not generate repeated unused
+keys. Google IAM also supports uploading an existing RSA public X.509 certificate.
+Generate a new RSA-2048 PKCS#8 private key locally in ignored private storage;
+create a self-signed X.509 v3 certificate (`CN=unused`, SHA-256) with a bounded
+validity, and upload only that public certificate to the dedicated account.
+PowerShell 7/.NET's `RSA.Create`, `CertificateRequest`,
+`ExportPkcs8PrivateKeyPem` and `ExportCertificatePem` are sufficient. Never copy
+the private key into browser input or terminal output.
+
+Assemble the standard service-account JSON locally with the uploaded key ID,
+project ID, dedicated account email and private PEM, then use `push-relay secrets`
+to replace the Worker secret. Verify real FCM registration and event delivery
+before deleting the previous working key. Retain only the approved active key;
+record its expiry in the maintainer handoff. PC signing identities and permanent
+phone pairing are independent of this sender-key rotation and must be retained.
+See [Google's public-key upload procedure](https://docs.cloud.google.com/iam/docs/keys-upload).
+
+## Protocol and trust
+
+The BFF persists a P-256 private key in private state next to existing device
+records. Requests sign the protocol version, public-key hash, timestamp, nonce,
+action and exact JSON payload. The Worker accepts a two-minute clock window;
+nonce receipts remain ten minutes. Only POST `/v1/push` and GET `/healthz` exist.
+Browser Origin requests are refused. There is no passthrough to arbitrary FCM
+payloads, URLs, projects, topics or service accounts.
+
+Actions: `register(deviceId,token)`, `confirm(bindingId,challenge)`,
+`status(bindingId)`, `send(bindingId,eventId,sealed)`, `revoke(bindingId)`.
+The Worker sends a random 256-bit challenge to the claimed token. The phone only
+confirms it through its paired BFF if both binding and expected host identity
+match its saved enrollment. The relay stores only a hash of that proof. Pending
+enrollment cannot replace a confirmed token until proof is returned. Challenges
+expire in ten minutes. A changed Firebase token does not rotate PC pairing.
+
+The BFF coalesces repeated registrations for the same token/key while its
+accepted challenge is pending, including across a BFF restart. An explicit
+registration failure can retry immediately; an expired challenge can re-enroll.
+A delayed replaced challenge leaves the binding inactive and completes that
+confirmation attempt, so it cannot block a newer valid proof in Android's work
+queue. No registration becomes active without a relay-validated proof.
+
+The phone creates a separate AES-256 key and shares it only through its existing
+authenticated BFF connection. The BFF encrypts `{v,kind,threadId,eventId,serverId,
+expiresAt,threadTitle,occurredAt}` with AES-GCM, a random 12-byte nonce and AAD containing binding/event
+IDs. The relay and Google receive only encrypted content plus routing IDs. No
+message text, file path, command or account credential enters push payloads.
+The user's 2026-10-31 request permits the observed chat title inside ciphertext:
+single line, controls removed, at most 240 UTF-8 bytes. Android shows it as the
+heading and completion/input as the reason, with PC observation time rather than
+retry delivery time. This timestamp is not a guarantee of the source's exact
+completion time. Existing v1 events without these additive fields remain valid;
+matching cached metadata or a short session ID identifies an unavailable title.
+No Firebase/Worker changes or push re-enrollment are needed for this addition.
+The APK decrypts against the matching enabled saved connection and verifies its
+current pairing and event expiry before posting a native notification. This lets
+alerts arrive from PCs the user is not currently viewing. Each notice identifies
+its source by the saved server name or address. Its immutable PendingIntent
+selects that exact pairing before opening the matching chat. Foreground and
+background receipts share the same validation and use the originating PC's
+credential. The last 256 event IDs per connection suppress duplicates. Switching
+PCs retains other registrations and notices. Disabling notifications or removing
+a pairing clears only that connection's notices and pending authority.
+The one-hour future-lifetime bound allows two minutes of PC/phone clock skew.
+Already expired events are still rejected; the allowance does not extend their
+signed expiry or change pairing, ciphertext or replay validation.
+
+In Settings → Notifications, the vibration preference applies to all saved PCs
+on that Android device. Choose System default, Short, Double pulse, Long, or
+Silent. The default enables the phone's standard vibration for newly configured
+channels. Silent starts with sound and vibration both off. The other choices
+follow Android sound behavior, including the phone's vibrate mode.
+Android's notification permission, Do Not Disturb and channel settings apply.
+The existing test notification uses the same channel as completed work.
+
+Android fixes a channel's vibration pattern when the app creates it, so each
+preset has a stable channel ID for each of the two notification categories.
+The app creates the selected preset's channels when needed and keeps Android
+settings for previously used presets. A category blocked before upgrading stays
+blocked. The app links directly to the original Android channel settings for
+that block. An enabled category can still show notices with vibration suppressed
+by its Android importance or vibration setting. With a vibrating preset
+selected, the app flags the affected category and links to its current Android
+channel.
+
+Quiet hours in Settings → Notifications applies one daily schedule to the
+phone and all its saved PCs. It starts off with suggested hours of 22:00 to
+07:00 in the phone's local time. The start is inclusive and the end is
+exclusive. Overnight ranges are supported and an enabled range needs distinct
+start and end times.
+
+During that window, completion, input and test notices are posted when ready
+with sound and vibration suppressed for each notice. The selected Android
+channel still controls delivery, and notices keep their normal tap targets.
+Outside the window, the configured vibration preset applies. Android evaluates
+the current phone-local schedule at each post attempt, including a delayed
+retry of the same encrypted event.
+
+FCM OAuth credentials stay in the Worker secret. OAuth goes only to Google's
+fixed token URL; the sender endpoint is fixed to the configured project. Access
+tokens are cached in isolate memory. Upstream data and errors are bounded and
+never reflected. Only explicit FCM UNREGISTERED removes a token, not generic 400s.
+
+## Limits, retention and recovery
+
+Completion pushes wait for the whole session queue to drain. The observer checks
+the current native queue and Desktop pending/handoff rows after at least five
+seconds of settling; catalog queued flags alone cannot authorize delivery. It
+rechecks the same idle completion after the read and suppresses intermediate
+turns, unknown/incomplete queue state, new turns and outstanding input. A transient
+read failure can retry for thirty seconds without inventing an event after restart.
+Input requests still notify independently, including when other messages wait.
+This is a PC-only update; no APK or Firebase re-enrollment is required. Events
+already accepted by the relay are not recalled by later submissions.
+
+- 8 KiB request, 3000 encoded bytes of ciphertext, 32 confirmed phones per BFF.
+- 60 requests/minute/IP, 1000/day/BFF; enrollment 3/hour/token and 10/hour/IP.
+- Shared enrollment budget 2000/day; notification budget 10000/day and 200/day/binding.
+- D1 stores tokens, host hashes, challenge hashes, rate buckets and receipts.
+  Hourly cleanup removes expired rows; inactive bindings expire after 90 days.
+  A working phone renews enrollment after seven days when registration runs.
+- The BFF outbox holds at most 256 encrypted events for one hour, with bounded
+  exponential retry. Seen-event receipts last two days, capped at 10000.
+- The relay claims an event before FCM. Accepted or unknown outcomes are not
+  resent. Known OAuth failure before FCM, explicit rejection and unregistered
+  tokens release the undelivered event claim for bounded retry. A crash between
+  claim and upstream acknowledgement can lose one notification; delivery is not exactly-once.
+- Revoke/disable blocks new local events immediately. A notification already
+  accepted by FCM cannot be recalled; local disabled/mismatched phones discard it.
+  The BFF serializes relay revocation with re-enrollment of the same binding.
+  Push writes recheck the request's account and device after entering that queue.
+  Failed relay revocation leaves an inactive remote binding until its retention
+  expiry, but the BFF no longer has an authorized local target to send to it.
+- Source-account changes clear pending events and observation baselines while
+  retaining permanent phone pairing and push keys. The BFF checks the source at
+  outbox admission and again before background relay dispatch. A delayed
+  question read or Desktop callback from the previous source cannot refill the
+  cleared outbox.
+
+Rate limits reduce misuse; they do not replace platform DDoS protections or cost
+monitoring. Add an account-level ingress rule before large-scale public exposure.
+Signed open enrollment is not app attestation; modified clients may enroll their
+own tokens. They cannot confirm another phone's challenge through an unrelated BFF.
+
+## Observation and current limits
+
+The deployed2026-11-08 PC package combines bounded read-only native turn/runtime
+polling with the retained independent Desktop IPC subscription. Current CLI/project
+sessions without a Desktop IPC owner can now produce completion transitions.
+Native status owns completion after a valid baseline; Desktop input events and
+unknown-native fallback retain their original paths. No Desktop navigation or
+restart is required. See [the correction and deployment evidence](reference/current-engine-completion-push-20261108.md).
+
+The current source also retains independently observed native same-turn progress
+when Desktop publishes runtime before turn metadata. Unloaded native metadata
+still cannot assert idle: fresh current Desktop proof is required at both
+admission boundaries. Cold subscription retirement protects active/input/queued
+work and recent completion, and failed final admission can retry within the
+original verification window. See the [2026-11-14 evidence](reference/completion-push-reliability-20261114.md).
+
+After this source is activated, `scripts/mobile.ps1 push-status` reads bounded
+PC-only stage diagnostics. Set `CODEX_MOBILE_STATE` to the installed private state.
+The command does not send or retry anything. The record contains only event
+hashes and closed stage/reason labels, with no message content or phone material.
+It is process-local and is cleared by restart.
+
+The observer retains at most32 sessions,64 pending reads and four concurrent
+reads, with an eight-second read/verification budget. Successful same-turn
+inProgress → completed transitions still require runtime idle, five-second
+settling and a fresh complete empty native/Desktop queue. Fresh idle/turn reads
+run after queue acquisition and again at durable outbox admission. Failed or
+interrupted turns do not notify; stable event IDs preserve durable deduplication.
+
+The first snapshot after startup, source change or a status gap is a baseline.
+These explicit bounds may miss events during disconnect, startup, overflow or
+work that starts and finishes before observation. The native completion correction
+does not claim new ownerless MCP-input coverage. The PC-only update was explicitly
+authorized; APK/tag/release/source-push publication remains held.
+
+## Verification and release gate
+
+Local tests cover signature/expiry/tamper/replay, delivered proof, foreign-host
+denial, token rotation, revoke, quota, SQLite migrations, durable encrypted BFF
+outbox, event classification and a server-produced Kotlin decryption fixture.
+`push-relay check` bundles the actual Worker. `push-relay runtime-test` additionally
+runs workerd/D1, enrollment, dedupe, revoke and the FCM OAuth signature against a
+local synthetic upstream. Android instrumentation checks native notification
+rendering, dedupe, session routing, the selected channel's vibration pattern,
+and silent posting during the quiet-hours schedule.
+These tests exercise the notification software. The vibration motor and real
+FCM delivery require separate checks.
+
+Before accepting an enabled version as stable, verify on a paired physical phone:
+permission denied/granted, test notification, screen off, app background and
+process recreation; completion and input in dedicated test chats; native tap to
+the right session with another saved PC selected; independent notifications with
+the same event ID on two saved PCs; duplicate and expired data;
+token renewal; BFF restart; logout/revoke; saved pairing survives APK upgrade.
+In Android's vibrate mode, use the test notification to check the selected pulse
+pattern and verify that Silent stays quiet. For quiet hours, check that a test
+notice arrives silently inside the window and uses the configured preset after
+the window ends.
+Use GPT-6 Luna/low for live test prompts. Do not restart or switch the user's
+Desktop, and do not bypass Android force-stop or notification permission rules.
+
+A clearly labelled prerelease APK may be published for this phone acceptance
+after cloud, emulator and ordinary-Desktop checks pass. Its release notes must
+list the unverified physical-phone cases; publishing it does not close this gate.
+The Google Play emulator is not evidence about Nubia battery management or Doze.
+
+The current Desktop can keep `turns` empty and store turn metadata in
+`turnHistory.history.entitiesByKey`. The observer projects only `turnId` and
+`status` from both layouts. Completion still requires the same observed turn's
+`inProgress → completed` transition; snapshots after a gap are baselines.
+Transcript bodies are discarded during streaming JSON parsing.
+
+References: [FCM server environment](https://firebase.google.com/docs/cloud-messaging/server-environment),
+[HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api),
+[Android receipt](https://firebase.google.com/docs/cloud-messaging/android/receive-messages),
+[Firebase pricing](https://firebase.google.com/pricing),
+[Cloudflare pricing](https://developers.cloudflare.com/workers/platform/pricing/).

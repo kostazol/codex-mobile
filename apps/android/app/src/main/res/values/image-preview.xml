@@ -1,0 +1,4 @@
+<resources>
+    <string name="ui_image_rotate_clockwise">Rotate clockwise by 90°</string>
+    <string name="ui_image_transform">Zoom %1$d%%, rotation %2$d°</string>
+</resources>

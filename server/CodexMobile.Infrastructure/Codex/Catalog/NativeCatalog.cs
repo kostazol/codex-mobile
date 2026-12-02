@@ -1,0 +1,194 @@
+using System.Text.Json;
+using CodexMobile.Contracts;
+using CodexMobile.Core;
+using CodexMobile.Core.Catalog;
+using CodexMobile.Infrastructure.Codex.Chats;
+using CodexMobile.Infrastructure.Codex.Observation;
+
+namespace CodexMobile.Infrastructure.Codex.Catalog;
+
+/// <summary>Project and recent-chat queries, isolated from the source/auth coordinator.</summary>
+public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalogSource, IAsyncDisposable
+{
+    private readonly NativeSourceContext context;
+    private readonly IThreadObservations observations;
+    private readonly TimeProvider clock;
+    private readonly NativeProjectIndex projects;
+    private readonly INativeReadOwner? desktop;
+    private readonly object gate = new();
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Dictionary<string, (ThreadPage Page, long At)> cache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<ThreadPage>> pending = new(StringComparer.Ordinal);
+    private readonly HashSet<Task> workers = [];
+    private long sourceVersion = -1, generation;
+    private bool closed;
+    private Task? disposal;
+    public NativeCatalog(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, IProjectStateReader state,
+        INativeReadOwner? desktop = null, IDesktopThreadActivityTool? projectAssignments = null)
+    { this.context = context; this.observations = observations; this.clock = clock; this.desktop = desktop; projects = new(context, state, clock, projectAssignments); }
+    private long Prepare(NativeReadScope scope)
+    {
+        context.Check(scope);
+        lock (gate)
+        {
+            if (closed || scope.Version < sourceVersion) throw ApiFault.SourceChanged();
+            if (scope.Version != sourceVersion) { sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); }
+            return generation;
+        }
+    }
+    private bool Current(NativeReadScope scope, long selected) => !closed && sourceVersion == scope.Version && generation == selected;
+    private static ThreadPage Copy(ThreadPage page) => page with { Priority = page.Priority.Select(CatalogCodec.Copy).ToArray(), Recent = page.Recent.Select(CatalogCodec.Copy).ToArray() };
+    public async Task<ProjectPage> ProjectsAsync(string expectedEpoch, string? cursor, string query, CancellationToken cancellationToken)
+    {
+        var scope = context.Capture(expectedEpoch); Prepare(scope);
+        var page = await projects.ProjectsAsync(scope, cursor, query, cancellationToken).ConfigureAwait(false);
+        await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false); return page;
+    }
+    public async Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken)
+    {
+        var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
+        var key = CatalogCodec.Encode(new { scope.Version, selected, cursor, filter.ProjectId, filter.Projectless }); Task<ThreadPage>? task = null; ThreadPage? page = null;
+        lock (gate)
+        {
+            if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+            if (cache.TryGetValue(key, out var old) && clock.GetElapsedTime(old.At) < TimeSpan.FromSeconds(2)) page = old.Page;
+            else if (!pending.TryGetValue(key, out task))
+            {
+                if (pending.Count >= 8 || workers.Count >= 16) throw new ApiFault(503, "source_busy", "Too many chat list reads are pending.", true);
+                task = Task.Run(() => ReadListAsync(scope, selected, key, cursor, filter)); pending[key] = task; workers.Add(task);
+                Observe(task);
+            }
+        }
+        page ??= await task!.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false);
+        lock (gate) if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+        return Copy(page);
+    }
+    private void Observe(Task task) => _ = task.ContinueWith(done => { _ = done.Exception; lock (gate) workers.Remove(done); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    private async Task<ThreadPage> ReadListAsync(NativeReadScope scope, long selected, string key, string? cursor, ThreadFilter filter)
+    {
+        try
+        {
+            ThreadSummary[] priority, recent; string? next;
+            if (filter.ProjectId is not null || filter.Projectless)
+            {
+                var result = await projects.FilteredAsync(scope, filter, cursor, CatalogObservations(), lifetime.Token).ConfigureAwait(false);
+                priority = []; recent = await RefreshFilteredAsync(scope, result.Recent).ConfigureAwait(false); next = result.NextCursor;
+            }
+            else
+            {
+                // Native loaded IDs are independent of recent pagination. Acquire
+                // their metadata and current Desktop authority before exclusions.
+                var loaded = await LoadedAsync(scope).ConfigureAwait(false);
+                await RefreshObservationsAsync(scope, loaded).ConfigureAwait(false);
+                priority = Priority(loaded);
+                var loadedPhases = loaded.ToDictionary(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))!,
+                    SessionThreadObservations.Phase, StringComparer.Ordinal);
+                string[] excluded; string? nativeCursor = null;
+                if (!string.IsNullOrEmpty(cursor))
+                {
+                    try
+                    {
+                        var decoded = CatalogCodec.Decode(cursor); nativeCursor = CatalogCodec.Text(CatalogCodec.Field(decoded, "cursor")); var values = CatalogCodec.Field(decoded, "excluded");
+                        if (nativeCursor is null || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() > 32 || values.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String)) throw new InvalidDataException();
+                        excluded = values.EnumerateArray().Select(value => value.GetString()!).ToArray();
+                    }
+                    catch { throw new ApiFault(400, "invalid_cursor", "Invalid recent-list cursor."); }
+                }
+                else excluded = priority.Select(thread => thread.Id).ToArray();
+                var input = new Dictionary<string, object?> { ["limit"] = 10, ["sortKey"] = "updated_at", ["sortDirection"] = "desc", ["useStateDbOnly"] = true, ["archived"] = false, ["sourceKinds"] = new[] { "cli", "vscode", "appServer" }, ["excludedThreadIds"] = excluded };
+                if (!string.IsNullOrEmpty(nativeCursor)) input["cursor"] = nativeCursor;
+                var result = await context.ReadAsync(scope, "thread/list", input, lifetime.Token).ConfigureAwait(false); var data = CatalogCodec.Field(result, "data");
+                if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 10) throw new ApiFault(502, "source_budget_exceeded", "Chat list exceeded its source page budget.");
+                var rows = data.EnumerateArray().Select(value => value.Clone()).ToArray();
+                await RefreshObservationsAsync(scope, rows).ConfigureAwait(false);
+                var native = loaded.Concat(rows).ToArray();
+                var external = await ExternalActivityAsync(scope, native).ConfigureAwait(false);
+                priority = Priority(native, external, loadedPhases);
+                var discovered = await DiscoverExternalActivityAsync(scope, native, priority).ConfigureAwait(false);
+                if (discovered.Rows.Length > 0)
+                {
+                    var nativeIds = native.Select(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))).ToHashSet(StringComparer.Ordinal);
+                    foreach (var row in discovered.Rows)
+                    {
+                        var id = CatalogCodec.Text(CatalogCodec.Field(row, "id"))!;
+                        external.Phases[id] = discovered.Phases[id];
+                    }
+                    native = native.Concat(discovered.Rows.Where(row => !nativeIds.Contains(CatalogCodec.Text(CatalogCodec.Field(row, "id"))))).ToArray();
+                    priority = Priority(native, external, loadedPhases);
+                }
+                recent = Project(rows, external, loadedPhases);
+                var decorated = await DecorateReadableAsync(scope, recent.Concat(priority).ToArray(), native).ConfigureAwait(false);
+                priority = decorated[recent.Length..];
+                recent = decorated[..recent.Length];
+                var nextValue = CatalogCodec.Field(result, "nextCursor"); var nextText = UsageProjection.Truthy(nextValue) ? CatalogCodec.Text(nextValue) ?? throw new ApiFault(502, "catalog_source_invalid", "Codex supplied an invalid chat cursor.") : null;
+                next = nextText is null ? null : CatalogCodec.Encode(new { cursor = nextText, excluded });
+            }
+            var ids = priority.Select(thread => thread.Id).ToHashSet(StringComparer.Ordinal); recent = recent.Where(thread => !ids.Contains(thread.Id)).ToArray();
+            var page = new ThreadPage(1, priority, recent, next, "observed", CatalogCodec.Revision(new { priority = priority.Select(CatalogCodec.Row).ToArray(), recent = recent.Select(CatalogCodec.Row).ToArray(), nextCursor = next, activityCoverage = "observed" }), clock.GetUtcNow().ToUnixTimeMilliseconds());
+            context.Check(scope);
+            lock (gate)
+            {
+                if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+                if (cache.Count >= 8) cache.Remove(cache.Keys.First()); cache[key] = (page, clock.GetTimestamp());
+                // Separate read-only acquisition never delays the catalog reply.
+                if (workers.Count < 16)
+                {
+                    var tracking = Task.Run(() => Track(scope, selected, recent)); workers.Add(tracking); Observe(tracking);
+                }
+            }
+            return page;
+        }
+        finally { lock (gate) if (Current(scope, selected)) pending.Remove(key); }
+    }
+    private async Task<ThreadSummary[]> DecorateReadableAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native)
+    {
+        try { return await projects.DecorateAsync(scope, rows, native, lifetime.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
+        catch (ApiFault error) when (error.Code == "source_changed") { throw; }
+        catch { return rows; } // Missing membership cannot hide readable recent chats.
+    }
+    private void Track(NativeReadScope scope, long selected, ThreadSummary[] rows)
+    {
+        try
+        {
+            foreach (var row in rows)
+            {
+                lifetime.Token.ThrowIfCancellationRequested(); context.Check(scope);
+                lock (gate) if (!Current(scope, selected)) return;
+                // A new follow starts with undecided phase and queue state.
+                // The per-response catalog evidence expires with the page.
+                observations.Track(CatalogCodec.Copy(row) with { Phase = "unknown", Queued = false }, scope.Version);
+            }
+        }
+        catch { /* An obsolete optional observation must not replace the list. */ }
+    }
+    public void Invalidate(string expectedEpoch)
+    {
+        var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
+        lock (gate) { if (!Current(scope, selected)) throw ApiFault.SourceChanged(); generation++; cache.Clear(); pending.Clear(); }
+        projects.Invalidate(scope);
+    }
+    public async Task<ProjectCreationContext> CreationProjectAsync(string expectedEpoch, string id, CancellationToken cancellationToken)
+    {
+        var scope = context.Capture(expectedEpoch); Invalidate(expectedEpoch);
+        var result = await projects.CreationProjectAsync(scope, id, cancellationToken).ConfigureAwait(false);
+        await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false); return result;
+    }
+    internal async Task<ThreadSummary> DecorateAsync(NativeReadScope scope, ThreadSummary row, JsonElement thread, CancellationToken ct,
+        bool includeDesktopAssignments)
+    {
+        var result = await projects.DecorateAsync(scope, [row], [thread], ct, includeDesktopAssignments).ConfigureAwait(false); context.Check(scope); return result[0];
+    }
+    internal Task RequireProjectlessAsync(NativeReadScope scope, string id, JsonElement thread, CancellationToken ct) => projects.RequireProjectlessAsync(scope, id, thread, ct);
+    internal Task RequireCreationProjectAsync(NativeReadScope scope, ProjectCreationContext project, string id, JsonElement thread, CancellationToken ct) =>
+        projects.RequireCreationProjectAsync(scope, project, id, thread, ct);
+    public ValueTask DisposeAsync() { lock (gate) { closed = true; return new(disposal ??= Task.Run(DisposeCoreAsync)); } }
+    private async Task DisposeCoreAsync()
+    {
+        await lifetime.CancelAsync().ConfigureAwait(false); var index = projects.DisposeAsync().AsTask(); Task[] active;
+        lock (gate) { cache.Clear(); pending.Clear(); active = workers.ToArray(); }
+        try { await Task.WhenAll(active).ConfigureAwait(false); } catch { /* Already observed failures of owned reads. */ }
+        await index.ConfigureAwait(false);
+    }
+}

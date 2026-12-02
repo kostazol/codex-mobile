@@ -1,0 +1,7 @@
+- [x] Preserve the former green localization gate and reproduce the actual RU voice failure with English/fallback controls.
+- [x] Localize app-owned voice phases, recovery actions, accessibility and structured presentation errors while retaining protocol/content values.
+- [x] Strengthen dynamic-label, accessibility, plural and resource-format checks with mutation controls that the old gate misses.
+- [x] Add explicit Android 12+ cloud/device extraction exclusions and verify unchanged private-state upgrade behavior.
+- [x] Pass RU/EN/fallback recording/transcription/retry/insertion/discard/dismiss native journeys with exact retained input and no automatic send.
+- [x] Pass Node/OpenSpec/JVM/lint/security, all four matching native profiles and signed upgrade; verify raw evidence independently.
+- [x] Record the complete R09 result and one focused commit without narrowing any accepted behavior.

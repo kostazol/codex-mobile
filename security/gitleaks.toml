@@ -1,0 +1,6 @@
+title = "Codex Mobile default provider and generic secret detection"
+[extend]
+useDefault = true
+
+# No path, commit, inline-comment or whole-test allowlist. The trusted wrapper
+# matches reviewed public values by exact rule, repository path and SHA-256.

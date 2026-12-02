@@ -1,0 +1,5 @@
+<resources>
+    <string name="dictation_notification_channel">Диктовка</string>
+    <string name="dictation_notification_recording">Идёт запись диктовки</string>
+    <string name="dictation_notification_stop">Остановить и расшифровать</string>
+</resources>

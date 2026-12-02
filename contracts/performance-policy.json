@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "benchmarkVersion": "1.5.0",
+  "wireRuntimeVersion": "6.4.7",
+  "kotlinModuleName": "codex_mobile",
+  "instrumentationKeepInference": {
+    "preserveReferencedApiNames": true,
+    "platformMethods": [
+      "(Landroid/content/Context;Landroid/os/IBinder;Landroid/os/IBinder;Landroid/app/Activity;Landroid/content/Intent;I)Landroid/app/Instrumentation$ActivityResult;",
+      "(Landroid/content/Context;Landroid/os/IBinder;Landroid/os/IBinder;Landroid/app/Activity;Landroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/Instrumentation$ActivityResult;",
+      "(Landroid/content/Context;Landroid/os/IBinder;Landroid/os/IBinder;Landroid/app/Activity;Landroid/content/Intent;ILandroid/os/Bundle;Landroid/os/UserHandle;)Landroid/app/Instrumentation$ActivityResult;",
+      "(Landroid/content/Context;Landroid/os/IBinder;Landroid/os/IBinder;Landroid/app/Fragment;Landroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/Instrumentation$ActivityResult;",
+      "(Landroid/content/Context;Landroid/os/IBinder;Landroid/os/IBinder;Ljava/lang/String;Landroid/content/Intent;ILandroid/os/Bundle;)Landroid/app/Instrumentation$ActivityResult;"
+    ]
+  },
+  "artifactInspection": {
+    "agpVersion": "8.13.2",
+    "kotlinVersion": "2.2.21",
+    "compilerVersion": "8.13.19",
+    "minimumApi": 28,
+    "anchors": [
+      { "id": "startup", "holder": "Ldev/codex/mobile/MainActivity;", "method": "onCreate" },
+      { "id": "history", "holder": "Ldev/codex/mobile/MainActivityKt;", "method": "HistoryScreen" },
+      { "id": "message", "holder": "Ldev/codex/mobile/ChatMessageKt;", "method": "MessageView" }
+    ]
+  },
+  "packageName": "dev.codex.mobile.debug",
+  "startupIterations": 10,
+  "scrollIterations": 5,
+  "profileMethodTimeoutMs": 1200000,
+  "cases": ["coldUncompiled", "coldBaseline", "scrollUncompiled", "scrollBaseline"],
+  "emulatorResultsAreDiagnostics": true
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_compatibility_title">Нужна доработка сервера на ПК</string>
+    <string name="desktop_compatibility_body">Для этой версии Desktop требуется адаптация PC-сервера. Некоторые действия с телефона недоступны. Черновик сохранён.</string>
+</resources>

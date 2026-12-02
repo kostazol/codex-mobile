@@ -1,0 +1,145 @@
+# Codex Mobile agent instructions
+
+## Start here
+
+Use this checkout as the source of truth. Read the affected OpenSpec capability,
+API contract, code and tests before changing behavior. Write repository prose in
+English. Keep detailed topic rules in [domain workflows](docs/agent-workflows.md).
+
+| Task | Start with |
+| --- | --- |
+| Build, verify or release | [Validation and delivery](docs/test-validation.md), [tool registry](docs/tooling.md) |
+| Runtime status, activation, recovery | [Restart/update algorithm](docs/pc-server-lifecycle.md), [current handoff](docs/handoff.md), [hosting inventory](docs/hosting-inventory.md) |
+| Feature behavior or API | [OpenSpec capabilities](openspec/specs/), [API contracts](contracts/README.md), [decisions](docs/decisions.md) |
+| Existing regression coverage | [Feature baseline](contracts/feature-baseline.json), [test impact matrix](contracts/test-impact.json) |
+| Android Settings structure, new controls or notifications UI | [Android Settings design](docs/agent-workflows.md#android-settings-design) |
+| History, composer, queue, dictation, pairing or native transport | [Domain workflows](docs/agent-workflows.md) |
+
+## Scope and authority
+
+- Android ships Kotlin/Compose. The PC server ships C#/.NET through the thin
+  Windows Bridge. Node remains development tooling and the frozen test oracle.
+  Keep the exact pin in `contracts/legacy-reference.json` and its integrity
+  checks. Never restore a maintained second PC server or ship AcceptanceHost.
+- Work on the current APK and server contract. The owner retired older
+  client/server transport workarounds. Preserve compatible stored credentials,
+  drafts, journals and uploaded files across upgrades.
+- Production uses port 8787 and `.local/bff`. The installed
+  `.local/csharp-production-launch.json` descriptor identifies the current
+  executable and settings. Use isolated previews for development. Observe the
+  actual owner before any production action.
+- The owner grants standing authorization to update the existing PC server
+  automatically after completed, validated server changes when compatibility
+  and a state-preserving activation/rollback plan are verified. Do not ask again
+  for a routine compatible update or recovery restart of the installed package.
+  Independent Desktop/native activity alone does not block a Bridge restart.
+  Drain Bridge-owned mutations; wait only for affected work whose continuity
+  cannot be established. Never interrupt a live turn to finish an update.
+  Report a concrete blocker if safe activation cannot be established.
+  Preserve production state, permanent
+  pairing, the active Desktop, existing startup, network configuration and
+  rollback packages.
+- This standing authorization does not cover APK/source publication, cloud or
+  network changes, startup-policy changes or destructive/incompatible migrations.
+  Publication authorization applies to the requested release. Earlier dated
+  approvals retain their recorded scope.
+- Keep the existing Cloudflare TypeScript Worker, D1, Firebase, origin and
+  hosting plan. The Google VM, C# relay and former service are historical or
+  isolated experiments. Re-observe actual resources before authorized hosting
+  work. Do not inspect, distribute or patch Desktop frontend bundles.
+
+## PC server restart and update
+
+Follow the [ordered algorithm](docs/pc-server-lifecycle.md). A completed compatible
+server correction includes automatic installation and readback; do not stop at
+packaging or ask whether to install. For recovery of an already correct package,
+use its installed CLI/settings to restart without rebuilding or reinstalling.
+Documentation-only changes require no runtime action.
+
+Follow [Desktop compatibility checks](docs/desktop-compatibility.md) after relevant
+Desktop/native or adapter changes. Health/GET success does not prove sends or
+queue consumption. Report an explicit compatible, needs-PC-server-changes or
+unverified verdict. Confirmed incompatibility must be visible in the mobile UI
+and the agent's report; never hide it behind generic retry guidance or a healthy
+rollback. Preserve unknown-delivery fences and never probe by replaying writes.
+
+Reuse matching recorded shutdown/native-lifecycle evidence with fresh owner,
+version and execution-state checks. Reinvestigate only changed or missing inputs.
+Protect Desktop and independent executors by exact identity and ownership;
+Bridge-owned account readers/proxies may restart. Check this classification before
+switching so expected helper replacement cannot cause another false rollback.
+After a timeout or failed attempt, reconcile actual state and receipts before
+another mutation. Never replay a consumed activation plan or delete its lock.
+
+## Work and verify
+
+- Delegate independent investigations and edits with explicit file ownership.
+  Share known assumptions, touched paths and evidence with the coordinating
+  agent. Coordinate any overlap before editing. Use one Gradle/UI or shared
+  validation pipeline at a time.
+- Run `node scripts/mobile.mjs validation plan` and inspect the changed paths,
+  selected checks and reasons. Reproduce regressions before fixing them. Update
+  the implementation, affected contracts, evidence and documentation together.
+  Keep accepted test assertions and stable names. Record the reason for an
+  intentional behavior change against the previous baseline.
+- Iterate with focused checks or `validation run --functional-only`. Freeze
+  source, docs and the source commit before the final normal validation run.
+  The impact plan is the default release gate. Broad `recheck` and legacy
+  `release-validate --full` are explicit scopes. Request controlled performance
+  diagnostics explicitly with `recheck performance` or `recheck all`.
+- Reuse only matching immutable raw execution evidence. Check exact APK and
+  instrumentation hashes for native evidence, and C# inputs for C# native/live
+  evidence. Collector repairs can reuse original raw output. Security expiry
+  requires a fresh security stage. Never relabel evidence or treat missing,
+  skipped, stale or failed results as a pass.
+- Verify actual effect and boundary. Distinguish unit/mock, real server HTTP,
+  synthetic emulator, live Codex/FCM and physical-device evidence. Wait for an
+  enabled native control before tapping and verify the external outcome.
+  Capture bounded private-data-free failure diagnostics before teardown.
+- Use the [diagnostic chat lifecycle](docs/diagnostic-chats.md) for real test
+  chats: dated TEST names, exact-ID quiet registration before the first turn,
+  and verified archive in `finally`. Push tests target only an isolated test
+  client/emulator; never the owner's phone incidentally. Report deferred cleanup.
+- Archive through the [server-native API](docs/chat-archive.md), with native
+  state confirmation and operation receipts. A verified idle Desktop owner uses
+  the documented `set_thread_archived` app-tools operation. Preserve active work
+  and report concrete missing support or unknown authority. Discover current
+  documented operations before ruling out an owner-side command.
+- Use `scripts/mobile.ps1` or `scripts/mobile.sh` for setup and operations.
+  Use the pinned local OpenSpec CLI. Update bootstrap, the lock and the tool
+  registry when a new dependency is required. Keep drivers, virtualization,
+  global configuration and other services untouched. Keep PATH edits scoped
+  to the process or invoke tools by absolute path. Persistent User or Machine
+  PATH maintenance requires a specific owner request. Use `dotnetEnvironment`
+  for .NET launches. Every manual probe, first-use command and helper with a
+  custom `DOTNET_CLI_HOME` must pass `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` to
+  the child, including helpers that filter or replace the environment.
+- Before committing, check the repository's Git author/committer identity. Use a
+  neutral project identity or an explicitly approved noreply address. Keep
+  credentials, keys, private state, transcripts and extracted reference packages
+  outside Git, fixtures and hosted artifacts.
+- Leave a short current handoff with results, known limits and the next concrete
+  command. Keep dated records separate and link them where useful.
+
+## Deliver
+
+At an owner publication request, immediately run
+`node scripts/mobile.mjs deliver begin --targets apk` or the requested
+`apk,server` targets. Use `--requested-at` with the owner message timestamp when
+available. Preserve the request through retries. Record request-to-ready time
+separately from the publish command duration. A prepare fallback has an unknown
+owner-request start.
+
+After current validation, run `deliver prepare` locally and
+`deliver publish --confirm-owner-publication` with applicable approval. Delivery
+uses the frozen signed APK and checksum, with remote byte verification.
+Builds and functional tests belong to validation. Increment versionCode for new
+APK bytes. Source-only changes do not create an APK release. Server readiness
+requires authorized activation and endpoint readback.
+
+For completed compatible PC server changes, apply the admitted update under the
+standing authorization above and verify the installed endpoints and preserved
+pairing before reporting completion. Packaging alone does not complete the task.
+
+Use the [historical instruction record](docs/agent-instructions-history-20261109.md)
+for prior task decisions and context.

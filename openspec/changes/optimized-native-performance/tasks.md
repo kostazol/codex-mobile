@@ -1,0 +1,8 @@
+- [x] Characterize the actual existing APK and reproduce missing optimization/profile acceptance.
+- [x] Add a pinned separate Macrobenchmark/profile producer and isolated explicit commands.
+- [x] Exercise unchanged real authenticated conversation startup and bidirectional reading with repeated metrics/traces.
+- [x] Generate and package real app-owned rules; retain producer/source/artifact provenance.
+- [x] Enable R8/resource shrinking with reviewed rules and preserve every former feature/check.
+- [x] Require complete current performance evidence; reject missing, failed, stale or falsely representative reports.
+- [x] Pass static/security, signed upgrade and all four native profiles for the optimized candidate.
+- [x] Independently inspect raw evidence, document bounded results and record one focused R08 commit.

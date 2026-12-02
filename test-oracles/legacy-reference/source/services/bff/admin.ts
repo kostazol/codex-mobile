@@ -1,0 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+const [command, ...args] = process.argv.slice(2);
+const stateDir = process.env.CODEX_MOBILE_STATE || `.local/${args.includes('--mock') ? 'mock-bff' : 'bff'}`;
+const admin = JSON.parse(await readFile(path.join(stateDir, 'admin.json'), 'utf8'));
+if (!['pair', 'devices', 'revoke', 'storage', 'storage-maintain', 'readiness'].includes(command || '')) throw new Error('Use pair, devices, storage, storage-maintain, readiness or revoke <deviceId>.');
+const route = command === 'storage-maintain' ? 'storage/maintain' : command;
+const sendsBody = command === 'revoke' || command === 'storage-maintain';
+const response = await fetch(`http://127.0.0.1:${admin.port}/internal/${route}`, { method: ['devices', 'storage', 'readiness'].includes(command || '') ? 'GET' : 'POST', headers: { 'x-pc-admin': admin.token, ...(sendsBody ? { 'content-type': 'application/json' } : {}) }, ...(sendsBody ? { body: JSON.stringify(command === 'revoke' ? { deviceId: args[0] } : {}) } : {}), signal: AbortSignal.timeout(command === 'storage-maintain' ? 60000 : 5000) });
+if (!response.ok && !(command === 'readiness' && response.status === 503)) throw new Error(`PC administration failed (${response.status}).`);
+console.log(JSON.stringify(await response.json(), null, 2));
+if (!response.ok) process.exitCode = 1;

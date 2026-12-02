@@ -1,0 +1,23 @@
+<resources>
+    <string name="settings_computers">Компьютеры</string>
+    <string name="settings_computer">Компьютер</string>
+    <string name="settings_on_phone">На этом телефоне</string>
+    <string name="settings_active_pc">Активный ПК · %1$s</string>
+    <string name="settings_active_for_chats">Активен для чатов</string>
+    <string name="settings_computer_reachable">На связи</string>
+    <string name="settings_computer_unreachable">Нет связи</string>
+    <string name="settings_computer_supports_dictation">Поддерживает диктовку</string>
+    <string name="settings_notifications_pc">Для ПК «%1$s»</string>
+    <string name="settings_notifications_all_pcs">Состояние доставки по всем сохранённым ПК</string>
+    <string name="settings_dictation_pc">Доступна на ПК «%1$s»</string>
+    <string name="settings_dictation_fallback">Настроен запасной провайдер</string>
+    <string name="settings_dictation_summary">Провайдеры распознавания речи</string>
+    <string name="settings_add_computer">Добавить компьютер</string>
+    <string name="settings_make_active">Сделать активным</string>
+    <string name="settings_inactive_services">Сделайте этот ПК активным, чтобы управлять запуском Codex.</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_screen">Экран</string>
+    <string name="settings_back">Назад</string>
+    <string name="settings_disconnect">Отключить этот ПК</string>
+    <string name="settings_disconnect_title">Отключить этот ПК?</string>
+</resources>

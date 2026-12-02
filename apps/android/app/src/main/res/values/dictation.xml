@@ -1,0 +1,59 @@
+<resources>
+    <string name="voice_phase_starting">Starting microphone…</string>
+    <string name="voice_phase_recording">Recording…</string>
+    <string name="voice_enable_recording_notifications">Allow recording notifications</string>
+    <string name="voice_phase_recorded">Recording ready</string>
+    <string name="voice_phase_finishing">Finishing recording…</string>
+    <string name="voice_phase_transcribing">Transcribing…</string>
+    <string name="voice_phase_error">Dictation could not finish</string>
+    <string name="voice_phase_idle">Dictation</string>
+    <string name="voice_discard">Discard recording</string>
+    <string name="voice_dismiss">Dismiss</string>
+    <string name="voice_insert_transcript">Insert transcript</string>
+    <string name="voice_retry_transcription">Retry transcription</string>
+    <string name="voice_unavailable">Dictation is unavailable. Your draft has been kept.</string>
+    <plurals name="voice_duration">
+        <item quantity="one">%1$d millisecond</item>
+        <item quantity="other">%1$d milliseconds</item>
+    </plurals>
+    <string name="voice_problem_permission">Microphone access is off. Allow it in Android settings to dictate.</string>
+    <string name="voice_problem_permission_settings">Allow microphone access in Android settings to record dictation.</string>
+    <string name="voice_problem_backend">Update the PC backend to use recorded dictation. Your draft has been kept.</string>
+    <string name="voice_problem_restart">Start a new recording before trying again.</string>
+    <string name="voice_problem_rate">This microphone does not support 16 kHz recording. Your draft has been kept.</string>
+    <string name="voice_problem_microphone">The microphone could not initialize. Check whether another app is using it.</string>
+    <string name="voice_problem_format">The microphone could not provide the required dictation format.</string>
+    <string name="voice_problem_start">The microphone could not start recording.</string>
+    <string name="voice_problem_capture">The microphone could not record audio. Your draft has been kept.</string>
+    <string name="voice_problem_audio_read">The microphone stopped recording (audio error %1$d). Your draft has been kept.</string>
+    <string name="voice_problem_short">Record at least a quarter of a second before finishing.</string>
+    <string name="voice_problem_discarded">This recording has been discarded.</string>
+    <string name="voice_problem_part">Each transcription part must contain between a quarter of a second and 60 seconds of audio.</string>
+    <string name="voice_problem_storage">The phone could not access temporary recording storage. Your draft has been kept.</string>
+    <string name="voice_problem_response">The dictation source returned an invalid response.</string>
+    <string name="voice_problem_large">The transcript is too large for a chat draft. Your original draft has been kept.</string>
+    <string name="voice_problem_no_speech">No speech was recognized. Record again when you are ready.</string>
+    <string name="voice_problem_busy">Another recording is being transcribed. Retry when it finishes.</string>
+    <string name="voice_problem_auth">Refresh the ChatGPT session on the PC and retry dictation.</string>
+    <string name="voice_problem_routing">Dictation is unavailable for this workspace routing.</string>
+    <string name="voice_problem_timeout">Transcription timed out. Retry this recording explicitly.</string>
+    <string name="voice_problem_cancelled">Dictation was cancelled.</string>
+    <string name="voice_problem_transcription">Transcription failed. Your draft has been kept.</string>
+    <string name="voice_problem_connection">The PC connection could not be refreshed. Your saved pairing and draft have been kept.</string>
+    <string name="voice_problem_servers_unverified">Some saved servers could not be checked. Check their connections and retry dictation.</string>
+    <string name="voice_problem_dictation_server_connection">The dictation server connection changed. Check it in Settings → Dictation, then start a new recording.</string>
+    <string name="voice_problem_provider_setup">The saved servers cannot transcribe audio. Set up Codex LB in Settings → Dictation.</string>
+    <string name="voice_problem_provider_changed">The dictation provider changed. Start a new recording to use the new settings.</string>
+    <string name="voice_problem_provider_key">The dictation provider refused the API key. Check it in Settings → Dictation.</string>
+    <string name="voice_problem_provider_endpoint">The dictation provider endpoint is unavailable. Check its URL in Settings → Dictation.</string>
+    <string name="voice_problem_provider_busy">The dictation provider reached its request limit. Wait a moment and retry.</string>
+    <string name="voice_problem_provider_unavailable">The dictation provider could not complete the request. Check its connection and retry.</string>
+    <plurals name="voice_draft_limit">
+        <item quantity="one">The draft would exceed its %1$d-character limit. Shorten your text, then retry to insert the saved transcript. Your original text is unchanged.</item>
+        <item quantity="other">The draft would exceed its %1$d-character limit. Shorten your text, then retry to insert the saved transcript. Your original text is unchanged.</item>
+    </plurals>
+    <plurals name="voice_answer_limit">
+        <item quantity="one">The answer would exceed its %1$d-character limit. Shorten your text, then retry to insert the saved transcript. Your original text is unchanged.</item>
+        <item quantity="other">The answer would exceed its %1$d-character limit. Shorten your text, then retry to insert the saved transcript. Your original text is unchanged.</item>
+    </plurals>
+</resources>

@@ -1,0 +1,5 @@
+{
+  "stopped": { "schemaVersion": 1, "supported": true, "running": false, "hostInstance": "00000000-0000-4000-8000-000000000001", "canStart": true, "unavailableReason": null },
+  "running": { "schemaVersion": 1, "supported": true, "running": true, "hostInstance": "00000000-0000-4000-8000-000000000001", "canStart": false, "unavailableReason": null },
+  "accepted": { "operationId": "00000000-0000-4000-8000-000000000002", "status": "accepted", "running": true }
+}

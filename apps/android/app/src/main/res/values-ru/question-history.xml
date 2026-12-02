@@ -1,0 +1,10 @@
+<resources>
+    <string name="history_question">Вопрос</string>
+    <string name="history_question_answer">Ответить</string>
+    <string name="history_question_answered">Ответ отправлен</string>
+    <string name="history_question_view">Посмотреть</string>
+    <string name="history_question_your_answer">Ваш ответ</string>
+    <string name="history_question_saved">Это вопрос из сохранённой истории. Сейчас он не ожидает ответа.</string>
+    <string name="history_question_close">Закрыть</string>
+    <string name="history_question_details_title">Вопрос и ответ</string>
+</resources>

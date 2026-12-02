@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "priority": [
+    {
+      "id": "chat-01",
+      "title": "Build the mobile companion",
+      "updatedAt": 1790000000000,
+      "phase": "running",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-02",
+      "title": "Review needs attention",
+      "updatedAt": 1789999940000,
+      "phase": "waiting",
+      "queued": false,
+      "projectId": "project-beta",
+      "project": "Project Beta"
+    }
+  ],
+  "recent": [
+    {
+      "id": "chat-03",
+      "title": "Example chat 3",
+      "updatedAt": 1789999880000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-04",
+      "title": "Example chat 4",
+      "updatedAt": 1789999820000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-05",
+      "title": "Example chat 5",
+      "updatedAt": 1789999760000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-06",
+      "title": "Example chat 6",
+      "updatedAt": 1789999700000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-07",
+      "title": "Example chat 7",
+      "updatedAt": 1789999640000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-08",
+      "title": "Example chat 8",
+      "updatedAt": 1789999580000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-09",
+      "title": "Example chat 9",
+      "updatedAt": 1789999520000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-10",
+      "title": "Example chat 10",
+      "updatedAt": 1789999460000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-11",
+      "title": "Example chat 11",
+      "updatedAt": 1789999400000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    },
+    {
+      "id": "chat-12",
+      "title": "Example chat 12",
+      "updatedAt": 1789999340000,
+      "phase": "idle",
+      "queued": false,
+      "projectId": "project-alpha",
+      "project": "Project Alpha"
+    }
+  ],
+  "nextCursor": "list:10",
+  "activityCoverage": "complete",
+  "revision": "6abce6708c7384213611db0e",
+  "observedAt": 1790000000000
+}

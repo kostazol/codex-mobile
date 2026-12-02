@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_loading">Loading…</string>
+    <string name="ui_loading_chats">Loading chats…</string>
+    <string name="history_initial_loading">Loading messages…</string>
+    <string name="history_load_earlier">Load earlier messages</string>
+    <string name="history_loading_earlier">Loading earlier messages…</string>
+    <string name="history_retry_earlier">Retry loading</string>
+    <string name="history_beginning">Beginning of conversation</string>
+    <string name="history_newer_available">New messages available · load latest</string>
+</resources>

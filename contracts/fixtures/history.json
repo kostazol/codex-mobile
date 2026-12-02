@@ -1,0 +1,276 @@
+{
+  "schemaVersion": 1,
+  "threadId": "chat-01",
+  "turns": [
+    {
+      "id": "chat-01-turn-26",
+      "status": "completed",
+      "startedAt": 1790000026000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-26-u",
+          "role": "user",
+          "text": "Request 26: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-26-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 26: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-27",
+      "status": "completed",
+      "startedAt": 1790000027000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-27-u",
+          "role": "user",
+          "text": "Request 27: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-27-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 27: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-28",
+      "status": "completed",
+      "startedAt": 1790000028000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-28-u",
+          "role": "user",
+          "text": "Request 28: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-28-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 28: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-29",
+      "status": "completed",
+      "startedAt": 1790000029000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-29-u",
+          "role": "user",
+          "text": "Request 29: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-29-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 29: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-30",
+      "status": "completed",
+      "startedAt": 1790000030000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-30-u",
+          "role": "user",
+          "text": "Request 30: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-30-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 30: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-31",
+      "status": "completed",
+      "startedAt": 1790000031000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-31-u",
+          "role": "user",
+          "text": "Request 31: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-31-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 31: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-32",
+      "status": "completed",
+      "startedAt": 1790000032000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-32-u",
+          "role": "user",
+          "text": "Request 32: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-32-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 32: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-33",
+      "status": "completed",
+      "startedAt": 1790000033000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-33-u",
+          "role": "user",
+          "text": "Request 33: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-33-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 33: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-34",
+      "status": "completed",
+      "startedAt": 1790000034000,
+      "truncated": false,
+      "activity": [],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-34-u",
+          "role": "user",
+          "text": "Request 34: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-34-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 34: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "id": "chat-01-turn-35",
+      "status": "inProgress",
+      "startedAt": 1790000035000,
+      "truncated": false,
+      "activity": [
+        {
+          "id": "chat-01-reasoning",
+          "kind": "reasoning",
+          "title": "Reasoning summary",
+          "text": "Checking the synthetic workspace before applying the change.",
+          "status": "running",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-terminal",
+          "kind": "tool",
+          "title": "Terminal",
+          "text": "Inspecting synthetic source files",
+          "status": "running",
+          "truncated": false
+        }
+      ],
+      "activityTruncated": false,
+      "messages": [
+        {
+          "id": "chat-01-35-u",
+          "role": "user",
+          "text": "Request 35: explain the example change.",
+          "truncated": false
+        },
+        {
+          "id": "chat-01-question",
+          "role": "assistant",
+          "branchable": true,
+          "text": "",
+          "truncated": false,
+          "questions": [
+            {
+              "id": "[\"request_user_input_async\",\"chat-01-question\",0]",
+              "question": "Which verification should run next?",
+              "options": [
+                "Smoke test",
+                "Full tests",
+                "Review only"
+              ],
+              "truncated": false
+            }
+          ]
+        },
+        {
+          "id": "chat-01-35-a",
+          "role": "assistant",
+          "branchable": true,
+          "text": "Result 35: the example change is ready for review.",
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "nextCursor": "chat-01:25",
+  "revision": "bd7af3035636cdcb311a80f3",
+  "observedAt": 1790000000000,
+  "truncated": false
+}

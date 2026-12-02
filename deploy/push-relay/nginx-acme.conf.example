@@ -1,0 +1,25 @@
+# Bootstrap ingress before the first certificate. No application/TLS listener.
+user www-data;
+worker_processes 1;
+pid /run/codex-mobile-relay-nginx/nginx.pid;
+error_log stderr warn;
+events { worker_connections 128; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /run/codex-mobile-relay-nginx/client-body;
+    proxy_temp_path /run/codex-mobile-relay-nginx/proxy;
+    fastcgi_temp_path /run/codex-mobile-relay-nginx/fastcgi;
+    uwsgi_temp_path /run/codex-mobile-relay-nginx/uwsgi;
+    scgi_temp_path /run/codex-mobile-relay-nginx/scgi;
+    server {
+        listen 80;
+        server_name _;
+        location ^~ /.well-known/acme-challenge/ {
+            root /var/lib/codex-mobile-relay-acme;
+            default_type text/plain;
+            limit_except GET { deny all; }
+        }
+        location / { return 404; }
+    }
+}

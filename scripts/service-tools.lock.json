@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "windows": {
+    "version": "2.12.0",
+    "url": "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe",
+    "sha256": "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da",
+    "provenance": "Official v2.12.0 release asset, downloaded and hashed on 2026-11-04; upstream release publishes no separate checksum."
+  }
+}

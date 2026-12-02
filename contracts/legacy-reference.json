@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "revision": "9582d8b27fc90a09e369f0710ae6c5a4355ce66d",
+  "paths": ["services/bff", "contracts/types.ts", "services/push-relay", "tsconfig.json"],
+  "purpose": "Frozen test oracle only. Never package or launch it as the PC server."
+}

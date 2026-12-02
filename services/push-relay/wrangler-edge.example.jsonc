@@ -1,0 +1,8 @@
+{
+  "name": "codex-mobile-push",
+  "main": "edge.ts",
+  "compatibility_date": "2026-10-30",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": { "RELAY_ORIGIN": "https://REPLACE_WITH_VERIFIED_TLS_ORIGIN:8443" }
+}

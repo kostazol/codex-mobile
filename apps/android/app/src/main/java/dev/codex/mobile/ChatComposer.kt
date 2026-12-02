@@ -1,0 +1,478 @@
+package dev.codex.mobile
+
+import android.view.ViewTreeObserver
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun ChatComposer(state: ComposerUiState, controller: ComposerUiActions, onSend: () -> Unit = {}) {
+    val context = LocalContext.current
+    val uiResources = LocalResources.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewedOperationId by rememberSaveable(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val editorFocus = remember { FocusRequester() }
+    val queueEdit = state.queueUi.queueEdit
+    val goalEditor = state.goal.goalEditor.takeIf { queueEdit == null }
+    val editorText = queueEdit?.text ?: goalEditor?.text ?: state.draft
+    // Keep one mounted field and two bounded editing values. Opening a queued
+    // message starts at its end; closing it restores the independent draft caret.
+    var draftValue by remember(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf(TextFieldValue(state.draft)) }
+    var queueValue by remember(queueEdit?.contextId) { mutableStateOf(TextFieldValue(queueEdit?.text.orEmpty(), TextRange(queueEdit?.text?.length ?: 0))) }
+    var goalValue by remember(goalEditor?.contextId) { mutableStateOf(TextFieldValue(goalEditor?.text.orEmpty(), TextRange(goalEditor?.text?.length ?: 0))) }
+    val retainedValue = if (queueEdit != null) queueValue else if (goalEditor != null) goalValue else draftValue
+    val editorValue = retainedValue.copy(text = editorText)
+    SideEffect {
+        // Match the String overload's external-text synchronization while retaining
+        // selection and ongoing IME composition during ordinary input/dictation.
+        if (editorValue.selection != retainedValue.selection || editorValue.composition != retainedValue.composition) {
+            if (queueEdit != null) queueValue = editorValue else if (goalEditor != null) goalValue = editorValue else draftValue = editorValue
+        }
+    }
+    var pluginQuery by rememberSaveable { mutableStateOf("") }
+    val imeVisible = rememberImeVisibility()
+    val expanded = (focused && imeVisible) || queueEdit != null || goalEditor != null
+    val layoutDescription = editorLayoutDescription(expanded)
+    val target = "${state.connection.origin}|${state.connection.accountEpoch}|${state.selectedId}|${queueEdit?.contextId}|${goalEditor?.contextId}"
+    val options = state.settings.composer
+    val queueOnly = options?.queueOnly == true
+    val showStop = state.pendingStop || !queueOnly && options?.canStop == true
+    val stop: () -> Unit = {
+        if (state.pendingStop) controller.retryCommand(state.selectedId, state.pendingCommand) else controller.stop()
+    }
+    val attachmentOptions = options?.takeIf { it.fileUpload?.protocol == "chunks-v1" }
+    var fileTarget by remember { mutableStateOf<String?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && fileTarget == target && queueEdit == null && goalEditor == null) {
+            if (attachmentOptions == null) {
+                fileTarget = null
+                controller.composerError(uiResources.getString(R.string.ui_uploads_unavailable))
+                return@rememberLauncherForActivityResult
+            }
+            var available = (attachmentOptions.attachmentCount - state.attachments.size).coerceAtLeast(0)
+            val maximum = attachmentOptions.attachmentMaximum
+            var rejected = false
+            var unreadable = false
+            var oversized = false
+            uris.distinct().forEach { uri ->
+                if (available == 0) rejected = true
+                else try {
+                    val source = DocumentInput.source(context, uri)
+                    if (maximum != null && (maximum == 0L || (source.size ?: 0) > maximum)) oversized = true
+                    else { controller.attach(source); available-- }
+                }
+                catch (_: Exception) { unreadable = true }
+            }
+            if (rejected || unreadable || oversized) controller.composerError(listOfNotNull(
+                if (rejected) attachmentOptions.attachmentCount.let { uiResources.getQuantityString(R.plurals.ui_file_count_limit, it, it) } else null,
+                if (oversized) if (maximum == null || maximum == 0L) uiResources.getString(R.string.ui_uploads_unavailable) else uiResources.getString(R.string.ui_file_size_limit, maximum / 1024) else null,
+                if (unreadable) uiResources.getString(R.string.ui_file_unreadable) else null
+            ).joinToString(" "))
+        }
+        fileTarget = null
+    }
+    val locked = state.sending || state.settings.settingsBusy || state.pendingSend || state.pendingStop || state.commandUncertain || goalEditor != null && (state.goal.goalBusy || state.goal.goalPending)
+    val editLocked = queueEdit != null && (state.queueUi.queueMutating || state.queueUi.pendingQueueMutation || state.queueUi.queueMutationUncertain)
+    val editable = !locked && state.recordedDictation == null && queueEdit == null
+    val dictationEnabled = !locked && !editLocked && state.recordedDictation == null && (queueEdit == null || state.queueUi.queueEditError == null)
+    val dictation = rememberRecordedDictationActions(state.dictation, controller.dictationUiActions, dictationEnabled)
+    val recordingTarget = DictationTarget(state.selectedId.orEmpty(), queueItemId = queueEdit?.itemId, queueEditContextId = queueEdit?.contextId)
+    val recording = state.recordedDictation?.takeIf { it.target == recordingTarget }
+    val replacingEditor = recording != null && recording.phase != "error"
+    val editorEditable = !locked && !editLocked && (state.recordedDictation == null || recording?.canEditDraft == true)
+    val unavailableSelectedPlugins = queueEdit == null && goalEditor == null && options?.pluginsAvailable == false && state.selectedPluginIds.isNotEmpty()
+    val hasPayload = if (goalEditor != null) goalEditor.text.isNotBlank() else state.draft.isNotBlank() || state.attachments.isNotEmpty()
+    val canSend = if (queueEdit != null) state.queueUi.queueEditCanSave else if (goalEditor != null) state.goal.goalComposerCanSubmit && !locked else (options?.canSend == true || state.pendingSend) && (state.pendingSend || (hasPayload && !unavailableSelectedPlugins && state.attachments.none { it.uploading || it.error != null })) && !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingStop && state.recordedDictation == null
+    val canStop = showStop && !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingSend && state.recordedDictation == null
+    val openSheet: (String) -> Unit = { keyboard?.hide(); sheet = it }
+    val hasQueue = state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
+    val hasTray = hasQueue || state.goal.hasGoalTray()
+    ChatGoalDialog(state.goal, controller.goalActions)
+    val compactShell = !hasTray && queueEdit == null && !expanded && state.selectedPluginIds.isEmpty() && state.attachments.isEmpty() && recording == null
+    LaunchedEffect(queueEdit?.contextId) {
+        sheet = null
+        if (queueEdit != null) { draftValue = draftValue.copy(composition = null); editorFocus.requestFocus(); keyboard?.show() }
+    }
+    LaunchedEffect(goalEditor?.contextId) {
+        if (goalEditor != null) { sheet = null; editorFocus.requestFocus(); keyboard?.show() }
+    }
+    LaunchedEffect(goalEditor?.contextId, state.goal.activityCurrent) {
+        if (goalEditor != null && state.goal.activityCurrent && state.goal.goalPage == null && !state.goal.goalBusy) controller.goalActions.refreshGoal()
+    }
+    LaunchedEffect(sheet, state.selectedId, queueOnly) {
+        if (sheet == "context" && (queueOnly || !state.goal.canBeginGoalComposer) && !state.isSubagent && goalEditor == null) {
+            controller.goalActions.refreshGoal()
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = if (compactShell) 32.dp else 12.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(if (hasTray) 0.dp else 8.dp)) {
+        val message = state.settings.composerError
+            ?.takeIf { queueEdit == null && (!LocalConversationRecovery.current || !state.settings.composerErrorIsLoad || state.pendingSend || state.pendingStop || state.commandUncertain) }
+            ?.let { if (state.settings.composerHandoffWaiting) stringResource(R.string.ui_composer_desktop_handoff_waiting) else it }
+        if (message != null) {
+            if (state.commandUncertain) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    TextButton(onClick = { reviewedOperationId = state.pendingCommand?.operationId }, modifier = Modifier.testTag("delivery-reviewed")) { Text(stringResource(R.string.ui_conversation_reviewed)) }
+                }
+            } else ErrorCard(message, {
+                when {
+                    state.pendingSend || state.pendingStop -> controller.retryCommand(state.selectedId, state.pendingCommand)
+                    state.settings.composerErrorIsLoad -> controller.refreshComposer()
+                    else -> controller.composerError(null)
+                }
+            }, actionLabel = stringResource(when {
+                state.settings.composerHandoffWaiting -> R.string.ui_refresh
+                state.pendingSend || state.pendingStop || state.settings.composerErrorIsLoad -> R.string.ui_retry
+                else -> R.string.ui_dismiss
+            }))
+        } else if (queueOnly && options?.canSend == false && hasPayload && editable && goalEditor == null && !state.isSubagent && !state.settings.composerBusy) {
+            ErrorCard(
+                stringResource(R.string.ui_composer_queue_send_unavailable),
+                controller::refreshComposer,
+                modifier = Modifier.testTag("composer-queue-send-unavailable"),
+                actionLabel = stringResource(R.string.ui_refresh),
+            )
+        }
+        if (hasTray) ChatQueue(state.queueUi, controller.queueActions, maxListHeight = if (imeVisible) 120.dp else 180.dp, attached = true)
+        Surface(shape = if (hasTray) RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("composer-shell")) {
+            Column {
+                if (goalEditor != null) GoalComposerFeedback(state.goal, controller.goalActions)
+                if (queueEdit != null) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp).testTag("queue-edit-context"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.ui_editing_queue), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = controller.queueActions::cancelQueueEdit, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-edit-cancel")) { Text(stringResource(R.string.ui_cancel)) }
+                    }
+                    state.queueUi.queueEditError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-error")) }
+                    if (queueEdit.item.attachments.isNotEmpty() || queueEdit.item.message.pluginIds.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(queueEdit.item.attachments, key = { "file-${it.id}" }) { file ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 240.dp).testTag("queue-edit-attachment-${file.id}").semantics(mergeDescendants = true) {}) {
+                                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ChatIcon(ChatGlyph.File, modifier = Modifier.size(16.dp))
+                                    Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        items(queueEdit.item.message.pluginIds, key = { "plugin-$it" }) { id ->
+                            val label = options?.plugins?.find { it.id == id }?.label ?: id.substringBefore('@')
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 240.dp).padding(8.dp).testTag("queue-edit-plugin-$id"))
+                        }
+                    }
+                }
+                if (queueEdit == null && goalEditor == null && state.selectedPluginIds.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(state.selectedPluginIds, key = { it }) { id ->
+                        val label = options?.plugins?.find { it.id == id }?.label ?: id.substringBefore('@')
+                        InputChip(selected = true, onClick = { openSheet("plugins") }, enabled = editable,
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingIcon = { IconButton(onClick = { controller.togglePlugin(id) }, enabled = editable, modifier = Modifier.size(44.dp).testTag("remove-plugin-$id")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_remove_named, label), modifier = Modifier.size(14.dp)) } },
+                            modifier = Modifier.widthIn(max = 240.dp).testTag("plugin-selected-$id"))
+                    }
+                }
+                if (unavailableSelectedPlugins) {
+                    Text(options?.pluginsUnavailableReason ?: stringResource(R.string.ui_plugins_send_note),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("selected-plugins-unavailable"))
+                    TextButton(onClick = controller::refreshComposer, enabled = !state.settings.composerBusy, modifier = Modifier.testTag("composer-plugins-retry")) { Text(stringResource(R.string.ui_retry_plugins)) }
+                }
+                if (queueEdit == null && goalEditor == null && state.attachments.isNotEmpty()) LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.attachments, key = { it.id }) { attachment ->
+                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 250.dp).testTag("attachment-${attachment.id}")) {
+                            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (attachment.uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else ChatIcon(ChatGlyph.File, modifier = Modifier.size(18.dp), tint = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f, false).padding(vertical = 8.dp)) {
+                                    Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                    Text(if (attachment.uploading) stringResource(R.string.ui_uploading_size, attachmentSize(attachment.uploadedBytes)) else attachment.error ?: attachmentSize(attachment.size), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (attachment.error != null && attachment.expiresAt == null) TextButton(onClick = { controller.retryAttachment(attachment.id) }, enabled = editable, modifier = Modifier.testTag("retry-attachment-${attachment.id}")) { Text(stringResource(R.string.ui_retry)) }
+                                IconButton(onClick = { controller.removeAttachment(attachment.id) }, enabled = editable, modifier = Modifier.testTag("remove-attachment-${attachment.id}")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_remove_named, attachment.name), modifier = Modifier.size(16.dp)) }
+                            }
+                        }
+                    }
+                }
+                if (recording?.phase == "error") RecordedDictationControls(recording, controller.dictationUiActions, goal = goalEditor != null)
+                ComposerControlLayout(expanded = expanded, leading = {
+                    Row {
+                        IconButton(onClick = { openSheet("context") }, enabled = editable, modifier = Modifier.testTag("composer-add")) { ComposerIcon(ChatGlyph.Plus, stringResource(R.string.ui_add_files_plugins)) }
+                        if (expanded && (!queueOnly || queueEdit != null)) ComposerPermissionControl(state.settings, controller, editable)
+                    }
+                    }, editor = {
+                    val selectionColors = LocalTextSelectionColors.current
+                    CompositionLocalProvider(LocalTextSelectionColors provides if (replacingEditor) TextSelectionColors(Color.Transparent, Color.Transparent) else selectionColors) {
+                    BasicTextField(value = editorValue, onValueChange = { value ->
+                        if (editorEditable) {
+                            if (queueEdit != null) queueValue = value else if (goalEditor != null) goalValue = value else draftValue = value
+                            if (value.text != editorText) { if (queueEdit != null) controller.queueActions.queueEditText(value.text) else controller.draft(value.text) }
+                        }
+                    }, enabled = editorEditable || replacingEditor, maxLines = if (expanded) 6 else 1,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp).focusRequester(editorFocus).onFocusChanged { focused = it.isFocused }
+                            .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
+                        decorationBox = { input -> Box { if (editorText.isEmpty()) Text(stringResource(if (queueEdit != null) R.string.composer_edit else if (goalEditor != null) R.string.goal_objective else R.string.composer_placeholder), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); input() } })
+                    }
+                    }, trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = dictation.start, enabled = dictationEnabled, modifier = Modifier.testTag("voice-input")) { ComposerIcon(ChatGlyph.Mic, if (queueEdit != null) stringResource(R.string.ui_dictate_edit) else if (goalEditor != null) stringResource(R.string.goal_dictate) else stringResource(R.string.ui_dictate_message)) }
+                        if (queueEdit == null && goalEditor == null && showStop && (!hasPayload || state.pendingStop) && !state.pendingSend) ComposerPrimaryAction(onClick = stop, enabled = canStop, modifier = Modifier.testTag("stop-message")) { ChatIcon(ChatGlyph.Stop, if (state.pendingStop) stringResource(R.string.ui_retry_stop) else stringResource(R.string.ui_stop)) }
+                        else ComposerPrimaryAction(onClick = {
+                            keyboard?.hide()
+                            when {
+                                queueEdit != null -> controller.queueActions.saveQueueEdit()
+                                state.pendingSend -> { if (controller.retryCommand(state.selectedId, state.pendingCommand)) onSend() }
+                                else -> { onSend(); controller.send() }
+                            }
+                        }, enabled = canSend, modifier = Modifier.testTag("send-message")) {
+                            if (state.sending || (queueEdit != null && state.queueUi.queueMutating) || goalEditor != null && state.goal.goalBusy) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                            else ComposerIcon(if (queueEdit != null) ChatGlyph.Check else ChatGlyph.Send, if (queueEdit != null) stringResource(R.string.ui_save_queue) else if (goalEditor != null) stringResource(if (goalEditor.action == "edit") R.string.goal_save else R.string.goal_create_action) else if (state.pendingSend) stringResource(R.string.ui_retry_send) else stringResource(R.string.ui_send_message), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }, settings = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (goalEditor != null) GoalModeControl(state.goal, controller.goalActions)
+                    if (!queueOnly || queueEdit != null) Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable, compact = goalEditor != null) }
+                } }, replacement = if (replacingEditor) ({ RecordedDictationControls(recording!!, controller.dictationUiActions, goal = goalEditor != null) }) else null)
+                if (state.settings.composerBusy || goalEditor != null && state.goal.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (sheet != null) ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(if (sheet == "context") R.string.ui_add_title else R.string.ui_plugins), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = { sheet = null }) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_options)) }
+        }
+        if (sheet == "plugins" && options?.pluginsAvailable != false) OutlinedTextField(pluginQuery, { pluginQuery = it }, placeholder = { Text(stringResource(R.string.ui_search_plugins)) }, leadingIcon = { ChatIcon(ChatGlyph.Search) }, singleLine = true, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("plugin-search"))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp).navigationBarsPadding(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
+            when (sheet) {
+                "context" -> {
+                    item {
+                        OptionRow(stringResource(R.string.ui_attach_files), stringResource(if (attachmentOptions != null) R.string.ui_attach_note else R.string.ui_attach_unavailable), false, "attach-file",
+                            enabled = editable && goalEditor == null && state.attachments.size < (attachmentOptions?.attachmentCount ?: 0)) {
+                            sheet = null; fileTarget = target; filePicker.launch(arrayOf("*/*"))
+                        }
+                    }
+                    if (state.goal.canBeginGoalComposer || goalEditor != null) item { OptionRow(stringResource(R.string.chat_goal), stringResource(R.string.goal_mode_description), goalEditor != null, "composer-goal", enabled = editable && !state.isSubagent && !state.goal.goalPending && !state.goal.goalBusy) { sheet = null; if (goalEditor != null) controller.goalActions.cancelGoalComposer() else controller.goalActions.beginGoalComposer() } }
+                    item { OptionRow(stringResource(R.string.ui_plugins), stringResource(if (options?.pluginsAvailable == false) R.string.ui_plugins_unavailable_note else R.string.ui_plugins_note), false, "plugin-picker", enabled = editable && goalEditor == null && options != null) { pluginQuery = ""; sheet = "plugins" } }
+                    if (!queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }
+                    if ((hasPayload || goalEditor != null) && showStop) item { OptionRow(stringResource(if (state.pendingStop) R.string.ui_retry_stop else R.string.ui_stop), null, false, "stop-message", enabled = canStop) { sheet = null; stop() } }
+                    if (state.settings.offersDesktopHandoff && !state.isSubagent && goalEditor == null) item {
+                        OptionRow(stringResource(R.string.ui_composer_desktop_handoff), stringResource(R.string.ui_composer_desktop_handoff_note), false,
+                            "composer-desktop-handoff", enabled = editable && !state.settings.composerBusy && !state.queueUi.queueMutating && !state.queueUi.pendingQueueMutation) {
+                            sheet = null
+                            controller.connectDesktopHandoff()
+                        }
+                    }
+                    if (queueOnly && goalEditor == null) item {
+                        val saved = options?.lastSavedDesktopSettings
+                        val model = saved?.model?.takeIf { it.isNotBlank() }
+                        val effort = saved?.effort?.takeIf { it.isNotBlank() }?.let { composerEffortLabel(it) }
+                        if (model != null || effort != null) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("desktop-saved-composer-settings")) {
+                                Text(stringResource(R.string.ui_composer_desktop_saved), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(listOfNotNull(model, effort).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (!state.settings.offersDesktopHandoff) Text(
+                            stringResource(R.string.ui_composer_desktop_actions),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("composer-queue-only"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> {
+                    if (options?.pluginsAvailable == false) {
+                        item { Text(options.pluginsUnavailableReason ?: stringResource(R.string.ui_plugins_load_failed), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        item { TextButton(onClick = controller::refreshComposer, enabled = !state.settings.composerBusy, modifier = Modifier.testTag("plugins-retry")) { Text(stringResource(R.string.ui_retry_plugins)) } }
+                        items(state.selectedPluginIds, key = { "unavailable-$it" }) { id ->
+                            OptionRow(id.substringBefore('@'), stringResource(R.string.ui_plugins_selected_remove), true, "plugin-$id", multiple = true, enabled = editable) { controller.togglePlugin(id) }
+                        }
+                    } else if (options?.plugins.isNullOrEmpty()) item { Text(stringResource(R.string.ui_plugins_empty), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val matching = options?.plugins.orEmpty().filter { pluginQuery.isBlank() || it.label.contains(pluginQuery, true) || it.description.contains(pluginQuery, true) }
+                    if (!options?.plugins.isNullOrEmpty() && matching.isEmpty()) item { Text(stringResource(R.string.ui_plugins_no_matches), modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    items(matching, key = { it.id }) { option -> OptionRow(option.label, option.description, option.id in state.selectedPluginIds, "plugin-${option.id}", multiple = true, enabled = editable) { controller.togglePlugin(option.id) } }
+                    if (!options?.plugins.isNullOrEmpty()) item { TextButton(onClick = { sheet = null }, modifier = Modifier.fillMaxWidth().testTag("plugins-done")) { Text(stringResource(R.string.ui_done)) } }
+                }
+            }
+        }
+    }
+    val reviewed = state.pendingCommand?.takeIf { it.uncertain && it.operationId == reviewedOperationId }
+    if (reviewed != null) AlertDialog(onDismissRequest = { reviewedOperationId = null }, title = { Text(stringResource(R.string.ui_command_check_title)) }, text = { Text(stringResource(R.string.ui_command_review_note)) },
+        confirmButton = { TextButton(onClick = { controller.confirmDeliveryReviewed(state.selectedId, reviewed); reviewedOperationId = null }, modifier = Modifier.testTag("delivery-reviewed-confirm")) { Text(stringResource(R.string.ui_conversation_reviewed)) } }, dismissButton = { TextButton(onClick = { reviewedOperationId = null }) { Text(stringResource(R.string.ui_cancel)) } })
+}
+
+/** A 36dp visual circle inside a full 48dp accessible touch target. */
+@Composable internal fun ComposerPrimaryAction(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(48.dp)) {
+        Surface(shape = CircleShape, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp)) {
+            Box(contentAlignment = Alignment.Center) { content() }
+        }
+    }
+}
+
+/** One current-value chip; effort choices precede the separate model submenu. */
+@Composable private fun ComposerModelControl(state: ComposerSettingsUiState, controller: ComposerSettingsUiActions, editable: Boolean, compact: Boolean = false) {
+    val uiResources = LocalResources.current
+    var menu by rememberSaveable(state.selectedId, state.queueEdit?.contextId) { mutableStateOf<String?>(null) }
+    val options = state.composer
+    val queued = state.queueEdit?.item?.message
+    val modelId = if (queued != null) queued.model else state.selectedModel
+    val effortId = if (queued != null) queued.effort else state.selectedEffort
+    val model = options?.models?.find { it.id == modelId }
+    val fast = model?.serviceTiers?.firstOrNull { it.id.lowercase() in setOf("fast", "priority") || it.label.lowercase() in setOf("fast", "priority") }
+    val ultra = model?.serviceTiers?.firstOrNull { it.id.lowercase() == "ultrafast" || it.label.lowercase() == "ultrafast" }
+    val currentTier = options?.speed?.selectedTier
+    val knownSpeed = options?.speed?.known == true
+    val currentFast = currentTier != null && (currentTier == fast?.id || currentTier in setOf("fast", "priority"))
+    val currentUltra = currentTier != null && (currentTier == ultra?.id || currentTier == "ultrafast")
+    val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
+    val speedEditable = editable && options?.canSend == true && knownSpeed && currentTier != "flex" && (fast != null || ultra != null)
+    val speedLabel = stringResource(when { !knownSpeed -> R.string.composer_speed_unknown; currentFast -> R.string.composer_speed_fast; currentUltra -> R.string.composer_speed_ultra; currentTier == "flex" -> R.string.composer_speed_flex; else -> R.string.composer_speed_normal })
+    val modelLabel = model?.label ?: modelId ?: if (queued != null) stringResource(R.string.ui_original_model) else if (state.composerBusy) stringResource(R.string.ui_loading_model) else stringResource(R.string.ui_choose_model)
+    val effort = effortId?.let { composerEffortLabel(it) }
+    val label = listOfNotNull(modelLabel, effort).joinToString(" · ")
+    val scroll = rememberScrollState()
+    LaunchedEffect(menu) { scroll.scrollTo(0) }
+    BackHandler(menu != null) { menu = null }
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button) { menu = "settings"; if (state.sessionConnect) controller.connectComposer() }
+            .testTag("model-picker").semantics(mergeDescendants = true) { contentDescription = uiResources.getString(R.string.ui_model_settings_label, label) }, contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)) {
+                Text(modelLabel.removePrefix("GPT-").removePrefix("GPT‑").replace('-', ' '), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
+                if (effort != null && !compact) Text(" $effort", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        if (menu != null) ComposerSettingsPopup(onDismiss = { menu = null }, scroll = scroll) {
+            if (queued != null) Text(stringResource(R.string.ui_queue_edit_note),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 280.dp).padding(16.dp).testTag("queue-edit-settings"))
+            else if (!editable) Text(if (state.recording) stringResource(R.string.ui_settings_dictation_note) else stringResource(R.string.ui_settings_pending_note),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            if (queued != null) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            } else if (menu == "speed") {
+                DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("speed-menu-back"))
+                DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed_normal), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+                    onClick = { controller.changeSpeed(null); menu = null }, enabled = speedEditable,
+                    trailingIcon = if (knownSpeed && !currentFast && !currentUltra && currentTier != "flex") ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null, modifier = Modifier.testTag("speed-normal"))
+                listOfNotNull(fast?.let { it to R.string.composer_speed_fast }, ultra?.let { it to R.string.composer_speed_ultra }).forEach { (tier, labelResource) ->
+                    DropdownMenuItem(text = { Column { Text(stringResource(labelResource), style = MaterialTheme.typography.bodyLarge); if (tier.description.isNotBlank()) Text(tier.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+                        onClick = { controller.changeSpeed(tier.id); menu = null }, enabled = speedEditable,
+                        trailingIcon = if ((tier == fast && currentFast) || (tier == ultra && currentUltra)) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null, modifier = Modifier.testTag("speed-${tier.id}"))
+                }
+            } else if (menu == "models") {
+                DropdownMenuItem(text = { Text(stringResource(R.string.composer_model)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("model-menu-back"))
+                options?.models.orEmpty().forEach { option ->
+                    DropdownMenuItem(text = { Text(option.label) }, onClick = { controller.model(option.id); menu = null }, enabled = editable,
+                        trailingIcon = if (option.id == state.selectedModel) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
+                        modifier = Modifier.testTag("model-${option.id}"))
+                }
+            } else {
+                if (model?.efforts?.isNotEmpty() == true) {
+                    Text(stringResource(R.string.composer_intelligence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+                    model.efforts.forEach { effort ->
+                        DropdownMenuItem(text = { Text(composerEffortLabel(effort), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { controller.effort(effort); menu = null }, enabled = editable,
+                            trailingIcon = if (effort == state.selectedEffort) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
+                            modifier = Modifier.testTag("effort-$effort"))
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                } else if (model != null) Text(stringResource(R.string.ui_effort_unavailable), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp).testTag("effort-unavailable"))
+                DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_model), style = MaterialTheme.typography.bodyLarge); Text(modelLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { menu = "models" }, enabled = options?.models?.isNotEmpty() == true,
+                    trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("model-menu"))
+                if (showSpeed) {
+                    DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_speed), style = MaterialTheme.typography.bodyLarge); Text(speedLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+                        onClick = { menu = "speed" }, enabled = speedEditable, trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("speed-menu"))
+                    if (!knownSpeed) DropdownMenuItem(text = { Text(stringResource(R.string.composer_settings_refresh)) }, onClick = controller::connectComposer, enabled = !state.composerBusy && !state.settingsBusy, modifier = Modifier.testTag("speed-refresh"))
+                }
+                if (options?.models.isNullOrEmpty()) {
+                    Text(if (state.composerBusy) stringResource(R.string.ui_models_loading) else if (state.composerErrorIsLoad) state.composerError ?: stringResource(R.string.ui_models_failed) else stringResource(R.string.ui_models_empty),
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_retry)) }, onClick = controller::refreshComposer, enabled = !state.composerBusy, modifier = Modifier.testTag("model-retry"))
+                }
+            }
+        }
+    }
+}
+
+/** Observe actual window visibility without taking over Compose's inset listener. */
+@Composable internal fun rememberImeVisibility(): Boolean {
+    val view = LocalView.current
+    var visible by remember(view) { mutableStateOf(false) }
+    DisposableEffect(view) {
+        fun update() { visible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        val tree = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { update() }
+        tree.addOnGlobalLayoutListener(listener)
+        update()
+        onDispose { if (tree.isAlive) tree.removeOnGlobalLayoutListener(listener) }
+    }
+    return visible
+}
+
+internal fun effortLabel(value: String) = if (value == "xhigh") "Extra high" else value.replaceFirstChar(Char::uppercase)
+
+@Composable internal fun composerEffortLabel(value: String): String = when (value) {
+    "low" -> stringResource(R.string.composer_effort_low)
+    "medium" -> stringResource(R.string.composer_effort_medium)
+    "high" -> stringResource(R.string.composer_effort_high)
+    "xhigh" -> stringResource(R.string.composer_effort_xhigh)
+    else -> effortLabel(value)
+}
+
+@Composable private fun OptionRow(title: String, description: String?, selected: Boolean, tag: String, multiple: Boolean = false, enabled: Boolean = true, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = choose).padding(horizontal = 12.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
+            description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        if (multiple) Checkbox(checked = selected, onCheckedChange = null, enabled = enabled) else if (selected) ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected), modifier = Modifier.size(20.dp))
+    }
+}
+
+private fun attachmentSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "${(bytes * 10 / (1024 * 1024)) / 10.0} MB"
+    bytes >= 1024 -> "${(bytes + 1023) / 1024} KB"
+    else -> "$bytes bytes"
+}

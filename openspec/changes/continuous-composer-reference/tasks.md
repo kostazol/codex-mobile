@@ -1,0 +1,19 @@
+- [x] Record recurring maintenance scope and the newly supplied original states.
+- [x] Reproduce compact/expanded and keyboard/menu differences before product edits.
+- [x] Trace relevant shared-composer and dictation callbacks in the pinned APK.
+- [x] Correct observed compact/expanded/menu/recording layouts while preserving draft and queue-edit state.
+- [x] Add a fail-closed evidence gate and negative-control tests.
+- [ ] Compare original/prototype/candidate states with explicit profile limits.
+- [x] Verify behavior, signed upgrade and publish only with an accurate acceptance status (0.10.2 test prerelease; original-equivalence acceptance remains BLOCKED).
+- [x] Implement bounded speed observation, scoped update and native submenu with regression/live settings checks.
+- [x] Reproduce and correct opened settings clipping after a real Activity window resize.
+- [x] Trace the permission selection-to-submit path; retain its local choice semantics in the implementation instructions.
+- [x] Add bounded owner permission observation and requirements filtering; verify reads without permission writes or Desktop navigation.
+- [ ] Confirm effective execution tier and compare the original speed submenu interaction.
+- [x] Implement the bounded permission submission contract and native local picker; verify candidate UI and actual Luna/low execution with restoration.
+- [ ] Compare original permission-menu gestures/geometry and complete shared Desktop queue integration.
+- [x] Verify a full signed candidate run under the unchanged 3-second cold-start target; preserve the earlier failed sample and report unexplained variance.
+- [x] Reproduce idle submissions incorrectly entering the queue, then verify direct acceptance, busy fallback and uncertain receipts without replay.
+- [x] Trace upstream adaptive waveform amplitude and implement measured PCM peak feedback; verify silence and quiet-input pixels separately from real acoustics.
+- [x] Add bounded read-only goal observation and native capsule/details with stale-chat and confirmed-clear checks.
+- [x] Record the user's shield-priority exception and update composer glyph/label weight from the new phone captures.

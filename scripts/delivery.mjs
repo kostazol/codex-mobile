@@ -1,0 +1,171 @@
+import {beginDeliveryRequest,bindDeliveryCandidate,readDeliveryRequest,recordDeliveryEvent,recordPublishedDelivery,recordServerDelivery,deliveryTiming} from './delivery-timeline.mjs';
+import {readFile,writeFile,mkdir,copyFile,lstat} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import {hash,stable,git} from './impact-util.mjs';
+import {admitImpactValidation} from './impact-validation.mjs';
+import {safeImpactDirectory,impactDirectory,readJson,validateProof} from './impact-proof.mjs';
+import {featureSourceDigest} from './feature-inventory.mjs';
+import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
+import {requireCurrentSecurityReceipt} from './security.mjs';
+import {assertReleasePath} from './release-paths.mjs';
+import {freezeBridgeSetup,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
+import {readDeliveryConfig} from './delivery-config.mjs';
+const ensure=(ok,message)=>{if(!ok)throw Error(message);};
+function requirePublicApk(config,distribution) {
+ if(!config.private&&distribution)ensure(distribution.ownerPushConfigured===false,
+  'Public APK release requires proof of a neutral bundled Push configuration');
+}
+export function assertDeliveryOrigin(origin,repository) {
+ if(origin==='git@github.com:'+repository+'.git'||origin==='git@github.com:'+repository)return;
+ let url;try{url=new URL(origin);}catch{throw Error('Unexpected source remote');}
+ ensure(url.hostname==='github.com'&&['https:','ssh:'].includes(url.protocol)&&!url.password&&!url.search&&!url.hash&&['/'+repository,'/'+repository+'.git'].includes(url.pathname)
+  &&(url.protocol==='https:'?!url.username&&!url.port:url.username==='git'&&['','22'].includes(url.port)),'Unexpected source remote');
+}
+/** Read-only checks: never call a builder, test runner or network publisher here. */
+export async function validateDeliveryCandidate(root,admission,{inspect=inspectDistributionApk,security=requireCurrentSecurityReceipt}={}) {
+ ensure(!await lstat(path.join(root,'.local/validation-runner.lock')).catch(e=>{if(e.code!=='ENOENT')throw e;return null;}),'Validation is running');
+ ensure(admission?.schema===1&&admission.kind==='impact-admission'&&admission.passed,'Missing impact admission');
+ const executionBytes=await readFile(path.join(root,impactDirectory,'execution.json'));const latest=JSON.parse(executionBytes);ensure(latest.passed===true&&latest.planId===admission.planId&&hash(executionBytes)===admission.executionSha256,'Latest validation is incomplete, changed or failed');
+ ensure(stable(latest.proofs)===stable(admission.proofs),'Delivery admission omits or changes required proofs');
+ ensure(admission.executionSchema===2&&latest.schema===2&&!latest.options?.functionalOnly,'Delivery requires complete current-schema execution');
+ ensure(admission.sourceSha256===await featureSourceDigest(root),'Delivery source differs from accepted source');
+ const policy=await readJson(path.join(root,'contracts/test-impact.json'));ensure(hash(stable(policy))===admission.policySha256,'Delivery impact policy changed');
+ for(const item of admission.proofs){const proof=await validateProof(root,item.reference,{stage:item.stage,key:item.key});ensure(proof.executionSchema===2&&proof.phase==='raw-exit'&&proof.processExitCode===0&&item.collection?.passed===true,'Incomplete raw execution/collection');}
+ let acceptedSecurity;
+ if(admission.security){ensure(/^\.local\/impact-validation\/objects\/[a-f0-9]{64}$/.test(admission.security.file)&&admission.security.file.endsWith(admission.security.sha256),'Invalid security evidence reference');const bytes=await readFile(path.join(root,admission.security.file));ensure(hash(bytes)===admission.security.sha256,'Accepted security report changed');acceptedSecurity=JSON.parse(bytes);}else throw Error('Missing accepted security evidence');
+ if(admission.distribution){
+  const config=await readDeliveryConfig(root);
+  const actual=await inspect(path.join(root,distributionPaths.apk));
+  for(const key of ['sha256','packageName','versionName','versionCode','signerSha256'])ensure(actual[key]===admission.distribution[key],'Accepted APK identity changed: '+key);
+  ensure(actual.packageName===config.packageName&&actual.signerSha256===config.signerSha256,'Wrong product signing identity');
+  await security(acceptedSecurity);return actual;
+ }await security(acceptedSecurity);return null;
+}
+export async function prepareDelivery(root,{tag,bridgeSetup}={}) {
+ const admission=await admitImpactValidation(root),distribution=await validateDeliveryCandidate(root,admission);
+ const config=await readDeliveryConfig(root,{requireRepository:true});
+ requirePublicApk(config,distribution);
+ const active=await readDeliveryRequest(root);
+ ensure(!active?.targets.includes('bridge')||active.readyAt||bridgeSetup,'Provide the Windows installer build receipt with --bridge-setup');
+ if(distribution)tag??='v'+distribution.versionName+'-preview.1';
+ if(distribution||bridgeSetup)ensure(/^v[0-9A-Za-z.-]+$/.test(tag??''),'Invalid or missing release tag');
+ else ensure(!tag,'Source-only delivery does not create a release tag');
+ const directory=await safeImpactDirectory(root),admissionBytes=stable(admission),admissionSha256=hash(admissionBytes);
+ const source=git(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
+ const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,{source,sourceSha256,tag,repository:config.repository,private:config.private}):null;
+ const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
+ await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
+ let asset=null;if(distribution){const file='codex-mobile-'+distribution.versionName+'.apk',destination=path.join(directory,'delivery',distribution.sha256);await assertReleasePath(destination,[path.join(root,'.local/bff')]);await mkdir(destination,{recursive:true});await copyFile(path.join(root,distributionPaths.apk),path.join(destination,file));await writeFile(path.join(destination,file+'.sha256'),distribution.sha256+'  '+file+'\n');asset={file:path.relative(root,path.join(destination,file)).replaceAll('\\','/'),name:file,sha256:distribution.sha256};}
+ const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,...(bridge?{bridgeSha256:bridge.sha256}:{})},
+  {targets:bridge?[...(distribution?['apk']:[]),'bridge']:undefined});
+ const plan={requestId:request.id,schema:1,kind:'delivery-plan',repository:config.repository,private:config.private,source,sourceSha256,admission:{file:admissionFile,sha256:admissionSha256},distribution,asset,...(bridge?{bridge}:{}),tag:tag??null};
+ await writeFile(path.join(directory,'delivery-plan.json'),stable(plan));return plan;
+}
+function github(root,args) {
+ ensure(['repo','release'].includes(args[0]),'Unsupported GitHub operation');
+ const credential=spawnSync('git',['credential','fill'],{cwd:root,input:'protocol=https\nhost=github.com\npath='+String(args[0]==='repo'?args[2]:args[args.indexOf('--repo')+1])+'.git\n\n',encoding:'utf8',windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
+ const token=credential.status===0?credential.stdout.split(/\r?\n/).find(x=>x.startsWith('password='))?.slice(9):null;
+ ensure(token,'Existing GitHub credential is unavailable');
+ const result=spawnSync('gh',args,{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout:240000,env:{...process.env,GH_TOKEN:token}});
+ ensure(result.status===0&&!result.error,'GitHub delivery operation failed');return result.stdout;
+}
+export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
+ ensure(ownerAuthorized===true,'Owner publication authorization is required');
+ const uploadStarted=Date.now();
+ await recordDeliveryEvent(root,{type:'publish-started'},plan.requestId);
+ const directory=await safeImpactDirectory(root),raw=await readFile(path.join(root,plan.admission.file));
+ ensure(hash(raw)===plan.admission.sha256,'Delivery admission changed');const admission=JSON.parse(raw);
+ const distribution=await validate(root,admission);
+ ensure(!repositoryGit(root,['status','--porcelain']).trim()&&repositoryGit(root,['rev-parse','HEAD']).trim()===plan.source,'Commit and freeze the accepted source before publication');
+ const config=await readDeliveryConfig(root,{requireRepository:true});ensure(plan.private===config.private&&plan.repository===config.repository,'Delivery channel changed');
+ requirePublicApk(config,distribution);
+ const request=plan.requestId?await readDeliveryRequest(root,plan.requestId):null;
+ if(plan.bridge||request?.targets.includes('bridge')){
+  const candidate=request?.candidate;
+  ensure(plan.bridge&&candidate?.source===plan.source&&candidate.sourceSha256===admission.sourceSha256
+   &&candidate.bridgeSha256===plan.bridge.sha256,'Bridge publication differs from its frozen request');
+ }
+ const repository=JSON.parse(remote(root,['repo','view',plan.repository,'--json','nameWithOwner,visibility,url']));
+ ensure(repository.nameWithOwner?.toLowerCase()===plan.repository.toLowerCase()&&
+  repository.visibility===(plan.private?'PRIVATE':'PUBLIC'),'GitHub repository identity or visibility differs from the delivery plan');
+ const origin=repositoryGit(root,['remote','get-url','origin']).trim();assertDeliveryOrigin(origin,plan.repository);
+ const remoteSource=repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0];repositoryGit(root,['merge-base','--is-ancestor',remoteSource,plan.source]);
+ const previous=await readJson(path.join(root,impactDirectory,'published-baseline.json')).catch(e=>{if(e.code!=='ENOENT')throw e;return readJson(path.join(root,'contracts/validation-baseline.json'));});
+ if(distribution&&distribution.sha256!==previous.apkSha256)ensure(distribution.versionCode>previous.versionCode,'New APK bytes require a greater versionCode before publication');
+ let release=null;
+ const assets=[];
+ if(distribution){
+  const name='codex-mobile-'+distribution.versionName+'.apk';
+  ensure(plan.asset?.name===name&&plan.asset.file===impactDirectory+'/delivery/'+distribution.sha256+'/'+name,'Invalid frozen APK asset record');
+  await assertReleasePath(path.join(root,plan.asset.file),[path.join(root,'.local/bff')]);
+  await assertReleasePath(path.join(root,plan.asset.file)+'.sha256',[path.join(root,'.local/bff')]);
+  const apk=await readFile(path.join(root,plan.asset.file));
+  const checksum=await readFile(path.join(root,plan.asset.file)+'.sha256');
+  ensure(distribution.sha256===plan.asset.sha256&&hash(apk)===plan.asset.sha256,'Frozen delivery APK changed');
+  ensure(checksum.toString('utf8')===distribution.sha256+'  '+plan.asset.name+'\n','Frozen checksum sidecar changed');
+  assets.push({...plan.asset,sizeBytes:apk.length,requireDigest:true},
+   {file:plan.asset.file+'.sha256',name:plan.asset.name+'.sha256',sha256:hash(checksum),sizeBytes:checksum.length});
+ }
+ if(plan.bridge)assets.push(...(await verifyFrozenBridgeSetup(root,directory,plan.bridge,plan)).map(asset=>({...asset,requireDigest:true})));
+ if(assets.length){
+  ensure(/^v[0-9A-Za-z.-]+$/.test(plan.tag??''),'Invalid release tag');
+  const title=distribution?'Codex Mobile '+distribution.versionName:'Codex Mobile Bridge '+plan.tag.slice(1);
+  const tagRef='refs/tags/'+plan.tag;
+  const existing=repositoryGit(root,['ls-remote','origin',tagRef,tagRef+'^{}']);
+  const push=['push','--atomic','origin',plan.source+':refs/heads/main'];
+  if(existing)ensure(existing.split(/\r?\n/).some(line=>line===plan.source+'\t'+tagRef+'^{}'||line===plan.source+'\t'+tagRef),'Release tag belongs to another source');
+  else {
+   const local=repositoryGit(root,['tag','--list',plan.tag]).trim();
+   if(local)ensure(repositoryGit(root,['rev-parse',tagRef+'^{commit}']).trim()===plan.source,'Local release tag belongs to another source');
+   else repositoryGit(root,['tag','-a',plan.tag,plan.source,'-m',title]);
+   push.push(tagRef);
+  }
+  repositoryGit(root,push);
+  const list=JSON.parse(remote(root,['release','list','--repo',plan.repository,'--limit','100','--json','tagName,isDraft']));
+  const notes=path.join(directory,'delivery-notes.md');await writeFile(notes,'Selected impact validation passed. '+admission.proofs.map(x=>x.stage).join(', ')+'.\n'+(plan.private?'Private owner preview.':'Public preview.')+'\n');
+  if(!list.some(x=>x.tagName===plan.tag))remote(root,['release','create',plan.tag,'--repo',plan.repository,'--verify-tag','--draft','--prerelease','--title',title+' preview','--notes-file',notes,...assets.map(asset=>path.join(root,asset.file))]);
+  const check=()=>{
+   const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','tagName,isDraft,isPrerelease,assets,url']));
+   ensure(value.tagName===plan.tag&&value.isPrerelease&&value.assets.length===assets.length&&assets.every(expected=>{
+    const listed=value.assets.filter(asset=>asset.name===expected.name);
+    return listed.length===1&&listed[0].state==='uploaded'&&(!expected.requireDigest||listed[0].digest==='sha256:'+expected.sha256);
+   }),'Remote release assets differ');
+   return value;
+  };
+  release=check();
+  const readback=path.join(directory,'readback',hash(stable(assets.map(asset=>[asset.name,asset.sha256]))));
+  await assertReleasePath(readback,[path.join(root,'.local/bff')]);await mkdir(readback,{recursive:true});
+  for(const asset of assets)await assertReleasePath(path.join(readback,asset.name),[path.join(root,'.local/bff')]);
+  remote(root,['release','download',plan.tag,'--repo',plan.repository,'--dir',readback,...assets.flatMap(asset=>['--pattern',asset.name]),'--clobber']);
+  for(const asset of assets){
+   const file=path.join(readback,asset.name);await assertReleasePath(file,[path.join(root,'.local/bff')]);
+   const info=await lstat(file);
+   ensure(info.isFile()&&info.size===asset.sizeBytes&&hash(await readFile(file))===asset.sha256,'Downloaded release differs from accepted bytes: '+asset.name);
+  }
+  if(release.isDraft)remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--draft=false']);release=check();ensure(!release.isDraft,'Release was not published');
+ }else repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);
+ ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===plan.source,'Published source readback differs');
+ const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',source:plan.source,tag:plan.tag,apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:plan.bridge.assets.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}))}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
+ const bytes=stable(result),sha256=hash(bytes),file=impactDirectory+'/deliveries/'+sha256+'.json';await mkdir(path.dirname(path.join(root,file)),{recursive:true});await writeFile(path.join(root,file),bytes,{flag:'wx'});
+ await writeFile(path.join(directory,'published-baseline.json'),stable({...result,delivery:{file,sha256}}));
+ if(plan.requestId){
+  let timing;
+  if(distribution||!plan.bridge)timing=await recordPublishedDelivery(root,plan.requestId,distribution?'apk':'source',result);
+  if(plan.bridge)timing=await recordPublishedDelivery(root,plan.requestId,'bridge',result);
+  result.timing=timing;
+ }
+ return result;
+}
+export async function deliveryCommand(root,args){
+ const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup;
+ const take=i=>{const value=rest[i];ensure(value&&!value.startsWith('--'),'Missing delivery argument');return value;};
+ for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
+ ensure(!bridgeSetup||action==='prepare','--bridge-setup belongs to deliver prepare');
+ if(action==='begin'){ensure(!ownerAuthorized&&!tag&&!evidence,'Begin only records the owner request');console.log(JSON.stringify(await beginDeliveryRequest(root,{targets,requestedAt,newRequest}),null,2));return;}
+ if(action==='status'){const request=await readDeliveryRequest(root);console.log(JSON.stringify(request?deliveryTiming(request):{requestStartKnown:false},null,2));return;}
+ if(action==='server-ready'){ensure(evidence&&!ownerAuthorized,'Provide server readback evidence');const request=await readDeliveryRequest(root);console.log(JSON.stringify(await recordServerDelivery(root,request?.id,evidence),null,2));return;}
+ ensure(!targets&&!requestedAt&&!newRequest&&!evidence,'Request options belong to deliver begin');
+ if(action==='prepare'){ensure(!ownerAuthorized,'Prepare does not publish');console.log(JSON.stringify(await prepareDelivery(root,{tag,bridgeSetup}),null,2));return;}
+ ensure(action==='publish'&&!tag,'Use deliver begin, prepare, then publish --confirm-owner-publication');const plan=await readJson(path.join(root,impactDirectory,'delivery-plan.json'));console.log(JSON.stringify(await publishDelivery(root,plan,{ownerAuthorized}),null,2));
+}

@@ -1,0 +1,2113 @@
+{
+  "schema": 1,
+  "target": "dotnet",
+  "scopeDecision": "ADR 067: C# PC BFF and Windows Bridge; retain existing external Cloudflare Worker implementation, D1, Firebase, origins and tariffs",
+  "publicPushRelayDisposition": "retained-cloudflare-worker-typescript",
+  "nativeAdapter": "verified",
+  "persistentState": "verified",
+  "windowsHost": "verified",
+  "publicPushRelay": "verified",
+  "nativeAcceptance": "verified",
+  "security": "verified",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/internal/devices",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys",
+        "ActualLegacyIssuedPhoneKeysSurviveCSharpRefreshAndReturnToTheLegacyReader"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/pair",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/queue/reconcile",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "TrustedPcQueueHttpMatchesActualFastifyAuthorizationUnboundClaimsRichRecoveryAndOrderedReceipts",
+        "PcRecoveryUsesProductionDesktopQueueFinalAuthorityOwnedLifetimeAndOriginalUploadPins"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/queue/restore",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "TrustedPcQueueHttpMatchesActualFastifyAuthorizationUnboundClaimsRichRecoveryAndOrderedReceipts",
+        "PcRecoveryUsesProductionDesktopQueueFinalAuthorityOwnedLifetimeAndOriginalUploadPins"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/internal/readiness",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "ProductionReadinessMatchesActualLegacyStatusAndBodyWithoutClaimingMigrationCompletion",
+        "ProductionReadinessCannotReportReadyAfterCommandAuthorityClosesBeforeProbeDisposal",
+        "PcReadinessMatchesActualSourceAndIndexFailuresWhilePreservingTheIncompleteMigrationGate",
+        "ReadinessSharesItsProbeAfterAnHttpWaiterCancelsWithoutCancellingTheUnderlyingSourceRead",
+        "ShutdownClosesReadinessAdmissionAndKeepsItsSourceAndStateLeaseUntilTheOwnedProbeFinishes"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/revoke",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/shutdown",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys",
+        "HostCloseClosesStorageAdmissionBeforeWaitingForDesktopReplies"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/internal/storage/maintain",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "StorageMaintenanceHttpMatchesActualLegacySourceProofExactRefusalsClaimsAndFileExpiry",
+        "MaintenanceUsesProductionNativeHistoryProofAndRetainsExactFilesReferencedByAnyClient",
+        "HostedStorageTimerUsesTheSharedOwnedPassAndStopsSchedulingBeforeItsStateDrain"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/internal/storage",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "StorageIndexReportsMatchActualLegacyWorkerWithoutChangingPrivateIndexesArchivesOrPayloads",
+        "PcStorageStatusNeedsOnlyLocalAdminAndRemainsReadOnlyWhileTheNativeSourceIsUnavailable",
+        "RealDiagnosticSqliteVmBudgetInterruptsExpensivePrivateViewsWithoutMutatingThemAndRecovers",
+        "DiagnosticRejectionOfWalModeCannotCreateSidecarsOrModifyPrivateArchiveBytes"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/attachment-transfers/:operationId/cancel",
+      "owner": "services/bff/attachment-routes.ts",
+      "status": "verified",
+      "checks": [
+        "AttachmentHttpRoutesMatchActualLegacyBodiesStatusesScopeAndOrderedHashes",
+        "KestrelAcceptsTwoMiBInFullChunksButBoundsUnknownLengthJsonBodies",
+        "ChunkAwaitingCapacityCannotWriteAfterSourceChangeOrDeviceRevocation",
+        "StorageFailuresReturnOwnedRetryableErrorsAndSameOperationCanRecover"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/attachment-transfers/:operationId/chunks",
+      "owner": "services/bff/attachment-routes.ts",
+      "status": "verified",
+      "checks": [
+        "AttachmentHttpRoutesMatchActualLegacyBodiesStatusesScopeAndOrderedHashes",
+        "KestrelAcceptsTwoMiBInFullChunksButBoundsUnknownLengthJsonBodies",
+        "ChunkAwaitingCapacityCannotWriteAfterSourceChangeOrDeviceRevocation",
+        "StorageFailuresReturnOwnedRetryableErrorsAndSameOperationCanRecover"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/attachment-transfers/:operationId/complete",
+      "owner": "services/bff/attachment-routes.ts",
+      "status": "verified",
+      "checks": [
+        "AttachmentHttpRoutesMatchActualLegacyBodiesStatusesScopeAndOrderedHashes",
+        "KestrelAcceptsTwoMiBInFullChunksButBoundsUnknownLengthJsonBodies",
+        "ChunkAwaitingCapacityCannotWriteAfterSourceChangeOrDeviceRevocation",
+        "StorageFailuresReturnOwnedRetryableErrorsAndSameOperationCanRecover"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/attachment-transfers",
+      "owner": "services/bff/attachment-routes.ts",
+      "status": "verified",
+      "checks": [
+        "AttachmentHttpRoutesMatchActualLegacyBodiesStatusesScopeAndOrderedHashes",
+        "KestrelAcceptsTwoMiBInFullChunksButBoundsUnknownLengthJsonBodies",
+        "ChunkAwaitingCapacityCannotWriteAfterSourceChangeOrDeviceRevocation",
+        "StorageFailuresReturnOwnedRetryableErrorsAndSameOperationCanRecover"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/attachments",
+      "owner": "services/bff/attachment-routes.ts",
+      "status": "retired",
+      "checks": [
+        "AttachmentHttpRoutesMatchActualLegacyBodiesStatusesScopeAndOrderedHashes"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/logout",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/pair",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys",
+        "ActualLegacyIssuedPhoneKeysSurviveCSharpRefreshAndReturnToTheLegacyReader"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/refresh",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys",
+        "ActualLegacyIssuedPhoneKeysSurviveCSharpRefreshAndReturnToTheLegacyReader"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/diagnostics",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "DiagnosticsEnvelopeMatchesActualLegacyWithoutChangingPrivateIndexes",
+        "DiagnosticsRechecksRevocationAndSameAccountReconnectAfterStorageObservation",
+        "DiagnosticsExposeRealGroupCacheAndConditionalHttpCountersWithoutLoadingClosedBodies"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/dictation",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "DictationCanonicalAudioAndLanguagesMatchActualLegacyDecoder",
+        "DictationNativeRoutingCredentialsMultipartAndBoundedResponsesMatchActualLegacyTransport",
+        "DictationReplayConflictExpiryAndClearMatchActualLegacyCacheWithoutPersistingAudio",
+        "DictationHttpUsesRealNativeCredentialPathPreservesLegacyWireAndDoesNotSendMessages",
+        "DictationRevocationAccountSwitchAndShutdownDiscardLateTextAndDrainBeforeSourceRelease",
+        "DictationNativeCredentialsStayBoundToCapturedIdentityAcrossTransientAccountChangesAndTokenRefresh"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/events",
+      "owner": "services/bff/server.ts",
+      "status": "retired",
+      "checks": [
+        "DiagnosticsEnvelopeMatchesActualLegacyWithoutChangingPrivateIndexes"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeCatalogPagesMatchActualLegacyProjectsAndHistoryAdapters",
+          "LoadedMetadataReadFailurePreservesHealthyLoadedAndRecentChats",
+          "LoadedMetadataTimeoutPreservesHealthyChatsAndDoesNotPublishLateMetadata",
+          "LoadedMetadataFailureCannotHideASourceChange",
+          "LoadedMetadataIsolationPreservesIdentityAndByteBudgetFailures",
+          "PriorityChatsKeepNativeProjectMembershipAcrossActivityChanges",
+          "PriorityNativeMembershipPreservesExplicitDesktopAssignmentAndProjectlessIntent",
+          "FilteredCatalogPreservesNativeActivityWithoutOpeningTheChat",
+          "FilteredNativeActivityRefreshesWithinTheCachedMembershipSnapshot",
+          "FirstFilteredCatalogObtainsDesktopActivityBeforeReplying",
+        "CatalogHttpEnforcesAuthorizationClosedQueriesEtagsAndFreshAccountFences"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/push/confirm",
+      "owner": "services/bff/push-routes.ts",
+      "status": "verified",
+      "checks": [
+        "PushHttpMatchesActualFastifySchemasAuthenticationPhoneIsolationAndUnconfiguredReplies",
+        "PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation",
+        "PushShutdownRefusesNewRelayBytesAfterAHeldDurablePublication"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/push/disable",
+      "owner": "services/bff/push-routes.ts",
+      "status": "verified",
+      "checks": [
+        "PushHttpMatchesActualFastifySchemasAuthenticationPhoneIsolationAndUnconfiguredReplies",
+        "PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation",
+        "PushShutdownRefusesNewRelayBytesAfterAHeldDurablePublication"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/push/register",
+      "owner": "services/bff/push-routes.ts",
+      "status": "verified",
+      "checks": [
+        "PushHttpMatchesActualFastifySchemasAuthenticationPhoneIsolationAndUnconfiguredReplies",
+        "PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation",
+        "PushShutdownRefusesNewRelayBytesAfterAHeldDurablePublication"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/push/test",
+      "owner": "services/bff/push-routes.ts",
+      "status": "verified",
+      "checks": [
+        "PushHttpMatchesActualFastifySchemasAuthenticationPhoneIsolationAndUnconfiguredReplies",
+        "PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation",
+        "PushShutdownRefusesNewRelayBytesAfterAHeldDurablePublication"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/push",
+      "owner": "services/bff/push-routes.ts",
+      "status": "verified",
+      "checks": [
+        "PushHttpMatchesActualFastifySchemasAuthenticationPhoneIsolationAndUnconfiguredReplies",
+        "PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation",
+        "PushShutdownRefusesNewRelayBytesAfterAHeldDurablePublication"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/session",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys",
+        "ActualLegacyIssuedPhoneKeysSurviveCSharpRefreshAndReturnToTheLegacyReader"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/activity/detail",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeDetailReadMatchesActualLegacyAdapterWithoutUnrelatedReadsOrCommands",
+        "DetailHttpValidatesQueriesAuthorizesPhoneAndFencesEmpty304OnAccountChange",
+        "DetailProgressParticipantAndTimelineProjectionsMatchActualLegacyCode"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/activity",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeActivityGoalFailureProgressAndParticipantsMatchActualLegacyAdapters",
+        "ObservationHttpPreservesCompactFooterAndIndependentQuestionsWithClosedQueries",
+        "ObservationAdmissionIsBoundedAndSourceShutdownDrainsAllOwnedReads"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/branch",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeChatLifecycleMatchesActualDesktopAndSessionCreationRenameAndMessageForks",
+        "ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "ForkHttpAfterDurableReservationRechecksRealAuthorityAtTheQueuedWriterAndStoresKnownNonDelivery",
+        "LifecycleShutdownBoundsAndDrainsPreparedCommandsWithoutDispatchingOrClosingBorrowedSessionResources"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/composer/speed",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "ComposerOptionsSpeedAndExplicitConnectionMatchActualLegacyAdaptersWithoutReadingPrivateModes",
+        "SpeedHttpCoercionUnknownFieldsAndOrderedJournalHashMatchActualLegacyRoute",
+        "SpeedNativeHttpAckAndUnknownReadbackReplayAcrossDevicesAndHostRecreationWithoutRedispatch",
+        "SpeedCallerCancellationCannotAbandonItsDurableOperationOrReleaseStateBeforeSettlement",
+        "SpeedHttpUsesRealPartialOwnerCasAndRechecksLogoutOrExpiryAtTheQueuedWriter",
+        "SpeedReobservesCurrentTierAfterCatalogLoadingBeforeAdmittingAnyPartialUpdate"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/composer",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "ComposerOptionsSpeedAndExplicitConnectionMatchActualLegacyAdaptersWithoutReadingPrivateModes",
+        "ComposerOptionsHttpNeverResumesAndAdvertisesChunkUploadOnlyWhenComposed",
+        "ComposerReadCoalescingRechecksOwnerAndAccountAndClosesAdmissionBeforeDrain"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/connect",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "ComposerOptionsSpeedAndExplicitConnectionMatchActualLegacyAdaptersWithoutReadingPrivateModes",
+        "ComposerOptionsHttpNeverResumesAndAdvertisesChunkUploadOnlyWhenComposed",
+        "ExplicitConnectCoalescesAbandonedCallersAndShutdownWaitsForItsOwnedNativeWrite"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/goal",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "GoalPagesMatchActualLegacyControlsRevisionsUtf16AndFileBackedRestrictions",
+        "ProductionNativeGoalHttpPagesPreserveEverySupportedActionAndDesktopGuidanceForAndroid"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/goal",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeGoalsMatchActualSessionAndDesktopAdaptersWithoutImplicitMessagesOrForks",
+        "GoalHttpMatchesActualFastifyValidationOrderedHashesAndKnownOrUncertainReplay",
+        "GoalHttpUsesProductionNativeCommandsAndReopensDurableReceiptsWithoutRepeatingThem",
+        "BothNativeGoalWritersRecheckAuthorityAtTheActualQueuedJsonLineWithoutSendingBytes",
+        "GoalCallerCancellationCannotAbandonItsJournalOrReleaseStateBeforeSettlement",
+        "GoalShutdownBoundsPendingChangesClosesAdmissionSynchronouslyAndDrainsHeldPreparation"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/messages",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages",
+        "GeneralChatHttpUsesTheProductionNativeFacadeAndReplaysWithoutRepeatingItsOwnerOperation",
+        "RealUploadAndGeneralMessageHttpPreservePinsRetentionAndKnownVersusUnknownDelivery",
+        "GeneralMessageCallerCancellationDoesNotAbandonItsOwnedBodyAndDuplicateReceiptNeverResends",
+        "MessageModuleSynchronousCloseReachesAnAlreadyPreparedFinalWriterBeforeCancellationScheduling"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/name",
+      "owner": "services/bff/chat-routes.ts",
+      "status": "verified",
+      "checks": [
+        "NativeChatLifecycleMatchesActualDesktopAndSessionCreationRenameAndMessageForks",
+        "ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery",
+        "ConfirmedChatEffectsCannotBecomeKnownFailuresBecauseAnObsoleteCacheIsInvalidated",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "FirstAndSecondCreationAndRenameWritersRecheckCapturedPhoneAuthorityAfterWaitingForTheActualWriter"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/questions/respond",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "AnswerHttpNormalizationAndOrderedJournalHashMatchActualLegacyRoutes",
+        "AnswerReplayPreservesPayloadOrderConflictsAndHostRecreationWithoutRedispatch",
+        "McpHttpUsesOnlyExactFramedConsentAndDurablyReplaysAcknowledgedOrUncertainOutcome",
+        "McpHttpRechecksTheRealDeviceAtQueuedWriterAndCannotGrantAfterLogout",
+        "OrdinaryAnswerHttpUsesNativeQuestionsAndMessageEngineWithDurableAckOrLostAckReplay",
+        "OrdinaryAnswerHttpCancellationCannotAbandonANativeMessageAndReplayDoesNotResend",
+        "OrdinaryDesktopAnswerRechecksRealLogoutAndExpiryAtQueuedWriterAndKeepsKnownFailure",
+        "DesktopAnswerObservedBeforeDispatchPreventsAnyNativeReply",
+        "AnswerRequiresExactStoredChoiceAndJournalReplayNeverWritesAgain"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/questions",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "SeparateDesktopQuestionsRecoverOnIdleAndDoNotCacheAwayTheNextActiveTurn",
+        "NativeQuestionDiscoveryOwnerSelectionHeadTailGapsAndLiveInputMatchActualLegacyAdapters",
+        "LiveMcpInputHasPriorityThroughRealIpcAndHttpWithoutTranscriptOrCommands",
+        "FormerQuestionOwnerCannotPublishItsLateItemPageOrPoisonTheReplacement"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/queue",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages",
+        "GeneralChatHttpUsesTheProductionNativeFacadeAndReplaysWithoutRepeatingItsOwnerOperation"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/queue",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages",
+        "SavedQueueRemovalWaitingOnSavedGateCannotPublishAfterItsCoordinatorCloses",
+        "SharedClaimRecoveryPreservesOpaqueUnmatchedUtf16ClientIdentity"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/retry-turn",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "RetryHttpMatchesActualLegacyCoercionAndOperationIdentity",
+        "RetryHttpSharesDurableReceiptsAcrossDevicesAndAfterHostRecreation",
+        "RetryUsesRealFramedOwnerAndRetainsAcceptedOrLostAckReceiptsWithoutReplay"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/status",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeTransportStatusPagesMatchActualLegacySourceWithoutAnySessionMutation",
+        "SourceStatusHttpUsesNativeAdapterAndPreservesPhoneAuthorizationAndPairing"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/stop",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages",
+        "GeneralChatHttpUsesTheProductionNativeFacadeAndReplaysWithoutRepeatingItsOwnerOperation",
+        "AllDesktopQueueWritersRecheckLogoutAndExpiryAtTheActualQueuedFrameWithoutSendingAnyBytes",
+        "PartiallyWrittenDesktopQueueFramesRemainUncertainAndRetireTheirConnection"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/subagents",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "SubagentProjectionMatchesActualLegacyRelationshipsStatusesLimitsAndRevisions",
+        "NativeSubagentPagesAndCacheOverlaysMatchActualLegacyAdapterWithoutChildReads",
+        "SubagentHttpPreservesPhoneAuthorizationEtagsAndTheFinalSourceFence"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/turns/:turnId/events",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeTimelineAcquisitionCachesParticipantsCursorsAndRetentionMatchActualLegacyAdapter",
+        "TimelineSourceChangesRejectOldRepliesAndDropBothPageAndChildCaches",
+        "WrongTurnReplyCannotChangeRealUploadRetentionOrPreventItsExpiry",
+        "TimelineWorkspaceContextCacheCannotBorrowPathsFromAnotherAccount",
+        "HistoryHttpUsesDesktopOutlinesAndExplicitNestedDisclosure",
+        "SameAccountReconnectBeforeHttp304CannotPublishAStaleSuccess"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/turns/:turnId/groups/:groupId",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "LazyGroupsHashesHierarchyAndTopPaginationMatchActualLegacyIndexer",
+        "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
+        "HistoryHttpUsesDesktopOutlinesAndExplicitNestedDisclosure",
+        "InvalidHistoryQueriesAreRejectedBeforeSourceReadsAndRevocationAppliesToCachedGroups"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/turns/:turnId/items/:itemId/attachments/:attachmentId",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "UploadedFileIsReadThroughRealNativeIdentityAndRetainedBeforeExpiry",
+        "HistoricalHttpScopeValidationAndRevocationPreventPrivateBinaryDisclosure",
+        "HistoricalHttpLimitsTwoSourceReadsAndReleasesPermitsAfterCancellation",
+        "NativeAccountSwitchAfterLoadingBytesCannotReturnSuccessfulBinary",
+        "NativeHistoricalMediaRejectsMissingCrossScopeAndOverBudgetSourcesWithoutBytes"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads/:id/turns",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeHistoryPagesTailFollowupsCursorsAndRetentionMatchActualLegacyAdapter",
+        "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
+        "RawHistoryTailIsBoundedClonedCoalescedAndScopedToSourceIncarnation",
+        "NativeSourceHistoryAndEventReadersComposeIntoAuthenticatedDesktopViews",
+        "HistoryAndTimelineCursorLimitsCountUnicodeCharactersLikeLegacyAjv"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/threads",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeCatalogPagesMatchActualLegacyProjectsAndHistoryAdapters",
+        "CatalogHttpEnforcesAuthorizationClosedQueriesEtagsAndFreshAccountFences",
+        "NativeExplicitNullMembershipAppearsInProjectlessFolderWithoutReclassifyingUnknownChats"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/threads",
+      "owner": "services/bff/server.ts",
+      "status": "verified",
+      "checks": [
+        "NativeChatLifecycleMatchesActualDesktopAndSessionCreationRenameAndMessageForks",
+        "ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery",
+        "CreationRevocationBeforeAnyDispatchIsKnownButAfterStartAcknowledgementRemainsUncertain",
+        "ConfirmedChatEffectsCannotBecomeKnownFailuresBecauseAnObsoleteCacheIsInvalidated",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "FirstAndSecondCreationAndRenameWritersRecheckCapturedPhoneAuthorityAfterWaitingForTheActualWriter",
+        "ExplicitProjectlessCreationUsesTheAuthenticatedDurableReceiptAndNeverRedispatches",
+        "MissingAmbiguousOrUntrustedCreationTargetsRefuseBeforeNativeCreation"
+      ]
+    }
+  ],
+  "features": [
+    {
+      "id": "questions.voice-stop-review",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.StateTest / aStaleSkipCannotRetireAQuestionDuringRecordedDictation",
+        "ui: dev.codex.mobile.QuestionScenarioTest / closeRetainsQuestionSkipPersistsAndDictationTargetsOnlyAnswer"
+      ]
+    },
+    {
+      "id": "server.windows-tray-host",
+      "status": "verified",
+      "checks": [
+        "node: desktop-host.test.mjs / the portable tray supervisor preserves isolation recovery ownership and cancellation",
+        "node: csharp-hosted-runtime.test.mjs / the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node",
+        "node: csharp-host-paths.test.mjs / C# release preparation rejects linked roots before ACL or package mutations",
+        "ManagedDaemonAcceptsCodexCliUpdatesAndUsesOnlyIdempotentStartCommands",
+        "ManagedDaemonCannotStartAnUnidentifiedProvider",
+        "CancelledVersionCheckNeverAdmitsALaterDaemonStartOrProxy",
+        "RefusedDaemonStartRetainsTheProxyPathButNeverBypassesProviderIdentity",
+        "RealSyntheticDaemonCommandsEnforcePrivatePipeBoundsDeadlinesAndOwnedCancellation",
+        "node: desktop-cli.test.mjs / Bridge CLI controls only its current local host with structured output and replay-safe actions",
+        "node: csharp-relay-package.test.mjs / portable relay release contains a self-contained Linux x64 C# runtime with exact file hashes and no private deployment state",
+        "node: csharp-relay-package.test.mjs / server packaging rejects an unsupported runtime before creating release files",
+        "node: csharp-relay-package.test.mjs / relay packaging refuses a deployment template changed during preparation before publishing its manifest",
+        "node: service-lifecycle.test.mjs / a hosted BFF drains on parent pipe loss without leaving its state lease",
+        "node: security-scanners.test.mjs / pinned SAST covers the Windows host and rejects shared process tree termination",
+        "node: csharp-acceptance-stop.test.mjs / CSharp acceptance rejects an already failed owned process and invalidates its green receipts",
+        "node: csharp-acceptance-stop.test.mjs / CSharp acceptance rejects a failed EOF shutdown and invalidates its green receipts",
+        "node: csharp-acceptance-stop.test.mjs / CSharp acceptance rejects a signalled child and cannot retain a green feature receipt",
+        "node: csharp-acceptance-stop.test.mjs / CSharp acceptance times out only its owned child joins its exit and invalidates success",
+        "node: csharp-acceptance-stop.test.mjs / CSharp acceptance accepts and rechecks a clean EOF exit without erasing valid evidence",
+        "node: server-acceptance-evidence.test.mjs / production handoff refuses missing aggregate evidence before admitting any transition",
+        "node: server-acceptance-evidence.test.mjs / handoff admits every current gate once and any failed gate prevents later transition work",
+        "node: server-acceptance-evidence.test.mjs / complete code evidence binds actual accepted Node JVM and named CSharp results to frozen source",
+        "node: server-acceptance-evidence.test.mjs / code evidence refuses missing failed stale or incomplete aggregate and JVM completion receipts",
+        "node: server-acceptance-evidence.test.mjs / code evidence refuses changed missing failed skipped or unexecuted accepted Node and JVM checks",
+        "node: server-acceptance-evidence.test.mjs / code evidence refuses missing changed failed incomplete and unbound CSharp runtime results",
+        "node: server-acceptance-evidence.test.mjs / code evidence producers refuse changed source baseline or Node run identity before issuing a new receipt"
+      ]
+    },
+    {
+      "id": "server.portable-service-lifecycle",
+      "status": "verified",
+      "checks": [
+        "node: desktop-host.test.mjs / the portable tray supervisor preserves isolation recovery ownership and cancellation",
+        "node: csharp-hosted-runtime.test.mjs / the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node",
+        "node: csharp-host-paths.test.mjs / C# release preparation rejects linked roots before ACL or package mutations",
+        "ManagedDaemonAcceptsCodexCliUpdatesAndUsesOnlyIdempotentStartCommands",
+        "ManagedDaemonCannotStartAnUnidentifiedProvider",
+        "CancelledVersionCheckNeverAdmitsALaterDaemonStartOrProxy",
+        "RefusedDaemonStartRetainsTheProxyPathButNeverBypassesProviderIdentity",
+        "RealSyntheticDaemonCommandsEnforcePrivatePipeBoundsDeadlinesAndOwnedCancellation",
+        "node: service-lifecycle.test.mjs / BFF starts without a source and preserves pairing across offline restart and recovery",
+        "node: service-lifecycle.test.mjs / RPC reconnects after lost acknowledgement without replaying the command",
+        "node: service-lifecycle.test.mjs / PC shutdown is authenticated, source independent and waits for response completion",
+        "node: service-lifecycle.test.mjs / IPC reconnect restores retained interests and close never reconnects",
+        "node: service-lifecycle.test.mjs / reconnect backoff is bounded and resets after a successful connection",
+        "node: service-lifecycle.test.mjs / Windows service configuration uses the shared entry point and rejects expansion injection",
+        "node: service-lifecycle.test.mjs / managed provider bootstrap only starts an audited daemon and respects cancellation",
+        "node: service-lifecycle.test.mjs / a refused daemon start cannot hide an already-running audited proxy",
+        "node: service-lifecycle.test.mjs / the foreground BFF process stops through the portable authenticated bridge and releases its lease",
+        "node: legacy-retirement.test.mjs / the retired PC server is absent from working sources and normal startup selects C#",
+        "node: legacy-retirement.test.mjs / the frozen oracle uses exact Git history and coalesces preparation without following the working source",
+        "node: legacy-retirement.test.mjs / modified frozen source and compiled output cannot be silently admitted",
+        "node: legacy-retirement.test.mjs / missing revisions and invalid snapshot paths fail without network retrieval",
+        "node: legacy-retirement.test.mjs / Git symlink objects cannot enter the reference even without a native symlink checkout",
+        "node: legacy-retirement.test.mjs / the current PC admin client stays on loopback and never forwards its credential through redirects",
+        "node: legacy-retirement.test.mjs / a real PC administration redirect never delivers the credential to another listener"
+      ]
+    },
+    {
+      "id": "navigation.chat-rename",
+      "status": "verified",
+      "checks": [
+        "ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "FirstAndSecondCreationAndRenameWritersRecheckCapturedPhoneAuthorityAfterWaitingForTheActualWriter",
+        "jvm: dev.codex.mobile.ChatRenameStateTest / productionCSharpRenameCapabilityAndReceiptKeepIdentityDraftAndHeaderConsistent",
+        "node: chat-rename.test.js / chat rename is authenticated, journaled and visible in fresh project and recent lists",
+        "node: chat-rename.test.js / an uncertain rename is confirmed by source readback without replaying the native change",
+        "node: chat-rename.test.js / native rename works through direct and Desktop adapters without acquiring a session writer",
+        "jvm: dev.codex.mobile.ChatRenameStateTest / renameUpdatesStoredHeaderAndCatalogWithoutTouchingTheMessageDraft",
+        "jvm: dev.codex.mobile.ChatRenameStateTest / lostRenameAcknowledgementKeepsTheSameOperationAfterRecreation",
+        "jvm: dev.codex.mobile.ChatRenameStateTest / renameWaitsForDurableAdmissionAndLateSuccessCannotChangeTheSelectedChat",
+        "ui: dev.codex.mobile.ChatRenameScenarioTest / headerMenuRenamesTheSameChatAndRetainsItsDraftAfterRecreation"
+      ]
+    },
+    {
+      "id": "server.private-readiness",
+      "status": "verified",
+      "checks": [
+        "PcReadinessMatchesActualSourceAndIndexFailuresWhilePreservingTheIncompleteMigrationGate",
+        "ShutdownClosesReadinessAdmissionAndKeepsItsSourceAndStateLeaseUntilTheOwnedProbeFinishes",
+        "ProductionReadinessMatchesActualLegacyStatusAndBodyWithoutClaimingMigrationCompletion",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: shared-transport.test.js / shared transport admits only exact audited 0.165 0.166 and 0.167 releases before session reads",
+        "node: bff-readiness.test.mjs / PC readiness separates source and storage health and redacts background failures"
+      ]
+    },
+    {
+      "id": "server.state-lease-recovery",
+      "status": "verified",
+      "checks": [
+        "ConcurrentStartupRecoversOnlyADeadServerLeaseAndNeverStealsSnapshotsOrRecoveryGuards",
+        "node: state-lease.test.mjs / concurrent startup recovers a dead BFF lease exactly once and excludes snapshots"
+      ]
+    },
+    {
+      "id": "server.shutdown-drain",
+      "status": "verified",
+      "checks": [
+        "NativeMessagesBoundPreparationBeforeRpcAndSourceShutdownDrainsUncooperativeOwners",
+        "PartialNativeJsonLineRetiresUnderWriterAndNeverAppendsTheQueuedRequest",
+        "NativeJsonLineAuxiliaryWritersRetireWithoutSelfWaitingAndShareRpcShutdown",
+        "NativeShutdownOwnsBoundedRetiredReadersEvenWhenNoCurrentConnectionExists",
+        "NativeCancellationCallbackFailureStillDisposesTransportAndSharesTheFailureAfterDrain",
+        "StorageShutdownDrainsItsOwnedPassUnderTheLeaseAndClosesCapturedNativeWriterAuthoritySynchronously",
+        "DiagnosticDrainFailureStillAttemptsAndAwaitsEverySourceCleanupBeforeReleasingTheStateLease",
+        "HostShutdownAtEveryFramedDesktopWriterIsKnownOnlyBeforeTheFirstHeader",
+        "SessionSpeedRechecksHostDispatchAuthorityAtTheActualQueuedSettingsWriter",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: bff-shutdown.test.mjs / BFF shutdown waits for a dispatched fallback queue item to settle",
+        "node: bff-shutdown.test.mjs / push observer shutdown drains IPC notification persistence and refuses later callbacks"
+      ]
+    },
+    {
+      "id": "server.request-source-admission",
+      "status": "verified",
+      "checks": [
+        "RetryRevocationDuringFinalNativeReadPreventsDispatchAndAllowsAnAuthorizedRetry",
+        "RetryWriterAdmissionRejectsExpiredAuthorityWithoutWritingAndCancellationIsKnownBeforeFrame",
+        "node: request-source-admission.test.mjs / a request admitted before an account switch cannot dispatch or reserve a command",
+        "node: request-source-admission.test.mjs / fallback queue refuses a stale HTTP edit after waiting for its writer",
+        "node: request-source-admission.test.mjs / an upload chunk waiting for storage cannot write after an account switch",
+        "node: request-source-admission.test.mjs / stop connect and fallback answer retain the source across Desktop owner routing",
+        "node: request-source-admission.test.mjs / session resume checks the captured source after loading writable metadata",
+        "node: request-source-admission.test.mjs / fallback send rejects a source change during the final session read",
+        "node: request-source-admission.test.mjs / the operations journal rejects a stale source after waiting for admission",
+        "node: request-source-admission.test.mjs / the branches journal rejects a stale source after waiting for admission"
+      ]
+    },
+    {
+      "id": "chat.turn-failure-retry",
+      "status": "verified",
+      "checks": [
+        "NativeCapacityRetryMatchesActualLegacyPreparationAndEmptyContinuation",
+        "RetryJournalKeepsLostAcknowledgementsAndRetriesOnlyKnownPreDispatchRefusals",
+        "RetryCancellationAfterHeaderAdmissionKeepsUnknownOutcomeAndRetiresOnlyItsConnection",
+        "node: turn-retry.test.mjs / terminal capacity failure is visible with bounded codes and no upstream details",
+        "node: turn-retry.test.mjs / Desktop retries only the current capacity failure with an empty continuation",
+        "node: turn-retry.test.mjs / compact failure and retry receipts are shared safely across paired devices",
+        "jvm: dev.codex.mobile.StateTest / failedTurnIsVisibleAndRetryIsScopedToCurrentWritableChat",
+        "jvm: dev.codex.mobile.StateTest / failedRestoreCannotOverwritePairingDraftOrCommandAndCanBeRetried",
+        "jvm: dev.codex.mobile.StateTest / permanentRestoreFailureKeepsPairingAndWritesBlocked",
+        "jvm: dev.codex.mobile.StateTest / newerPrivateStateSchemaIsRecognizedBeforeDecodingItsFields",
+        "ui: dev.codex.mobile.PresentationLocaleScenarioTest / russianSystemLocaleLocalizesDisclosureStatusCopyAndPluralForms"
+      ]
+    },
+    {
+      "id": "storage.protected-journal-admission",
+      "status": "verified",
+      "checks": [
+        "ActiveRowsAndUncommittedReservationsCannotEscapeThroughColdArchival",
+        "ActiveForkSaturationKeepsTheNewDispatchAndDestinationCheckpointHot",
+        "CompletedButUnsavedSettlementsStayProtectedUntilEachExactRetryCommits",
+        "node: journal-active-archival.test.mjs / active command saturation cannot archive a refused new reservation or strand its exact retry",
+        "node: journal-active-archival.test.mjs / reopening after refused saturated admission cannot invent unknown delivery or replay older held work",
+        "node: journal-active-archival.test.mjs / pending storage-only settlements cannot expose a newly refused reservation through cold archival",
+        "node: journal-active-archival.test.mjs / active branch saturation retains a newly admitted fork through dispatch and checkpoint",
+        "node: journal-active-archival.test.mjs / failed saturated branch reservation remains absent from the archive and retries creation exactly once"
+      ]
+    },
+    {
+      "id": "tooling.performance-delivery",
+      "status": "verified",
+      "checks": [
+        "node: performance-delivery.test.mjs / performance delivery requires both current controlled modes with unchanged native preparation and explicit diagnostic scope",
+        "node: performance-delivery.test.mjs / performance delivery rejects missing producer stale mixed skipped and falsely representative cohorts",
+        "node: performance-delivery.test.mjs / performance delivery independently rereads all JSON traces inventories and completed native outputs",
+        "node: performance-delivery.test.mjs / performance delivery rejects modified trace bytes truncated native output and stale summary despite a passing report",
+        "node: performance-delivery.test.mjs / performance delivery rejects omitted extra failed reordered and differently bound raw captures",
+        "node: performance-delivery.test.mjs / performance evidence refuses cross-cohort traversal absolute paths and resolved directory escapes",
+        "node: performance-delivery.test.mjs / CI runs both controlled measurements before aggregate admission and retains only owned performance artifacts",
+        "node: release-validation.test.mjs / server-only changes preserve reference Android and performance evidence while invalidating C# native evidence",
+        "node: release-validation.test.mjs / validation identities retain build, fixture, native tests, new files, deletions and the scope implementation",
+        "node: release-validation.test.mjs / performance tool changes invalidate performance without rerunning functional Android profiles",
+        "node: release-validation.test.mjs / validation resumes after a failed phase and rejects modified saved artifacts",
+        "node: release-validation.test.mjs / an input mutation during a successful command cannot earn a reusable validation phase",
+        "node: release-validation.test.mjs / tracking-ref movement does not rescan an identical reachable history; a new reachable commit still invalidates it",
+        "node: release-validation.test.mjs / a stale security admission prevents phase reuse even when cached file hashes still match",
+        "node: feature-baseline.test.mjs / scoped native receipts reuse unchanged Android inputs across server commits and reject stale runtime or binaries",
+        "node: performance-delivery.test.mjs / scoped performance receipts preserve original producer hashes while admitting unchanged benchmark inputs after server changes"
+      ]
+    },
+    {
+      "id": "tooling.native-artifact-inspection",
+      "status": "verified",
+      "checks": [
+        "node: native-artifacts.test.mjs / native artifact inspection requires complete unique profile DEX resource and compiler evidence",
+        "node: native-artifacts.test.mjs / application anchor resolution requires exact unique generated startup and rendering methods",
+        "node: native-artifacts.test.mjs / generated source admission retains startup union and the actual shared serializer module",
+        "node: native-artifacts.test.mjs / compiler role admission rejects relabeled optimized controls and mismatched incomplete R8 mappings",
+        "node: native-artifacts.test.mjs / R8 full mode cannot hide global optimization obfuscation or shrinking bypasses",
+        "node: native-artifacts.test.mjs / inline position selection uses actual covered residual overloads and leaves mapping semantics to official retrace",
+        "node: native-artifacts.test.mjs / official retrace admission requires every exact renderer origin bound to its real query and complete summary",
+        "node: native-artifacts.test.mjs / measured runtime must match shipping compiled code resources and canonical decoded profiles",
+        "node: native-artifacts.test.mjs / native artifact tool selection rejects metadata-only missing duplicate and tampered JVM jars",
+        "node: performance-artifacts.test.mjs / fresh Gradle performance configuration preserves shipping R8 and distinct measured before and producer roles",
+        "node: performance-artifacts.test.mjs / performance configuration refuses stale IDs disabled optimization mixed roles modules and incomplete output hashes"
+      ]
+    },
+    {
+      "id": "tooling.native-performance-admission",
+      "status": "verified",
+      "checks": [
+        "node: performance-coordinates.test.mjs / performance inventory admits all four exact tooling variants while preserving legacy runtime coordinates",
+        "node: performance-coordinates.test.mjs / performance inventory refuses missing empty renamed and incomplete tooling variants",
+        "node: performance-coordinates.test.mjs / performance inventory refuses unresolved private and unexpected tooling coordinate fields",
+        "node: performance-distribution.test.mjs / compiled profileable shell flags are read independently of application debugging flags",
+        "node: performance-distribution.test.mjs / shipping rejects the profileable benchmark while explicit tooling admission retains every shipping protection",
+        "node: android-performance.test.mjs / performance command admits only one explicit isolated mode and rejects physical or mixed UI arguments",
+        "node: android-performance.test.mjs / performance admission requires exact completed named methods and rejects skipped duplicate stale and partial instrumentation",
+        "node: android-performance.test.mjs / application profiles require real startup and conversation rules and reject library-only wildcard or producer substitutes",
+        "node: performance-orchestration.test.mjs / performance orchestration measures every unchanged method under its own bounded invocation and captures it before the next",
+        "node: performance-orchestration.test.mjs / performance orchestration retains partial transport and assertion evidence before stopping without replaying a method",
+        "node: performance-capture.test.mjs / performance capture uses a short native staging path and preserves exact original names bytes and hashes in deep artifacts",
+        "node: performance-capture.test.mjs / performance capture cleans its owned partial staging files and preserves transport failure without accepting partial artifacts",
+        "node: performance-evidence.test.mjs / benchmark evidence admits complete cold and sampled frame representations with negative frame overruns",
+        "node: performance-evidence.test.mjs / benchmark evidence refuses incomplete renamed duplicated inconsistent and differently configured native measurements",
+        "node: performance-evidence.test.mjs / benchmark evidence binds native JSON to this exact run source candidate target and tool APK",
+        "node: performance-evidence.test.mjs / benchmark evidence refuses missing extra unsafe empty duplicate and mismatched iteration trace inventories",
+        "node: performance-orchestration.test.mjs / performance orchestration validates captured native measurements before admitting or dispatching the next method",
+        "node: performance-profile-budget.test.mjs / profile generation has a separate bounded collection budget while startup scroll and functional timing policies remain unchanged",
+        "node: performance-profile-budget.test.mjs / performance rejects missing profile or enlarged measurement host budgets before any native dispatch",
+        "node: performance-profile-module.test.mjs / collected application profiles retain real serializer descriptors for the shared main Kotlin module",
+        "node: performance-profile-module.test.mjs / collected application profiles reject variant-specific or mismatched Kotlin serializer modules without rewriting native rules"
+      ]
+    },
+    {
+      "id": "dependencies.framed-tokenizer-compatibility",
+      "status": "verified",
+      "checks": [
+        "FramingRetainsAdjacentMessagesAtEveryHeaderAndUnicodeSplit",
+        "MalformedOrOverBudgetFramesPublishNothingAndPoisonOnlyTheirDecoder",
+        "node: dependency-stream-contract.test.js / framed tokenizer preserves UTF-8 scalar types and adjacent messages at arbitrary byte splits",
+        "node: dependency-stream-contract.test.js / framed tokenizer keeps bounded source projection and rejects prototype fields without packing transcript text",
+        "node: dependency-stream-contract.test.js / framed tokenizer rejects malformed JSON and preserves header depth key scalar and projection budgets",
+        "node: dependency-stream-contract.test.js / framed tokenizer retains exact rich pending claims while discarding unrelated claim contents",
+        "node: ipc.test.js / a large Desktop transcript snapshot preserves live status without retaining transcript bodies",
+        "node: ipc.test.js / fragmented frames discard long text patches but preserve ordered status patches",
+        "node: ipc.test.js / queue claims retain bounded original inputs only for an explicitly pending claim response",
+        "node: ipc.test.js / image-bearing claims exceed the old scalar cap while unsolicited image bytes are discarded",
+        "node: ipc.test.js / default speed from Desktop is the canonical Normal tier",
+        "node: ipc.test.js / oversized collaboration scalar patch requests a fresh snapshot instead of losing instructions",
+        "node: bff.test.js / live BFF responses match versioned schemas and the exact fixtures decoded by Android"
+      ]
+    },
+    {
+      "id": "localization.dynamic-presentation-gate",
+      "status": "verified",
+      "checks": [
+        "node: android-localization.test.mjs / native dynamic labels and accessibility use resources across every parsed Kotlin source",
+        "node: android-localization.test.mjs / localization catalog gate rejects missing types quantities duplicates and format arguments",
+        "node: android-localization.test.mjs / native label gate refuses scanner errors malformed output and omitted source coverage",
+        "ui: dev.codex.mobile.PresentationLocaleScenarioTest / russianSystemLocaleLocalizesDisclosureStatusCopyAndPluralForms",
+        "ui: dev.codex.mobile.PresentationLocaleScenarioTest / englishSystemLocalePreservesDisclosureStatusCopyAndPluralForms",
+        "ui: dev.codex.mobile.PresentationLocaleScenarioTest / unsupportedSystemLocaleFallsBackForDisclosureStatusCopyAndPluralForms"
+      ]
+    },
+    {
+      "id": "privacy.modern-extraction-policy",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.DistributionScenarioTest / installedDistributionExcludesModernCloudAndDeviceExtractionForPrivateStorage"
+      ]
+    },
+    {
+      "id": "localization.recorded-dictation",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.DictationLocaleScenarioTest / russianSystemLocaleLocalizesRecordingRecoveryAndRetainedTranscriptInsertion",
+        "ui: dev.codex.mobile.DictationLocaleScenarioTest / englishSystemLocalePreservesRecordingRecoveryAndRetainedTranscriptInsertion",
+        "ui: dev.codex.mobile.DictationLocaleScenarioTest / unsupportedSystemLocaleFallsBackAcrossRecordingRecoveryAndTranscriptInsertion",
+        "jvm: dev.codex.mobile.DictationPresentationTest / transcriptionUsesCodesWithoutInspectingOrChangingDiagnosticContent",
+        "jvm: dev.codex.mobile.DictationPresentationTest / actualAudioAndPcmFailuresKeepExceptionContractsAndStructuredRecovery",
+        "jvm: dev.codex.mobile.DictationPresentationTest / longDurationPreservesEnglishAndRussianPluralSelection"
+      ]
+    },
+    {
+      "id": "architecture.history-ui-ports",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / messageProjectionPreservesAnswerAuthorityPendingCardsAndAllTerminalBranchSources",
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / rowProjectionKeepsDisclosureContinuationAndCurrentEventScopedToTheirOwnWindow",
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / pagingRecoveryAndProgressKeepTheSameReadingBoundaryAndFreshSourcePrecedence"
+      ]
+    },
+    {
+      "id": "architecture.read-storage-feedback",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / repairedSnapshotSaveClearsOnlyStorageRecoveryWhileRealNetworkFailureRemains",
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / catalogSnapshotRefusalIsVisibleUntilRepairWithoutClearingARealSourceError"
+      ]
+    },
+    {
+      "id": "architecture.application-observation",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ApplicationObservationStateTest / replacingOrStoppingBeforeDispatchSettlesTheOriginalFirstRead",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / parallelReadsPreserveRecoveryWindowAndTheFiveSecondCadence",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / transientAndRateLimitedFailuresRetainTheirBudgetAndExplicitRecovery",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / permanentFailureStopsAutomaticReadsWithoutPreventingExplicitRetry",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / retiredValidationCannotInitializeReportFailureOrClearTheNextLoop",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / retirementInsideIdentityOrParallelCatalogLetsPrivateCleanupFinish",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / unreadyRestoreAndCancelledScopeSettleWaitersWithoutAdmittingReads",
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / replacedOrStoppedReadLoopSettlesItsWaiterAndPreservesTheMountedDraft"
+      ]
+    },
+    {
+      "id": "architecture.editor-ui-ports",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.EditorUiPortsTest / composedEditorKeepsQueuedTextOriginalSettingsAndMainDraftSeparate",
+        "jvm: dev.codex.mobile.EditorUiPortsTest / goalPortKeepsCreateEditAndExplicitControlsOutOfTheMessageQueue",
+        "jvm: dev.codex.mobile.EditorUiPortsTest / questionPortKeepsTheExactAnswerAndIndependentMainDraft",
+        "jvm: dev.codex.mobile.EditorUiPortsTest / queuedActionPhaseIgnoresStaleAndUnrelatedSources",
+        "jvm: dev.codex.mobile.EditorUiPortsTest / navigationAndPushProjectionRetainFreshnessAndPermanentDeviceIdentity",
+        "ui: dev.codex.mobile.ChildUiPortsScenarioTest / narrowPushSettingsRetainEnableRecoveryTestAndSystemActions"
+      ]
+    },
+    {
+      "id": "architecture.child-ui-ports",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ChildUiPortsTest / aRetainedDictationPortReadsTheCurrentConnectionAndEditorWithoutRecomposition",
+        "jvm: dev.codex.mobile.ChildUiPortsTest / narrowDictationErrorsKeepTheExactQuestionAndQueueTarget",
+        "jvm: dev.codex.mobile.ChildUiPortsTest / mediaProjectionResolvesOnlyTheSelectedPreviewAndRetainsItsExactBody",
+        "jvm: dev.codex.mobile.ChildUiPortsTest / mediaPortRoutesReadPreviewReleaseAndNavigationWithoutACommand",
+        "ui: dev.codex.mobile.ChildUiPortsScenarioTest / narrowVoiceControlsKeepActionsAndConsultTheLiveOwnerBeforeDisposal",
+        "ui: dev.codex.mobile.ChildUiPortsScenarioTest / narrowMediaPreviewKeepsTheExactFileTextRetryAndCloseActions"
+      ]
+    },
+    {
+      "id": "architecture.application-composition",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / clearedViewModelRetainsItsLastUiAndReleasesOnlyItsInjectedSubscription",
+        "jvm: dev.codex.mobile.MobileViewModelTest / viewModelRetainsItsControllerAndIgnoresNetworkCallbacksAfterClear",
+        "jvm: dev.codex.mobile.MobileViewModelTest / clearingAnOldViewModelCancelsItsLateRestoreWithoutRetiringTheNextSubscription",
+        "jvm: dev.codex.mobile.MobileViewModelTest / optionalPreparationFailureKeepsPrivateRestoreAndNetworkObservationAvailable",
+        "jvm: dev.codex.mobile.MobileExecutionTest / diskRecordingReadsTheExactPartThroughItsInjectedDispatcher",
+        "jvm: dev.codex.mobile.MobileExecutionTest / httpBodyValidationUsesInjectedIoBeforeAnyDocumentOrNetworkAccess"
+      ]
+    },
+    {
+      "id": "architecture.application-ownership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ApplicationBoundaryStateTest / activeAnswerHasNoRecoveryWarningButFailedAnswerKeepsItsExactRetry",
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / retiredAnswerCannotUnlockTheCurrentQuestionAcrossChatNavigation",
+        "jvm: dev.codex.mobile.ApplicationBoundaryStateTest / retiredAnswerCleanupCannotReleaseTheNewConnectionsSameChatAnswer",
+        "jvm: dev.codex.mobile.ApplicationBoundaryStateTest / answerReceiptDoesNotCloseAQuestionWithTheSameIdInAnotherTurn"
+      ]
+    },
+    {
+      "id": "architecture.dictation-ownership",
+      "status": "verified",
+      "checks": [
+        "DictationSharedCallersCancelIndependentlyAndGlobalCapacityRemainsBounded",
+        "DictationTimeoutCanRetryAndTextEncodedResponseAndReceiptBudgetsStayBounded",
+        "DictationRevocationAccountSwitchAndShutdownDiscardLateTextAndDrainBeforeSourceRelease",
+        "jvm: dev.codex.mobile.DictationOwnershipStateTest / aNewHostWaitsForTheActualMicrophoneReleaseAndKeepsItsOwnAudio",
+        "jvm: dev.codex.mobile.DictationOwnershipStateTest / retiredTranscriptionCannotRevokeOrFinishTheNewHostsRecording",
+        "jvm: dev.codex.mobile.DictationOwnershipStateTest / currentTranscriptionRevocationCompletesSuspendingPrivateCleanup",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / multipartRetryRetainsStablePartsWithoutPartialInsertionOrInheritedSend",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / clearingAConnectionKeepsThePhysicalMicrophoneGateUntilActualRelease",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / lateSuccessfulTranscriptionCannotInsertSendOrCloseTheNextAttemptsAudio",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / questionQueueAndGoalTargetsRetainTheirOwnTextAndExplicitSendRules",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / invalidIdentityUtf8ResponseAndSilenceNeverInsertOrSend",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / capacityRetryUsesCachedTranscriptForDraftAnswerAndGoalUtf8Limits",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / legacyPreviewsAndLateTextRetainIndependentMainAndQuestionTargets",
+        "jvm: dev.codex.mobile.DictationCoordinatorTest / currentRevocationMayRetireTheFeatureAndFinishSuspendingCleanup",
+        "ui: dev.codex.mobile.DictationOwnershipScenarioTest / newConnectionWaitsForTheOldCaptureAndKeepsItsOwnPcm",
+        "ui: dev.codex.mobile.DictationOwnershipScenarioTest / oldTranscriptCannotCloseTheNewAudioOrReplayItsRecordingSend"
+      ]
+    },
+    {
+      "id": "architecture.attachment-ownership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / removingAnOldUploadCannotCancelATransferOnTheNewlyPairedHost",
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / twoRetiredTransfersCannotConsumeTheNewHostsUploadSlots",
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / failedMetadataCommitRetainsTheCompletedUploadForExplicitSaveRetry",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / explicitTransferRetryKeepsSourceIdentityProgressAndStreamingPolicy",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / removingANoncancellableTransferKeepsItsSlotUntilTheActualJobFinishes",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / removalCapturesItsApiBeforeWaitingForTheCancelledTransfer",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / oldProgressAndRevocationCannotAlterTheNewOwnersCompletedAttachment",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / currentUploadRevocationCanFinishSuspendingPrivateCleanup",
+        "jvm: dev.codex.mobile.AttachmentCoordinatorTest / removalDuringMetadataCommitCannotRestoreTheRemovedFile",
+        "jvm: dev.codex.mobile.AttachmentRepositoryTest / refusedMetadataStaysUnpublishedAndExactRetryCannotDuplicateOrReplaceIt",
+        "jvm: dev.codex.mobile.AttachmentRepositoryTest / committingMetadataAlsoCommitsInterveningDraftPreferencesAndUnrelatedFiles",
+        "ui: dev.codex.mobile.AttachmentOwnershipScenarioTest / retiredRemovalCannotUseTheNewHostsCredentials",
+        "ui: dev.codex.mobile.AttachmentOwnershipScenarioTest / retiredTransfersCannotBlockOrReplaceTheNewHostsFile",
+        "ui: dev.codex.mobile.AttachmentOwnershipScenarioTest / metadataSaveRetryKeepsTheFileAndIndependentDraftWithoutUploadingAgain",
+        "jvm: dev.codex.mobile.AttachmentOwnershipStateTest / successfulAttachmentCommitClearsAnEarlierSharedSaveFailure"
+      ]
+    },
+    {
+      "id": "architecture.dispatch-ownership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.DispatchOwnershipStateTest / oldSendCleanupCannotReleaseTheNewHostsSameChatCommand",
+        "jvm: dev.codex.mobile.DispatchOwnershipStateTest / oldQueueMutationCleanupCannotReleaseTheNewHostsSameChatMutation",
+        "jvm: dev.codex.mobile.DispatchOwnershipStateTest / storageFailureWhileRecordingANetworkErrorCannotEscapeTheCommandAndLoseItsRetry",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / reservationFailureNeverDispatchesAndRetryRetainsPayloadWhileConsumingOnlyItsFiles",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / queueAdmissionWaitsForTheDurableReceiptAndPreservesAnInterveningDraft",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / queueAdmissionIoFailureRetriesTheSameOperation",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / queueAdmissionCapacityRefusalLeavesTheEditorAndNeverDispatches",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / knownRefusalAllowsFreshIntentButUnknownResultRequiresExplicitReview",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / retiredCommandCannotRemoveTheNextOwnersInFlightSlot",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / lateQueueReadCannotUndoAnAcceptedRichEditOrReleaseItsReplacement",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / onlyTheMatchingReadReceiptSettlesUnknownQueueIntentWithoutDispatch",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / retiredQueueMutationCannotRemoveTheNextOwnersInFlightSlot",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / currentWriteRevocationRetiresBothFeaturesWithoutCancellingDurableCleanup",
+        "jvm: dev.codex.mobile.DispatchRepositoryTest / commandSettlementConsumesOnlyItsBoundDraftAndAttachments",
+        "jvm: dev.codex.mobile.DispatchRepositoryTest / queueSettlementRejectsAnotherPayloadAndPreservesUnrelatedPrivateFields",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit"
+      ]
+    },
+    {
+      "id": "architecture.work-observation",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ObservationOwnershipStateTest / refreshedCapabilitiesChooseCompactActivityAtActualDispatch",
+        "jvm: dev.codex.mobile.ObservationOwnershipStateTest / retiredActivityCannotRevokeTheNewChatOrOverwriteItsSnapshotAndDraft",
+        "jvm: dev.codex.mobile.ObservationOwnershipStateTest / reopeningAgentsAndDetailsAfterNavigationKeepsTheNewReadingOwner",
+        "jvm: dev.codex.mobile.ActivityCoordinatorTest / activityAndDetailRevocationsFinishSuspendingPrivateCleanup",
+        "jvm: dev.codex.mobile.ActivityCoordinatorTest / detailsRevalidateOnlyTheirOwnFourEntryMinuteCacheAndRemainVolatile",
+        "jvm: dev.codex.mobile.ActivityCoordinatorTest / retiredProgressAndDetailCannotClearTheNewOwnersPendingReads",
+        "jvm: dev.codex.mobile.SubagentsCoordinatorTest / closedDiscoveryIsSilentAndPollingRetainsPagesUntilExplicitRefresh",
+        "jvm: dev.codex.mobile.SubagentsCoordinatorTest / oldAgentReadCannotAlterAReopenedOwnersPendingPageOrBackoff",
+        "jvm: dev.codex.mobile.SubagentsCoordinatorTest / childRoutesRetainParentMetadataAndWindowsWhileRejectingUnlistedOrDeepLinks",
+        "jvm: dev.codex.mobile.SubagentsCoordinatorTest / currentAgentRevocationCanClearItsOwnerAndFinishSuspendingCleanup",
+        "jvm: dev.codex.mobile.ReadingPositionRepositoryTest / onlySelectedAndRetainedParentsKeepBoundedDisclosuresAndPositions",
+        "jvm: dev.codex.mobile.ReadingPositionRepositoryTest / restoreRetainsKeyedAnchorsAndAccountsForSeparateLiveAndOlderRows",
+        "ui: dev.codex.mobile.ObservationOwnershipScenarioTest / retiredProgressDetailsAndAgentsCannotReplaceTheNewChatAndItsParentReturn"
+      ]
+    },
+    {
+      "id": "architecture.reading-coordinators",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / coalescedFailureIsReportedOnceAndCannotCancelUnrelatedWork",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / cancelledLatestCannotPublishAfterSameThreadReplacement",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / retiringDuringRevocationLetsSuspendingCleanupFinishWithoutASecondFailure",
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / twoLoadsAndPinnedPreviewRespectTheSixteenMiBVolatileBudget",
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / retiredBytesOrErrorsCannotEnterTheNewReadingOwner",
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / currentMediaRevocationCompletesSuspendingCleanupWithoutCancellingItself",
+        "jvm: dev.codex.mobile.RetainedHistoryWindowsTest / parentHistoryAndBothWindowKindsAreConsumedIndependently",
+        "jvm: dev.codex.mobile.RetainedHistoryWindowsTest / refusedLargeChildPreservesThePreviouslyRetainedParent",
+        "jvm: dev.codex.mobile.RetainedHistoryWindowsTest / branchAncestryTrimAndClearRemoveBothKindsOfRetainedState",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending",
+        "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / rootReadRevocationClearsTheMountedChatAndEncryptedState",
+        "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft"
+      ]
+    },
+    {
+      "id": "architecture.history-ownership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryOwnershipStateTest / revocationInsideATimelineReadClearsTheCurrentScreenAndDurablePairing",
+        "jvm: dev.codex.mobile.HistoryOwnershipStateTest / nonCancellableGroupsFromTheOldSelectionCannotExhaustTheNewSelectionsSlots",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / closedOutlinesDeduplicateRequestsAndRetainCachedBodiesThroughExplicitRetry",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / lateOldCleanupCannotRemoveTheNewOwnersSameGroupJob",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / currentRevocationCanClearTheFeatureThenCompleteSuspendingPrivateCleanup",
+        "ui: dev.codex.mobile.TimelineOwnershipScenarioTest / currentReadRevocationClearsTheMountedChatAndEncryptedCredentials",
+        "ui: dev.codex.mobile.TimelineOwnershipScenarioTest / oldNonCancellableGroupsCannotBlockOrReplaceTheNewChatWindow"
+      ]
+    },
+    {
+      "id": "architecture.session-ownership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.SessionBoundaryStateTest / preferencesEditedDuringPairCommitSurviveActivationAndRestoration",
+        "jvm: dev.codex.mobile.SessionBoundaryStateTest / lateUnauthorizedCommandCannotReplayItsPayloadIntoANewlyPairedHost",
+        "jvm: dev.codex.mobile.SessionBoundaryStateTest / lateRevocationFromTheOldHostCannotEraseNewPairingOrDrafts",
+        "jvm: dev.codex.mobile.SessionBoundaryStateTest / failedPairPersistenceKeepsTheWorkingSessionUntilTheExactRetryCommits",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / concurrentRejectionsShareOneRefreshAndUseTheCapturedClientAndCommittedToken",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / failedRefreshCommitRetainsTheKnownResultAndDoesNotPublishOrRepeatNetworkWork",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / aNewPairingHasItsOwnRefreshGateAndOldNonCancellableRefreshCannotPublish",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / duplicatePairRequestsCoalesceAndAStoredCandidateRetriesWithoutRepeatingEnrollment",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / invalidatedPairingCannotPublishAfterItsNonCancellableServerReply",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / aLatePrivateRestoreCannotReplaceANewerState",
+        "ui: dev.codex.mobile.SessionBoundaryScenarioTest / lateUnauthorizedSendCannotReachTheNewHostOrChangeItsDraft",
+        "ui: dev.codex.mobile.SessionBoundaryScenarioTest / lateOldRevocationCannotRemoveTheNewHostFromTheScreenOrDisk",
+        "ui: dev.codex.mobile.SessionBoundaryScenarioTest / failedPairSaveKeepsTheWorkingScreenAndExactEnrollmentRetry"
+      ]
+    },
+    {
+      "id": "security.delivery-baseline",
+      "status": "verified",
+      "checks": [
+        "node: dotnet-sdk.test.mjs / a stale managed SDK cannot redirect framework dependent children away from the selected global SDK",
+        "node: security-dotnet-runtime.test.mjs / dotnet servicing requires current supported official SDK runtime and both exact archive hashes",
+        "node: security-dotnet-runtime.test.mjs / bundled dotnet inspection rejects old mixed missing foreign or framework-dependent runtime claims",
+        "node: security-dotnet-runtime.test.mjs / dotnet servicing lookup is bounded fails closed and never reuses unavailable malformed or redirected metadata",
+        "node: security-delivery.test.mjs / security receipt refuses missing or mismatched bundled-runtime servicing evidence",
+        "node: csharp-relay-package.test.mjs / portable relay release contains a self-contained Linux x64 C# runtime with exact file hashes and no private deployment state",
+        "node: security-policy.test.mjs / secret exceptions require exact rule path and public-value digest rather than a file or line bypass",
+        "node: security-policy.test.mjs / secret reports never expose raw matches values credential digests authors or scanner metadata",
+        "node: security-policy.test.mjs / malformed scanner records and broad or unreasoned exceptions cannot become a clean security result",
+        "node: security-policy.test.mjs / advisory exceptions bind exact ecosystem package version and ID and expire without hiding newer findings",
+        "node: security-policy.test.mjs / public npm coordinates include nested development and optional packages while rejecting private sources before upload",
+        "node: security-policy.test.mjs / Android coordinate validation requires both exact runtime variants and rejects partial unresolved or empty exports",
+        "node: security-policy.test.mjs / dependency queries send only public coordinates preserve pagination and fail closed on incomplete service replies",
+        "node: security-policy.test.mjs / SAST requires complete source coverage and binds exceptions to the exact rule and current file bytes",
+        "node: security-policy.test.mjs / SAST blocks high-confidence findings and unclassified errors while retaining lower-confidence audit counts",
+        "node: security-delivery.test.mjs / security delivery refuses missing partial expired future or changed source history policy and tool receipts",
+        "node: security-delivery.test.mjs / security evidence expires at the earlier daily refresh or reviewed exception deadline",
+        "node: security-delivery.test.mjs / APK delivery stops before build on failed security and refuses changed inputs during the build",
+        "node: security-typescript.test.mjs / conventional TypeScript type imports retain identical executable output and dynamic-code visibility",
+        "node: security-typescript.test.mjs / invalid TypeScript cannot turn partial parser output into completed SAST coverage",
+        "node: security-scanners.test.mjs / real secret scanner detects deleted historical secrets and ignores neither inline allow comments nor repository ignore fingerprints",
+        "node: security-scanners.test.mjs / current secret inventory includes tracked ignored files and untracked source but excludes private ignored working data",
+        "node: security-scanners.test.mjs / security snapshots follow unstaged removals and retain their historical secret coverage",
+        "node: security-scanners.test.mjs / pinned native SAST rejects dangerous TypeScript and Kotlin beside safe alternatives without returning source text",
+        "node: security-scanners.test.mjs / binary tampering fails before execution and ambient scanner overrides are removed",
+        "node: security-scanners.test.mjs / security snapshot cleanup removes only a generated private directory and preserves source paths",
+        "node: feature-baseline.test.mjs / source receipts invalidate dependency build public-config and security-policy changes independently of staging",
+        "node: security-delivery.test.mjs / real security and APK entry points invalidate earlier green evidence before a prerequisite failure without building",
+        "node: security-policy.test.mjs / advisory HTTP success cannot hide per-query errors unknown fields or mixed pagination identities"
+      ]
+    },
+    {
+      "id": "attachments.verification-concurrency",
+      "status": "verified",
+      "checks": [
+        "WholeFileVerificationPreservesUnrelatedWorkAndSerializesSameTransferAndShutdown",
+        "ChangedBytesAfterHashCannotCommitAndTheFailedVerifierCanResume",
+        "node: attachment-verification-concurrency.test.js / whole-file verification cannot block unrelated upload cancellation or attachment resolution",
+        "node: attachment-verification-concurrency.test.js / verification cannot attach a replacement path after hashing the original bytes",
+        "node: attachment-verification-concurrency.test.js / verification cannot commit a file whose length changed after the read reached EOF",
+        "node: attachment-verification-concurrency.test.js / verification rejects same-size in-place changes after the read reached EOF",
+        "node: attachment-verification-concurrency.test.js / same-transfer retries serialize once while another device can use the same operation ID",
+        "node: attachment-verification-concurrency.test.js / a verifier read failure leaves a resumable transfer and releases its coordination",
+        "node: attachment-verification-concurrency.test.js / a queued same-transfer retry runs after a failed verifier without inheriting its error",
+        "node: attachment-verification-concurrency.test.js / expiry cannot unlink active verification and completion cannot revive an expired transfer",
+        "node: attachment-verification-concurrency.test.js / real HTTP verification leaves unrelated uploads cancellation and attachment-backed sends available"
+      ]
+    },
+    {
+      "id": "distribution.hardened",
+      "status": "verified",
+      "checks": [
+        "node: distribution.test.mjs / distribution inspection reads actual compiled application flags and verified signer metadata",
+        "node: distribution.test.mjs / distribution gate rejects debug test backup and cleartext APKs rather than trusting a build name",
+        "node: distribution.test.mjs / distribution upgrades retain the old signing identity and allow a non-debuggable replacement of a debug baseline",
+        "node: feature-baseline.test.mjs / source receipts bind tracked deletions and untracked replacements independently of staging",
+        "ui: dev.codex.mobile.DistributionScenarioTest / installedDistributionKeepsIdentityWithoutDebuggingBackupOrDeveloperActivities",
+        "ui: dev.codex.mobile.DistributionScenarioTest / installedDistributionRetainsHttpsAndOnlyTheExistingLiteralLocalTransportExceptions"
+      ]
+    },
+    {
+      "id": "pairing.login-isolation",
+      "status": "verified",
+      "checks": [
+        "AnonymousLoginExhaustionCannotStarveKnownDevicesBehindSameProxy",
+        "node: login-isolation.test.js / anonymous proxy login failures cannot consume valid pairing or either phone refresh budget",
+        "node: login-isolation.test.js / valid login throttling is per device and recovers without rotating permanent phone credentials",
+        "node: login-isolation.test.js / forwarded headers neither evade anonymous throttling nor grant PC administration",
+        "node: login-isolation.test.js / exact pairing acknowledgements and explicit revocation remain available during anonymous throttling",
+        "node: login-isolation.test.js / real shared HTTP proxy preserves both phone refreshes while rejecting anonymous login floods"
+      ]
+    },
+    {
+      "id": "commands.journal-durability",
+      "status": "verified",
+      "checks": [
+        "ReservationMustCommitBeforeDispatchAndConcurrentRetriesCoalesce",
+        "UnsavedCompletionRetriesPersistenceOnlyAndCannotLeakThroughAnotherSnapshot",
+        "UnknownOutcomeNeverReexecutesAndChangedPayloadOrDeviceCannotBorrowItsReceipt",
+        "KnownRefusalBecomesCleanupProofOnlyAfterItsSettlementCommits",
+        "AmbiguousReplacementAcknowledgementCannotRepeatAnOwnerAction",
+        "node: command-journal-durability.test.js / failed command reservation retries the same operation after storage recovery without phantom delivery",
+        "node: command-journal-durability.test.js / failed command completion never acknowledges unsaved success and retries persistence without redispatch",
+        "node: command-journal-durability.test.js / restart after an unsaved completion remains uncertain and cannot repeat the owner action",
+        "node: command-journal-durability.test.js / confirmed refusal is not exposed until its journal entry is durable and never reexecutes on retry",
+        "node: command-journal-durability.test.js / queue reconciliation cannot publish accepted before persistence succeeds",
+        "node: command-journal-durability.test.js / disk-full and ambiguous replacement faults retain exact receipts without repeating work"
+      ]
+    },
+    {
+      "id": "conversation.automatic-read-recovery",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ReadTransportTest / stalePooledConnectionRecoversAReadWithoutReplayingACommand",
+        "jvm: dev.codex.mobile.ReadTransportTest / aTruncatedResponseIsNotPublishedAndCanRecoverOnTheNextRead",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / networkOutageKeepsRetryingWithCappedBackoffAndRecoversWithoutATap",
+        "jvm: dev.codex.mobile.ReadObservationSchedulerTest / immediateCatalogFailureCannotStarveTheParallelHistoryRead",
+        "jvm: dev.codex.mobile.ReadRetryBackoffTest / transientFailuresRemainCappedAndSuccessResetsTheDeadline",
+        "jvm: dev.codex.mobile.ReadRetryBackoffTest / permanentTlsProtocolAndAuthorizationFailuresRequireExplicitRecovery",
+        "jvm: dev.codex.mobile.ReadRetryBackoffTest / tlsPeerDisconnectsRecoverWhileCertificateAndHostnameFailuresStayExplicit",
+        "jvm: dev.codex.mobile.ReadRetryBackoffTest / rateLimitingNeverBecomesAFastRetryAfterTheThirdFailure",
+        "jvm: dev.codex.mobile.StateTest / automaticReadRecoveryClearsEveryObserverWithoutATapAndPreservesPendingCommands",
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry"
+      ]
+    },
+    {
+      "id": "conversation.read-recovery",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ConversationReadProblemsTest / oneVisibleCauseRetainsAllReadTargetsAndPartialRecoveryKeepsOnlyCurrentFailures",
+        "jvm: dev.codex.mobile.ConversationReadProblemsTest / collapsedBodiesAndTheirMediaAreNotRecoveryTargets",
+        "jvm: dev.codex.mobile.ConversationReadProblemsTest / obsoleteEarlierPageFailuresDoNotLeaveAnUnretryableProblem",
+        "jvm: dev.codex.mobile.StateTest / oneReadRecoveryRestartsExhaustedSourcesCoalescesTapsAndClearsOnlyRecoveredProblems",
+        "jvm: dev.codex.mobile.StateTest / readRecoveryNeverReplaysAnUncertainCommandAndBackgroundReleasesItsBusyState",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / duplicateReadFailuresHaveOneBottomRetryAndDisappearOnRecovery"
+      ]
+    },
+    {
+      "id": "history.quiet-refresh",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryPresentationTest / latestPollingNeverImpersonatesExplicitEarlierLoading",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / backgroundPollingKeepsHeaderAndReadingWindowStillWithoutNetworkIndicators",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / firstHistoryLoadFloatsBelowHeaderAndDisappearsAfterAnEmptyOrCachedResponse",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / chatCatalogOnlyShowsConnectionProgressBeforeItsFirstResponse",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / lazyDisclosureKeepsItsArrowSlotAndAnchorThroughPendingLoadedAndRetryStates"
+      ]
+    },
+    {
+      "id": "queue.edit.all-representations",
+      "status": "verified",
+      "checks": [
+        "NativeQueueProjectionAndLosslessEditsMatchActualLegacyRichInputAndResponseBudgets",
+        "DesktopPendingQueueConversionMatchesActualLegacyTextImageFileAndOpaqueContextGates",
+        "DesktopQueueProjectionMatchesActualLegacyCoordinatorDeduplicationStatesRichEditsAndLimits",
+        "NativeDesktopAndSessionQueueCommandsMatchActualLegacyRichInputsClaimsAndCoordinatorWrites",
+        "LegacyCoreQueueMatchesActualStorageEditPauseRecoveryDispatchAndReceiptTraces",
+        "LegacyQueueCanceledWaiterOwnsItsJsonDocumentUntilAdmittedRemovalFinishes",
+        "node: queue-compatibility.test.js / accepted queue actions survive every native and Desktop attachment representation",
+        "jvm: dev.codex.mobile.QueueCompatibilityTest / adapterProducedRichQueuesKeepEditableTextAttachmentsAndIndependentDraft",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-text]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-image]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-file]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-mixed]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-desktop-prefix]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[server-native-mobile-inline]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-text]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-image]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-file]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-mixed]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-desktop-prefix]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-native-mobile-inline]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-text]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-image]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-file]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-mixed]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-desktop-prefix]",
+        "ui: dev.codex.mobile.QueueCompatibilityScenarioTest / adapterProducedQueueRetainsEditAndSave[desktop-pending-mobile-inline]"
+      ]
+    },
+    {
+      "id": "queue.actions",
+      "status": "verified",
+      "checks": [
+        "SeparateDesktopQueueKeepsNativePriorityActionsAndRefusesPendingOnlyActions",
+        "NativeDesktopAndSessionQueueCommandsMatchActualLegacyRichInputsClaimsAndCoordinatorWrites",
+        "AllDesktopQueueWritersRecheckLogoutAndExpiryAtTheActualQueuedFrameWithoutSendingAnyBytes",
+        "PartiallyWrittenDesktopQueueFramesRemainUncertainAndRetireTheirConnection",
+        "ConcurrentDesktopEnqueuesKeepBothMessagesAndDoNotBlockReadonlyQueueViews",
+        "NativeQueueShutdownCancelsWaitingWritersDrainsUncooperativePreparationAndRefusesLateDispatch",
+        "QueueShutdownAlsoFencesTheDelegatedIdleMessageWriterBeforeAsyncCancellationRuns",
+        "AggregateDesktopImageAndPendingContextBudgetsRefuseBeforeReadingAnyImageBytes",
+        "DesktopQueueImageDisplayBytesModelPathsAndTransportBoundsMatchActualLegacyWithoutChangingUploads",
+        "QueueImagesRejectSameSizeContentChangesVisibleReplacementAndPreCanceledReads",
+        "SharedCoreQueueMatchesActualNativeClaimsExplicitRecoveryAndExactReceiptReconciliation",
+        "SharedQueueIndependentReadsAndDuplicateReceiptsSurviveACanceledMutationWaiter",
+        "SharedQueueShutdownFencesAMutationWaitingOnItsNativeReadWithoutClosingSharedJournals",
+        "node: desktop-queue.test.js / native edit durably claims before restaging through Desktop and preserves neighbors",
+        "ui: dev.codex.mobile.QueueScenarioTest / activeFollowupsRemainEditableOrderedAndSurviveRecreation",
+        "ui: dev.codex.mobile.QueueLayoutScenarioTest / narrowQueueAndRecoveryKeepEveryActionTargetWhole"
+      ]
+    },
+    {
+      "id": "queue.delivery-recovery",
+      "status": "verified",
+      "checks": [
+        "QueueClaimCheckpointRecoveryAndReconciliationMatchActualLegacyJournalTraces",
+        "QueueClaimLateInspectionCannotSettleOrEraseAnActiveRecovery",
+        "QueueClaimWaitingMutationsRecheckAdmissionAfterTheSerializedWriter",
+        "QueueDeliveryInspectionMatchesActualLegacyOrderedBoundarySourceFenceAndReadBudgetTraces",
+        "QueueDeliveryInspectionCancellationAndLateRevocationNeverGrantPermissionToReplay",
+        "QueueProjectionSourceAndInspectionByteBoundsRetainFailClosedRichInputRules",
+        "UnconfirmedNativeQueueDeletionRetainsTheReservedOriginalInsteadOfDiscardingItAsConsumed",
+        "SharedCoreQueueMatchesActualNativeClaimsExplicitRecoveryAndExactReceiptReconciliation",
+        "LegacyQueueUnacknowledgedDispatchReservationIsQuarantinedWithoutOwnerReplay",
+        "TrustedPcQueueHttpMatchesActualFastifyAuthorizationUnboundClaimsRichRecoveryAndOrderedReceipts",
+        "PcRecoveryUsesProductionDesktopQueueFinalAuthorityOwnedLifetimeAndOriginalUploadPins",
+        "node: csharp-acceptance.test.mjs / the actual C# HTTP host preserves reads queue edit claim delivery and durable journals against a synthetic upstream",
+        "node: csharp-acceptance.test.mjs / the C# acceptance host rejects linked state before creating a provider or changing protected sentinel files",
+        "node: csharp-acceptance.test.mjs / a timed-out synthetic peer is retired before any later call or stale checkpoint can acquire its stream",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: queue-claims.test.js / identity receipts survive restart, remain scoped, and never inspect active claims or another source",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / verifiedDeliveryReceiptClearsOnlyMatchingUncertainOperationWithoutReplayAndSurvivesRelaunch",
+        "node: queue-reconciliation.test.js / ongoing tool output and appended agent events do not block complete delivery verification",
+        "node: queue-reconciliation.test.js / delivery arriving in the new history prefix is detected before granting recovery",
+        "node: queue-claims.test.js / an incomplete pre-dispatch verification is a known refusal and retries after five seconds without a send loop",
+        "node: queue-claims.test.js / a verified receipt resolves the original uncertain queue command on exact retry without repeating its claim",
+        "node: queue-claims.test.js / queue journal reconciliation cannot acknowledge another payload, scope, command, refusal or running write",
+        "node: queue-recovery-http.test.js / HTTP recovery reports an undispatched verification refusal that version 21 can clear and later delivers exactly once",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce"
+      ]
+    },
+    {
+      "id": "composer.model-effort",
+      "status": "verified",
+      "checks": [
+        "NativeModelAndPluginCatalogMatchesActualLegacyOutputAndReadContract",
+        "ComposerCatalogCoalescesReadersAndKeepsOwnedWorkAfterCallerCancellation",
+        "FailedPluginCatalogRetriesIndependentlyWithoutErasingModelsOrInventingAvailability",
+        "FailedModelCatalogCannotPublishACompleteCacheOrPoisonTheNextReading",
+        "ComposerCatalogRevalidatesAccountAndNeverReusesAFormerIncarnation",
+        "ComposerCatalogBoundsAbandonedIncarnationsAndClosesAdmissionBeforeDrain",
+        "NativeDesktopAndSessionMessagesMatchActualLegacyRichInputsSettingsAndOutcomes",
+        "NativeMessageEngineUsesRealFramedOwnerModelConditionAndInheritsPrivateModeForRichInput",
+        "SessionCommandRechecksAuthorityAtTheQueuedWriterWithoutSendingOrClosingTheConnection",
+        "RealMessageOwnerModelUpdateRechecksQueuedAuthorityWithoutChangingSettings",
+        "jvm: dev.codex.mobile.StateTest / serializedCSharpNativeChatContractAllowsAndroidComposerAndInheritedSend",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / currentModelAndEffortAreDirectlyDiscoverableBesideTheDraft",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / longCatalogCannotHideEffortAndQueuedPayloadKeepsBothSelections",
+        "ui: dev.codex.mobile.HeaderRegressionTest / conversationHeaderDoesNotPermanentlyExposeDeviceSettings",
+        "ui: dev.codex.mobile.RemoteAppearanceRegressionTest / darkConversationHasBlackCanvasAndCompactIdleComposer",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / queueRowsExposeContextActionsAndEditingPreservesTheOriginalPayload",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / openSettingsRemainReachableWhenTheWindowBecomesSmall",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable"
+      ]
+    },
+    {
+      "id": "composer.speed-permission",
+      "status": "verified",
+      "checks": [
+        "PermissionRequirementsAreAuditedReadOnlyAndGenerationScoped",
+        "PermissionObservationAndExplicitOverridesMatchActualLegacyPolicies",
+        "OversizedLatestPermissionCannotReuseAnOlderPresetOrGrantAnyOverride",
+        "ComposerOptionsSpeedAndExplicitConnectionMatchActualLegacyAdaptersWithoutReadingPrivateModes",
+        "SpeedHttpUsesRealPartialOwnerCasAndRechecksLogoutOrExpiryAtTheQueuedWriter",
+        "SpeedReobservesCurrentTierAfterCatalogLoadingBeforeAdmittingAnyPartialUpdate",
+        "node: composer-speed.test.js / speed change updates only chosen next-turn settings and never starts a turn or resets permissions",
+        "jvm: dev.codex.mobile.StateTest / speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice"
+      ]
+    },
+    {
+      "id": "composer.recording",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.LongRecordingTest / speechForThreeMinutesAndQuietSpeechResetTheFullMinuteOfSilence",
+        "ui: dev.codex.mobile.LongAudioRecordScenarioTest / fullMinuteOfVirtualSilenceStopsAndReleasesPrivateAudioOnDiscard",
+        "ui: dev.codex.mobile.LongWaveformScenarioTest / lateSpeechAndSilenceStillChangeRenderedBarsAfterTheHistoryIsFull",
+        "ui: dev.codex.mobile.AudioRecordSmokeTest / microphoneProducesPcmAndCanReopenAfterFinishAndCancel",
+        "ui: dev.codex.mobile.LongWaveformScenarioTest / automaticSilenceStopHasAVisibleCompletedState",
+        "ui: dev.codex.mobile.DictationRecoveryScenarioTest / retryRetainsExactRecordingAndDiscardNeverInsertsOrSends",
+        "ui: dev.codex.mobile.DictationRecoveryScenarioTest / explicitRecordingArrowUsesTheOrdinarySendPath",
+        "ui: dev.codex.mobile.DictationScenarioTest / microphoneRecordsAndCancelsWithoutRecognitionProvider"
+      ]
+    },
+    {
+      "id": "attachments.image-viewer",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ImagePreviewTransformTest / genericFilesUseImageSignaturesRatherThanTheirNamesOrOctetStreamMime",
+        "jvm: dev.codex.mobile.ImagePreviewTransformTest / pinchKeepsItsFocusAndPanCannotLoseTheImageBeyondTheViewport",
+        "jvm: dev.codex.mobile.ImagePreviewTransformTest / clockwiseRotationFitsAllFourPositionsAndResetsZoomAndPan",
+        "ui: dev.codex.mobile.ImagePreviewScenarioTest / genericWorkspacePngOpensAsImageAndNonImagesRetainFileFallback",
+        "ui: dev.codex.mobile.ImagePreviewScenarioTest / imagePinchPanDoubleTapAndFourClockwiseTurnsUseRealTouches"
+      ]
+    },
+    {
+      "id": "attachments.history",
+      "status": "verified",
+      "checks": [
+        "node: attachment-pins.test.js / queued and executing source work retains files until confirmed idle absence",
+        "ui: dev.codex.mobile.MessageAttachmentsScenarioTest / historicalImagesAndFilesUseNativePreviewAndTemporaryReadOnlyExport"
+      ]
+    },
+    {
+      "id": "attachments.upload",
+      "status": "verified",
+      "checks": [
+        "ActualLegacyUploadsChunksPinsRetentionAndRecoveryMatchTheProductionCSharpStore",
+        "jvm: dev.codex.mobile.AttachmentTransferTest / currentFilePolicyPreservesLargeSizesAndEightDraftFilesAcrossPersistence",
+        "ui: dev.codex.mobile.ComposerScenarioTest / familiarChatAppearanceAndRealComposerControls"
+      ]
+    },
+    {
+      "id": "history.groups",
+      "status": "verified",
+      "checks": [
+        "LazyGroupsHashesHierarchyAndTopPaginationMatchActualLegacyIndexer",
+        "HistoryHttpUsesDesktopOutlinesAndExplicitNestedDisclosure",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / disclosureStaysBeforeRevealedWorkAndFinalAnswer",
+        "ui: dev.codex.mobile.DesktopHistoryScenarioTest / nestedGroupsKeepTheirAnchorsAndCommandCopyAcrossNavigationAndRecreation",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / userImagesAreASeparateTwoColumnGrid",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / responseLinksAndCopyRemainUsable",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / workspaceLinkOpensNativeActionsAndCopiesItsExactPath",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / pagingProgressAndRetryAreOnlyAboveTheContiguousReadingWindow",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / completedWorkDisclosureRestoresChronologyAndSingleCopyAction",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / newUnloadedTailKeepsTheReadMessageAndOffersAnExplicitLatestAction",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / reverseHistoryDisclosureGrowsDownwardWithoutMovingItsButton"
+      ]
+    },
+    {
+      "id": "history.lazy-active",
+      "status": "verified",
+      "checks": [
+        "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
+        "NativeSourceHistoryAndEventReadersComposeIntoAuthenticatedDesktopViews",
+        "TailMaintenanceMatchesActualLegacyTtlPinningLruAndFailureTracesWithoutOpeningGroups",
+        "HostedHistoryPollWarmsOnlyTailsNeverDispatchesNativeQueueAndDrainsUnderTheLease",
+        "NativeUnwatchRejectsOldVersionsAndAnOldMetadataReadCannotOverwriteARewatchedChat",
+        "LruEvictionCannotTurnAValidPendingForegroundReadIntoASourceChange",
+        "ShutdownWaitsForTheInitialCatalogSeedBeforeClosingSourceOrReleasingState",
+        "node: csharp-acceptance.test.mjs / the C# lazy history diagnostics count actual closed outlines and explicit group reads",
+        "node: active-history.test.js / active mixed outcomes and singleton tools stay behind lazy summaries without losing failure details",
+        "node: lazy-history.test.js / collapsed history returns server group counts without hidden bodies or repeated mobile event pages",
+        "jvm: dev.codex.mobile.LazyHistoryStateTest / closedGroupsAndEarlyActivityNeverLoadLegacyPagesEvenWhenHistoryIsDelayed",
+        "ui: dev.codex.mobile.LazyHistoryScenarioTest / activeCommentaryAndLazyActionRunsStayCompactAcrossPollingAndReopen",
+        "ui: dev.codex.mobile.LazyHistoryScenarioTest / closedCountsLazyNestedBodiesAndCachedReopenKeepTheirActualWindowAnchor"
+      ]
+    },
+    {
+      "id": "history.top-paging",
+      "status": "verified",
+      "checks": [
+        "LazyGroupsHashesHierarchyAndTopPaginationMatchActualLegacyIndexer",
+        "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
+        "ui: dev.codex.mobile.HistoryPagingScenarioTest / oneTopBoundarySupportsButtonAndRealGestureWithoutMovingTheReadMessage"
+      ]
+    },
+    {
+      "id": "history.markdown",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryMarkdownTest / importedLinkAndSpaceEntityRenderAsReadableText",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / userMarkdownLinksAreReadableAndOpenTheirDestinationInBothThemes"
+      ]
+    },
+    {
+      "id": "history.viewed-image",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.ViewedImageScenarioTest / sourceImageActivityExpandsPreviewsAndRetainsMissingImages"
+      ]
+    },
+    {
+      "id": "questions.answer-history",
+      "status": "verified",
+      "checks": [
+        "node: questions.test.js / async questions have authenticated bounded read and durable response routes",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / acceptedAnswerSurvivesSourcePersistenceLagAndIsScopedToTheQuestionTurn",
+        "ui: dev.codex.mobile.QuestionHistoryScenarioTest / sourceCardOpensExactQuestionAndKeepsReadableAnswerAfterRelaunch",
+        "ui: dev.codex.mobile.QuestionScenarioTest / closeRetainsQuestionSkipPersistsAndDictationTargetsOnlyAnswer",
+        "ui: dev.codex.mobile.QuestionAnswerScenarioTest / answerSurvivesColdLaunchAfterOnlyFixtureDismissalIsCleared",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / anAnsweredVisibleQuestionDoesNotRepeatItsReplyAsAnotherUserMessage",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / ordinaryTextUnrelatedRepliesAndUncertainPacketsRemainVisible",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / partialBatchRetainsUnmatchedAnswersAndOriginalSource",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / matchingAnswerKeepsItsAttachmentsAndTurnEndAnchor",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / aReplyRemainsReadableUntilItsClosedSourceGroupIsActuallyExpanded",
+        "jvm: dev.codex.mobile.QuestionHistoryTest / aDifferentOlderAnswerIsNotHiddenByTheLatestQuestionAnswer"
+      ]
+    },
+    {
+      "id": "questions.pending-confirmation",
+      "status": "verified",
+      "checks": [
+        "GoalPendingQuestionsAndMcpConfirmationsMatchActualLegacyProjections",
+        "LiveMcpInputHasPriorityThroughRealIpcAndHttpWithoutTranscriptOrCommands",
+        "McpHttpUsesOnlyExactFramedConsentAndDurablyReplaysAcknowledgedOrUncertainOutcome",
+        "McpHttpRechecksTheRealDeviceAtQueuedWriterAndCannotGrantAfterLogout",
+        "node: pending-confirmation.test.js / a live MCP confirmation is visible even when persisted history contains no question",
+        "ui: dev.codex.mobile.PendingConfirmationScenarioTest / pendingConfirmationUsesNativeFormWithoutSendingConsentAsChatText"
+      ]
+    },
+    {
+      "id": "projects.search",
+      "status": "verified",
+      "checks": [
+        "node: projects-activity.test.js / project search covers the entire catalog before paging and binds cursors to the query",
+        "jvm: dev.codex.mobile.StateTest / projectSearchIsDebouncedPagedAndDoesNotReplaceTheSavedUnfilteredCatalog",
+        "ui: dev.codex.mobile.NavigationActivityScenarioTest / projectsQuickSwitchAndActualActivityAreSeparateReachableViews"
+      ]
+    },
+    {
+      "id": "projects.create",
+      "status": "verified",
+      "checks": [
+        "NativeChatLifecycleMatchesActualDesktopAndSessionCreationRenameAndMessageForks",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "CreationRevocationBeforeAnyDispatchIsKnownButAfterStartAcknowledgementRemainsUncertain",
+        "FirstAndSecondCreationAndRenameWritersRecheckCapturedPhoneAuthorityAfterWaitingForTheActualWriter",
+        "NativeStandaloneCreationMaterializesWithoutInheritingProjectOrWorkspaceAndAppearsInTheFolder",
+        "AChangedOrUnknownOriginRefusesProjectlessCreationBeforeNativeDispatch",
+        "ExplicitDesktopProjectlessChoiceOverridesOlderNativeProjectMembership",
+        "AnUnconfirmedStandaloneCreationRemainsUncertain",
+        "ExplicitProjectlessCreationUsesTheAuthenticatedDurableReceiptAndNeverRedispatches",
+        "MissingAmbiguousOrUntrustedCreationTargetsRefuseBeforeNativeCreation",
+        "NativeExplicitNullMembershipAppearsInProjectlessFolderWithoutReclassifyingUnknownChats",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / productionCSharpCreationCapabilityAndReceiptOpenTheNewChatWithoutMovingTheOldDraft",
+        "node: project-create.test.js / project chat creation is authenticated, idempotent and retains its project after replay/restart",
+        "node: project-create.test.js / synthetic acceptance source creates projectless chats without changing the frozen project oracle",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / folderCreationOpensAnEmptyChatWithoutMovingTheOldDraftAndRapidTapsCreateOnce",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / projectlessFolderCreatesAnEmptyChatWithoutMovingTheOldDraftOrAssigningAProject",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / projectlessHttpCreationOmitsTheProjectIdAndPreservesTheProjectRequestWireShape",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / projectlessMenuCreationRetainsSourceAndUncertainRequestAcrossRecreation",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / anUnknownProjectLabelCannotBeTreatedAsAnExplicitProjectlessChat",
+        "jvm: dev.codex.mobile.ProjectCreationStateTest / returningToTheOriginChatStillRequiresExplicitOpeningAfterLateCreation",
+        "ui: dev.codex.mobile.ProjectCreationScenarioTest / folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject",
+        "ui: dev.codex.mobile.ProjectCreationScenarioTest / projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership"
+      ]
+    },
+    {
+      "id": "goals.actions",
+      "status": "verified",
+      "checks": [
+        "GoalPagesMatchActualLegacyControlsRevisionsUtf16AndFileBackedRestrictions",
+        "ProductionNativeGoalHttpPagesPreserveEverySupportedActionAndDesktopGuidanceForAndroid",
+        "NativeGoalsMatchActualSessionAndDesktopAdaptersWithoutImplicitMessagesOrForks",
+        "GoalHttpUsesProductionNativeCommandsAndReopensDurableReceiptsWithoutRepeatingThem",
+        "jvm: dev.codex.mobile.GoalStateTest / productionCSharpGoalPagesKeepAllActionsAndDesktopGuidanceThroughNativeState",
+        "jvm: dev.codex.mobile.GoalStateTest / composerGoalRequiresReplacementConsentAndPreservesTheMessageDraftAndFiles",
+        "jvm: dev.codex.mobile.GoalStateTest / goalComposerSurvivesRestartAndRequiresReviewOfAChangedGoal",
+        "jvm: dev.codex.mobile.GoalStateTest / goalComposerCancellationAndLateDictationCannotAlterTheIndependentDraft",
+        "jvm: dev.codex.mobile.GoalStateTest / uncertainGoalCanLeaveComposerWithoutLosingItsReceiptOrRetainedObjective",
+        "jvm: dev.codex.mobile.GoalStateTest / recordedGoalSendUsesTheGoalOperationAndKeepsTheMessageDraft",
+        "jvm: dev.codex.mobile.GoalStateTest / goalReadFinishingAfterBackgroundRefreshesInsteadOfLeavingTheEditorBusy",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / plusGoalUsesTheExistingEditorAndRestoresTheMessageDraftOnCancel",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / goalModeConfirmsReplacementBeforeChangingAnExistingGoal",
+        "node: goal-controls.test.js / goal creation requires a known empty writable session and cannot overwrite a concurrent goal",
+        "node: goal-controls.test.js / production goal adapters export the complete create and control journey for native clients",
+        "node: goal-controls.test.js / authenticated create crosses the real adapter and survives lost-response retry without replacing a goal",
+        "jvm: dev.codex.mobile.GoalStateTest / productionEmptyGoalCreatesOncePreservesDraftAndRejectsConcurrentReplacement",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / productionGoalPagesCreateViewEditPauseResumeAndDeleteWithoutChangingMessages",
+        "node: goal-controls.test.js / goal controls preserve budget and usage; edit activates like Desktop, pause does not interrupt a turn",
+        "jvm: dev.codex.mobile.GoalStateTest / operationIdIsDurablySavedBeforeDispatchAndDoubleTapDoesNotDispatchTwice",
+        "jvm: dev.codex.mobile.GoalStateTest / retiredGoalWriteCannotSettleTheNextOwnersSameChatOperation",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / installedGoalOpensDetailsAndCannotLeakIntoAnotherChat",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / unavailableGoalControlsRemainReadOnlyAndDoNotFollowNavigation",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / measuredQuietVoiceChangesWaveformPixelsAndNewCaptureStartsSilent"
+      ]
+    },
+    {
+      "id": "push.queue-title-routing",
+      "status": "verified",
+      "checks": [
+        "PushCiphertextPreservesActualLegacyUtf8TitleObservationTimeAndPhoneAad",
+        "PushBridgeStateStatusesAndEncryptedCallsMatchActualLegacyAcrossRestartAndSourceChange",
+        "CSharpPushStateReopensInActualLegacyBridgeWithStableIdentityAndNoDuplicateEvent",
+        "PushObserverMatchesActualLegacyQueuesQuestionsRuntimeAndSourceTraces",
+        "CatalogDiscoveryFailureCannotStopPreviouslyTrackedCompletionObservation",
+          "CompletionDispatchFinishesOnSecondTickWhileAcquisitionRemainsHeld",
+          "PreviouslyAdmittedOutboxDeliveryRetriesWhileAcquisitionRemainsHeld",
+          "IndependentDispatchRetainsQueueAndNewTurnSafetyDuringHeldAcquisition",
+          "DisposalStillOwnsHeldAcquisitionAfterSecondTickAndRefusesLateCallbacks",
+          "HostedTimerDeliversCompletionWithoutHttpWhileQuestionAcquisitionIsHeld",
+        "ObservationFailuresExposeTheirClosedPhaseWithoutPrivateDetails",
+        "UnrelatedForeignBroadcastCannotEraseTheRunningOwnerOrCompletionBaseline",
+        "PushCompletionUsesProductionNativeAndDesktopHandoffQueueProjectionWithoutAnyWriter",
+        "NativePushSubscriptionSurvivesForegroundUnwatchAndRejectsOldInputAfterOwnerOrSourceChanges",
+        "QueueLegacyEvidenceKeepsMissingNullMalformedAndArrayDistinctWithoutChangingOrdinaryWire",
+        "HostedPushShutdownKeepsSourceAndStateLeaseUntilItsOwnedQuestionReadFinishes",
+        "node: push-queue.test.js / queued messages suppress intermediate completion; only the final drained turn notifies",
+        "node: push-bff.test.js / completion, native input and async question notifications identify the source chat",
+        "node: push-bff.test.js / late question and IPC observations cannot refill the push outbox after a source switch",
+        "jvm: dev.codex.mobile.PushPayloadTest / titleUsesTheEventSnapshotThenOnlyTheMatchingCachedChat",
+        "ui: dev.codex.mobile.PushNotificationScenarioTest / encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat"
+      ]
+    },
+    {
+      "id": "push.delivery-intent",
+      "status": "verified",
+      "checks": [
+        "node: csharp-acceptance.test.mjs / the C# native harness requires explicit live-push opt-in and never inherits it from ambient env",
+        "node: csharp-relay-rollback.test.mjs / relay rollback consumes an actual exclusive CSharp offline snapshot and preserves current state through guarded local D1 batches",
+        "node: csharp-relay-rollback.test.mjs / relay rollback refuses incomplete altered linked or hot snapshots while preserving portable source provenance",
+        "node: csharp-relay-rollback.test.mjs / relay rollback planning requires the exact frozen provider target and never overwrites or trusts a tampered plan",
+        "node: csharp-relay-rollback.test.mjs / relay rollback rejects WAL headers before opening immutable snapshots without creating sidecars",
+        "RelayTransferredFrozenLegacyDatabaseRetainsProofsRatesAndEveryDeliveryOutcomeWithoutDispatch",
+        "node: csharp-relay-state.test.mjs / relay transfer fences every legacy table mutation and rejects partial or changed write fences",
+        "node: csharp-relay-state.test.mjs / relay transfer preserves exact rows Int64 and all delivery outcomes in a new private SQLite without copying freeze SQL",
+        "node: csharp-relay-state.test.mjs / relay transfer rejects malformed schema rows duplicates and lossy integer input before publishing state",
+        "node: csharp-relay-state.test.mjs / relay transfer keeps unfenced copies explicitly nonfinal and never overwrites an existing target",
+        "RelayGatewayRequiresItsPrivateKeyBeforeAnyForwardedPeerCanConsumeAdmission",
+        "RelayGatewayKeepsDistinctAuthenticatedClientRateWindowsBehindOneLoopbackProxy",
+        "RelayGatewayRejectsMissingOrAmbiguousClientAddresses",
+        "RelayGatewayInvalidPrivateKeysRefuseStartupBeforeOpeningState",
+        "node: push-relay-edge.test.js / relay edge forwards exact opaque bytes to one fixed TLS origin and replaces all caller ingress authority",
+        "node: push-relay-edge.test.js / relay edge preserves browser origin denial and never resolves a caller path as another host",
+        "node: push-relay-edge.test.js / relay edge refuses invalid configuration missing provider ingress and redirects without retrying or disclosing failures",
+        "node: push-relay-edge.test.js / relay edge bounds upstream bytes and hides non-API error pages without touching signed request bytes",
+        "PublicPushSignaturesMatchActualLegacyWebCryptoIncludingJsJsonAndNestedPayloads",
+        "PublicRelayMatchesActualLegacyEnrollmentRotationReplayExpiryAndDeliveryReceipts",
+        "FcmFixedOriginsNarrowSignedJwtDataOnlyAndFailuresMatchActualLegacyTransport",
+        "ConcurrentRelayClaimsNeverDispatchDuplicatesOrAcceptConflictingCiphertext",
+        "RelayDrainRetainsUnknownReceiptAcrossReopenAndLateInvalidCannotRemoveReplacementToken",
+        "RelayRevokeAtomicallyPreventsConcurrentConfirmationFromRestoringBinding",
+        "RelayInterruptedEmptyDatabaseInitializationRecoversWithoutReplacingExistingData",
+        "RelayEmptySchemaRecoveryCannotAddTablesToAnExistingForeignDatabase",
+        "RelayShutdownCancelsHeldRetentionDrainsAndReleasesOnlyItsStateLease",
+        "PushCiphertextPreservesActualLegacyUtf8TitleObservationTimeAndPhoneAad",
+        "PushBridgeStateStatusesAndEncryptedCallsMatchActualLegacyAcrossRestartAndSourceChange",
+        "CSharpPushStateReopensInActualLegacyBridgeWithStableIdentityAndNoDuplicateEvent",
+        "PushObserverMatchesActualLegacyQueuesQuestionsRuntimeAndSourceTraces",
+        "PushCompletionUsesProductionNativeAndDesktopHandoffQueueProjectionWithoutAnyWriter",
+        "NativePushSubscriptionSurvivesForegroundUnwatchAndRejectsOldInputAfterOwnerOrSourceChanges",
+        "QueueLegacyEvidenceKeepsMissingNullMalformedAndArrayDistinctWithoutChangingOrdinaryWire",
+        "HostedPushShutdownKeepsSourceAndStateLeaseUntilItsOwnedQuestionReadFinishes",
+        "node: push-bff.test.js / push re-enrollment waits for the previous relay revocation",
+        "node: push-bff.test.js / a fresh push key replaces a pending challenge without requiring a relay revoke",
+        "node: push-bff.test.js / push HTTP registration waiting behind revoke rejects a changed account before writing",
+        "node: push-bff.test.js / late invalid-token receipt cannot deactivate a replacement push registration",
+        "node: push-bff.test.js / revoking a device during source verification prevents relay dispatch",
+        "jvm: dev.codex.mobile.PushIntentTest / queuedRegistrationAndRevocationFollowTheLatestIntent",
+        "jvm: dev.codex.mobile.PushIntentTest / reenableRequestsAFreshProofEvenIfRevocationWasCoalesced",
+        "jvm: dev.codex.mobile.PushIntentTest / legacyRecordStillAllowsItsQueuedRevocation"
+      ]
+    },
+    {
+      "id": "session.status",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.QuotaResetTimeTest / displayedDaysComeFromTheActualResetDeadline",
+        "ui: dev.codex.mobile.SessionStatusScenarioTest / quotaOnlySummaryShowsTimeUntilResetAndContextStaysInDetails",
+        "ui: dev.codex.mobile.SessionStatusSummaryLocaleTest / russianCountdownIsCompactAndUnknownOrElapsedResetNeverInventsQuota",
+        "jvm: dev.codex.mobile.QuotaResetTimeTest / detailedCountdownRetainsAllPartsOfTheReportedInterval",
+        "jvm: dev.codex.mobile.QuotaResetTimeTest / minuteRoundingCarriesIntoHoursAndDaysWithoutDiscardingTheRemainder"
+      ]
+    },
+    {
+      "id": "pairing.persistence",
+      "status": "verified",
+      "checks": [
+        "LegacyDeviceKeysAndUnknownFieldsSurviveSourceChangeAndRestart",
+        "LostPairAcknowledgementReusesResultButChangedPayloadConflicts",
+        "RefreshKeepsPermanentKeyAndExpiresOnlyAccess",
+        "LocalProxyCoalescesAccountHandoffAndRefreshesBeforeExpiryWithoutSessionReplay",
+        "LostAccountLoginAcknowledgementCannotContinueOnANewGenerationOrAutoReplay",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: account-switch.test.js / local account synchronization replaces stale daemon auth once without replaying session commands",
+        "node: account-switch.test.js / account epoch includes the selected workspace even when the email is unchanged",
+        "node: bff.test.js / pairing is one-use, exact retries recover lost acknowledgements, tokens are hashed at rest",
+        "jvm: dev.codex.mobile.StateTest / failedRefreshKeepsPermanentKeyDraftAndOperationAcrossProcessRecreation",
+        "jvm: dev.codex.mobile.StateTest / cancelledRefreshReservationIsPersistedAgainBeforeAnyNetworkRetry",
+        "ui: dev.codex.mobile.PermanentPairingScenarioTest / cancelledRefreshReservationIsDurableBeforeTheRetriedRequest",
+        "ui: dev.codex.mobile.PermanentPairingScenarioTest / refreshFailureKeepsChatAndKeyThroughControllerRecreationThenRecovers",
+        "ui: dev.codex.mobile.OfflineScenarioTest / lostTransportRetainsRealPersistedComposeView",
+        "ui: dev.codex.mobile.ProcessRestoreTest / processDeathThenCurrentSnapshotRecovery",
+        "ui: dev.codex.mobile.EncryptedStoreConcurrencyTest / independentReadersCannotDiscardAnAcknowledgedEncryptedWrite",
+        "ui: dev.codex.mobile.EncryptedStoreConcurrencyTest / atomicBackupSurvivesAndCorruptedCiphertextIsPreserved",
+        "ui: dev.codex.mobile.EncryptedStoreConcurrencyTest / failedFinalRenameCannotAdmitAQueueMutationAndPriorSnapshotSurvives",
+        "ui: dev.codex.mobile.LaunchReadyScenarioTest / reopenShowsTheConversationBeforeCapture",
+        "ui: dev.codex.mobile.VerticalScenarioTest / pairingPriorityRecentTailOlderAndBackgroundRecovery"
+      ]
+    },
+    {
+      "id": "subagents.navigation",
+      "status": "verified",
+      "checks": [
+        "node: subagents.test.js / subagent navigation has authenticated direct-child lists, readable history and no child commands",
+        "ui: dev.codex.mobile.SubagentsScenarioTest / childSessionsRemainSeparateAndReturnPreservesParentReadingAndDraft",
+        "ui: dev.codex.mobile.SubagentsRegressionTest / parentChatOffersActualSubagentNavigation"
+      ]
+    },
+    {
+      "id": "regression.evidence-gate",
+      "status": "verified",
+      "checks": [
+        "node: feature-baseline.test.mjs / green test totals cannot replace a missing, skipped or todo accepted behavior",
+        "node: feature-baseline.test.mjs / removing an accepted feature or its old assertion fails the baseline comparison",
+        "node: feature-baseline.test.mjs / UI acceptance cannot mix profiles, old test binaries or a previous source tree",
+        "node: feature-baseline.test.mjs / a misspelled UI profile cannot silently exempt a new feature from execution"
+      ]
+    },
+    {
+      "id": "activity.live",
+      "status": "verified",
+      "checks": [
+        "NativeActivityGoalFailureProgressAndParticipantsMatchActualLegacyAdapters",
+        "ObservationHttpPreservesCompactFooterAndIndependentQuestionsWithClosedQueries",
+        "ui: dev.codex.mobile.TimelineScenarioTest / commentsToolsAndNamedAgentEventsStayChronologicalWithOlderDetailsAndReturn",
+        "ui: dev.codex.mobile.LiveWorkRegressionTest / currentWorkIsVisibleWithoutOpeningActivityOrMenus",
+        "ui: dev.codex.mobile.LiveWorkScenarioTest / inlineParticipantOpensSeparateSessionAndReturnsWithParentDraft",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / selectedLongAndShortNamesUseTheCurrentActivityInsteadOfAnIdleCatalogRow",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / aCurrentIdleOrWaitingActivityReplacesAStaleRunningCatalogPhase",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / cachedOrAnotherChatsActivityCannotCreateCurrentActivityForThisRow",
+        "ui: dev.codex.mobile.ChatStatusScenarioTest / longTitlesKeepTheirLiveStatusVisibleInRecentAndPriorityWithLargeText",
+        "ui: dev.codex.mobile.TimelineScenarioTest / adjacentFinishedSubagentsShareOneRowAndKeepIndividualDestinations"
+      ]
+    },
+    {
+      "id": "ui.system-locale",
+      "status": "verified",
+      "checks": [
+        "node: android-localization.test.mjs / native English and Russian resource catalogs retain every label and matching format arguments",
+        "node: android-localization.test.mjs / owned native labels cannot reintroduce direct English literals or force a locale",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / russianSystemLocaleLocalizesTheWholeAddMenuWithAttachmentsFirst",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / englishSystemLocaleKeepsAttachmentsBeforeGoalAndPlugins",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / unsupportedSystemLocaleFallsBackToConsistentEnglish"
+      ]
+    },
+    {
+      "id": "settings.version",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.ComposerScenarioTest / familiarChatAppearanceAndRealComposerControls"
+      ]
+    },
+    {
+      "id": "composer.send-stop",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.ComposerScenarioTest / familiarChatAppearanceAndRealComposerControls"
+      ]
+    },
+    {
+      "id": "history.message-branch",
+      "status": "verified",
+      "checks": [
+        "NativeChatLifecycleMatchesActualDesktopAndSessionCreationRenameAndMessageForks",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "ForkHttpAfterDurableReservationRechecksRealAuthorityAtTheQueuedWriterAndStoresKnownNonDelivery",
+        "jvm: dev.codex.mobile.MessageBranchTest / productionCSharpBranchCapabilityAndReceiptPreserveSourceAndReturnNavigation",
+        "node: message-branch.test.js / message branch is authenticated and durable replay cannot create a second chat",
+        "node: message-branch.test.js / native message branch preserves the source and uses only the selected canonical boundary",
+        "jvm: dev.codex.mobile.MessageBranchTest / adapterProducedBranchActionPreservesDraftAndReturnsToSourceAfterRecreation",
+        "jvm: dev.codex.mobile.MessageBranchTest / lostBranchAcknowledgementRetainsTheExactOperationAcrossRestart",
+        "ui: dev.codex.mobile.MessageBranchScenarioTest / branchFromEarlierResponseOpensIndependentChatAndBackKeepsDraft"
+      ]
+    },
+    {
+      "id": "storage.auth-durability",
+      "status": "verified",
+      "checks": [
+        "FailedAuthorizationCommitNeverPublishesAndFailedRevocationFailsClosed",
+        "MalformedOrFutureStateIsPreservedForExplicitRecovery",
+        "node: auth-storage.test.mjs / malformed authorization state refuses startup and preserves the original file",
+        "node: auth-storage.test.mjs / failed pairing cannot return an unsaved cached credential on an exact retry",
+        "node: auth-storage.test.mjs / failed token refresh cannot return an unsaved cached credential on an exact retry",
+        "node: auth-storage.test.mjs / another enrollment cannot persist a phantom device from a failed pairing",
+        "node: auth-storage.test.mjs / failed source epoch persistence cannot become a no-op successful retry",
+        "node: auth-storage.test.mjs / failed revocation denies access refresh and cached issuance until its durable retry completes",
+        "node: auth-storage.test.mjs / HTTP pairing and refresh report retryable storage errors and only acknowledge reopenable credentials",
+        "node: auth-storage.test.mjs / an ambiguous refreshed-token replacement keeps permanent pairing recoverable after reopen"
+      ]
+    },
+    {
+      "id": "storage.branch-durability",
+      "status": "verified",
+      "checks": [
+        "ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery",
+        "LifecycleHttpUsesProductionNativeFacadeAndRecoversLostAcknowledgementOrKnownForkWithoutRecreatingChats",
+        "ForkHttpAfterDurableReservationRechecksRealAuthorityAtTheQueuedWriterAndStoresKnownNonDelivery",
+        "node: branch-storage.test.mjs / a failed definitive branch refusal retries storage instead of rerunning validation or caching an unsaved refusal",
+        "node: branch-storage.test.mjs / an unrelated branch commit cannot leak a pending destination into the durable journal",
+        "node: branch-storage.test.mjs / restart after an unsaved branch completion reuses its durable destination without another fork",
+        "node: branch-storage.test.mjs / restart after ambiguous branch write 2 never duplicates creation",
+        "node: branch-storage.test.mjs / restart after ambiguous branch write 3 never duplicates creation",
+        "node: branch-storage.test.mjs / failed branch reservation cannot become a phantom dispatched fork on its exact retry",
+        "node: branch-storage.test.mjs / failed branch dispatch persistence never acknowledges a volatile result and recovery cannot duplicate creation",
+        "node: branch-storage.test.mjs / failed branch checkpoint persistence never acknowledges a volatile result and recovery cannot duplicate creation",
+        "node: branch-storage.test.mjs / failed branch completion persistence never acknowledges a volatile result and recovery cannot duplicate creation"
+      ]
+    },
+    {
+      "id": "storage.queue-durability",
+      "status": "verified",
+      "checks": [
+        "QueueClaimCheckpointRecoveryAndReconciliationMatchActualLegacyJournalTraces",
+        "QueueClaimUncommittedReservationIsInvisibleAndCannotRemoveNativeInputBeforeDurability",
+        "QueueClaimCallerCancellationAndSharedDisposalRetainOwnedCheckpointsAndCloseEscapedHooks",
+        "QueueClaimAlreadyCanceledCallsCannotReserveOrRecoverAnyOwnerInstruction",
+        "QueueClaimWaitingCheckpointDoesNotCloneLargeNativeInputBeforeSerializedAdmission",
+        "QueueClaimLateInspectionCannotSettleOrEraseAnActiveRecovery",
+        "QueueClaimInitializationCanRetryARepairedJournalWithoutPublishingAColdReservation",
+        "QueueClaimWaitingMutationsRecheckAdmissionAfterTheSerializedWriter",
+        "LegacyQueueLostPublicationAcknowledgementCannotBeOverwrittenByTheNextMutation",
+        "LegacyQueuePostDeliveryStorageFailureStaysUnknownAndRepairsWithoutRedispatch",
+        "LegacyQueueMalformedPauseOrReceiptStateIsPreservedUntilExplicitRepair",
+        "LegacyQueueCallerCancellationAndDisposalJoinTheAdmittedDeliverySettlement",
+        "LegacyQueueQueuedMutationRechecksDeviceAuthorityAfterTheDurableWriter",
+        "node: queue-claim-storage.test.mjs / a repaired claim journal can reopen on the same instance without losing the saved original",
+        "node: queue-claim-storage.test.mjs / pending failed reservation stays invisible to concurrent queue reads",
+        "node: queue-claim-storage.test.mjs / stale claim reservation and removal leave saved originals intact after waiting for the writer",
+        "node: queue-claim-storage.test.mjs / failed completion stays private while pending and cannot leak through another successful claim",
+        "node: queue-claim-storage.test.mjs / production shared queue settles a failed delivery receipt from exact source proof without replay",
+        "node: queue-claim-storage.test.mjs / a proven pre-owner storage refusal keeps the native item and allows a fresh queue intent",
+        "node: queue-claim-storage.test.mjs / recovery keeps its stable rich input after failed completion and resolves both intent IDs without another send",
+        "node: queue-claim-storage.test.mjs / an ambiguous after-replacement completion never acknowledges or repeats a send",
+        "node: queue-claim-storage.test.mjs / a failed claim reservation cannot publish a phantom private queue item or block an unsent retry",
+        "node: queue-claim-storage.test.mjs / a failed claim completion cannot expose an unsaved acceptance or erase its private original",
+        "node: queue-claim-storage.test.mjs / failed saved-message cancellation keeps the original available until durable removal",
+        "node: queue-claim-storage.test.mjs / failed recovery reservation cannot leave a never-dispatched saved message permanently in flight",
+        "node: queue-claim-storage.test.mjs / failed absent reconciliation cannot publish a volatile resolution",
+        "node: queue-claim-storage.test.mjs / failed delivered reconciliation cannot publish a volatile resolution",
+        "jvm: dev.codex.mobile.StateTest / provenQueueStorageRefusalKeepsTheOriginalAndAllowsANewIntentAcrossRecreation",
+        "node: native-storage-source.test.mjs / native storage fixture reaches the production claim writer and preserves rich input through a repaired fresh intent",
+        "ui: dev.codex.mobile.QueueStorageRecoveryScenarioTest / refusedClaimRetainsOriginalAndDraftAcrossRecreation",
+        "ui: dev.codex.mobile.QueueStorageRecoveryScenarioTest / explicitFreshIntentAfterRepairDeliversOnceAndKeepsNeighbour"
+      ]
+    },
+    {
+      "id": "storage.indexed-journal",
+      "status": "verified",
+      "checks": [
+        "StorageIndexReportsMatchActualLegacyWorkerWithoutChangingPrivateIndexesArchivesOrPayloads",
+        "RealDiagnosticSqliteVmBudgetInterruptsExpensivePrivateViewsWithoutMutatingThemAndRecovers",
+        "DiagnosticRejectionOfWalModeCannotCreateSidecarsOrModifyPrivateArchiveBytes",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: journal-archive.test.mjs / legacy ten-thousand-row journals compact to indexed receipts while preserving cold unknowns and scope bindings",
+        "node: journal-archive.test.mjs / failed archive migration keeps the complete legacy journal and can retry without dispatch loss",
+        "node: journal-archive.test.mjs / failed hot migration keeps the complete legacy journal and can retry without dispatch loss",
+        "node: journal-archive.test.mjs / a required archive cannot be silently recreated when missing and restoration can retry the same instance",
+        "node: journal-archive.test.mjs / corrupt cold record bytes fail closed instead of being mistaken for a new operation",
+        "node: journal-archive.test.mjs / a cold queue settlement dominates the old tombstone and remains accepted after another compaction",
+        "node: journal-archive.test.mjs / branch archive preserves unknown creations and checkpoint-only continuation with exact source bindings",
+        "node: journal-archive.test.mjs / small journals preserve their schema-one format without starting an archive",
+        "node: journal-archive.test.mjs / the old schema-one implementation refuses an archived journal without forgetting or replaying it",
+        "node: journal-archive.test.mjs / a SQLite transaction failure rolls back its entire cold-record batch",
+        "node: journal-archive.test.mjs / real BFF health requests remain responsive while its command journal waits for a SQLite lock",
+        "node: journal-archive.test.mjs / an abrupt SQLite writer death recovers its hot rollback journal without losing an unknown operation"
+      ]
+    },
+    {
+      "id": "storage.attachment-durability",
+      "status": "verified",
+      "checks": [
+        "UploadMetadataLargerThanTheFormerBudgetStreamsPublishesAndReopensWithOriginalPinsAndBytes",
+        "UploadMetadataUnknownUtf16FieldsSurviveResolvePinAndRestartWithOriginalProofIntact",
+        "IncompleteUploadWithUnknownUtf16MetadataCompletesAndReopensLikeTheActualLegacyStore",
+        "RefusedPinWithUnknownOriginFieldsUsesTheLegacyImmutableProofAndPreservesConcurrentChanges",
+        "StreamingPrivateDocumentFailureOrCancellationCannotReplaceThePreviousReadableState",
+        "node: attachment-storage.test.mjs / failed upload completion cannot leak a volatile attachment through an unrelated commit",
+        "node: attachment-storage.test.mjs / failed upload allocation cannot leave unjournalled private files",
+        "node: attachment-storage.test.mjs / failed legacy upload allocation cannot leave unjournalled private files",
+        "node: attachment-storage.test.mjs / failed attachment pin cannot leak through a later unrelated successful commit",
+        "node: attachment-storage.test.mjs / failed pin removal keeps the original protected through unrelated commit expiry and restart",
+        "node: attachment-storage.test.mjs / failed cancellation metadata cannot delete an original still in the durable active transfer index",
+        "node: attachment-storage.test.mjs / failed expiry metadata cannot delete bytes still indexed as an active transfer",
+        "node: attachment-storage.test.mjs / a repaired upload index can initialize on the same instance after a failed read",
+        "node: attachment-maintenance.test.mjs / schema-one uploads migrate without losing bytes pins or IDs and the real old reader refuses schema two",
+        "node: attachment-maintenance.test.mjs / failed unlink leaves a durable deletion plan that restart finishes without deleting untracked legacy bytes",
+        "node: attachment-maintenance.test.mjs / failed deletion-plan finalization retains a restart-safe tombstone instead of an active missing file",
+        "node: attachment-maintenance.test.mjs / failed physical allocation resumes its durable reservation with the same file identity",
+        "node: attachment-maintenance.test.mjs / failed proven retention remains protected until durable repair and restart (explicit retention)",
+        "node: attachment-maintenance.test.mjs / failed proven retention remains protected until durable repair and restart (observed history)",
+        "node: attachment-command-storage.test.mjs / attachment reservation failure before owner dispatch is an actionable durable refusal without sending",
+        "node: attachment-command-storage.test.mjs / post-owner attachment storage failure stays unknown and preserves the original without replay (direct)",
+        "node: attachment-command-storage.test.mjs / post-owner attachment storage failure stays unknown and preserves the original without replay (shared-busy)",
+        "node: attachment-command-storage.test.mjs / post-owner attachment storage failure stays unknown and preserves the original without replay (shared-idle)",
+        "node: attachment-command-storage.test.mjs / a confirmed owner refusal remains known if attachment-pin cleanup also fails",
+        "jvm: dev.codex.mobile.StateTest / attachmentAdmissionRefusalRetainsRichDraftAndAllowsOnlyANewExplicitIntentAfterRecreation",
+        "ui: dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest / prepareUploadedDraftWithoutSending",
+        "ui: dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest / failedPinBeforeDispatchKeepsTheUploadedDraftEditableAcrossRecreation",
+        "ui: dev.codex.mobile.AttachmentAdmissionRecoveryScenarioTest / repairedStorageAcceptsANewExplicitIntentAndDeliversTheSameFileOnce"
+      ]
+    },
+    {
+      "id": "storage.capacity",
+      "status": "verified",
+      "checks": [
+        "PcStorageStatusNeedsOnlyLocalAdminAndRemainsReadOnlyWhileTheNativeSourceIsUnavailable",
+        "node: storage-capacity.test.mjs / capacity reservation releases after a real write error and does not deadlock a later file",
+        "node: storage-capacity.test.mjs / a zero-growth retry requires no new reservation or successful capacity probe",
+        "node: storage-capacity.test.mjs / capacity uses current free space rather than a permanent accumulated upload quota",
+        "node: storage-capacity.test.mjs / operator reserve configuration accepts safe byte counts and rejects disabling malformed or overflowing values",
+        "node: storage-capacity.test.mjs / capacity diagnostics clamp huge byte counts and distinguish invalid measurement from zero space",
+        "node: storage-capacity-admission.test.mjs / disk reserve refusal preserves an empty transfer and the same operation resumes exact bytes after space recovers",
+        "node: storage-capacity-admission.test.mjs / unavailable disk measurement refuses a new chunk without pretending the disk is empty or writing bytes",
+        "node: storage-capacity-admission.test.mjs / concurrent chunks cannot oversubscribe the same measured free disk reserve",
+        "node: storage-http.test.mjs / authenticated HTTP low-space retry keeps the partial transfer and completes the same exact file",
+        "node: storage-http.test.mjs / HTTP identical-overlap retry remains acknowledgeable during a capacity outage while new bytes are refused",
+        "node: storage-http.test.mjs / storage diagnostics require authorization and expose bounded counts without private payloads or writes",
+        "node: storage-http.test.mjs / diagnostics report missing or corrupt persisted storage as unavailable without empty fallback or repair",
+        "node: storage-http.test.mjs / storage diagnostics inspect real indexed receipts and preserve every hot archive and legacy-upload byte",
+        "node: storage-http.test.mjs / an archive lock cannot block BFF health while storage diagnostics are pending",
+        "node: storage-http.test.mjs / local storage status remains available without a native source and the admin CLI uses only the selected fixture",
+        "node: storage-http.test.mjs / invalid startup reserve configuration cannot create a state lock or authorization records",
+        "ui: dev.codex.mobile.StorageCapacityRecoveryScenarioTest / lowSpaceAfterFirstChunkRequiresExplicitRetryAndKeepsTheOriginal",
+        "ui: dev.codex.mobile.StorageCapacityRecoveryScenarioTest / probeOutageAfterFirstChunkRequiresExplicitRetryAndKeepsTheOriginal"
+      ]
+    },
+    {
+      "id": "storage.offline-backup",
+      "status": "verified",
+      "checks": [
+        "OfflineBackupMatchesActualLegacySnapshotsArchivesAttachmentIntegrityAndLastKeySemantics",
+        "SnapshotCancellationAndAnyExistingOwnershipRecordCannotLeaveOrReclaimAPartialLock",
+        "SnapshotHoldsTheSharedLeaseThroughCancelledUncooperativeIoAndAllowsAnExplicitRetry",
+        "SnapshotChangedSourceLostOwnershipAndCapacityFailureCannotPublishOrEraseTheSource",
+        "SnapshotArchiveCancellationInterruptsTheRealSqliteVmBeforeAReceiptCanBeReturned",
+        "SnapshotRejectsActualLegacyLinkedRootsBackupsAndArchiveSidecarsWithoutTouchingTargets",
+        "RestoredSnapshotReopensTheOriginalPermanentPhonePinnedUploadAndUnknownReceiptWithoutDispatch",
+        "StandaloneCSharpBackupCommandSelectsOnlyItsPrivateStateAndNeverRendersCorruptCredentials",
+        "node: storage-backup.test.mjs / a live state owner prevents every offline snapshot write and keeps its lock and bytes unchanged",
+        "node: storage-backup.test.mjs / offline backup restores exact permanent authorization unknown cold receipts and opaque bytes at the original namespace",
+        "node: storage-backup.test.mjs / a source change after copying cannot publish a complete snapshot or erase the source",
+        "node: storage-backup.test.mjs / offline backup preserves stale malformed and symlink ownership locks without reclaiming them",
+        "node: storage-backup.test.mjs / snapshot ownership excludes actual BFF startup and another snapshot until publication",
+        "node: storage-backup.test.mjs / failed backup growth cannot publish a snapshot erase the source or block a repaired retry",
+        "node: storage-backup.test.mjs / snapshot copies empty directories and schema-one metadata without migration or private output",
+        "node: storage-backup.test.mjs / snapshot rejects missing changed and escaped completed attachment references without publishing",
+        "node: storage-backup.test.mjs / snapshot retains incomplete allocations deletion plans and opaque files without inventing missing bytes",
+        "node: storage-backup.test.mjs / missing corrupt or checksum-invalid required archives cannot become complete empty snapshots",
+        "node: storage-backup.test.mjs / offline snapshot recovers a real hot rollback journal before backing up unknown receipts",
+        "node: storage-backup.test.mjs / snapshot rejects symlinked state and backup directories without writing into their targets",
+        "node: storage-backup.test.mjs / snapshot refuses linked archive sidecars before SQLite recovery can touch an outside target",
+        "node: storage-backup.test.mjs / snapshot never removes a replacement ownership lock or publishes after losing ownership",
+        "node: storage-backup.test.mjs / offline snapshot CLI uses only the selected state and never renders corrupt credential contents"
+      ]
+    },
+    {
+      "id": "storage.pin-reconciliation",
+      "status": "verified",
+      "checks": [
+        "StorageMaintenanceHttpMatchesActualLegacySourceProofExactRefusalsClaimsAndFileExpiry",
+        "MaintenanceUsesProductionNativeHistoryProofAndRetainsExactFilesReferencedByAnyClient",
+        "StorageShutdownDrainsItsOwnedPassUnderTheLeaseAndClosesCapturedNativeWriterAuthoritySynchronously",
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "node: attachment-pin-reconciliation.test.mjs / a durable exact refusal releases an orphan pin after restart without replaying or retaining the expired file",
+        "node: attachment-pin-reconciliation.test.mjs / refusal proof requires the exact device operation and payload and survives cold archival",
+        "node: attachment-pin-reconciliation.test.mjs / unknown accepted unsaved and in-flight results are never refusal proof",
+        "node: attachment-pin-reconciliation.test.mjs / failed pin cleanup retains durable protection until repair and cannot leak into an unrelated save",
+        "node: attachment-pin-reconciliation.test.mjs / a newer rearmed reservation cannot inherit stale refusal proof while reconciliation is awaiting storage",
+        "node: attachment-pin-reconciliation.test.mjs / legacy confirmed unknown and unavailable-archive pins stay protected without blind TTL cleanup",
+        "node: attachment-pin-reconciliation.test.mjs / production direct owner refusal records cleanup proof without exposing raw payload or changing delivery",
+        "node: attachment-pin-reconciliation.test.mjs / production shared owner refusal records cleanup proof without exposing raw payload or changing delivery",
+        "node: attachment-pin-reconciliation.test.mjs / maintenance denies missing phone and forged remote administration before source reads or file changes",
+        "node: attachment-pin-reconciliation.test.mjs / confirmed source delivery retains exact file bytes while complete source absence alone may release the pin",
+        "node: attachment-pin-reconciliation.test.mjs / a source absence result cannot release a concurrently rearmed confirmed pin",
+        "node: attachment-pin-reconciliation.test.mjs / production history reconciliation retains all observed file paths before proving a different client absent",
+        "node: attachment-pin-reconciliation.test.mjs / failed delivered-pin persistence retains the original reservation and bytes across repair and restart",
+        "node: attachment-pin-reconciliation.test.mjs / bounded confirmed-pin inspection rotates past unknown identities without starving later safe cleanup",
+        "node: attachment-pin-reconciliation.test.mjs / an idle empty native queue uses unknown history evidence before expiring its file",
+        "node: attachment-pin-reconciliation.test.mjs / an idle empty native queue uses delivered history evidence before expiring its file",
+        "node: attachment-pin-reconciliation.test.mjs / an idle empty native queue uses absent history evidence before expiring its file"
+      ]
+    },
+    {
+      "id": "tooling.instrumentation-keep-inference",
+      "status": "verified",
+      "checks": [
+        "node: instrumentation-keeps.test.mjs / instrumentation keep admission preserves exact inferred methods enums and the five reviewed platform signatures",
+        "node: instrumentation-keeps.test.mjs / instrumentation keep admission refuses unknown missing classes methods callers duplicates and diagnostic records",
+        "node: instrumentation-keeps.test.mjs / instrumentation keep admission requires real positive and missing-method controls exact tool version and complete inventories",
+        "node: instrumentation-keeps.test.mjs / instrumentation keep admission refuses blanket global wildcard malformed and foreign-holder rules",
+        "node: instrumentation-coordinates.test.mjs / instrumentation inventory includes the full exact test runtime alongside every existing app and performance variant",
+        "node: instrumentation-coordinates.test.mjs / instrumentation inventory rejects missing empty renamed extra and unresolved test runtime coordinates"
+      ]
+    },
+    {
+      "id": "tooling.instrumentation-binary-api",
+      "status": "verified",
+      "checks": [
+        "node: instrumentation-keeps.test.mjs / stable binary API inference preserves exact referenced names while keeping legacy obfuscatable receipts readable",
+        "node: instrumentation-keeps.test.mjs / stable binary API inference still rejects blanket members global bypasses and holders outside the target"
+      ]
+    },
+    {
+      "id": "desktop.remote-launch",
+      "status": "verified",
+      "checks": [
+        "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
+        "jvm: dev.codex.mobile.DesktopApplicationStateTest / productionCSharpDesktopStatusAndReceiptDriveTheSameExplicitAction",
+        "jvm: dev.codex.mobile.DesktopApplicationStateTest / lostReplyHasOneUncertainStateAndRefreshNeverReplaysACommand",
+        "jvm: dev.codex.mobile.DesktopApplicationStateTest / stoppedSettingsIgnoreLateRepliesAndRequireFreshStatusForAnotherStart",
+        "ui: dev.codex.mobile.DesktopLaunchScenarioTest / remoteDesktopLaunchHasExplicitStartAndReadOnlyRecoveryWithoutChatControls"
+      ]
+    },
+    {
+      "id": "server.windows-bridge-settings",
+      "status": "verified",
+      "checks": [
+        "node: desktop-host.test.mjs / Windows Bridge identifies ChatGPT Desktop and ships a branded configurable-port window",
+        "node: desktop-host.test.mjs / the portable tray supervisor preserves isolation recovery ownership and cancellation",
+        "node: csharp-hosted-runtime.test.mjs / the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node"
+      ]
+    },
+    {
+      "id": "history.file-download",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.MessageMediaStateTest / explicitDownloadResumesAfterThePickerWithoutCachingOrChangingTheSource",
+        "jvm: dev.codex.mobile.MessageMediaStateTest / obsoleteDownloadCannotReturnBytesAfterLeavingAndReopeningTheChat",
+        "jvm: dev.codex.mobile.ReadTransportTest / attachmentMetadataAndLargeDownloadUseSeparateAuthenticatedRequests",
+        "jvm: dev.codex.mobile.ReadTransportTest / attachmentDownloadRejectsChangedHeadersAndNeverReplaysAPartialWrite",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation",
+        "AssistantFileCitationProjectsWorkspaceWorkbookWithoutExposingDirective",
+        "CitationsPreserveLiteralCharactersSourceOrderAndDuplicateIdentity",
+        "LiteralMalformedAndUnsafeCitationsRemainUnchanged",
+        "CitationOnlyHistoryLoadsWorkspaceMetadataBeforeProjectingTheDownload",
+        "FileCitationDownloadUsesFreshNativeIdentityAndExactAuthenticatedBytes",
+        "LargeWorkspaceFileMetadataAndDownloadPreserveBytesWhilePreviewRemainsBounded",
+        "ActiveDownloadSurvivesBearerRefreshButAbortsAfterDeviceRevocation"
+      ]
+    },
+    {
+      "id": "projects.desktop-membership",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.ProjectCreationScenarioTest / folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject"
+      ]
+    },
+    {
+      "id": "navigation.copy-session-details",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ReadTransportTest / workingDirectoryReadUsesTheExactThreadAndKeepsThePathUnchanged",
+        "jvm: dev.codex.mobile.StateTest / workingDirectoryCopyDropsALateReplyEvenAfterReturningToTheSameChat",
+        "ui: dev.codex.mobile.ChatSessionCopyScenarioTest / copiesTheExactSessionIdDesktopLinkAndWorkingDirectoryFromAChild",
+        "ui: dev.codex.mobile.ChatSessionCopyScenarioTest / unavailableOrLateWorkingDirectoryDoesNotReplaceTheClipboard"
+      ]
+    },
+    {
+      "id": "history.complete-message-text",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.CompleteHistoryTransportTest / allHistoryReadRoutesDeliverTheCompleteMessageOverRealSockets",
+        "jvm: dev.codex.mobile.CompleteHistoryTransportTest / oversizedStructuredReplyKeepsItsWholeSourceEnvelope",
+        "ui: dev.codex.mobile.CompleteHistoryScenarioTest / longFinalAnswerRendersItsTailAndCopiesTheEntireSource"
+      ]
+    }
+  ],
+  "additionalRoutes": [
+    {
+      "method": "POST",
+      "path": "/v1/threads/:id/questions/observe",
+      "owner": "server/CodexMobile.Server/Endpoints/QuestionAnswerEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "OnlyAnAuthenticatedExactObservePostAttachesAnActiveNativeQuestion",
+        "RunningTurnWithoutTheExactUserInputFlagDoesNotInviteOrAdmitObservation"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/desktop",
+      "owner": "server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "OfflinePcRefreshRetainsPermanentPhoneKeyAndEnablesOnlyDesktopActivation",
+        "DirectServerKeepsLegacyRefreshBoundaryAndTruthfulUnsupportedDesktopStatus",
+        "DesktopHttpRequiresDeviceAuthorityAndClosedBoundedFields",
+        "DesktopStatusReadsCoalesceAndCallerCancellationDoesNotCancelOwnedRead"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/desktop/start",
+      "owner": "server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "DesktopHttpRequiresDeviceAuthorityAndClosedBoundedFields",
+        "ConcurrentAndDisconnectedCallersReuseOneScopedActivationAndExactUncertainOutcome",
+        "RevokedPhoneCannotCrossAQueuedFinalActivationBoundary",
+        "RealUserPipeAdapterLaunchesThroughProductionControlServerWithoutLeakingPrivateStatus",
+        "LostPrivatePipeReplyAfterDispatchIsUncertainAndNeverSilentlyRetried"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/push/receipt",
+      "owner": "server/CodexMobile.Server/Endpoints/PushEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "PushDeviceReceiptsRequireExactDeliveryAndStayPrivate",
+        "PushDeviceReceiptsSurviveRestartAndRejectObsoleteAuthority",
+        "UnavailableDeliveryReceiptStorageDoesNotStopPush"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/internal/push",
+      "owner": "server/CodexMobile.Server/Endpoints/PushDiagnosticsEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "PushDiagnosticHistoryIsBoundedHashedAndDetachedFromReaders",
+        "ConcurrentPushDiagnosticsKeepExactCountersAndBoundedSnapshots",
+        "ObservationFailuresExposeTheirClosedPhaseWithoutPrivateDetails",
+        "PushDiagnosticsRequireLoopbackPcAuthorityAndRemainAvailableWithoutSourceReads"
+      ]
+    }
+  ],
+  "acceptanceDecision": "ADR 067 PC-only candidate: named parity declarations require the separate current-source native/security receipts and explicit guarded production handoff; this manifest is not execution evidence or deployment approval"
+}

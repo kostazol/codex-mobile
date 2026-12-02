@@ -1,0 +1,11 @@
+<resources>
+    <string name="desktop_application_title">Codex on PC</string>
+    <string name="desktop_application_start">Start Codex</string>
+    <string name="desktop_application_running">Codex is running on your PC.</string>
+    <string name="desktop_application_stopped">Codex is closed. You can start it on your PC.</string>
+    <string name="desktop_application_checking">Checking Codex on your PC…</string>
+    <string name="desktop_application_unavailable">Could not check the PC Bridge. Refresh to try again.</string>
+    <string name="desktop_application_unsupported">Start Codex on your PC. Remote launch requires the Windows Bridge.</string>
+    <string name="desktop_application_requested">Launch requested. Refresh to check whether Codex is running.</string>
+    <string name="desktop_application_uncertain">Launch could not be confirmed. Refresh the status before another action.</string>
+</resources>

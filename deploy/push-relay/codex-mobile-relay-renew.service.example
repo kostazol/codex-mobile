@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew only the Codex Mobile relay IP certificate
+Wants=network-online.target
+After=network-online.target codex-mobile-relay-nginx.service
+ConditionPathExists=/etc/codex-mobile-relay/acme/renewal/codex-mobile-relay.conf
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/snap/bin/certbot renew --config-dir /etc/codex-mobile-relay/acme --work-dir /var/lib/codex-mobile-relay-certbot --logs-dir /var/log/codex-mobile-relay-certbot --no-random-sleep-on-renew --deploy-hook /usr/local/libexec/codex-mobile-relay-reload
+TimeoutStartSec=5min

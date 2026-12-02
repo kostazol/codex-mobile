@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
+} from '../scripts/delivery-bridge.mjs';
+import { publishDelivery } from '../scripts/delivery.mjs';
+import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
+import { beginDeliveryRequest, bindDeliveryCandidate, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
+import { impactDirectory, safeImpactDirectory } from '../scripts/impact-proof.mjs';
+import { hash } from '../scripts/impact-util.mjs';
+
+const source = 'a'.repeat(40);
+const sourceSha256 = 'c'.repeat(64);
+const tag = 'v0.11.99-preview.1';
+const repository = 'owner/preview';
+const executableBytes = Buffer.from('synthetic Bridge executable');
+
+async function setupFixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'codex-bridge-delivery-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const buildDirectory = path.join(root, 'artifacts/windows-installer/setup-fixture');
+  await mkdir(buildDirectory, { recursive: true });
+  const executable = path.join(buildDirectory, bridgeSetupName);
+  await writeFile(executable, executableBytes);
+  const sha256 = hash(executableBytes);
+  await writeFile(executable + '.sha256', sha256 + '  ' + bridgeSetupName + '\n');
+  const receiptPath = path.join(buildDirectory, bridgeSetupBuildReceipt);
+  const receipt = { schema: 1, kind: 'codex-mobile-bridge-setup-build', platform: 'win-x64', source, sourceSha256,
+    sourceClean: true, setupValidated: true, name: bridgeSetupName, version: tag.slice(1), sha256, sizeBytes: executableBytes.length };
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  const directory = await safeImpactDirectory(root);
+  return { root, directory, executable, receiptPath, receipt };
+}
+
+test('Bridge freeze binds clean admitted source and freezes the exact manifest consumed by Windows', async t => {
+  const { root, directory, executable, receiptPath, receipt } = await setupFixture(t);
+  const candidate = { source, sourceSha256, tag };
+  const version = tag.slice(1);
+  const frozen = await freezeBridgeSetup(root, directory, receiptPath, candidate);
+  assert.deepEqual(await freezeBridgeSetup(root, directory, receiptPath, candidate), frozen);
+  assert.deepEqual(await verifyFrozenBridgeSetup(root, directory, frozen, candidate), frozen.assets);
+  const manifest = frozen.assets.find(asset => asset.name === bridgeReleaseManifest);
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, manifest.file), 'utf8')), {
+    schema: 1, kind: 'codex-mobile-bridge-release', platform: 'win-x64', version, tag, source,
+    asset: { name: bridgeSetupName, sha256: receipt.sha256, sizeBytes: executableBytes.length }
+  });
+  await assert.rejects(() => freezeBridgeSetup(root, directory, receiptPath, { ...candidate, sourceSha256: 'e'.repeat(64) }), /admitted clean source/);
+  await assert.rejects(() => freezeBridgeSetup(root, directory, receiptPath, { ...candidate, tag: 'v0.11.99-preview.2' }), /version differs/);
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, sourceClean: false }));
+  await assert.rejects(() => freezeBridgeSetup(root, directory, receiptPath, candidate), /admitted clean source/);
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, setupValidated: false }));
+  await assert.rejects(() => freezeBridgeSetup(root, directory, receiptPath, candidate), /executable validation/);
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  await writeFile(executable, Buffer.alloc(executableBytes.length));
+  await assert.rejects(() => freezeBridgeSetup(root, directory, receiptPath, candidate), /checksum changed/);
+  await writeFile(path.join(root, manifest.file), Buffer.alloc(manifest.sizeBytes));
+  await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, frozen, candidate), /Frozen Bridge asset changed/);
+});
+
+async function publicationFixture(t, { bridgeRequested, includeApk = true, privateChannel = true, ownerPushConfigured = false }) {
+  const { root, directory, receiptPath, receipt } = await setupFixture(t);
+  const apk = Buffer.from('synthetic APK');
+  const distribution = { versionName: '0.11.99', versionCode: 99, sha256: hash(apk), ownerPushConfigured };
+  const name = 'codex-mobile-' + distribution.versionName + '.apk';
+  const file = `${impactDirectory}/delivery/${distribution.sha256}/${name}`;
+  await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await writeFile(path.join(root, file), apk);
+  await writeFile(path.join(root, file) + '.sha256', `${distribution.sha256}  ${name}\n`);
+  if (!privateChannel && bridgeRequested) await writeFile(receiptPath, JSON.stringify({ ...receipt,
+    updateChannel: { schema: 1, repository, private: false }, ownerPushConfigured: false, sourcePathsNormalized: true }));
+  const bridge = bridgeRequested ? await freezeBridgeSetup(root, directory, receiptPath, { source, sourceSha256, tag, repository, private: privateChannel }) : null;
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: privateChannel }));
+  await writeFile(path.join(directory, 'published-baseline.json'), JSON.stringify({ apkSha256: '0'.repeat(64), versionCode: 98 }));
+  const admissionPath = `${impactDirectory}/test-admission.json`;
+  const admissionBytes = Buffer.from(JSON.stringify({ sourceSha256, proofs: [{ stage: 'synthetic' }] }));
+  await writeFile(path.join(root, admissionPath), admissionBytes);
+  const targets = includeApk ? (bridge ? ['apk', 'bridge', 'server'] : ['apk']) : ['bridge'];
+  const request = await beginDeliveryRequest(root, { targets });
+  await bindDeliveryCandidate(root, { source, sourceSha256, apkSha256: includeApk ? distribution.sha256 : null, ...(bridge ? { bridgeSha256: bridge.sha256 } : {}) });
+  const plan = { requestId: request.id, source, tag, repository, private: privateChannel, admission: { file: admissionPath, sha256: hash(admissionBytes) },
+    asset: { name, file, sha256: distribution.sha256 }, ...(bridge ? { bridge } : {}) };
+  const validate = async () => includeApk ? distribution : null;
+  return { root, plan, validate };
+}
+
+function syntheticGit({ alreadyTagged = false } = {}) {
+  const pushes = [];
+  const invoke = (_, args) => {
+    if (args[0] === 'rev-parse') return source;
+    if (args[0] === 'remote') return 'https://github.com/' + repository + '.git';
+    if (args[0] === 'ls-remote') {
+      if (args.includes('refs/heads/main')) return source + '\trefs/heads/main\n';
+      return alreadyTagged ? source + '\trefs/tags/' + tag + '^{}\n' : '';
+    }
+    if (args[0] === 'push') pushes.push(args);
+    else assert.ok(['status', 'merge-base', 'tag'].includes(args[0]), args.join(' '));
+    return '';
+  };
+  return { invoke, pushes };
+}
+
+function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository } = {}) {
+  const assets = new Map();
+  const calls = [];
+  let draft = true;
+  const invoke = (_, args) => {
+    calls.push(args[1]);
+    if (args[0] === 'repo') return JSON.stringify({ nameWithOwner, visibility });
+    switch (args[1]) {
+      case 'list': return JSON.stringify(assets.size ? [{ tagName: tag, isDraft: draft }] : []);
+      case 'create':
+        for (const file of args.slice(args.indexOf('--notes-file') + 2)) assets.set(path.basename(file), readFileSync(file));
+        return '';
+      case 'view':
+        return JSON.stringify({ tagName: tag, isDraft: draft, isPrerelease: true, url: 'https://github.com/' + repository + '/releases/tag/' + tag,
+          assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
+      case 'download':
+        for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
+          corrupt && name === bridgeSetupName ? Buffer.alloc(bytes.length) : bytes);
+        return '';
+      case 'edit': draft = false; return '';
+      default: assert.fail(args.join(' '));
+    }
+  };
+  return { invoke, assets, calls };
+}
+
+test('joint publication checks every draft asset and keeps installed-server readiness independent', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease();
+  const git = syntheticGit();
+  const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  assert.equal(remote.assets.size, 5);
+  assert.deepEqual(remote.calls, ['view', 'list', 'create', 'view', 'download', 'edit', 'view']);
+  assert.deepEqual(result.timing.pendingTargets, ['server']);
+  assert.equal(result.bridgeSha256, plan.bridge.sha256);
+  const request = await readDeliveryRequest(root, plan.requestId);
+  assert.equal(request.completions.bridge.bridgeSha256, plan.bridge.sha256);
+  assert.equal(request.completions.apk.apkSha256, result.apkSha256);
+  assert.equal(request.readyAt, null);
+  assert.ok(git.pushes[0].includes('refs/tags/' + tag));
+});
+
+test('Bridge download mismatch leaves the private release draft with no completed targets', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease({ corrupt: true });
+  const git = syntheticGit();
+  await assert.rejects(() => publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke }), /Downloaded release differs/);
+  assert.ok(!remote.calls.includes('edit'));
+  assert.deepEqual((await readDeliveryRequest(root, plan.requestId)).completions, {});
+});
+
+test('APK-only publication still uploads exactly its two existing assets', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: false });
+  const remote = syntheticRelease();
+  const git = syntheticGit({ alreadyTagged: true });
+  const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  assert.deepEqual([...remote.assets.keys()], [plan.asset.name, plan.asset.name + '.sha256']);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.ok(!git.pushes[0].includes('refs/tags/' + tag));
+});
+
+test('Bridge-only publication completes the release target and retains the prior APK identity', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true, includeApk: false });
+  const remote = syntheticRelease();
+  const git = syntheticGit();
+  const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  assert.deepEqual([...remote.assets.keys()], [bridgeSetupName, bridgeSetupName + '.sha256', bridgeReleaseManifest]);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.equal(result.apkSha256, '0'.repeat(64));
+  assert.equal(result.versionCode, 98);
+  assert.ok(Number.isInteger(result.timing.deliveryCommandMs));
+});
+
+test('public publication requires the exact configured GitHub identity and visibility', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true, privateChannel: false });
+  const git = syntheticGit();
+  for (const mismatch of [{ visibility: 'PRIVATE' }, { visibility: 'INTERNAL' }, { visibility: 'PUBLIC', nameWithOwner: 'other/preview' }]) {
+    const remote = syntheticRelease(mismatch);
+    await assert.rejects(() => publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke }), /identity or visibility differs/);
+    assert.deepEqual(remote.calls, ['view']);
+  }
+  assert.deepEqual(git.pushes, []);
+  const remote = syntheticRelease({ visibility: 'PUBLIC' });
+  const published = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  assert.equal(published.state, 'published');
+  assert.equal(remote.assets.size, 5);
+});
+
+test('public APK and Setup reject bundled owner Push or missing path evidence', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true, privateChannel: false, ownerPushConfigured: true });
+  const remote = syntheticRelease({ visibility: 'PUBLIC' });
+  const git = syntheticGit();
+  await assert.rejects(() => publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke }), /neutral bundled Push/);
+  assert.equal(remote.calls.length, 0);
+  const directory = await safeImpactDirectory(root);
+  for (const bridge of [{ ...plan.bridge, ownerPushConfigured: true }, { ...plan.bridge, sourcePathsNormalized: undefined }]) {
+    await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, bridge, plan), /neutral Push configuration and normalized source paths/);
+  }
+  assert.deepEqual(git.pushes, []);
+});
+
+test('delivery overlay is explicit and the neutral source does not select a repository', async t => {
+  const { root } = await setupFixture(t);
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository: '', private: true }));
+  const overlay = path.join(root, '.local', 'delivery-owner.json');
+  await writeFile(overlay, JSON.stringify({ schema: 1, repository, private: false }));
+  assert.equal((await readDeliveryConfig(root, { environment: {} })).repository, '');
+  await assert.rejects(() => readDeliveryConfig(root, { requireRepository: true, environment: {} }), /explicit delivery repository/);
+  await assert.rejects(() => readDeliveryConfig(root, { environment: { CODEX_MOBILE_DELIVERY_CONFIG: 'relative.json' } }), /absolute/);
+  assert.deepEqual(await readDeliveryConfig(root, { requireRepository: true, environment: { CODEX_MOBILE_DELIVERY_CONFIG: overlay } }),
+    { schema: 1, repository, private: false });
+});

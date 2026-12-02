@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_updates_title">App updates</string>
+    <string name="app_update_summary">Check and install</string>
+    <string name="app_update_channel">GitHub releases</string>
+    <string name="app_update_channel_unavailable">No update channel is configured for this build.</string>
+    <string name="app_update_setup_note">Connect GitHub to check this private release channel.</string>
+    <string name="app_update_automatic">Check automatically when the app opens</string>
+    <string name="app_update_check">Check for updates</string>
+    <string name="app_update_checking">Checking for updates…</string>
+    <string name="app_update_current">This is the latest available version.</string>
+    <string name="app_update_available">Version %1$s is available.</string>
+    <string name="app_update_install">Download and install</string>
+    <string name="app_update_install_again">Try installation again</string>
+    <string name="app_update_downloading">Downloading and verifying the update…</string>
+    <string name="app_update_confirm">Confirm the update in Android’s installer.</string>
+    <string name="app_update_install_permission">Allow Codex Mobile to install apps in Android settings, then return here.</string>
+    <string name="app_update_cancelled">Installation was canceled.</string>
+    <string name="app_update_add_token">Connect GitHub</string>
+    <string name="app_update_change_token">Manage GitHub access</string>
+    <string name="app_update_token_note">For private releases, create a fine-grained GitHub token for %1$s with read-only Contents access.</string>
+    <string name="app_update_create_token">Create a GitHub token</string>
+    <string name="app_update_token">GitHub token</string>
+    <string name="app_update_remove_token">Disconnect GitHub</string>
+    <string name="app_update_save">Save</string>
+    <string name="app_update_cancel">Cancel</string>
+    <string name="app_update_credentials_error">GitHub denied access. Check or replace the release token.</string>
+    <string name="app_update_network_error">Couldn’t reach the update channel. Try again later.</string>
+    <string name="app_update_invalid_release">The update failed verification.</string>
+    <string name="app_update_install_error">Android couldn’t start or finish the installation.</string>
+    <string name="app_update_storage_error">Couldn’t read or save the update settings.</string>
+</resources>

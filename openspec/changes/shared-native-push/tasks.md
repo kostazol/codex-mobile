@@ -1,0 +1,14 @@
+## Implementation
+- [x] Add relay signature, enrollment, token rotation, revoke and deduplication tests.
+- [x] Implement Worker/D1 relay, FCM OAuth/HTTP v1 and bounded public ingress.
+- [x] Implement BFF encrypted durable outbox and authenticated device registration.
+- [x] Implement native FCM service, encrypted device key, notification permission and session navigation.
+- [x] Add independent Desktop state observation and conservative transition checks.
+- [x] Finish native emulator and local runtime checks (synthetic FCM only).
+- [x] Register the shipped preview Android package and deploy the maintainer relay with private credentials.
+- [ ] Register the production Android package before changing the shipped application ID.
+- [ ] Verify real phone background delivery, token rotation, completion, input and tap routing.
+- [x] Verify completion and input against an ordinarily running Desktop in the isolated Luna/low test chat.
+- [x] Verify live Google enrollment, background receipt and tap routing in the Google Play emulator.
+- [x] Publish a labelled configured prerelease for physical-phone acceptance.
+- [ ] Accept an enabled stable release only after the physical-phone delivery gates pass.

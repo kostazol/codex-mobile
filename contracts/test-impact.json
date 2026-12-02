@@ -1,0 +1,1083 @@
+{
+  "schema": 1,
+  "description": "Owner preview policy: impact by default; broad modules only by explicit request. Full legacy inventory remains available.",
+  "modules": {
+    "status": {
+      "owns": [
+        "apps/android/**/SessionStatus*.kt",
+        "apps/android/**/Quota*.kt",
+        "apps/android/**/Status*Test.kt",
+        "apps/android/**/res/**/status*.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport"
+      ],
+      "jvm": [
+        "QuotaResetTimeTest"
+      ],
+      "native": [
+        "SessionStatusScenarioTest",
+        "SessionStatusSummaryLocaleTest"
+      ]
+    },
+    "app-update": {
+      "owns": [
+        "apps/android/**/AppUpdate*.kt",
+        "apps/android/**/res/**/app_update*.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common"
+      ],
+      "jvm": [
+        "AppUpdateReleaseTest"
+      ],
+      "native": [
+        "AppUpdateScenarioTest"
+      ]
+    },
+    "settings-ui": {
+      "owns": [
+        "apps/android/**/SettingsScreen.kt",
+        "apps/android/**/res/**/settings.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-server-connections",
+        "dictation",
+        "push-ui"
+      ],
+      "native": [
+        "ComposerScenarioTest#familiarChatAppearanceAndRealComposerControls",
+        "ServerConnectionsScenarioTest",
+        "QuickServerPickerScenarioTest"
+      ]
+    },
+    "push-ui": {
+      "owns": [
+        "apps/android/**/PushSettings.kt",
+        "apps/android/**/PushUi.kt",
+        "apps/android/**/PushNotificationOverviewScenarioTest.kt",
+        "apps/android/**/res/**/push.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "push-runtime"
+      ],
+      "jvm": [
+        "ChildUiPortsTest"
+      ],
+      "native": [
+        "ChildUiPortsScenarioTest#narrowPushSettingsRetainEnableRecoveryTestAndSystemActions",
+        "PushNotificationOverviewScenarioTest"
+      ]
+    },
+    "push-runtime": {
+      "owns": [
+        "apps/android/**/PushNotifications.kt",
+        "apps/android/**/PushPayload*.kt",
+        "apps/android/**/PushQuietHours.kt",
+        "apps/android/**/PushQuietHoursTest.kt",
+        "apps/android/**/PushReceipt*.kt",
+        "apps/android/**/PushIntentTest.kt",
+        "apps/android/**/PushRegistrationStateTest.kt",
+        "apps/android/**/LivePushScenarioTest.kt",
+        "apps/android/**/PushNotificationScenarioTest.kt",
+        "config/push-public.json"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "PushIntentTest",
+        "PushPayloadTest",
+        "PushQuietHoursTest",
+        "PushRegistrationStateTest"
+      ],
+      "native": [
+        "PushNotificationScenarioTest"
+      ],
+      "liveFcm": true
+    },
+    "questions": {
+      "owns": [
+        "apps/android/**/Question*.kt",
+        "apps/android/**/ChatQuestions.kt",
+        "apps/android/**/ApprovalWaitingScenarioTest.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "QuestionHistoryTest",
+        "StateTest"
+      ],
+      "native": [
+        "QuestionHistoryScenarioTest",
+        "QuestionAnswerScenarioTest",
+        "ApprovalWaitingScenarioTest"
+      ]
+    },
+    "history": {
+      "owns": [
+        "apps/android/**/History*.kt",
+        "apps/android/**/ChatMarkdown.kt",
+        "apps/android/**/ChatMessage.kt",
+        "apps/android/**/res/**/history_desktop_markup.xml",
+        "apps/android/**/ChatTimeline.kt",
+        "apps/android/**/SubagentTimelineIcon.kt",
+        "apps/android/**/res/**/timeline_subagents.xml",
+        "apps/android/**/Reading*.kt",
+        "apps/android/**/RetainedHistory*.kt",
+        "apps/android/**/LazyHistory*.kt",
+        "apps/android/**/ConversationRead*.kt",
+        "apps/android/**/CompleteHistory*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "HistoryPresentationTest",
+        "HistoryMarkdownTest",
+        "HistoryOwnershipStateTest",
+        "HistoryUiPortsTest",
+        "RetainedHistoryWindowsTest",
+        "CompleteHistoryTransportTest",
+        "ReadingComputationRegressionTest"
+      ],
+      "native": [
+        "HistoryReferenceScenarioTest",
+        "HistorySelectionScenarioTest",
+        "HistoryPagingScenarioTest",
+        "ReadingOwnershipScenarioTest",
+        "CompleteHistoryScenarioTest"
+      ]
+    },
+    "composer": {
+      "owns": [
+        "apps/android/**/Composer*.kt",
+        "apps/android/**/Editor*.kt",
+        "apps/android/**/Goal*.kt",
+        "apps/android/**/MessageBranch*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "EditorUiPortsTest",
+        "GoalStateTest",
+        "MessageBranchTest"
+      ],
+      "native": [
+        "ComposerScenarioTest",
+        "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls"
+      ]
+    },
+    "queue": {
+      "owns": [
+        "apps/android/**/ChatQueue.kt",
+        "apps/android/**/Queue*.kt",
+        "apps/android/**/SharedQueue*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "QueueCompatibilityTest",
+        "SharedQueueStateTest"
+      ],
+      "native": [
+        "QueueScenarioTest",
+        "QueueLayoutScenarioTest"
+      ]
+    },
+    "attachments": {
+      "owns": [
+        "apps/android/**/Attachment*.kt",
+        "apps/android/**/ImagePreview*.kt",
+        "apps/android/**/ViewedImage*.kt",
+        "apps/android/**/MessageMedia*.kt",
+        "apps/android/**/ChatMessageAttachments.kt",
+        "apps/android/**/res/**/file_download.xml",
+        "apps/android/**/Visualization*.kt",
+        "apps/android/**/assets/visualization/**",
+        "apps/android/**/res/**/visualization.xml",
+        "apps/android/**/ChatFile*.kt",
+        "apps/android/**/MessageDownload*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "ImagePreviewTransformTest",
+        "ViewedImageTest",
+        "MessageMediaStateTest",
+        "MessageDownloadRequestStateTest",
+        "AttachmentTransferTest"
+      ],
+      "native": [
+        "ImagePreviewScenarioTest",
+        "MessageMediaDownloadScenarioTest",
+        "VisualizationPreviewScenarioTest",
+        "ViewedImageScenarioTest",
+        "MessageDownloadRecoveryScenarioTest"
+      ]
+    },
+    "navigation": {
+      "owns": [
+        "apps/android/**/Project*.kt",
+        "apps/android/**/ChatRename*.kt",
+        "apps/android/**/ChatOptionsMenu.kt",
+        "apps/android/**/ChatSessionCopy*.kt",
+        "apps/android/**/res/**/chat_copy.xml",
+        "apps/android/**/ChatStatus*.kt",
+        "apps/android/**/Navigation*.kt",
+        "apps/android/**/Subagent*.kt",
+        "apps/android/**/DesktopApplication*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "ProjectCreationStateTest",
+        "ProjectCoordinatorRecoveryTest",
+        "ChatRenameStateTest",
+        "ChatStatusPresentationTest",
+        "SubagentsCoordinatorTest"
+      ],
+      "native": [
+        "NavigationActivityScenarioTest",
+        "ChatStatusScenarioTest"
+      ]
+    },
+    "dictation": {
+      "owns": [
+        "apps/android/**/Dictation*.kt",
+        "apps/android/**/ChatRecordedDictation.kt",
+        "apps/android/**/RecordedDictation.kt",
+        "apps/android/**/Recording*.kt",
+        "apps/android/**/LongRecording*.kt",
+        "apps/android/**/Voice*.kt",
+        "apps/android/**/Audio*.kt",
+        "apps/android/**/res/**/dictation.xml",
+        "apps/android/**/res/**/dictation_settings.xml",
+        "apps/android/**/res/**/dictation_notification.xml",
+        "apps/android/**/res/**/ic_dictation_notification.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "DictationCoordinatorTest",
+        "DictationRoutingTest",
+        "DictationProviderTest",
+        "DictationPresentationTest",
+        "RecordingLevelTest",
+        "LongRecordingTest"
+      ],
+      "native": [
+        "DictationScenarioTest",
+        "DictationBackgroundScenarioTest",
+        "DictationProviderStoreScenarioTest",
+        "DictationSettingsScenarioTest"
+      ]
+    },
+    "activity": {
+      "owns": [
+        "apps/android/**/Activity*.kt",
+        "apps/android/**/ChatActivity*.kt",
+        "apps/android/**/Timeline*.kt",
+        "apps/android/**/Observation*.kt",
+        "apps/android/**/ReadingComputation*.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "TimelineStateTest",
+        "ActivityCoordinatorTest",
+        "ApplicationObservationStateTest",
+        "ReadingComputationRegressionTest"
+      ],
+      "native": [
+        "TimelineScenarioTest"
+      ]
+    },
+    "android-transport": {
+      "owns": [
+        "apps/android/**/Http*.kt",
+        "apps/android/**/CommandTransport*.kt",
+        "apps/android/**/ReadTransport*.kt",
+        "apps/android/**/SessionRepository*.kt"
+      ],
+      "target": "apk",
+      "jvm": [
+        "CommandTransportTest",
+        "ReadTransportTest",
+        "SessionBoundaryStateTest"
+      ],
+      "native": [
+        "SessionBoundaryScenarioTest"
+      ]
+    },
+    "android-storage": {
+      "owns": [
+        "apps/android/**/EncryptedStore*.kt",
+        "apps/android/**/AtomicPrivateFile*.kt",
+        "apps/android/**/SavedState*.kt",
+        "apps/android/**/PrivateStateRepository.kt",
+        "apps/android/**/PrivateStateDurability*.kt",
+        "apps/android/**/LogoutRecoveryTest.kt"
+      ],
+      "target": "apk",
+      "jvm": [
+        "SessionRepositoryTest",
+        "PrivateStateDurabilityTest",
+        "LogoutRecoveryTest"
+      ],
+      "native": [
+        "EncryptedStoreConcurrencyTest",
+        "PermanentPairingScenarioTest",
+        "PrivateStateDurabilityScenarioTest"
+      ]
+    },
+    "android-server-connections": {
+      "owns": [
+        "apps/android/**/ServerConnections*.kt",
+        "apps/android/**/PhonePairingLink*.kt",
+        "apps/android/**/CrossServerActiveCatalog*.kt",
+        "apps/android/**/CrossServerAuthorization*.kt",
+        "apps/android/**/QuickServerPicker*.kt",
+        "apps/android/**/SavedServerNames*.kt",
+        "apps/android/**/res/**/server_connections.xml",
+        "apps/android/**/res/**/server_quick_picker.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-storage",
+        "android-transport"
+      ],
+      "jvm": [
+        "PhonePairingLinkTest",
+        "SessionRepositoryTest",
+        "SessionBoundaryStateTest",
+        "LogoutRecoveryTest",
+        "SavedServerNamesTest",
+        "CrossServerActiveCatalogTest",
+        "CrossServerAuthorizationTest"
+      ],
+      "native": [
+        "ServerConnectionsScenarioTest",
+        "QuickServerPickerScenarioTest"
+      ]
+    },
+    "application-observation": {
+      "owns": [
+        "apps/android/**/DesktopCompatibility*.kt",
+        "apps/android/**/res/**/desktop_compatibility.xml",
+        "apps/android/**/ReadObservationScheduler.kt",
+        "apps/android/**/ReadObservationSchedulerTest.kt",
+        "apps/android/**/ApplicationObservationStateTest.kt",
+        "apps/android/**/ApplicationOwnershipScenarioTest.kt"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage"
+      ],
+      "jvm": [
+        "ReadObservationSchedulerTest",
+        "ApplicationObservationStateTest",
+        "DesktopCompatibilityStateTest",
+        "StateTest"
+      ],
+      "native": [
+        "ApplicationOwnershipScenarioTest"
+      ]
+    },
+    "android-common": {
+      "owns": [
+        "apps/android/app/src/main/**/*.kt",
+        "apps/android/app/src/main/res/**",
+        "apps/android/app/src/test/**/*.kt",
+        "apps/android/app/src/androidTest/**/*.kt"
+      ],
+      "target": "apk",
+      "fallback": true,
+      "jvm": [
+        "*"
+      ],
+      "native": [
+        "ApplicationOwnershipScenarioTest"
+      ]
+    },
+    "apk-build": {
+      "owns": [
+        "apps/android/*.kts",
+        "apps/android/**/*.gradle.kts",
+        "apps/android/gradle/**",
+        "apps/android/gradlew*",
+        "apps/android/**/AndroidManifest.xml",
+        "apps/android/**/proguard*",
+        "apps/android/**/dependency*",
+        "apps/android/**/gradle.properties"
+      ],
+      "target": "apk",
+      "consumers": [
+        "android-common"
+      ],
+      "jvm": [
+        "*"
+      ],
+      "native": [
+        "DistributionScenarioTest"
+      ],
+      "packaging": true
+    },
+    "server-status": {
+      "owns": [
+        "server/**/Status/**",
+        "server/**/Usage/**",
+        "server/**/*SessionStatus*",
+        "server/**/*StatusEndpoints*"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source"
+      ],
+      "csharp": [
+        "NativeSourceTests",
+        "SourceLifecycleTests"
+      ],
+      "nativeDotnet": [
+        "SessionStatusScenarioTest"
+      ]
+    },
+    "server-projects": {
+      "owns": [
+        "server/**/Codex/Chats/**",
+        "server/**/*DesktopProject*Tests.cs",
+        "server/**/ChatLifecycleTests.cs",
+        "server/**/NativeChatHttpTests.cs",
+        "server/**/ProjectlessCreationTests.cs",
+        "server/**/LifecycleBoundaryTests.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source",
+        "server-storage"
+      ],
+      "csharp": [
+        "DesktopProjectToolsTests",
+        "DesktopProjectIdentityTests",
+        "DesktopProjectMembershipTests",
+        "DesktopProjectCreationTests",
+        "ChatLifecycleTests",
+        "NativeChatHttpTests",
+        "ProjectlessCreationTests",
+        "LifecycleBoundaryTests",
+        "NativeCatalogTests",
+        "RenameEffectSettlementTests"
+      ],
+      "node": [
+        "tests/project-create.test.ts"
+      ],
+      "nativeDotnet": [
+        "ProjectCreationScenarioTest"
+      ]
+    },
+    "server-push": {
+      "owns": [
+        "server/**/Push/**",
+        "server/**/*Push*.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source",
+        "server-auth",
+        "server-storage"
+      ],
+      "csharp": [
+        "PushBridgeTests",
+        "PushObserverTests",
+        "PushDiagnosticsTests",
+        "NativePushReaderTests",
+        "DesktopPushVerificationTests",
+        "PushRelayTests",
+        "PushConfirmationSettlementTests"
+      ],
+      "nativeDotnet": [],
+      "liveFcm": true
+    },
+    "server-auth": {
+      "owns": [
+        "server/**/Authorization/**",
+        "server/**/Http/**",
+        "server/**/*Authorization*.cs",
+        "server/**/*SourceBoundary*.cs",
+        "server/**/*SourceAdmission*.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common"
+      ],
+      "csharp": [
+        "AuthorizationTests",
+        "HttpSourceAdmissionTests",
+        "HttpIsolationTests",
+        "HostAuthorizationConformanceTests"
+      ],
+      "nativeDotnet": [
+        "SessionBoundaryScenarioTest"
+      ]
+    },
+    "server-storage": {
+      "owns": [
+        "server/**/Persistence/**",
+        "server/**/Storage/**",
+        "server/**/*Journal*.cs",
+        "server/**/*Storage*.cs",
+        "server/**/*QueueClaim*.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common"
+      ],
+      "csharp": [
+        "PersistenceTests",
+        "StorageTests",
+        "CommandJournalTests",
+        "QueueClaimTests",
+        "QueueClaimFairnessTests"
+      ],
+      "nativeDotnet": [
+        "PermanentPairingScenarioTest"
+      ]
+    },
+    "server-source": {
+      "owns": [
+        "server/**/Codex/**",
+        "server/**/Catalog/**",
+        "server/**/*Native*.cs",
+        "server/**/ManagedCodexExecutableTests.cs",
+        "server/**/DesktopComposerSettingsTests.cs",
+        "server/**/DesktopSubscriptionsTests.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common"
+      ],
+      "csharp": [
+        "NativeRpcTests",
+        "NativeRpcUserInputTests",
+        "SharedNativeQuestionRouteTests",
+        "NativeDaemonTests",
+        "ManagedCodexExecutableTests",
+        "AccountSourceTests",
+        "NativeItemPagingTests",
+        "NativeSourceTests",
+        "NativeCatalogTests",
+        "DesktopComposerSettingsTests",
+        "DesktopSubscriptionsTests",
+        "DesktopHookEndpointTests",
+        "CodexHookCommandTests",
+        "ObservationHttpTests",
+        "DesktopOwnerCommandsTests",
+        "DesktopIpcTests",
+        "DesktopStatusProjectionTests",
+        "DesktopFrameTests",
+        "NativeQueueCommandTests",
+        "NativeQueueWriterTests",
+        "NativeDesktopQueueAdmissionTests",
+        "NativeDesktopCompatibilityTests",
+        "NativeCompatibilityErrorContractTests",
+        "NativeCompatibilityJournalTests",
+        "NativeDesktopCompatibilityHttpTests",
+        "NativeMessageTests",
+        "NativeMessageHttpTests",
+        "NativeObservationTests",
+        "NativeQuestionAnswerTests",
+        "NativeThreadTitleTests",
+        "NativeTitleGenerationTests",
+        "NativeComposerControlTests",
+        "NativeSessionHandoffTests",
+        "NativeComposerTests"
+      ],
+      "nativeDotnet": [
+        "SessionStatusScenarioTest",
+        "ComposerScenarioTest#familiarChatAppearanceAndRealComposerControls",
+        "QueueScenarioTest#activeFollowupsRemainEditableOrderedAndSurviveRecreation",
+        "QueueLayoutScenarioTest"
+      ]
+    },
+    "server-common": {
+      "owns": [
+        "server/**",
+        "global.json",
+        "NuGet.Config",
+        "Directory.Build.props",
+        "CodexMobile.slnx"
+      ],
+      "target": "server",
+      "fallback": true,
+      "csharp": [
+        "*"
+      ]
+    },
+    "desktop": {
+      "owns": [
+        "apps/desktop/**",
+        "scripts/server-handoff-operations.mjs",
+        "tests/desktop-*.test.mjs",
+        "tests/fixtures/bridge-job*",
+        "tests/fixtures/bridge-startup.ps1"
+      ],
+      "target": "server",
+      "csharp": [
+        "DesktopApplicationTests",
+        "NativeDesktopQueueAdmissionTests"
+      ],
+      "nativeDotnet": [
+        "QueueLayoutScenarioTest"
+      ],
+      "node": [
+        "tests/desktop-host.test.mjs",
+        "tests/desktop-cli.test.mjs",
+        "tests/csharp-hosted-runtime.test.mjs",
+        "tests/server-handoff-transition.test.mjs",
+        "tests/server-acceptance-evidence.test.mjs",
+        "tests/desktop-supervision.test.mjs"
+      ],
+      "desktop": true
+    },
+    "relay": {
+      "owns": [
+        "services/push-relay/**",
+        "deploy/push-relay/**"
+      ],
+      "target": "source",
+      "node": [
+        "tests/push-relay.test.ts",
+        "tests/push-fcm.test.ts",
+        "tests/push-relay-edge.test.ts"
+      ],
+      "relay": true
+    },
+    "performance": {
+      "owns": [
+        "apps/android/performance/**",
+        "contracts/performance-policy.json",
+        "scripts/android-performance.mjs",
+        "scripts/android-performance-*.mjs",
+        "scripts/impact-executors/performance.mjs",
+        "scripts/performance-artifacts.mjs",
+        "scripts/performance-evidence.mjs",
+        "scripts/native-artifacts.mjs",
+        "scripts/native-artifact-tools.mjs",
+        "scripts/verified-gradle-jar.mjs",
+        "scripts/owned-scratch-tree.mjs",
+        "scripts/java/InspectNativePerformance.java",
+        "scripts/java/RetraceProfilePositions.java",
+        "apps/android/**/*.gradle.kts",
+        "apps/android/**/proguard*"
+      ],
+      "target": "apk",
+      "node": [
+        "tests/performance-*.test.mjs",
+        "tests/android-performance.test.mjs",
+        "tests/impact-performance.test.mjs",
+        "tests/instrumentation-keeps.test.mjs",
+        "tests/native-artifacts.test.mjs"
+      ],
+      "performance": true
+    },
+    "server-fixture-generation": {
+      "owns": [
+        "scripts/server-fixtures.mjs",
+        "scripts/server-push-fixtures.mjs",
+        "tests/server-fixture-integrity.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/server-fixture-integrity.test.mjs",
+        "tests/server-fixture-storage.test.mjs"
+      ],
+      "csharp": [
+        "ReceiptCompatibilityTests",
+        "PushBridgeTests"
+      ]
+    },
+    "fixture-storage": {
+      "owns": [
+        "scripts/server-fixture-storage.mjs",
+        "tests/server-fixture-storage.test.mjs",
+        "tests/fixtures/frozen-storage-backup.mjs",
+        "tests/storage-backup.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/server-fixture-storage.test.mjs",
+        "tests/storage-backup.test.mjs"
+      ]
+    },
+    "native-harness": {
+      "owns": [
+        "server/CodexMobile.AcceptanceHost/**",
+        "scripts/android-source-peer.mjs",
+        "scripts/storage-recovery-source.ts",
+        "scripts/impact-acceptance-host.mjs",
+        "scripts/impact-executors/native.mjs",
+        "scripts/native-fixture-storage.mjs",
+        "scripts/owned-android-emulator.mjs",
+        "scripts/owned-scratch-tree.mjs",
+        "scripts/server-acceptance.mjs",
+        "scripts/shared-native-emulator.mjs",
+        "scripts/ui.mjs",
+        "tests/csharp-acceptance.test.mjs",
+        "tests/impact-acceptance-host.test.mjs",
+        "tests/native-fixture-storage.test.mjs",
+        "tests/native-storage-source.test.mjs",
+        "tests/shared-native-emulator.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/csharp-acceptance.test.mjs",
+        "tests/impact-acceptance-host.test.mjs",
+        "tests/native-fixture-storage.test.mjs",
+        "tests/native-storage-source.test.mjs",
+        "tests/shared-native-emulator.test.mjs"
+      ],
+      "nativeDotnet": [
+        "DistributionScenarioTest",
+        "ProcessRestoreTest",
+        "ComposerScenarioTest",
+        "QueueScenarioTest",
+        "QueueStorageRecoveryScenarioTest"
+      ]
+    },
+    "server-archive": {
+      "owns": [
+        "server/CodexMobile.Core/Commands/ChatArchive.cs",
+        "server/CodexMobile.Infrastructure/Codex/Chats/NativeChatArchive.cs",
+        "server/CodexMobile.Infrastructure/Codex/NativeCodexSource.Archive.cs",
+        "server/CodexMobile.Server/Endpoints/ChatArchiveEndpoints.cs",
+        "server/CodexMobile.Tests/ChatArchiveTests.cs",
+        "server/CodexMobile.Tests/NativeChatArchiveTests.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source",
+        "server-auth",
+        "server-storage"
+      ],
+      "csharp": [
+        "ChatArchiveTests",
+        "NativeChatArchiveTests",
+        "CommandJournalTests",
+        "NativeSessionHandoffTests"
+      ]
+    },
+    "diagnostic-chats": {
+      "owns": [
+        "scripts/diagnostic-chats.mjs",
+        "tests/diagnostic-chats.test.mjs",
+        "server/CodexMobile.Core/Push/DiagnosticChats.cs",
+        "server/CodexMobile.Server/Endpoints/DiagnosticChatEndpoints.cs",
+        "server/CodexMobile.Tests/DiagnosticChatTests.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-push"
+      ],
+      "node": [
+        "tests/diagnostic-chats.test.mjs"
+      ],
+      "csharp": [
+        "DiagnosticChatTests"
+      ]
+    },
+    "windows-installer": {
+      "owns": [
+        "scripts/windows-installer/**",
+        "tests/windows-installer*"
+      ],
+      "target": "source",
+      "dependsOn": [
+        "desktop"
+      ],
+      "node": [
+        "tests/windows-installer.test.mjs"
+      ]
+    },
+    "tooling": {
+      "owns": [
+        "scripts/**",
+        "tests/**",
+        "contracts/**",
+        ".github/**",
+        "security/**",
+        "package*.json",
+        "tsconfig.json",
+        ".npmrc",
+        ".node-version",
+        ".nvmrc",
+        ".gitattributes",
+        ".gitignore",
+        "config/delivery.json"
+      ],
+      "target": "source",
+      "fallback": true,
+      "node": [
+        "tests/impact-*.test.mjs",
+        "tests/release-validation.test.mjs",
+        "tests/feature-baseline.test.mjs"
+      ],
+      "smoke": true
+    },
+    "dependencies": {
+      "owns": [
+        "test-oracles/legacy-reference/**",
+        "scripts/push-config.mjs",
+        "package-lock.json",
+        "apps/android/**/verification-metadata.xml",
+        "apps/android/**/libs.versions.toml",
+        "server/**/packages.lock.json",
+        "scripts/*tools.lock.json",
+        "security/**"
+      ],
+      "target": "source",
+      "consumers": [
+        "android-common",
+        "server-common"
+      ],
+      "node": [
+        "tests/security-*.test.mjs"
+      ],
+      "security": true
+    },
+    "security-scans": {
+      "owns": [
+        "scripts/security-scans.mjs",
+        "tests/security-scanners.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/security-scanners.test.mjs",
+        "tests/security-policy.test.mjs"
+      ]
+    },
+    "documentation": {
+      "owns": [
+        "docs/**",
+        "openspec/**",
+        "**/*.md",
+        "AGENTS.md"
+      ],
+      "target": "source",
+      "docs": true
+    },
+    "release-metadata": {
+      "owns": [
+        "@release-version"
+      ],
+      "target": "apk",
+      "native": [],
+      "description": "Only versionCode/versionName literals changed; still builds and tests exact final bytes."
+    },
+    "android-tests": {
+      "owns": [
+        "@android-tests"
+      ],
+      "target": "apk",
+      "jvm": [],
+      "native": []
+    },
+    "performance-consumer": {
+      "owns": [
+        "scripts/impact-executors/performance-admission.mjs",
+        "scripts/performance-delivery.mjs",
+        "scripts/performance-reinspection-storage.mjs",
+        "tests/native-artifacts.test.mjs",
+        "tests/performance-*.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/performance-*.test.mjs",
+        "tests/native-artifacts.test.mjs"
+      ]
+    },
+    "composer-reference": {
+      "owns": [
+        "scripts/composer-acceptance.mjs",
+        "tests/composer-acceptance.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/composer-acceptance.test.mjs"
+      ]
+    },
+    "wire-protocol": {
+      "owns": [
+        "contracts/types.ts",
+        "contracts/*schema*.json",
+        "contracts/api*.json",
+        "server/CodexMobile.Contracts/**",
+        "services/push-relay/protocol.ts"
+      ],
+      "target": "source",
+      "consumers": [
+        "android-common",
+        "server-common"
+      ],
+      "node": [
+        "tests/push-relay.test.ts",
+        "tests/push-fcm.test.ts"
+      ],
+      "csharp": [
+        "LegacyJsonTests",
+        "AccountCompatibilityTests",
+        "HttpTests"
+      ],
+      "jvm": [
+        "PushPayloadTest",
+        "QueueCompatibilityTest"
+      ]
+    },
+    "server-history": {
+      "owns": [
+        "server/**/History/**",
+        "server/**/HistoryEndpoints.cs",
+        "server/**/HistoricalMediaEndpoints.cs",
+        "server/**/*History*Tests.cs",
+        "server/**/*Timeline*Tests.cs",
+        "server/**/LazyGroupProjectionTests.cs",
+        "server/**/CitationAttachmentTests.cs",
+        "server/**/CompleteHistoryExpectations.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source"
+      ],
+      "csharp": [
+        "CompleteHistoryMessageTests",
+        "CitationAttachmentTests",
+        "HistoricalAttachmentApiTests",
+        "HistoricalMediaTests",
+        "HistoryProjectionTests",
+        "NativeHistoryTests",
+        "TimelineProjectionTests",
+        "NativeTimelineTests",
+        "LazyGroupProjectionTests",
+        "LazyHistoryIndexTests",
+        "LazyHistoryHttpTests",
+        "BackgroundHistoryTests"
+      ],
+      "nativeDotnet": [
+        "CompleteHistoryScenarioTest",
+        "HistoryPagingScenarioTest",
+        "MessageMediaDownloadScenarioTest",
+        "LazyHistoryScenarioTest",
+        "TimelineOwnershipScenarioTest"
+      ]
+    }
+  },
+  "explicitModules": {
+    "server": [
+      "server-common",
+      "server-status",
+      "server-push",
+      "server-auth",
+      "server-storage",
+      "server-source",
+      "desktop"
+    ],
+    "apk": [
+      "android-common",
+      "apk-build",
+      "status",
+      "push-ui",
+      "push-runtime",
+      "questions",
+      "history",
+      "composer",
+      "queue",
+      "attachments",
+      "navigation",
+      "dictation",
+      "activity"
+    ],
+    "all": [
+      "status",
+      "push-ui",
+      "push-runtime",
+      "questions",
+      "history",
+      "composer",
+      "queue",
+      "attachments",
+      "navigation",
+      "dictation",
+      "activity",
+      "android-transport",
+      "android-storage",
+      "android-common",
+      "apk-build",
+      "server-status",
+      "server-push",
+      "server-auth",
+      "server-storage",
+      "server-source",
+      "server-common",
+      "desktop",
+      "windows-installer",
+      "relay",
+      "performance",
+      "tooling",
+      "dependencies",
+      "documentation",
+      "release-metadata",
+      "android-tests",
+      "performance-consumer",
+      "composer-reference",
+      "wire-protocol"
+    ]
+  }
+}

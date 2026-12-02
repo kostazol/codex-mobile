@@ -1,0 +1,162 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CodexMobile.Host;
+
+internal static partial class Program
+{
+    private static async Task ReleaseDownloadProtocol()
+    {
+        const string repository = "sample-owner/bridge-preview";
+        const string repositoryPath = "/repos/" + repository;
+        const string expectedTag = "v0.11.104-preview.2";
+        const string syntheticCredential = "github_synthetic_credential";
+        var publishedSetup = "Synthetic Windows update bytes"u8.ToArray();
+        var setupHash = Convert.ToHexStringLower(SHA256.HashData(publishedSetup));
+        var source = new string('a', 40);
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schema = 1, kind = "codex-mobile-bridge-release", platform = "win-x64", version = expectedTag[1..], tag = expectedTag, source,
+            asset = new { name = BridgeReleaseClient.SetupFileName, sha256 = setupHash, sizeBytes = publishedSetup.Length }
+        });
+        var manifestHash = Convert.ToHexStringLower(SHA256.HashData(manifest));
+        object Asset(long id, string name, int size, string sha256) => new { id, name, size, state = "uploaded", digest = "sha256:" + sha256 };
+        object Release(string tag, bool draft, params object[] assets) => new { tag_name = tag, draft, assets };
+        var releases = new[]
+        {
+            Release("v0.11.108-preview.1", false, Asset(3, "codex-mobile-0.11.108.apk", 1, setupHash)),
+            Release("v0.11.105-preview.1", true, Asset(1, "bridge-release.json", manifest.Length, manifestHash)),
+            Release(expectedTag, false, Asset(1, "bridge-release.json", manifest.Length, manifestHash),
+                Asset(2, BridgeReleaseClient.SetupFileName, publishedSetup.Length, setupHash))
+        };
+        var downloadMode = "valid";
+        var isPrivate = true;
+        var remoteHash = setupHash;
+        var sends = 0;
+        var redirects = 0;
+        var credentialReads = 0;
+        HttpResponseMessage Reply(HttpRequestMessage request)
+        {
+            sends++;
+            var uri = request.RequestUri!;
+            if (uri.Host == "release-assets.githubusercontent.com")
+            {
+                redirects++;
+                Check(request.Headers.Authorization is null && !request.Headers.Contains("X-GitHub-Api-Version"),
+                    "GitHub API credentials reached the download host");
+                Check(uri.Query == "?signed=synthetic", "The signed download URL changed.");
+                var delivered = downloadMode == "mismatch" ? publishedSetup.Select(value => (byte)(value ^ 1)).ToArray() : publishedSetup;
+                return new(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(delivered)) };
+            }
+            Check(uri.Host == "api.github.com" && request.Headers.Contains("X-GitHub-Api-Version"), "Unexpected GitHub API request.");
+            if (isPrivate && uri.AbsolutePath == repositoryPath && request.Headers.Authorization is null)
+                return new(HttpStatusCode.NotFound);
+            Check(isPrivate ? request.Headers.Authorization is { Scheme: "Bearer", Parameter: syntheticCredential }
+                : request.Headers.Authorization is null, "The request did not use the exact channel authentication mode.");
+            return uri.AbsolutePath switch
+            {
+                repositoryPath => Json(new { full_name = repository, @private = isPrivate }),
+                repositoryPath + "/releases" => Json(remoteHash == setupHash ? releases : [
+                    Release(expectedTag, false, Asset(1, "bridge-release.json", manifest.Length, manifestHash),
+                        Asset(2, BridgeReleaseClient.SetupFileName, publishedSetup.Length, remoteHash))
+                ]),
+                repositoryPath + "/releases/assets/1" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(manifest) },
+                repositoryPath + "/releases/assets/2" => Redirect(downloadMode == "off-host"
+                    ? "https://example.invalid/?should-not-follow=true" : "https://release-assets.githubusercontent.com/?signed=synthetic"),
+                _ => throw new InvalidOperationException("The update made an unexpected GitHub request.")
+            };
+        }
+        Task<string?> Credential(CancellationToken _)
+        {
+            credentialReads++;
+            return Task.FromResult<string?>(syntheticCredential);
+        }
+        using var client = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, new(repository, true));
+        var candidate = await client.FindLatestAsync();
+        Check(candidate is { AssetId: 2 } && candidate.Version == expectedTag[1..] && candidate.SourceCommit == source &&
+            candidate.Sha256 == setupHash && candidate.Length == publishedSetup.Length,
+            "The exact published Windows candidate was not selected.");
+        Check(BridgeReleaseClient.TryCompareVersions("0.11.104-preview.10", candidate!.Version, out var compared) && compared > 0 &&
+            BridgeReleaseClient.TryCompareVersions("0.11.104", candidate.Version, out compared) && compared > 0 &&
+            !BridgeReleaseClient.TryCompareVersions("custom-build", candidate.Version, out _),
+            "Bridge releases did not compare numerically.");
+
+        var folder = Directory.CreateTempSubdirectory("codex-bridge-release-fixture-").FullName;
+        var destination = Path.Combine(folder, BridgeReleaseClient.SetupFileName);
+        try
+        {
+            downloadMode = "off-host";
+            await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.InvalidDownload);
+            Check(redirects == 0 && Directory.GetFileSystemEntries(folder).Length == 0, "An off-host redirect was followed or staged.");
+            downloadMode = "mismatch";
+            await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.InvalidDownload);
+            Check(redirects == 1 && Directory.GetFileSystemEntries(folder).Length == 0, "Invalid update bytes survived verification.");
+            downloadMode = "valid";
+            await client.DownloadAsync(candidate, destination);
+            Check((await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(publishedSetup), "Verified update bytes were not staged.");
+            await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.DestinationUnavailable);
+            Check(redirects == 2, "A reserved destination downloaded a second updater.");
+
+            remoteHash = new string('b', 64);
+            await Fails(() => client.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
+            remoteHash = setupHash;
+
+            using var publicOnly = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, new(repository, false));
+            var beforePublicCheck = sends;
+            var beforePublicCredentials = credentialReads;
+            await Fails(() => publicOnly.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
+            Check(sends == beforePublicCheck + 1 && credentialReads == beforePublicCredentials,
+                "A public-only update channel attempted a private credential or release lookup.");
+
+            isPrivate = false;
+            Check(await client.FindLatestAsync() == candidate && await publicOnly.FindLatestAsync() == candidate,
+                "Public visibility did not expose the verified same-repository setup.");
+            File.Delete(destination);
+            await client.DownloadAsync(candidate, destination);
+            Check(credentialReads == beforePublicCredentials && (await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(publishedSetup),
+                "A same-repository transition used an old credential or failed to verify the public download.");
+
+            using var unconfigured = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, null);
+            var beforeUnconfigured = sends;
+            await Fails(() => unconfigured.FindLatestAsync(), BridgeReleaseError.Unavailable);
+            Check(sends == beforeUnconfigured && credentialReads == beforePublicCredentials, "An unconfigured build accessed an update channel.");
+
+            using var configuredChannel = JsonDocument.Parse("""{"schema":1,"repository":"sample-owner/bridge-preview","private":false}""");
+            using var badChannel = JsonDocument.Parse("""{"schema":1,"repository":"sample-owner/../bridge-preview","private":true}""");
+            Check(BridgeReleaseClient.ParseChannel(configuredChannel.RootElement) == new BridgeReleaseChannel(repository, false) &&
+                BridgeReleaseClient.ParseChannel(badChannel.RootElement) is null, "The installed channel record did not enforce an exact slug.");
+        }
+        finally
+        {
+            File.Delete(destination);
+            Directory.Delete(folder);
+        }
+    }
+
+    private sealed class ReleaseResponse(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(respond(request));
+        }
+    }
+
+    private static HttpResponseMessage Json(object value) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Redirect(string value)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Found);
+        response.Headers.Location = new Uri(value);
+        return response;
+    }
+
+    private static async Task Fails(Func<Task> action, BridgeReleaseError expected)
+    {
+        try { await action(); }
+        catch (BridgeReleaseException error) when (error.Error == expected) { return; }
+        throw new InvalidOperationException("The Bridge update did not report the expected refusal.");
+    }
+}

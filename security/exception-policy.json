@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "exceptions": [
+    {
+      "kind": "secret",
+      "rule": "gcp-api-key",
+      "file": "config/push-public.json",
+      "valueDigest": "ce7248d9e4572cf6d1ec1039e567ca9c4496c4ad56f9024a25051d0d07e633f1",
+      "reason": "Reviewed public Firebase Android client identifier already embedded in the APK, not a service-account credential; R06 review. Cloud restrictions remain separately unverified.",
+      "expires": "2027-02-01"
+    },
+    {
+      "kind": "secret",
+      "rule": "generic-api-key",
+      "file": "tests/shared-transport.test.ts",
+      "valueDigest": "0b0047fb6cfebdb674449a0572afc2fb22b2c104ace401a5c9e5dbf100c249a9",
+      "reason": "Exact fixed synthetic WebSocket handshake header in historical transport tests, confirmed by immutable source context; a different value or file is not exempt.",
+      "expires": "2027-02-01"
+    }
+  ]
+}

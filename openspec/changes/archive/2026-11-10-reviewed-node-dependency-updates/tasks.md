@@ -1,0 +1,6 @@
+- [x] Record current advisory matches and exact candidate metadata/integrity.
+- [x] Pass production framed-parser characterization and existing affected journeys before replacement.
+- [x] Pin compatible versions, adapt the tokenizer API and remove only the four reviewed advisory exceptions.
+- [x] Preserve complete previous feature objects and add dependency/transport compatibility admission.
+- [x] Pass Node/spec/JVM/lint/security and all four matching native profiles with signed state-preserving upgrade.
+- [x] Independently validate raw evidence and record one focused R10 commit.

@@ -1,0 +1,197 @@
+# Install Codex Mobile Bridge on another Windows PC
+
+Run **CodexMobileSetup.exe** on Windows x64 from the account that will run
+Codex Desktop. Compare the EXE with the accompanying SHA-256 file before
+running it. Use a regular sign-in session. Optional Windows Firewall setup
+requests elevation separately.
+
+1. Install the prerequisites below. For the default account mode, sign in to
+   Codex through ChatGPT as this Windows user.
+   Setup stops before changing Windows or writing an installation if a
+   prerequisite is missing or incompatible. If the stock ChatGPT/Codex startup
+   entry is enabled, turn it off in **Windows Settings > Apps > Startup** so
+   the shared shortcut starts first.
+2. Run Setup. It installs Bridge, its C# server and the shared launcher.
+   Both Desktop and Bridge are registered for your Windows sign-in.
+   The default Bridge port is 8787. Setup installs under
+   `%LOCALAPPDATA%\CodexMobile\Windows` and uses a new private Bridge state
+   directory. Rerun the current Setup to repair its registration and shortcuts
+   or change the phone HTTPS address while keeping its data and pairing.
+3. Open **Codex Desktop - Shared App Server**. If the ordinary Desktop window
+   is already running, finish its work, exit through its menu, and open the
+   shared shortcut. Later Windows sign-ins start the Bridge and the shared
+   launcher, which waits for the managed App Server. Both shortcuts open the
+   same Codex Desktop interface. The shared launcher uses the package's
+   Windows App Execution Alias, `chatgpt-desktop.exe`, and passes its local
+   gateway address to the new Desktop process.
+4. Connect the PC to a trusted HTTPS address as described below, then open
+   **Add phone** in the Bridge window or **Pair Codex Mobile** on the Windows
+   desktop. The dialog uses the phone HTTPS address saved by Setup. Generate
+   a five-minute, one-use code and copy the pairing link. In Android, open the
+   pairing form or **Settings > Add server**. In **By link** mode, tap
+   **Paste link**, check the HTTPS address and confirm pairing. Choose
+   **Manually** to enter the address and code separately.
+
+## Diagnose a shared Desktop launch
+
+The installed launcher's `--preflight` command checks the local Bridge and
+the managed App Server. A passed preflight confirms that route. Launching
+Desktop itself is a separate Windows step. For a failing launch, use the
+latest `status.json` beside the launcher and retain its failure stage and
+system error codes. A `connected` receipt confirms that Desktop connected
+through the launcher's local gateway. If `desktop-alias-registration` fails,
+check **Windows Settings > Apps > Advanced app settings > App execution
+aliases** under the same Windows account.
+
+## Install prerequisites separately
+
+- Install **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**
+  using [Microsoft's runtime downloads](https://dotnet.microsoft.com/download/dotnet/10.0).
+  The SDK is only required on the build machine.
+- Install **Codex Desktop 26.1120.6357.0** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
+  An unqualified Desktop build requires a new compatibility check.
+- Install **managed App Server 0.172.0 x64** for this Windows account.
+  Setup expects the OpenAI-managed package at
+  `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
+  and checks its SHA-256.
+
+For a Windows profile intentionally using the custom `codex-lb` provider
+without a ChatGPT sign-in, use `CodexMobileSetup.exe -LocalCodexLb` on the
+first installation. The managed App Server must already select `codex-lb`
+with its environment credential and `requires_openai_auth=false`. The
+Bridge keeps the same Windows Codex home and authorizes phones with normal
+local pairing. ChatGPT quota and dictation require an account and are
+unavailable in this mode. To enable it on an existing installation, apply
+the matching local codex-lb runtime update. Setup repair keeps the installed
+runtime and mode.
+
+For a user without a managed App Server, the pinned official OpenAI install
+script has a daemon-only mode. Run these commands in a regular PowerShell
+session as the intended Windows user.
+[Pinned OpenAI installer](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/scripts/install/install.ps1)
+
+```powershell
+$installer = Join-Path $env:TEMP 'codex-install-0.172.0.ps1'
+Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/openai/codex/3d86e43b075adeba2193ec5c22ac92f55afd82e6/scripts/install/install.ps1' -OutFile $installer
+$previousDaemonOnly = $env:CODEX_INSTALL_DAEMON_ONLY
+$previousCodexHome = $env:CODEX_HOME
+try {
+    $env:CODEX_INSTALL_DAEMON_ONLY = '1'
+    $env:CODEX_HOME = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $installer -Release '0.172.0'
+}
+finally {
+    $env:CODEX_INSTALL_DAEMON_ONLY = $previousDaemonOnly
+    $env:CODEX_HOME = $previousCodexHome
+}
+```
+
+## HTTPS for the phone
+
+Use a distinct hostname that reaches this PC from the phone's network and
+has a certificate Android trusts. The address is an origin such as
+`https://codex-pc2.example.com`. Forward `/healthz` and `/v1/` unchanged.
+Keep `/internal/` private. The pairing dialog checks those three route
+boundaries. Verify the router or proxy's upstream is this PC before pairing.
+If this PC cannot connect to its public address, the dialog can verify the
+same hostname, certificate and routes through a local interface. It then
+reports that the external route was unverified from this PC. The phone
+still uses the saved HTTPS address.
+
+- With an existing proxy on this PC, leave the optional listener blank. Point
+  the proxy at `http://127.0.0.1:8787`.
+- With an existing router or HTTPS proxy on another device, enter this PC's
+  interface IP and the immediate proxy peer IP in Setup. Forward to that
+  interface IP on the selected port. Setup can add a Windows Firewall rule
+  scoped to that IP, peer, port and Bridge server executable.
+
+Setup configures the Windows endpoint. DNS, TLS certificates, and router or
+reverse-proxy routes are configured on the existing HTTPS edge. Select a
+separate origin for the second PC to keep the first PC's route intact. Push
+uses the existing relay and can be enabled on the phone after pairing.
+
+## Repair or change the phone address after setup
+
+Rerun the current **CodexMobileSetup.exe** from the same Windows account.
+Setup displays the saved HTTPS address. Choose **1. Repair shortcuts/startup**
+or press Enter to repair the existing installation. Setup checks the installed
+profile, shared launcher registration and Bridge CLI, then uses that CLI to
+verify supervised startup. A newer Setup build can repair an earlier compatible
+installation using its existing binaries. Repair preserves the saved address,
+Bridge state and paired devices.
+
+Choose **2. Change phone HTTPS address** and enter the new origin. Leave the
+address blank to cancel.
+The address change updates `%LOCALAPPDATA%\CodexMobile\Windows\launch.json`,
+which the pairing dialog reads when it opens. It works while Bridge is
+waiting for Codex and preserves the Bridge process, settings, startup
+registration, and paired devices. An Android profile already paired with
+the previous origin keeps its saved address. Use the new origin at the
+Android pairing screen when connecting that profile.
+
+## Install a Bridge update
+
+Open the private [Codex Mobile releases](https://github.com/example-owner/codex-mobile/releases)
+and download `CodexMobileSetup.exe` and its SHA-256 file from the same release.
+Check the executable hash against the sidecar, run Setup in the Windows
+account that owns Bridge, and select **Update Bridge**. Use this once for a
+previous installation that has no update button.
+
+Later, click **Update Bridge** in the Bridge window. The Windows account needs
+read access to the private repository through a current Git Credential Manager
+or GitHub CLI sign-in. Bridge selects a newer published Windows release,
+compares the release manifest with GitHub's asset metadata, and verifies the
+download before it opens Setup. Setup checks the owned installation and active
+work, retains the previous binaries for rollback, and preserves the existing
+settings, pairing and Windows startup state. If active work blocks the update,
+finish that work and reopen the update from the Bridge window.
+
+If Setup closes during replacement, run the same Setup again and select
+**Update Bridge**. Setup can restore the recorded previous package when it
+verifies the files and confirms the Bridge is stopped. After recovery is
+confirmed, run Setup again to request the update.
+
+## Command-line setup
+
+```powershell
+.\CodexMobileSetup.exe -NonInteractive -Origin https://codex-pc2.example.com
+.\CodexMobileSetup.exe -NonInteractive -Origin https://codex-pc2.example.com -MobileAddress 192.0.2.10 -AllowedPeers 192.0.2.10 -ConfigureFirewall
+```
+
+For an existing installation, run the address change on its own.
+
+```powershell
+.\CodexMobileSetup.exe -NonInteractive -Origin https://codex-pc2-new.example.com
+```
+
+Run `-NonInteractive` without `-Origin` to repair the existing compatible
+installation with its installed binaries.
+`-Port` chooses a different free port for a fresh installation. When
+`-Origin` is omitted on a fresh non-interactive installation, the pairing
+shortcut asks for the HTTPS address.
+`-ValidateOnly` checks the embedded package and .NET prerequisites, then runs
+the Bridge CLI help without installing or registering components.
+
+Use `-Update` for the same guarded update of an existing installation.
+Add `-NonInteractive` to return the result directly to a calling program.
+
+Status and startup readback use the installed CLI and settings referenced in
+`%LOCALAPPDATA%\CodexMobile\Windows\launch.json`. See the [Bridge CLI guide](windows-tray.md#cli-for-operational-checks).
+
+## Build and test
+
+```powershell
+.\scripts\mobile.ps1 bootstrap --desktop
+.\scripts\mobile.ps1 windows-installer
+node --test tests/windows-installer.test.mjs
+```
+
+The build emits the setup EXE and SHA-256 in
+`artifacts/windows-installer/setup-*`. It uses the pinned .NET SDK, normal
+Bridge/server projects and the Windows inbox compiler for the setup bootstrap.
+Its payload contains the framework-dependent Bridge, server and shared
+launcher. Install the runtimes, Codex Desktop and managed App Server separately.
+
+For target-machine acceptance, verify a new Windows sign-in starts both
+components. From the phone's network verify trusted HTTPS, pair, then reopen
+the APK and read a chat from this PC.

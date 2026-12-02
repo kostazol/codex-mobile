@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timeline_subagents_started">%1$s started working</string>
+    <string name="timeline_subagents_finished">%1$s finished</string>
+    <string name="timeline_subagents_interrupted">%1$s · work interrupted</string>
+    <string name="timeline_subagents_updated">%1$s · activity updated</string>
+    <string name="timeline_subagents_working">%1$s · working</string>
+    <string name="timeline_subagents_activity">%1$s · subagent activity</string>
+    <string name="timeline_subagents_choose">Choose a subagent</string>
+    <string name="timeline_subagents_more">+%1$d</string>
+</resources>

@@ -1,0 +1,5 @@
+- [x] Verify advertised persistence and response metadata against the pinned Codex protocol.
+- [x] Reproduce missing persistent choices and rejected explicit persistent consent.
+- [x] Preserve bounded capability metadata and dispatch only an offered choice.
+- [x] Verify malformed capabilities, unchanged ordinary choices and stale request refusal.
+- [ ] Complete the selected impact validation and record its exact boundary.

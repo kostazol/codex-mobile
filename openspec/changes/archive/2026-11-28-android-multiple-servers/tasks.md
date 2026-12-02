@@ -1,0 +1,4 @@
+- [x] Verify the previous encrypted pairing and private chat state migrate to the first saved connection.
+- [x] Verify two connections can be paired and switched independently and a third can be added.
+- [x] Verify inactive credentials, server-private state, late results and notification targets remain scoped.
+- [x] Validate the Android changes and this OpenSpec change.

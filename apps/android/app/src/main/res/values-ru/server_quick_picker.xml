@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_servers_all">Все</string>
+    <string name="quick_servers_active">Активные чаты</string>
+    <string name="quick_servers_browse">Обзор на ПК</string>
+    <string name="quick_servers_choose_pc">Выберите ПК, чтобы увидеть его чаты, проекты и историю.</string>
+    <string name="quick_servers_history">История</string>
+    <string name="quick_servers_unavailable">%1$s · нет связи</string>
+    <string name="quick_servers_browse_failed">Не удалось загрузить список на ПК «%1$s».</string>
+    <string name="quick_servers_no_active">Активных чатов нет.</string>
+</resources>

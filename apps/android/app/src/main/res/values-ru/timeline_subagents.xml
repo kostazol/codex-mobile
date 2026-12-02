@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timeline_subagents_started">%1$s · начало работы</string>
+    <string name="timeline_subagents_finished">%1$s · работа завершена</string>
+    <string name="timeline_subagents_interrupted">%1$s · работа прервана</string>
+    <string name="timeline_subagents_updated">%1$s · активность обновлена</string>
+    <string name="timeline_subagents_working">%1$s · в работе</string>
+    <string name="timeline_subagents_activity">%1$s · активность подагента</string>
+    <string name="timeline_subagents_choose">Выбрать подагента</string>
+    <string name="timeline_subagents_more">+%1$d</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_history_open_created_thread">Открыть созданный чат</string>
+    <string name="ui_history_thread_created">Чат создан</string>
+    <string name="ui_history_thread_unavailable">Не удалось открыть этот чат на подключённом ПК.</string>
+</resources>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="semantic_expanded">expanded</string>
+    <string name="semantic_collapsed">collapsed</string>
+    <string name="semantic_compact">compact</string>
+    <string name="semantic_current">current</string>
+    <string name="semantic_saved">saved</string>
+    <string name="semantic_last_observed">last observed</string>
+    <string name="semantic_details_unavailable">details unavailable</string>
+    <string name="semantic_shared_queue">Codex queue</string>
+    <string name="semantic_read_only">read-only</string>
+    <string name="semantic_code">Code</string>
+    <string name="semantic_unavailable_saved">Unavailable · saved view</string>
+    <string name="semantic_running">running</string>
+    <string name="semantic_waiting">waiting</string>
+    <string name="semantic_idle">idle</string>
+    <string name="semantic_completed">completed</string>
+    <string name="semantic_failed">failed</string>
+    <string name="semantic_queued">queued</string>
+    <string name="semantic_dispatching">dispatching</string>
+    <string name="semantic_uncertain">uncertain</string>
+    <string name="semantic_unknown">unknown</string>
+    <string name="semantic_started">started</string>
+    <string name="semantic_updated">updated</string>
+    <string name="semantic_interrupted">interrupted</string>
+    <string name="semantic_message">message</string>
+    <string name="semantic_activity">activity</string>
+    <string name="semantic_reasoning">reasoning</string>
+    <string name="semantic_plan">plan</string>
+    <string name="semantic_tool">tool</string>
+    <plurals name="semantic_chats">
+        <item quantity="one">%1$d chat</item>
+        <item quantity="other">%1$d chats</item>
+    </plurals>
+    <plurals name="semantic_turns">
+        <item quantity="one">%1$d turn</item>
+        <item quantity="other">%1$d turns</item>
+    </plurals>
+    <plurals name="semantic_participants">
+        <item quantity="one">%1$d participant</item>
+        <item quantity="other">%1$d participants</item>
+    </plurals>
+    <plurals name="semantic_subagents">
+        <item quantity="one">%1$d subagent</item>
+        <item quantity="other">%1$d subagents</item>
+    </plurals>
+    <plurals name="semantic_unanswered">
+        <item quantity="one">%1$d unanswered</item>
+        <item quantity="other">%1$d unanswered</item>
+    </plurals>
+</resources>

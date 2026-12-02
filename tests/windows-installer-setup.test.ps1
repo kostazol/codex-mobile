@@ -1,0 +1,362 @@
+$ErrorActionPreference = 'Stop'
+$setup = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/windows-installer'
+foreach ($file in 'install.ps1', 'prerequisites.ps1', 'firewall.ps1', 'desktop.ps1', 'pair.ps1') {
+    $tokens = $null
+    $errors = $null
+    [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $setup $file), [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw "$file did not parse: $errors" }
+}
+. (Join-Path $setup 'install.ps1')
+
+function Require-Refusal([scriptblock]$Action, [string]$Message) {
+    try { & $Action | Out-Null }
+    catch { return }
+    throw $Message
+}
+
+if ((Get-PhoneOrigin 'https://pc2.example.com:8443/') -ne 'https://pc2.example.com:8443') {
+    throw 'The HTTPS port should be retained in the phone origin.'
+}
+Require-Refusal { Get-PhoneOrigin 'http://pc2.example.com' } 'HTTP was accepted.'
+Require-Refusal { Get-PhoneOrigin 'https://pc2.example.com/v1' } 'A non-origin URL was accepted.'
+Require-Refusal { Get-PhoneOrigin 'https://user@pc2.example.com' } 'Embedded credentials were accepted.'
+Require-Refusal { Get-PhoneOrigin 'https://pc2.example.com:0' } 'Port zero was accepted.'
+
+$listener = Get-ProxyListener '192.168.1.20' '192.168.1.1, 192.168.1.10'
+if ($listener.address -ne '192.168.1.20' -or $listener.allowedPeers.Count -ne 2) {
+    throw 'Explicit router peers were not retained.'
+}
+$same = Get-ProxyListener '192.168.1.20' '192.168.1.10,192.168.1.1'
+if (-not (Test-MatchingListener $same $listener)) { throw 'Equivalent listener repair was rejected.' }
+if (Test-MatchingListener (Get-ProxyListener '192.168.1.20' '192.168.1.100') $listener) {
+    throw 'A listener with a different peer passed repair comparison.'
+}
+Require-Refusal { Get-ProxyListener '0.0.0.0' '192.168.1.1' } 'A wildcard listener was accepted.'
+Require-Refusal { Get-ProxyListener '192.168.1.20' '127.0.0.1' } 'A loopback peer was accepted.'
+Require-Refusal { Get-ProxyListener '192.168.1.20' '::ffff:192.168.1.1,192.168.1.1' } 'Mapped duplicate peers were accepted.'
+
+$conflict = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+try {
+    $conflict.ExclusiveAddressUse = $true
+    $conflict.Start()
+    $port = $conflict.LocalEndpoint.Port
+    Require-Refusal { Assert-FreePort $port $null } 'The existing port owner was not protected.'
+    if ($conflict.LocalEndpoint.Port -ne $port) { throw 'The existing listener changed.' }
+}
+finally { $conflict.Stop() }
+
+$folder = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileSetupTests-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+$json = Join-Path $folder 'bridge.settings.json'
+try {
+    Write-NewJson $json @{ profileId = 'windows-install'; mobileListener = $listener }
+    $original = [IO.File]::ReadAllText($json)
+    Require-Refusal { Write-NewJson $json @{ profileId = 'other' } } 'Settings permitted overwrite.'
+    if ($original -cne [IO.File]::ReadAllText($json)) { throw 'Existing settings changed.' }
+}
+finally {
+    [IO.File]::Delete($json)
+    [IO.Directory]::Delete($folder)
+}
+function Test-PairingOriginUpdate {
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileOriginTests-' + [guid]::NewGuid().ToString('N'))
+    $base = $root
+    $installPath = Join-Path $root 'Windows Install'
+    $desktopFolder = Join-Path $root 'Desktop'
+    $state = Join-Path $installPath 'bff'
+    $settingsPath = Join-Path $installPath 'bridge.settings.json'
+    $descriptor = Join-Path $installPath 'launch.json'
+    $cli = Join-Path $installPath 'CodexMobileBridge.Cli.exe'
+    $pairScript = Join-Path $installPath 'pair.ps1'
+    $lockPath = Join-Path $base 'WindowsSetup.lock'
+    $codexHome = Join-Path $root 'Codex Home'
+    $nativeExecutable = Join-Path $codexHome 'codex.exe'
+    $linkPath = Join-Path $desktopFolder 'Pair Codex Mobile.lnk'
+    $pairingState = Join-Path $state 'devices.json'
+    $target = Join-Path $PSHOME 'powershell.exe'
+    $oldOrigin = 'https://pc2.example.ai:17208'
+    $newOrigin = Get-PhoneOrigin 'https://pc2.example.ru:17208/'
+    $phoneOrigin = $oldOrigin
+    $Origin = ''
+    $originWasSpecified = $false
+    [void][IO.Directory]::CreateDirectory($desktopFolder)
+    [void][IO.Directory]::CreateDirectory($state)
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        Write-NewJson $settingsPath @{
+            profileId = 'windows-install'; port = 8787; stateDirectory = $state; preview = $false
+            runtimeDirectory = Join-Path $installPath 'runtime'; codexHome = $codexHome; codexExecutable = $nativeExecutable
+        }
+        [IO.File]::WriteAllText($cli, 'test CLI placeholder')
+        [IO.File]::WriteAllText($pairScript, 'test pairing script placeholder')
+        Write-NewJson $pairingState @{ devices = @(@{ id = 'test-device' }) }
+        Write-NewJson $descriptor ([ordered]@{
+            schema = 1; cli = $cli; settings = $settingsPath; stateDirectory = $state; origin = $oldOrigin
+        })
+        $originalDescriptor = [IO.File]::ReadAllText($descriptor)
+        $settingsHash = (Get-FileHash -LiteralPath $settingsPath).Hash
+        $pairingStateHash = (Get-FileHash -LiteralPath $pairingState).Hash
+        Set-PairingShortcut | Out-Null
+        $oldLink = $shell.CreateShortcut($linkPath)
+        $oldArguments = $oldLink.Arguments
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($oldLink)
+        if (-not $oldArguments.EndsWith((' -Origin "' + $oldOrigin + '"'), [StringComparison]::Ordinal)) {
+            throw 'The initial pairing shortcut did not contain the old origin.'
+        }
+        $oldLinkHash = (Get-FileHash -LiteralPath $linkPath).Hash
+        $saved = $originalDescriptor | ConvertFrom-Json
+        $expectedArguments = $oldArguments.Replace($oldOrigin, $newOrigin)
+
+        $answers = [Collections.Generic.Queue[string]]::new()
+        function Read-Host([string]$Prompt) {
+            if (-not $answers.Count) { throw "Unexpected prompt $Prompt" }
+            return $answers.Dequeue()
+        }
+        $answers.Enqueue('')
+        if (Invoke-ExistingPairingChoice) { throw 'The default Setup choice did not select repair.' }
+        $answers.Enqueue('2')
+        $answers.Enqueue('')
+        if (-not (Invoke-ExistingPairingChoice) -or $answers.Count -ne 0 -or
+            (Get-FileHash -LiteralPath $linkPath).Hash -cne $oldLinkHash -or
+            [IO.File]::ReadAllText($descriptor) -cne $originalDescriptor) {
+            throw 'Cancelling the interactive origin edit changed the existing shortcut or descriptor.'
+        }
+
+        $lock = [IO.File]::Open($descriptor, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            Require-Refusal { Update-PairingOrigin $saved $newOrigin } 'Setup reported an update while the descriptor was locked.'
+        }
+        finally { $lock.Dispose() }
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $oldLinkHash -or
+            [IO.File]::ReadAllText($descriptor) -cne $originalDescriptor) {
+            throw 'A failed update did not restore the original pairing link and descriptor.'
+        }
+
+        Update-PairingOrigin ($originalDescriptor | ConvertFrom-Json) $newOrigin | Out-Null
+        $saved = Get-Content -Raw -LiteralPath $descriptor | ConvertFrom-Json
+        $updatedLink = $shell.CreateShortcut($linkPath)
+        try {
+            if ($saved.origin -cne $newOrigin -or $saved.cli -cne $cli -or $saved.settings -cne $settingsPath -or
+                $saved.stateDirectory -cne $state -or $saved.schema -ne 1 -or $updatedLink.Arguments -cne $expectedArguments -or
+                $updatedLink.TargetPath -ine $target -or $updatedLink.WorkingDirectory -ine $installPath) {
+                throw 'Setup did not update the origin and preserve the other launch settings.'
+            }
+        }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($updatedLink) }
+        $newLinkHash = (Get-FileHash -LiteralPath $linkPath).Hash
+        $newDescriptorHash = (Get-FileHash -LiteralPath $descriptor).Hash
+
+        Update-PairingOrigin $saved $newOrigin | Out-Null
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $newLinkHash -or
+            (Get-FileHash -LiteralPath $descriptor).Hash -cne $newDescriptorHash) {
+            throw 'Repeating the same origin changed the existing shortcut or descriptor.'
+        }
+
+        [IO.File]::WriteAllText($descriptor, $originalDescriptor)
+        Update-PairingOrigin ($originalDescriptor | ConvertFrom-Json) $newOrigin | Out-Null
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $newLinkHash -or
+            (Get-Content -Raw -LiteralPath $descriptor | ConvertFrom-Json).origin -cne $newOrigin) {
+            throw 'Setup did not recover an interrupted origin update with the desired shortcut already present.'
+        }
+
+        [IO.File]::Delete($linkPath)
+        $saved = Get-Content -Raw -LiteralPath $descriptor | ConvertFrom-Json
+        Update-PairingOrigin $saved $newOrigin | Out-Null
+        if (-not [IO.File]::Exists($linkPath)) { throw 'Setup did not recreate the missing pairing shortcut.' }
+        $foreignLink = $shell.CreateShortcut($linkPath)
+        try {
+            if ($foreignLink.Arguments -cne $expectedArguments) { throw 'The recreated shortcut has the wrong origin.' }
+            $foreignLink.Arguments = '-NoProfile -NonInteractive'
+            $foreignLink.Save()
+        }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($foreignLink) }
+        $foreignHash = (Get-FileHash -LiteralPath $linkPath).Hash
+        $descriptorHash = (Get-FileHash -LiteralPath $descriptor).Hash
+        Require-Refusal { Update-PairingOrigin $saved $oldOrigin } 'Setup accepted an unrelated pairing shortcut.'
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $foreignHash -or
+            (Get-FileHash -LiteralPath $descriptor).Hash -cne $descriptorHash -or
+            (Get-FileHash -LiteralPath $settingsPath).Hash -cne $settingsHash -or
+            (Get-FileHash -LiteralPath $pairingState).Hash -cne $pairingStateHash) {
+            throw 'The origin edit changed a foreign shortcut, settings or the pairing state.'
+        }
+    }
+    finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+        foreach ($file in $linkPath, $descriptor, $settingsPath, $pairingState, $cli, $pairScript, $lockPath) { [IO.File]::Delete($file) }
+        foreach ($directory in $desktopFolder, $state, $installPath, $root) { [IO.Directory]::Delete($directory) }
+    }
+}
+
+Test-PairingOriginUpdate
+
+function Test-NativePairingShortcut {
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileNativePairTests-' + [guid]::NewGuid().ToString('N'))
+    $installPath = Join-Path $root 'Windows Install'
+    $desktopFolder = Join-Path $root 'Desktop'
+    $app = Join-Path $installPath 'app'
+    $runtime = Join-Path $installPath 'runtime'
+    $state = Join-Path $installPath 'bff'
+    $settingsPath = Join-Path $installPath 'bridge.settings.json'
+    $descriptor = Join-Path $installPath 'launch.json'
+    $cli = Join-Path $app 'CodexMobileBridge.Cli.exe'
+    $gui = Join-Path $app 'CodexMobileBridge.exe'
+    $marker = Join-Path $app 'add-phone.version'
+    $codexHome = Join-Path $root 'Codex'
+    $nativeExecutable = Join-Path $codexHome 'codex.exe'
+    $linkPath = Join-Path $desktopFolder 'Pair Codex Mobile.lnk'
+    $phoneOrigin = 'https://old.example.com:17208'
+    $newOrigin = 'https://new.example.com:17208'
+    foreach ($path in $desktopFolder, $app, $runtime, $state) { [void][IO.Directory]::CreateDirectory($path) }
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        [IO.File]::WriteAllText($cli, 'test CLI placeholder')
+        [IO.File]::WriteAllText($gui, 'test Bridge GUI placeholder')
+        Write-NewJson $settingsPath @{
+            profileId = 'windows-install'; port = 8787; stateDirectory = $state; preview = $false
+            runtimeDirectory = $runtime; codexHome = $codexHome; codexExecutable = $nativeExecutable
+        }
+        Write-NewJson $descriptor @{ schema = 1; cli = $cli; settings = $settingsPath; stateDirectory = $state; origin = $phoneOrigin }
+        Require-Refusal { Read-InstalledSetup } 'Setup accepted a legacy profile without its installed pairing script.'
+        [IO.File]::WriteAllText($marker, '999')
+        Require-Refusal { Test-NativePairingSupport $installPath } 'Setup accepted an unknown native pairing version.'
+        [IO.File]::WriteAllText($marker, "1`r`n")
+        $installed = Read-InstalledSetup
+        if (-not $installed.nativePairing) { throw 'Setup did not recognize native pairing without a PowerShell asset.' }
+
+        $null = Set-PairingShortcut -NativePairing
+        $link = $shell.CreateShortcut($linkPath)
+        try {
+            if ($link.TargetPath -ine $gui -or $link.Arguments -cne "--add-phone --settings `"$settingsPath`"" -or
+                $link.WorkingDirectory -ine $installPath) {
+                throw 'Setup did not create the native Add phone shortcut.'
+            }
+        }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+        $linkHash = (Get-FileHash -LiteralPath $linkPath).Hash
+        Update-PairingOrigin $installed.launch $newOrigin | Out-Null
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $linkHash -or (Read-InstalledSetup).launch.origin -cne $newOrigin) {
+            throw 'A native origin edit must update only the launch descriptor.'
+        }
+
+        [IO.File]::Delete($linkPath)
+        $phoneOrigin = $newOrigin
+        $null = Set-PairingShortcut
+        $oldLinkHash = (Get-FileHash -LiteralPath $linkPath).Hash
+        $before = Read-InstalledSetup
+        $lock = [IO.File]::Open($descriptor, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            Require-Refusal { Update-PairingOrigin $before.launch 'https://next.example.com' } 'The descriptor lock did not stop native pairing migration.'
+        }
+        finally { $lock.Dispose() }
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $oldLinkHash -or (Read-InstalledSetup).launch.origin -cne $newOrigin) {
+            throw 'Failed migration did not restore the owned legacy shortcut.'
+        }
+
+        Set-PairingShortcut -NativePairing -PreviousOrigin $newOrigin -CheckOnly
+        if ((Get-FileHash -LiteralPath $linkPath).Hash -cne $oldLinkHash) { throw 'Repair preflight modified the legacy shortcut.' }
+        $migration = Set-PairingShortcut -NativePairing -PreviousOrigin $newOrigin
+        $link = $shell.CreateShortcut($linkPath)
+        try {
+            if (!$migration.backup -or $link.TargetPath -ine $gui -or
+                $link.Arguments -cne "--add-phone --settings `"$settingsPath`"" -or $link.WorkingDirectory -ine $installPath) {
+                throw 'Repair did not migrate the owned legacy shortcut to the native Add phone action.'
+            }
+        }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+        [IO.File]::Delete($migration.backup)
+    }
+    finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+        foreach ($file in $linkPath, $descriptor, $settingsPath, $cli, $gui, $marker) { [IO.File]::Delete($file) }
+        foreach ($directory in $desktopFolder, $app, $runtime, $state, $installPath, $root) { [IO.Directory]::Delete($directory) }
+    }
+}
+
+Test-NativePairingShortcut
+
+function Test-InstalledRepairCompatibility {
+    $installPath = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileRepairTests-' + [guid]::NewGuid().ToString('N'))
+    $launcherFolder = Join-Path $installPath 'shared-launcher'
+    $descriptor = Join-Path $installPath 'launch.json'
+    $state = Join-Path $installPath 'bff'
+    $runtimeChecks = [Collections.Generic.List[string]]::new()
+    function Assert-WindowsRuntimePrerequisites([string]$PayloadDirectory) {
+        $runtimeChecks.Add($PayloadDirectory)
+    }
+
+    $components = @{
+        'app\CodexMobileBridge' = 'Microsoft.WindowsDesktop.App'
+        'app\CodexMobileBridge.Cli' = 'Microsoft.NETCore.App'
+        'runtime\CodexMobile.Server' = 'Microsoft.AspNetCore.App'
+        'shared-launcher\SharedDesktopLauncher' = 'Microsoft.NETCore.App'
+    }
+    $directories = @('app', 'runtime', 'shared-launcher', 'bff' | ForEach-Object { Join-Path $installPath $_ })
+    $files = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($directory in $directories) { [void][IO.Directory]::CreateDirectory($directory) }
+        foreach ($component in $components.Keys) {
+            foreach ($suffix in '.exe', '.dll', '.runtimeconfig.json') {
+                $file = Join-Path $installPath ($component + $suffix)
+                $files.Add($file)
+                if ($suffix -eq '.runtimeconfig.json') {
+                    Write-NewJson $file @{ runtimeOptions = @{ framework = @{ name = $components[$component]; version = '10.0.0' } } }
+                } else { [IO.File]::WriteAllText($file, "Earlier compatible Setup bytes for $component$suffix") }
+            }
+        }
+        $launcherConfig = Join-Path $launcherFolder 'launcher.json'
+        $files.Add($launcherConfig)
+        $qualification = [pscustomobject]@{
+            descriptorPath = $descriptor; desktopVersion = '26.1120.6357.0'; nativeSha256 = 'a' * 64
+        }
+        Write-NewJson $launcherConfig $qualification
+        $settings = [pscustomobject]@{
+            schema = 2; preview = $false; profileId = 'windows-install'; port = 8787; protectedPort = 8787
+            stateDirectory = $state; protectedStateDirectory = $state
+            protectedStateDirectories = @((Join-Path $installPath 'legacy-bff'))
+            nativeEnabled = $true; startDaemon = $true; nativeObservationMode = 'shared'
+        }
+        $before = (Get-FileHash -LiteralPath $files.ToArray()).Hash -join ','
+        Assert-InstalledRepairCompatibility $settings $qualification
+        if ($runtimeChecks.Count -ne 1 -or $runtimeChecks[0] -cne $installPath -or
+            ((Get-FileHash -LiteralPath $files.ToArray()).Hash -join ',') -cne $before) {
+            throw 'Repair did not check and preserve the earlier installed package.'
+        }
+
+        $changed = $qualification.PSObject.Copy()
+        $changed.nativeSha256 = 'b' * 64
+        Require-Refusal { Assert-InstalledRepairCompatibility $settings $changed } 'Repair accepted a mismatched shared App Server fingerprint.'
+        $settings.schema = 99
+        Require-Refusal { Assert-InstalledRepairCompatibility $settings $qualification } 'Repair accepted an unknown settings schema.'
+        $settings.schema = 2
+        [IO.File]::Delete((Join-Path $installPath 'runtime\CodexMobile.Server.exe'))
+        Require-Refusal { Assert-InstalledRepairCompatibility $settings $qualification } 'Repair accepted a missing installed server executable.'
+    }
+    finally {
+        foreach ($file in $files) { [IO.File]::Delete($file) }
+        foreach ($directory in $directories + $installPath) { [IO.Directory]::Delete($directory) }
+    }
+}
+
+Test-InstalledRepairCompatibility
+Assert-CompatibleStartupReply ('{"startup":{"enabled":true,"mode":"startup-folder","autoRecovery":true},"supervision":{"state":"protected"}}' | ConvertFrom-Json)
+Assert-CompatibleStartupReply ('{"startup":{"enabled":false,"mode":"disabled","autoRecovery":false},"supervision":{"state":"notRunning"}}' | ConvertFrom-Json)
+Require-Refusal {
+    Assert-CompatibleStartupReply ('{"startup":{"enabled":"true","mode":"startup-folder","autoRecovery":true},"supervision":{"state":"protected"}}' | ConvertFrom-Json)
+} 'Repair accepted an untyped startup setting.'
+Require-Refusal {
+    Assert-CompatibleStartupReply ('{"startup":{"enabled":true,"mode":"startup-folder","autoRecovery":true},"supervision":{"state":"foreign"}}' | ConvertFrom-Json)
+} 'Repair accepted an unknown supervisor state.'
+
+. (Join-Path $setup 'desktop.ps1')
+function Get-AppxPackage { param($Name, $ErrorAction) }
+Require-Refusal { Get-SharedDesktopRegistration } 'Setup accepted uninstalled Codex Desktop.'
+function Get-SharedDesktopRegistration {
+    @{ desktopVersion = '26.1120.6357.0'; desktopExecutable = 'test.exe'; stockStartupEnabled = $false }
+}
+Require-Refusal {
+    Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable (Join-Path $folder 'missing.exe')
+} 'Setup accepted an uninstalled managed App Server.'
+Require-Refusal {
+    Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable (Join-Path $PSHOME 'powershell.exe')
+} 'Setup accepted a managed App Server with an unqualified fingerprint.'
+Write-Host 'Windows Setup checks passed.'

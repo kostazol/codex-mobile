@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_copy_menu">Копировать…</string>
+    <string name="chat_copy_back">Назад к параметрам чата</string>
+    <string name="chat_copy_id">Копировать ID сессии</string>
+    <string name="chat_copy_deep_link">Копировать диплинк</string>
+    <string name="chat_copy_working_directory">Копировать рабочий каталог</string>
+    <string name="chat_copy_working_directory_loading">Получаем рабочий каталог…</string>
+    <string name="chat_copy_working_directory_unavailable">Рабочий каталог недоступен</string>
+</resources>

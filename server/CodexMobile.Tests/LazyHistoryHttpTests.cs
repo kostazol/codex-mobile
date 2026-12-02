@@ -1,0 +1,87 @@
+using System.Net;
+using System.Net.Http.Json;
+using CodexMobile.Contracts;
+using CodexMobile.Core.Authorization;
+using CodexMobile.Core.History;
+using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.History;
+using CodexMobile.Infrastructure.Persistence;
+using CodexMobile.Server.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace CodexMobile.Tests;
+
+public sealed class LazyHistoryHttpTests
+{
+    private static async Task<T> Read<T>(HttpClient client, string path, CancellationToken ct)
+    { using var response = await client.GetAsync(path, ct); response.EnsureSuccessStatusCode(); return (await response.Content.ReadFromJsonAsync<T>(ApiJson.Wire, ct))!; }
+    [Fact(Timeout = 30000)]
+    public async Task HistoryHttpUsesDesktopOutlinesAndExplicitNestedDisclosure()
+    {
+        var ct = TestContext.Current.CancellationToken; var peer = new LazyHistoryPeer();
+        await using var server = new ServerFixture { OverrideSource = peer }; var (phone, _) = await server.Phone(); using var client = phone;
+        using (var anonymous = server.CreateClient()) Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/threads/chat/turns?view=desktop", ct)).StatusCode);
+        var desktop = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct); var outline = desktop.Turns[0].Outline!; Assert.True(outline.Grouped); Assert.Empty(desktop.Turns[0].Activity!); Assert.DoesNotContain(outline.Events, value => value.Activity is not null);
+        var group = outline.Events.Single(value => value.Kind == "group").Id; var count = peer.EventCalls;
+        var disclosed = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group, ct); Assert.Equal(group, disclosed.GroupId); Assert.Equal("Private tool detail", disclosed.Events.Single().Activity!.Text); Assert.Equal(count, peer.EventCalls);
+        var desktopEvents = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/events?view=desktop", ct); Assert.Equal(outline.Revision, desktopEvents.Revision);
+        Assert.DoesNotContain(desktopEvents.Events, value => value.Activity is not null);
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, "/v1/threads/chat/turns/turn/events?view=desktop"); conditional.Headers.IfNoneMatch.ParseAdd("\"" + outline.Revision + "\""); using var unchanged = await client.SendAsync(conditional, ct); Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode); Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync(ct));
+        using var stale = await client.GetAsync("/v1/threads/chat/turns/turn/groups/" + new string('a', 64), ct); Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id, [LazyHistoryPeer.Turn(status: "inProgress")])); peer.Version++;
+        var live = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct); Assert.True(live.Turns[0].Outline!.Grouped); Assert.Contains(live.Turns[0].Outline!.Events, value => value.Group?.Kind == "actions");
+    }
+    [Fact(Timeout = 30000)]
+    public async Task InvalidHistoryQueriesAreRejectedBeforeSourceReadsAndRevocationAppliesToCachedGroups()
+    {
+        var ct = TestContext.Current.CancellationToken; var peer = new LazyHistoryPeer(); await using var server = new ServerFixture { OverrideSource = peer }; var (phone, session) = await server.Phone(); using var client = phone;
+        foreach (var path in new[] { "/v1/threads/chat/turns", "/v1/threads/chat/turns/turn/events", "/v1/threads/chat/turns?view=other", "/v1/threads/chat/turns?view=", "/v1/threads/chat/turns?view=desktop&cursor=", "/v1/threads/chat/turns?view=desktop&cursor=a&cursor=b", "/v1/threads/chat/turns?view=desktop&unknown=true", "/v1/threads/bad.id/turns?view=desktop", "/v1/threads/chat/turns?view=grouped", "/v1/threads/chat/turns/turn/events?view=grouped", "/v1/threads/chat/turns/turn/events?view=desktop&view=desktop", "/v1/threads/chat/turns/turn/groups/" + new string('A', 64), "/v1/threads/chat/turns/turn/groups/" + new string('a', 64) + "?view=desktop" })
+        { using var response = await client.GetAsync(path, ct); Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode); }
+        Assert.Equal(0, peer.IdentityReads); Assert.Empty(peer.Calls);
+        var page = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct); var group = page.Turns[0].Outline!.Events.Single(value => value.Kind == "group").Id;
+        await server.Services.GetRequiredService<DeviceAuthorization>().RevokeAsync(session.DeviceId, ct);
+        using var denied = await client.GetAsync("/v1/threads/chat/turns/turn/groups/" + group, ct); Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
+    [Fact(Timeout = 30000)]
+    public async Task SameAccountReconnectBeforeHttp304CannotPublishAStaleSuccess()
+    {
+        var ct = TestContext.Current.CancellationToken; var peer = new LazyHistoryPeer(); await using var server = new ServerFixture { OverrideSource = peer }; var (phone, _) = await server.Phone(); using var client = phone;
+        const string route = "/v1/threads/chat/turns?view=desktop&cursor=older";
+        using var first = await client.GetAsync(route, ct); first.EnsureSuccessStatusCode();
+        peer.IdentityReads = 0; peer.OnIdentity = number => { if (number == 4) peer.Version++; };
+        using var request = new HttpRequestMessage(HttpMethod.Get, route); request.Headers.IfNoneMatch.Add(first.Headers.ETag!); using var response = await client.SendAsync(request, ct);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode); var text = await response.Content.ReadAsStringAsync(ct); Assert.Contains("source_changed", text); Assert.DoesNotContain("Published", text); Assert.Equal(4, peer.IdentityReads);
+    }
+    [Fact(Timeout = 30000)]
+    public async Task NativeSourceHistoryAndEventReadersComposeIntoAuthenticatedDesktopViews()
+    {
+        var ct = TestContext.Current.CancellationToken; using var directory = new TestDirectory(); await using var peer = new NativeSourcePeer();
+        peer.ExtraSend = (stream, request) =>
+        {
+            var method = request.GetProperty("method").GetString();
+            if (method == "thread/turns/list") stream.Reply(request, new { data = new[] { new { id = "turn", status = "inProgress", items = new[] { new { id = "u", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } } } } } });
+            else if (method == "thread/items/list") stream.Reply(request, new { data = new object[] { new { turnId = "turn", item = new { id = "failed", type = "commandExecution", command = "private-command", status = "failed", aggregatedOutput = "private-output", exitCode = 1 } }, new { turnId = "turn", item = new { id = "u", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } } } } });
+            else throw new InvalidOperationException("Unexpected native method.");
+        };
+        var source = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock, timeline: new NativeTimeline(peer.Context, peer.Observations, peer.Clock), history: new NativeHistory(peer.Context, peer.Clock));
+        await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
+        using var response = await client.GetAsync("/v1/threads/chat/turns?view=desktop", ct); response.EnsureSuccessStatusCode(); var text = await response.Content.ReadAsStringAsync(ct); Assert.DoesNotContain("private-command", text); Assert.DoesNotContain("private-output", text);
+        var page = (await response.Content.ReadFromJsonAsync<HistoryPage>(ApiJson.Wire, ct))!; var group = page.Turns[0].Outline!.Events.Single(value => value.Kind == "group").Group!; Assert.Equal("actions", group.Kind); Assert.Equal(1, group.Count); Assert.Equal(new[] { "commands" }, group.Categories);
+        var details = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct); Assert.Equal("failed", details.Events.Single().Activity!.Status); Assert.Contains("private-command", details.Events.Single().Activity!.Title + details.Events.Single().Activity!.Text);
+        Assert.All(peer.Requests, request => Assert.Contains(request.GetProperty("method").GetString(), new[] { "initialize", "initialized", "account/read", "thread/turns/list", "thread/items/list" }));
+    }
+    [Fact(Timeout = 30000)]
+    public async Task HostKeepsLeaseUntilLazyBackgroundReadsDrain()
+    {
+        var ct = TestContext.Current.CancellationToken; using var directory = new TestDirectory(); var peer = new LazyHistoryPeer(); var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        peer.Events = async (id, turn, _, _) => { started.TrySetResult(); await release.Task; return LazyHistoryPeer.EventPage(id, turn); }; var index = peer.CreateIndex(); var documents = new PrivateDocuments(directory.Root);
+        var host = new ServerLifetime(new ServerSettings { StateDirectory = directory.Root, Port = 17900 }, documents, new DeviceAuthorization(documents, peer.Clock), peer, history: index); await host.StartAsync(ct);
+        try
+        {
+            var read = index.OutlineAsync("chat", "turn", peer.Epoch, null, ct); await started.Task.WaitAsync(ct); var stopping = host.StopAsync(ct); Assert.False(stopping.IsCompleted);
+            await Assert.ThrowsAsync<IOException>(() => StateLease.AcquireAsync(directory.Root, 17901, ct)); release.TrySetResult(); await stopping; Assert.NotNull(await Record.ExceptionAsync(() => read)); await using var next = await StateLease.AcquireAsync(directory.Root, 17901, ct);
+        }
+        finally { release.TrySetResult(); await host.DisposeAsync(); }
+    }
+}

@@ -1,0 +1,76 @@
+name: Verify selected impact
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      module:
+        description: 'Optional explicit recheck: server, apk, feature name or all'
+        required: false
+        type: string
+env:
+  CODEX_MOBILE_REGRESSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  IMPACT_MODULE: ${{ github.event_name == 'workflow_dispatch' && inputs.module || '' }}
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tools/downloads
+            .tools/jdk
+            .tools/android-sdk
+            .tools/node
+            .tools/dotnet
+            .tools/nuget-cache
+            .tools/gradle-cache/caches
+            .tools/gradle-cache/wrapper
+          key: tools-linux-impact-${{ hashFiles('scripts/*lock*', 'package-lock.json', 'apps/android/**/*.gradle.kts', 'global.json', 'NuGet.Config', '**/packages.lock.json') }}
+      - name: Plan checks and bootstrap pinned tools once
+        id: plan
+        run: bash scripts/mobile.sh bootstrap --ci
+      - name: Verify toolchain and prepare emulator access when selected
+        env:
+          NEEDS_EMULATOR: ${{ steps.plan.outputs.client }}
+        run: |
+          args=(doctor)
+          if [ "$NEEDS_EMULATOR" = true ]; then
+            test -e /dev/kvm
+            sudo chmod a+rw /dev/kvm
+            args+=(--ui)
+          fi
+          bash scripts/mobile.sh "${args[@]}"
+      - name: Run selected automated checks once
+        run: |
+          args=(validation run --ci)
+          if [ -n "$IMPACT_MODULE" ]; then args+=(--module "$IMPACT_MODULE"); fi
+          if [ -n "$CODEX_MOBILE_REGRESSION_BASE" ] && [[ ! "$CODEX_MOBILE_REGRESSION_BASE" =~ ^0{40}$ ]]; then args+=(--base "$CODEX_MOBILE_REGRESSION_BASE"); fi
+          bash scripts/mobile.sh "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: selected-validation-evidence
+          include-hidden-files: true
+          path: |
+            artifacts/impact-ci-plan.json
+            artifacts/*ui*/result.json
+            .local/impact-validation/plan.json
+            .local/impact-validation/execution.json
+            .local/impact-validation/admission.json
+            .local/impact-validation/proofs
+            .local/impact-validation/objects
+            .local/impact-validation/runs
+            !.local/impact-validation/runs/*/acceptance-host/**
+            !.local/impact-validation/runs/*/acceptance-build-*/**
+          retention-days: 7

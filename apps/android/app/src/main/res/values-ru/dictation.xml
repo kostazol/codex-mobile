@@ -1,0 +1,65 @@
+<resources>
+    <string name="voice_phase_starting">Включаем микрофон…</string>
+    <string name="voice_phase_recording">Запись…</string>
+    <string name="voice_enable_recording_notifications">Разрешить уведомления о записи</string>
+    <string name="voice_phase_recorded">Запись готова</string>
+    <string name="voice_phase_finishing">Завершаем запись…</string>
+    <string name="voice_phase_transcribing">Расшифровка…</string>
+    <string name="voice_phase_error">Не удалось завершить диктовку</string>
+    <string name="voice_phase_idle">Диктовка</string>
+    <string name="voice_discard">Удалить запись</string>
+    <string name="voice_dismiss">Закрыть</string>
+    <string name="voice_insert_transcript">Вставить расшифровку</string>
+    <string name="voice_retry_transcription">Повторить расшифровку</string>
+    <string name="voice_unavailable">Диктовка недоступна. Черновик сохранён.</string>
+    <plurals name="voice_duration">
+        <item quantity="one">%1$d миллисекунда</item>
+        <item quantity="few">%1$d миллисекунды</item>
+        <item quantity="many">%1$d миллисекунд</item>
+        <item quantity="other">%1$d миллисекунды</item>
+    </plurals>
+    <string name="voice_problem_permission">Нет доступа к микрофону. Разрешите его в настройках Android для диктовки.</string>
+    <string name="voice_problem_permission_settings">Разрешите доступ к микрофону в настройках Android для записи диктовки.</string>
+    <string name="voice_problem_backend">Обновите сервер на ПК для диктовки. Черновик сохранён.</string>
+    <string name="voice_problem_restart">Перед повторной попыткой начните новую запись.</string>
+    <string name="voice_problem_rate">Микрофон не поддерживает запись с частотой 16 кГц. Черновик сохранён.</string>
+    <string name="voice_problem_microphone">Не удалось включить микрофон. Проверьте, не используется ли он другим приложением.</string>
+    <string name="voice_problem_format">Микрофон не поддерживает требуемый формат диктовки.</string>
+    <string name="voice_problem_start">Не удалось начать запись с микрофона.</string>
+    <string name="voice_problem_capture">Не удалось записать звук. Черновик сохранён.</string>
+    <string name="voice_problem_audio_read">Запись с микрофона прервалась (ошибка аудио %1$d). Черновик сохранён.</string>
+    <string name="voice_problem_short">Перед завершением запишите хотя бы четверть секунды.</string>
+    <string name="voice_problem_discarded">Эта запись удалена.</string>
+    <string name="voice_problem_part">Каждая часть для расшифровки должна содержать от четверти секунды до 60 секунд аудио.</string>
+    <string name="voice_problem_storage">Не удалось открыть временное хранилище записи на телефоне. Черновик сохранён.</string>
+    <string name="voice_problem_response">Сервис диктовки вернул некорректный ответ.</string>
+    <string name="voice_problem_large">Расшифровка слишком велика для черновика чата. Исходный черновик сохранён.</string>
+    <string name="voice_problem_no_speech">Речь не распознана. Запишите ещё раз, когда будете готовы.</string>
+    <string name="voice_problem_busy">Другая запись уже расшифровывается. Повторите попытку после её завершения.</string>
+    <string name="voice_problem_auth">Обновите вход в ChatGPT на ПК и повторите диктовку.</string>
+    <string name="voice_problem_routing">Диктовка недоступна для подключения этого рабочего пространства.</string>
+    <string name="voice_problem_timeout">Время ожидания расшифровки истекло. Повторите эту запись явно.</string>
+    <string name="voice_problem_cancelled">Диктовка отменена.</string>
+    <string name="voice_problem_transcription">Не удалось расшифровать запись. Черновик сохранён.</string>
+    <string name="voice_problem_connection">Не удалось обновить подключение к ПК. Привязка и черновик сохранены.</string>
+    <string name="voice_problem_servers_unverified">Не удалось проверить часть сохранённых серверов. Проверьте подключение и повторите диктовку.</string>
+    <string name="voice_problem_dictation_server_connection">Подключение к серверу диктовки изменилось. Проверьте его в разделе «Настройки → Диктовка» и начните новую запись.</string>
+    <string name="voice_problem_provider_setup">На сохранённых серверах распознавание недоступно. Настройте Codex LB в разделе «Настройки → Диктовка».</string>
+    <string name="voice_problem_provider_changed">Провайдер диктовки изменился. Начните новую запись, чтобы использовать новые настройки.</string>
+    <string name="voice_problem_provider_key">Провайдер отклонил ключ API. Проверьте его в разделе «Настройки → Диктовка».</string>
+    <string name="voice_problem_provider_endpoint">Эндпоинт провайдера недоступен. Проверьте его адрес в разделе «Настройки → Диктовка».</string>
+    <string name="voice_problem_provider_busy">Провайдер достиг лимита запросов. Подождите и повторите попытку.</string>
+    <string name="voice_problem_provider_unavailable">Провайдер диктовки не смог обработать запись. Проверьте подключение и повторите попытку.</string>
+    <plurals name="voice_draft_limit">
+        <item quantity="one">Черновик превысит ограничение в %1$d символ. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="few">Черновик превысит ограничение в %1$d символа. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="many">Черновик превысит ограничение в %1$d символов. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="other">Черновик превысит ограничение в %1$d символа. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+    </plurals>
+    <plurals name="voice_answer_limit">
+        <item quantity="one">Ответ превысит ограничение в %1$d символ. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="few">Ответ превысит ограничение в %1$d символа. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="many">Ответ превысит ограничение в %1$d символов. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+        <item quantity="other">Ответ превысит ограничение в %1$d символа. Сократите текст и повторите вставку сохранённой расшифровки. Исходный текст не изменён.</item>
+    </plurals>
+</resources>

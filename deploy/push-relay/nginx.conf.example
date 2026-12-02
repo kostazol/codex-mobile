@@ -1,0 +1,56 @@
+# Standalone relay ingress; do not include in or replace an existing VPN/proxy.
+# Use only after certificate issuance; validate with nginx -t before activation.
+user www-data;
+worker_processes 1;
+pid /run/codex-mobile-relay-nginx/nginx.pid;
+error_log stderr warn;
+events { worker_connections 128; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_timeout 10s;
+    keepalive_timeout 15s;
+    client_body_temp_path /run/codex-mobile-relay-nginx/client-body;
+    proxy_temp_path /run/codex-mobile-relay-nginx/proxy;
+    fastcgi_temp_path /run/codex-mobile-relay-nginx/fastcgi;
+    uwsgi_temp_path /run/codex-mobile-relay-nginx/uwsgi;
+    scgi_temp_path /run/codex-mobile-relay-nginx/scgi;
+    server {
+        listen 80;
+        server_name _;
+        location ^~ /.well-known/acme-challenge/ {
+            root /var/lib/codex-mobile-relay-acme;
+            default_type text/plain;
+            limit_except GET { deny all; }
+        }
+        location / { return 404; }
+    }
+    server {
+        listen 8443 ssl;
+        server_name _;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_certificate /etc/codex-mobile-relay/acme/live/codex-mobile-relay/fullchain.pem;
+        ssl_certificate_key /etc/codex-mobile-relay/acme/live/codex-mobile-relay/privkey.pem;
+        location / {
+            # Core retains exact browser/method/body/rate admission order and its
+            # 8-KiB streaming limit; the proxy does not buffer uploads to disk.
+            client_max_body_size 0;
+            proxy_request_buffering off;
+            proxy_buffering off;
+            proxy_http_version 1.1;
+            proxy_connect_timeout 3s;
+            proxy_read_timeout 25s;
+            proxy_send_timeout 10s;
+            proxy_set_header Host 127.0.0.1;
+            proxy_set_header Connection "";
+            proxy_set_header Authorization "";
+            proxy_set_header Cookie "";
+            proxy_set_header X-Forwarded-For "";
+            proxy_set_header X-Real-IP "";
+            proxy_set_header CF-Connecting-IP "";
+            # Origin (including empty), gateway key and peer pass unchanged;
+            # C# requires the private gateway key before trusting the peer.
+            proxy_pass http://127.0.0.1:8791;
+        }
+    }
+}

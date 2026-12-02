@@ -1,0 +1,245 @@
+package dev.codex.mobile
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlin.coroutines.ContinuationInterceptor
+
+internal data class TimelineContext(val threadId: String?, val history: HistoryPage?, val activity: ActivityPage?,
+    val position: HistoryPosition, val capabilities: Capabilities?, val visible: Boolean)
+internal data class TimelineState(val timelines: Map<String, TimelineWindow> = emptyMap(), val historyGroups: Map<String, TimelineWindow> = emptyMap())
+
+internal interface TimelineStorage {
+    fun latestTimeline(threadId: String?): TimelineSnapshot?
+    fun rememberTimeline(threadId: String, page: TimelinePage)
+}
+
+/** Owns event windows, lazy disclosure, admission, cancellation and retry state. */
+internal class TimelineCoordinator(
+    private val sessions: AuthorizedSession,
+    private val storage: TimelineStorage,
+    private val scope: CoroutineScope,
+    private val now: () -> Long,
+    private val context: () -> TimelineContext,
+    private val persistLatest: suspend () -> Unit,
+    private val revoked: suspend (String?) -> Unit,
+    private val changed: (TimelineState) -> Unit,
+    computationDispatcher: CoroutineDispatcher = scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+        ?: MobileExecution().computation
+) {
+    private val computation = ReadingComputation(computationDispatcher)
+    private class Owner {
+        val timelineJobs = mutableMapOf<String, Job>()
+        val groupJobs = mutableMapOf<String, Job>()
+        val groupSlots = Semaphore(2)
+        val retries = mutableMapOf<String, ReadRetryBackoff>()
+        var poll: Job? = null
+    }
+    private var owner = Owner()
+    private val mutable = MutableStateFlow(TimelineState())
+    val state = mutable.asStateFlow()
+    private var view: TimelineState
+        get() = mutable.value
+        set(value) { mutable.value = value; changed(value) }
+
+    private fun current(request: Owner, id: String) = request === owner && context().visible && context().threadId == id
+    private fun replaceOwner(except: Job? = null) {
+        val prior = owner; owner = Owner()
+        (prior.timelineJobs.values + prior.groupJobs.values + listOfNotNull(prior.poll)).filter { it != except }.forEach { it.cancel() }
+    }
+    fun stop(except: Job? = null) {
+        replaceOwner(except)
+        view = view.copy(timelines = view.timelines.mapValues { (_, window) -> window.copy(busy = false, olderBusy = false, current = false) },
+            historyGroups = view.historyGroups.mapValues { (_, window) -> window.copy(busy = false, olderBusy = false, current = false) })
+    }
+    fun clear(except: Job? = null) { replaceOwner(except); view = TimelineState() }
+    fun restore(timelines: Map<String, TimelineWindow>, groups: Map<String, TimelineWindow>) {
+        replaceOwner(); view = TimelineState(timelines, groups)
+    }
+    suspend fun awaitCurrentReads() { (owner.timelineJobs.values + owner.groupJobs.values).toList().joinAll() }
+    /** Recompute concurrent admissions from their new snapshot; publish only on the owner dispatcher. */
+    private suspend fun <T> computeStable(selected: () -> Boolean,
+        calculate: ReadingComputation.(TimelineState, TimelineContext) -> T): T {
+        while (true) {
+            if (!selected()) throw CancellationException("Reading owner changed.")
+            val before = view
+            val reading = context()
+            val result = try { Result.success(computation.calculate { calculate(before, reading) }) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { Result.failure(error) }
+            if (!selected()) throw CancellationException("Reading owner changed.")
+            val current = context()
+            if (view === before && current.history === reading.history && current.position == reading.position) return result.getOrThrow()
+        }
+    }
+    suspend fun windowBytes(): Int {
+        val requestOwner = owner
+        val id = context().threadId
+        return computeStable({ requestOwner === owner && context().threadId == id }) { windows, _ ->
+            (windows.timelines.values + windows.historyGroups.values).sumOf { it.page?.let { page -> bytes(page) } ?: 0 }
+        }
+    }
+    private fun knownGroup(turnId: String, id: String): HistoryGroup? =
+        turnEvents(context().threadId, view.timelines, view.historyGroups, turnId).firstOrNull { it.group?.id == id }?.group
+
+    fun startPolling() {
+        val requestOwner = owner
+        requestOwner.retries.clear()
+        if (context().capabilities?.timeline != true || requestOwner.poll?.isActive == true) return
+        requestOwner.poll = scope.launch {
+            while (requestOwner === owner && context().visible && context().capabilities?.timeline == true) {
+                val reading = context()
+                val turnId = reading.activity?.takeIf { it.threadId == reading.threadId }?.turnId ?: reading.history?.turns?.lastOrNull()?.id ?: view.timelines.values.lastOrNull()?.page?.turnId
+                val status = reading.history?.turns?.find { it.id == turnId }?.status
+                if (turnId != null && status != null && status != "completed") loadTimeline(turnId, older = false, reset = false, explicit = false)
+                delay(5000)
+            }
+        }
+    }
+    private fun reloadTimeline(turnId: String) = loadTimeline(turnId, older = false, reset = true, explicit = true)
+    fun restoredTimelines(id: String?, history: HistoryPage?): Map<String, TimelineWindow> {
+        val snapshot = storage.latestTimeline(id)
+        val old = snapshot?.let { value -> mapOf(value.page.turnId to TimelineWindow(value.page, value.page.takeIf { value.projectionVersion == TIMELINE_PROJECTION_VERSION })) }.orEmpty()
+        val outlines = history?.turns.orEmpty().mapNotNull { turn -> turn.outline?.let { turn.id to TimelineWindow(it, it) } }.toMap()
+        return old + outlines
+    }
+    fun loadTimeline(turnId: String, older: Boolean, reset: Boolean, explicit: Boolean) {
+        val id = context().threadId ?: return
+        val requestOwner = owner
+        if (!context().visible || context().capabilities?.timeline != true || requestOwner.timelineJobs[turnId]?.isActive == true) return
+        if (context().history?.turns?.none { it.id == turnId } != false && context().activity?.turnId != turnId && view.timelines[turnId]?.page?.threadId != id) return
+        val window = view.timelines[turnId] ?: TimelineWindow()
+        val cursor = if (older) window.page?.olderCursor ?: return else null
+        val retry = requestOwner.retries.getOrPut(turnId) { ReadRetryBackoff() }
+        if (explicit) retry.reset()
+        if (!retry.canRead(now())) return
+        if (requestOwner.timelineJobs.values.count { it.isActive } >= 2) return
+        fun stillSelected() = current(requestOwner, id)
+        fun update(next: TimelineWindow) { view = view.copy(timelines = view.timelines + (turnId to next)) }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            update(window.copy(busy = !older, olderBusy = older, error = null))
+            try {
+                val cached = window.latest.takeUnless { reset || older }
+                val response = sessions.authorized { timeline(it, id, turnId, cursor, cached?.revision) }
+                if (!stillSelected()) return@launch
+                val page = response.body ?: cached ?: throw ApiFailure(502, "The PC returned no event page.")
+                view = computeStable(::stillSelected) { windows, reading ->
+                    validateTimeline(page, id, turnId)
+                    val current = windows.timelines[turnId] ?: window
+                    val merged = when { older -> mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this turn's events."), page); reset -> page; else -> mergeTimelineLatest(current.page, page) ?: page.takeIf { reading.position.followLatest } }
+                    val groups = if (merged?.grouped == true && !older && current.latest?.revision != page.revision)
+                        retainHistoryGroups(windows.historyGroups, merged, current.page) else windows.historyGroups
+                    val next = if (merged == null) {
+                        current.copy(latest = page, busy = false, current = false, newerAvailable = true, error = null)
+                    } else {
+                        val all = windows.timelines.mapValues { (key, value) -> if (key == turnId) merged else value.page }.values.filterNotNull()
+                        val size = all.sumOf { bytes(it) } + groups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
+                        if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
+                        if (older) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false)
+                        else TimelineWindow(merged, page, current = true)
+                    }
+                    windows.copy(timelines = windows.timelines + (turnId to next), historyGroups = groups)
+                }
+                retry.reset()
+                val reading = context()
+                val latestTurn = reading.history?.turns?.lastOrNull()?.id ?: if (reading.history == null) storage.latestTimeline(id)?.page?.turnId else null
+                if (!older && latestTurn == turnId) {
+                    storage.rememberTimeline(id, page)
+                    persistLatest()
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (!stillSelected()) return@launch
+                if (error is ApiFailure && error.status == 401) revoked(error.message)
+                else {
+                    retry.failed(error, now())
+                    update((view.timelines[turnId] ?: window).copy(current = false, error = error.message ?: "Events could not be loaded.", failedOlder = older))
+                }
+            } finally {
+                if (stillSelected()) {
+                    update((view.timelines[turnId] ?: window).copy(busy = false, olderBusy = false))
+                }
+                if (requestOwner.timelineJobs[turnId] == kotlin.coroutines.coroutineContext[Job]) requestOwner.timelineJobs.remove(turnId)
+            }
+        }
+        requestOwner.timelineJobs[turnId] = job
+        job.start()
+    }
+    fun loadHistoryGroup(turnId: String, group: HistoryGroup, older: Boolean = false, retry: Boolean = false) {
+        val id = context().threadId ?: return
+        val requestOwner = owner
+        if (!context().visible || context().capabilities?.timeline != true || requestOwner.groupJobs[group.id]?.isActive == true || knownGroup(turnId, group.id) == null) return
+        val window = view.historyGroups[group.id] ?: TimelineWindow()
+        if (!older && !retry && (window.page != null && window.current || window.error != null)) return
+        if (older && window.page?.groupId != group.id) { loadHistoryGroup(turnId, group, retry = true); return }
+        val cursor = if (older) window.page?.olderCursor ?: return else null
+        fun selected() = current(requestOwner, id) && knownGroup(turnId, group.id) != null
+        fun update(next: TimelineWindow) { view = view.copy(historyGroups = view.historyGroups + (group.id to next)) }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            update(window.copy(busy = !older, olderBusy = older, error = null))
+            try {
+                requestOwner.groupSlots.acquire()
+                val page = try {
+                    if (!selected()) return@launch
+                    sessions.authorized { this.historyGroup(it, id, turnId, group.id, cursor) }.body ?: throw ApiFailure(502, "The PC returned no history group.")
+                }
+                    finally { requestOwner.groupSlots.release() }
+                if (!selected()) return@launch
+                view = computeStable(::selected) { windows, reading ->
+                    validateTimeline(page, id, turnId); require(page.grouped && page.groupId == group.id)
+                    val current = windows.historyGroups[group.id] ?: window
+                    val merged = if (older) mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this history group."), page)
+                        else if (page.olderCursor != null) mergeTimelineLatest(current.page, page)?.copy(olderCursor = page.olderCursor) ?: page else page
+                    val next = windows.historyGroups + (group.id to TimelineWindow(merged, page, current = true))
+                    val size = (reading.history?.let { bytes(it) } ?: 0) +
+                        (windows.timelines.values + next.values).sumOf { it.page?.let { body -> bytes(body) } ?: 0 }
+                    if (size > TIMELINE_WINDOW_BYTES || next.values.sumOf { it.page?.events?.size ?: 0 } > 2000) throw ApiFailure(413, "This reading window is full. Collapse work and reopen the conversation to start a new window.")
+                    windows.copy(historyGroups = next)
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (!selected()) return@launch
+                if (error is ApiFailure && error.status == 401) revoked(error.message)
+                else {
+                    update((view.historyGroups[group.id] ?: window).copy(error = error.message ?: "This history group could not be loaded.", failedOlder = older))
+                    if (error is ApiFailure && error.status in setOf(404, 409)) reloadTimeline(turnId)
+                }
+            } finally {
+                if (selected()) update((view.historyGroups[group.id] ?: window).copy(busy = false, olderBusy = false))
+                if (requestOwner.groupJobs[group.id] == kotlin.coroutines.coroutineContext[Job]) requestOwner.groupJobs.remove(group.id)
+            }
+        }
+        requestOwner.groupJobs[group.id] = job
+        job.start()
+    }
+    suspend fun installHistoryOutlines(page: HistoryPage) {
+        if (page.turns.none { it.outline != null }) return
+        val requestOwner = owner
+        view = computeStable({ current(requestOwner, page.threadId) }) { windows, _ ->
+            var timelines = windows.timelines
+            var groups = windows.historyGroups
+            for (turn in page.turns) {
+                val outline = turn.outline ?: continue
+                validateTimeline(outline, page.threadId, turn.id); require(outline.grouped && outline.groupId == null)
+                val old = timelines[turn.id]
+                val unchanged = old?.latest?.revision == outline.revision
+                val displayed = if (unchanged) old?.page ?: outline else mergeTimelineLatest(old?.page, outline) ?: outline
+                if (!unchanged) {
+                    groups = retainHistoryGroups(groups, displayed, old?.page)
+                } else groups = groups.mapValues { (key, value) -> if (value.page?.turnId == turn.id) value.copy(current = value.page.groupId == key) else value }
+                timelines = timelines + (turn.id to TimelineWindow(displayed, outline, current = true))
+            }
+            val size = bytes(page) + (timelines.values + groups.values).sumOf { it.page?.let { body -> bytes(body) } ?: 0 }
+            if (size > TIMELINE_WINDOW_BYTES) throw ApiFailure(413, "This reading window is full. Reopen the conversation to return to recent work.")
+            windows.copy(timelines = timelines, historyGroups = groups)
+        }
+    }
+}

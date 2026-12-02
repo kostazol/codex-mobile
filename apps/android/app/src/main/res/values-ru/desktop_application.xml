@@ -1,0 +1,11 @@
+<resources>
+    <string name="desktop_application_title">Codex на ПК</string>
+    <string name="desktop_application_start">Запустить Codex</string>
+    <string name="desktop_application_running">Codex запущен на вашем ПК.</string>
+    <string name="desktop_application_stopped">Codex закрыт. Его можно запустить на ПК.</string>
+    <string name="desktop_application_checking">Проверка Codex на ПК…</string>
+    <string name="desktop_application_unavailable">Не удалось проверить Bridge на ПК. Обновите статус.</string>
+    <string name="desktop_application_unsupported">Запустите Codex на ПК. Для удалённого запуска нужен Windows Bridge.</string>
+    <string name="desktop_application_requested">Команда запуска передана. Обновите статус, чтобы проверить запуск Codex.</string>
+    <string name="desktop_application_uncertain">Запуск не подтверждён. Обновите статус перед следующим действием.</string>
+</resources>

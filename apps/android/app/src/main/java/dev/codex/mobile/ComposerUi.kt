@@ -1,0 +1,80 @@
+package dev.codex.mobile
+
+internal data class ComposerSettingsUiState(
+    val selectedId: String?, val queueEdit: QueueEditState?, val composer: ComposerOptions?,
+    val composerBusy: Boolean, val composerError: String?, val composerErrorIsLoad: Boolean, val composerHandoffWaiting: Boolean,
+    val settingsBusy: Boolean, val selectedModel: String?, val selectedEffort: String?,
+    val selectedPermission: String?, val sessionConnect: Boolean, val recording: Boolean,
+) {
+    val offersDesktopHandoff get() = sessionConnect && composer.offersDesktopHandoff
+}
+
+internal data class ComposerUiState(
+    val settings: ComposerSettingsUiState, val queueUi: QueueUiState, val goal: GoalUiState,
+    val dictation: DictationUiState, val draft: String, val attachments: List<DraftAttachment>,
+    val selectedPluginIds: List<String>, val sending: Boolean, val pendingSend: Boolean,
+    val pendingStop: Boolean, val commandUncertain: Boolean, val isSubagent: Boolean,
+    val recordedDictation: RecordedDictationState?, val pendingCommand: PendingCommand?,
+) {
+    val selectedId get() = settings.selectedId
+    val connection get() = dictation.connection
+}
+
+internal fun ScreenState.composerUi(): ComposerUiState {
+    val queueState = queueUi()
+    return ComposerUiState(ComposerSettingsUiState(selectedId, queueEdit, composer, composerBusy,
+        composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy, selectedModel, selectedEffort, selectedPermission,
+        session?.capabilities?.sessionConnect == true, recordedDictation != null), queueState, queueState.goal, dictationUi(), draft,
+        attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation, pendingCommand)
+}
+
+internal interface ComposerSettingsUiActions {
+    fun connectComposer()
+    fun refreshComposer()
+    fun model(id: String)
+    fun effort(value: String)
+    fun permission(value: String?)
+    fun changeSpeed(tier: String?)
+}
+
+internal interface ComposerUiActions : ComposerSettingsUiActions {
+    val goalActions: GoalUiActions
+    val queueActions: QueueUiActions
+    val dictationUiActions: DictationUiActions
+    fun connectDesktopHandoff()
+    fun draft(value: String)
+    fun attach(source: AttachmentSource)
+    fun composerError(message: String?)
+    fun togglePlugin(id: String)
+    fun retryAttachment(localId: String)
+    fun removeAttachment(attachmentId: String)
+    fun send()
+    fun sendNow()
+    fun stop()
+    fun retryCommand(threadId: String?, pending: PendingCommand?): Boolean
+    fun confirmDeliveryReviewed(threadId: String?, pending: PendingCommand)
+}
+
+internal class ControllerComposerUiActions(private val controller: MobileController) : ComposerUiActions {
+    override val goalActions get() = controller.goalUiActions
+    override val queueActions get() = controller.queueUiActions
+    override val dictationUiActions get() = controller.dictationUiActions
+    override fun connectComposer() { controller.connectComposer() }
+    override fun connectDesktopHandoff() { controller.connectDesktopHandoff() }
+    override fun refreshComposer() { controller.refreshComposer() }
+    override fun model(id: String) { controller.model(id) }
+    override fun effort(value: String) { controller.effort(value) }
+    override fun permission(value: String?) { controller.permission(value) }
+    override fun changeSpeed(tier: String?) { controller.changeSpeed(tier) }
+    override fun draft(value: String) { controller.draft(value) }
+    override fun attach(source: AttachmentSource) { controller.attach(source) }
+    override fun composerError(message: String?) { controller.composerError(message) }
+    override fun togglePlugin(id: String) { controller.togglePlugin(id) }
+    override fun retryAttachment(localId: String) { controller.retryAttachment(localId) }
+    override fun removeAttachment(attachmentId: String) { controller.removeAttachment(attachmentId) }
+    override fun send() { controller.send() }
+    override fun sendNow() { controller.sendNow() }
+    override fun stop() { controller.stop() }
+    override fun retryCommand(threadId: String?, pending: PendingCommand?) = controller.retryCommand(threadId, pending)
+    override fun confirmDeliveryReviewed(threadId: String?, pending: PendingCommand) { controller.confirmDeliveryReviewed(threadId, pending) }
+}

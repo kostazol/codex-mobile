@@ -1,0 +1,23 @@
+<resources>
+    <string name="settings_computers">Computers</string>
+    <string name="settings_computer">Computer</string>
+    <string name="settings_on_phone">On this phone</string>
+    <string name="settings_active_pc">Active · %1$s</string>
+    <string name="settings_active_for_chats">Active for chats</string>
+    <string name="settings_computer_reachable">Online</string>
+    <string name="settings_computer_unreachable">Offline</string>
+    <string name="settings_computer_supports_dictation">Supports dictation</string>
+    <string name="settings_notifications_pc">For %1$s</string>
+    <string name="settings_notifications_all_pcs">Delivery status for every saved computer</string>
+    <string name="settings_dictation_pc">Available on %1$s</string>
+    <string name="settings_dictation_fallback">Fallback provider configured</string>
+    <string name="settings_dictation_summary">Transcription providers</string>
+    <string name="settings_add_computer">Add a computer</string>
+    <string name="settings_make_active">Make active</string>
+    <string name="settings_inactive_services">Make this computer active to manage Codex on it.</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_screen">Screen</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_disconnect">Disconnect this PC</string>
+    <string name="settings_disconnect_title">Disconnect this PC?</string>
+</resources>

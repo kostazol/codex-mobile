@@ -1,0 +1,110 @@
+package dev.codex.mobile
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.*
+import org.junit.Test
+
+private fun timelineAccess(api: MobileApi) = object : AuthorizedSession {
+    override suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T = block(api, "synthetic-access")
+}
+private class TimelineMemory : TimelineStorage {
+    private val snapshots = mutableMapOf<String, TimelineSnapshot>()
+    override fun latestTimeline(threadId: String?) = snapshots[threadId]
+    override fun rememberTimeline(threadId: String, page: TimelinePage) { snapshots[threadId] = TimelineSnapshot(page, 1000, TIMELINE_PROJECTION_VERSION) }
+}
+private suspend fun reading(api: OwnedHistoryApi, id: String) = TimelineContext(id, api.history("synthetic", id).body, null, HistoryPosition(), ownedHistoryCapabilities, true)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TimelineCoordinatorTest {
+    @Test fun refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending() = runTest {
+        val original = TimelinePage(1, "old", "old-turn", emptyList(), revision = "legacy", observedAt = 1000)
+        val fresh = original.copy(revision = "current", grouped = true)
+        var stored = TimelineSnapshot(original, 1000, 0)
+        val storage = object : TimelineStorage {
+            override fun latestTimeline(threadId: String?) = stored
+            override fun rememberTimeline(threadId: String, page: TimelinePage) { stored = TimelineSnapshot(page, 1000, TIMELINE_PROJECTION_VERSION) }
+        }
+        val api = object : OwnedHistoryApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?) = Reply(fresh)
+        }
+        val context = TimelineContext("old", null, null, HistoryPosition(), ownedHistoryCapabilities, true)
+        val c = TimelineCoordinator(timelineAccess(api), storage, backgroundScope, { 1000 }, { context }, {}, {}, {})
+        c.restore(mapOf("old-turn" to TimelineWindow(original)), emptyMap()); c.loadTimeline("old-turn", false, false, true); runCurrent()
+        assertEquals(fresh, stored.page); assertEquals(TIMELINE_PROJECTION_VERSION, stored.projectionVersion)
+        c.stop()
+    }
+    @Test fun closedOutlinesDeduplicateRequestsAndRetainCachedBodiesThroughExplicitRetry() = runTest {
+        val reads = mutableListOf<String>(); var failing = false
+        val api = object : OwnedHistoryApi() {
+            override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?): Reply<TimelinePage> {
+                reads += groupId
+                if (failing) throw ApiFailure(503, "Synthetic body read outage", true)
+                return super.historyGroup(token, id, turnId, groupId, cursor)
+            }
+        }
+        val context = reading(api, "old"); val changes = mutableListOf<TimelineState>()
+        val coordinator = TimelineCoordinator(timelineAccess(api), TimelineMemory(), backgroundScope, { 1000 }, { context }, {}, { fail("Unexpected revocation") }, { changes += it })
+        coordinator.installHistoryOutlines(context.history!!)
+        assertTrue(reads.isEmpty()); assertTrue(coordinator.state.value.historyGroups.isEmpty())
+        val group = api.group("old", 0)
+        coordinator.loadHistoryGroup("old-turn", group); coordinator.loadHistoryGroup("old-turn", group); runCurrent()
+        assertEquals(listOf(group.id), reads); val body = coordinator.state.value.historyGroups.getValue(group.id).page
+        assertNotNull(body); assertTrue(changes.any { it.historyGroups[group.id]?.busy == true })
+        coordinator.loadHistoryGroup("old-turn", group); runCurrent(); assertEquals(1, reads.size)
+        failing = true; coordinator.loadHistoryGroup("old-turn", group, retry = true); runCurrent()
+        assertEquals(body, coordinator.state.value.historyGroups[group.id]?.page); assertNotNull(coordinator.state.value.historyGroups[group.id]?.error)
+        repeat(3) { coordinator.loadHistoryGroup("old-turn", group) }; runCurrent(); assertEquals(2, reads.size)
+        failing = false; coordinator.loadHistoryGroup("old-turn", group, retry = true); runCurrent()
+        assertEquals(3, reads.size); assertNull(coordinator.state.value.historyGroups[group.id]?.error); assertTrue(coordinator.state.value.historyGroups[group.id]?.current == true)
+        coordinator.stop()
+    }
+
+    @Test fun lateOldCleanupCannotRemoveTheNewOwnersSameGroupJob() = runTest {
+        val oldRelease = CompletableDeferred<Unit>(); val newRelease = CompletableDeferred<Unit>(); val reads = mutableListOf<String>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?): Reply<TimelinePage> {
+                reads += id
+                if (id == "old") withContext(NonCancellable) { oldRelease.await() } else newRelease.await()
+                return super.historyGroup(token, id, turnId, groupId, cursor)
+            }
+        }
+        var context = reading(api, "old")
+        val coordinator = TimelineCoordinator(timelineAccess(api), TimelineMemory(), backgroundScope, { 1000 }, { context }, {}, {}, {})
+        try {
+            coordinator.installHistoryOutlines(context.history!!)
+            coordinator.loadHistoryGroup("old-turn", api.group("old", 0)); coordinator.loadHistoryGroup("old-turn", api.group("old", 1)); runCurrent()
+            assertEquals(listOf("old", "old"), reads)
+            context = reading(api, "new"); coordinator.restore(emptyMap(), emptyMap()); coordinator.installHistoryOutlines(context.history!!)
+            coordinator.loadHistoryGroup("new-turn", api.group("new", 0)); runCurrent(); assertEquals(listOf("old", "old", "new"), reads)
+            oldRelease.complete(Unit); runCurrent()
+            coordinator.loadHistoryGroup("new-turn", api.group("new", 0)); runCurrent(); assertEquals(3, reads.size)
+            assertTrue(coordinator.state.value.historyGroups.getValue(api.group("new", 0).id).busy)
+            newRelease.complete(Unit); runCurrent()
+            assertEquals("new", coordinator.state.value.historyGroups.getValue(api.group("new", 0).id).page?.threadId)
+        } finally { oldRelease.complete(Unit); newRelease.complete(Unit); coordinator.stop(); runCurrent() }
+    }
+
+    @Test fun currentRevocationCanClearTheFeatureThenCompleteSuspendingPrivateCleanup() = runTest {
+        val api = object : OwnedHistoryApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> = throw ApiFailure(401, "Synthetic current revocation", code = "device_revoked")
+        }
+        val context = reading(api, "old"); var cleanupCompleted = false
+        lateinit var coordinator: TimelineCoordinator
+        coordinator = TimelineCoordinator(timelineAccess(api), TimelineMemory(), backgroundScope, { 1000 }, { context }, {}, {
+            coordinator.clear(currentCoroutineContext()[Job]); delay(1); cleanupCompleted = true
+        }, {})
+        coordinator.installHistoryOutlines(context.history!!); coordinator.loadTimeline("old-turn", older = false, reset = false, explicit = true)
+        runCurrent(); advanceTimeBy(2); runCurrent()
+        assertTrue(cleanupCompleted); assertTrue(coordinator.state.value.timelines.isEmpty()); assertTrue(coordinator.state.value.historyGroups.isEmpty())
+        coordinator.stop()
+    }
+}

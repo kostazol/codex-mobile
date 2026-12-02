@@ -1,0 +1,6 @@
+import {readFile,writeFile,readdir,mkdir} from 'node:fs/promises';import path from 'node:path';
+import {androidFixtureDirectory,fixtureSourceInputs} from './impact-inputs.mjs';import {hash,stable} from './impact-util.mjs';import {compileTooling} from './legacy-reference.mjs';import {execute} from './impact-command.mjs';
+async function outputs(root){const directory=path.join(root,androidFixtureDirectory);return Promise.all((await readdir(directory)).sort().map(async name=>({name,sha256:hash(await readFile(path.join(directory,name)))})));}
+export async function ensureFixtureAssets(root,log,{reuseOnly=false}={}){const file=path.join(root,'.local/impact-fixtures.json'),inputs=await fixtureSourceInputs(root);try{const old=JSON.parse(await readFile(file,'utf8'));if(stable(old.inputs)===stable(inputs)&&stable(old.outputs)===stable(await outputs(root)))return;}catch(e){if(!['ENOENT','ENOTDIR'].includes(e.code)&&!(e instanceof SyntaxError))throw e;}
+ if(reuseOnly)throw Error('Prepared Android test fixture assets changed before JVM execution');
+ await compileTooling();for(const name of ['queue-compatibility','goal-compatibility','branch-compatibility'])execute(process.execPath,['dist/scripts/'+name+'.js'],{root,log:log+'.'+name});await mkdir(path.dirname(file),{recursive:true});await writeFile(file,stable({schema:1,inputs,outputs:await outputs(root)}));}

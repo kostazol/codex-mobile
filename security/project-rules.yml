@@ -1,0 +1,66 @@
+rules:
+  - id: codex-mobile.dynamic-code-execution
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Review dynamic execution of source-derived content
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-95
+    pattern-either:
+      - pattern: eval($VALUE)
+      - pattern: new Function(...)
+  - id: codex-mobile.android-webview-debugging
+    languages: [kotlin]
+    severity: ERROR
+    message: Distributed native client must not enable WebView debugging
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-489
+    pattern: WebView.setWebContentsDebuggingEnabled(true)
+  - id: codex-mobile.host-kill-tree
+    languages: [csharp]
+    severity: ERROR
+    message: A host must never terminate shared Codex descendants
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-664
+    pattern-either:
+      - pattern: $PROCESS.Kill(true)
+      - pattern: '$PROCESS.Kill(entireProcessTree: true)'
+  - id: codex-mobile.server-shell-execution
+    languages: [csharp]
+    severity: ERROR
+    message: Server transports must launch an explicit executable without a shell
+    paths:
+      include: [server/**]
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-78
+    pattern-either:
+      - pattern: 'new ProcessStartInfo(...) { ..., UseShellExecute = true, ... }'
+      - pattern: $INFO.UseShellExecute = true
+  - id: codex-mobile.csharp-tls-bypass
+    languages: [csharp]
+    severity: ERROR
+    message: C# network clients must validate peer certificates
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-295
+    pattern-either:
+      - pattern: $HANDLER.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+      - pattern: '$HANDLER.ServerCertificateCustomValidationCallback = (...) => true'
+      - pattern: '$OPTIONS.RemoteCertificateValidationCallback = (...) => true'
+  - id: codex-mobile.csharp-binary-deserialization
+    languages: [csharp]
+    severity: ERROR
+    message: Private and network state must use bounded typed JSON rather than BinaryFormatter
+    metadata:
+      confidence: HIGH
+      category: security
+      cwe: CWE-502
+    pattern: new BinaryFormatter(...)

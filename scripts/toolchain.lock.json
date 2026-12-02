@@ -1,0 +1,146 @@
+{
+  "jdk": {
+    "windows": {
+      "version": "21.0.12.1+1",
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_x64_windows_hotspot_21.0.12.1_1.zip",
+      "checksum": "f9d6e191ab098c0d416e7d588a24420a8621cd2f4720dab2459b8b7b2d2d8b4e"
+    },
+    "linux": {
+      "version": "21.0.13+9",
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz",
+      "checksum": "d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c"
+    }
+  },
+  "commandLineTools": {
+    "windows": {
+      "version": "15859902",
+      "url": "https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip",
+      "checksum": "90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a"
+    },
+    "linux": {
+      "version": "15859902",
+      "url": "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip",
+      "checksum": "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+    }
+  },
+  "gradle": {
+    "version": "8.13",
+    "url": "https://services.gradle.org/distributions/gradle-8.13-bin.zip",
+    "checksum": "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78"
+  },
+  "nativeArtifactInspection": {
+    "agpVersion": "8.13.2",
+    "kotlinVersion": "2.2.21",
+    "compilerVersion": "8.13.19",
+    "components": [
+      { "group": "com.android.tools.build", "name": "gradle", "version": "8.13.2", "sha256": "e494f7ce75ca6c1abff301d4a70b18fdd3d6af855875f4f85082bb7608f041de" },
+      { "group": "com.android.tools.build", "name": "builder", "version": "8.13.2", "sha256": "7d393f8553120c7d7a869cb33c4279aad9485986773f63af97af08ea2e1ff37a" },
+      { "group": "org.jetbrains.kotlin", "name": "kotlin-stdlib", "version": "2.2.21", "sha256": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd" }
+    ]
+  },
+  "referenceImage": {
+    "id": "system-images;android-35;google_apis;x86_64",
+    "version": "9",
+    "url": "https://dl.google.com/android/repository/sys-img/google_apis/x86_64-35_r09.zip",
+    "algorithm": "sha1",
+    "checksum": "0103e6dab21290c4b9d16550a3ce99476f884eef",
+    "size": 1738815903,
+    "destination": "system-images/android-35/google_apis/x86_64",
+    "metadataSource": "https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml",
+    "checkedAt": "2026-10-29"
+  },
+  "playReferenceImage": {
+    "id": "system-images;android-35;google_apis_playstore;x86_64",
+    "version": "9",
+    "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-35_r09.zip",
+    "cacheFile": "google-play-x86_64-35_r09.zip",
+    "algorithm": "sha1",
+    "checksum": "2f0054868e6aab3c098acd3decba17a82aed4176",
+    "size": 1762061559,
+    "destination": "system-images/android-35/google_apis_playstore/x86_64",
+    "metadataSource": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-3.xml",
+    "checkedAt": "2026-10-29"
+  },
+  "sdk": [
+    {
+      "id": "platforms;android-36",
+      "version": "2",
+      "os": "",
+      "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
+      "algorithm": "sha1",
+      "checksum": "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576",
+      "destination": "platforms/android-36",
+      "ui": false
+    },
+    {
+      "id": "build-tools;36.0.0",
+      "version": "36.0.0",
+      "os": "linux",
+      "url": "https://dl.google.com/android/repository/build-tools_r36_linux.zip",
+      "algorithm": "sha1",
+      "checksum": "b0b6376977657e8ad9b969bacf4093601da2c6fb",
+      "destination": "build-tools/36.0.0",
+      "ui": false
+    },
+    {
+      "id": "build-tools;36.0.0",
+      "version": "36.0.0",
+      "os": "windows",
+      "url": "https://dl.google.com/android/repository/build-tools_r36_windows.zip",
+      "algorithm": "sha1",
+      "checksum": "f16ccffd34de8790dede813a6c7d8e2c11a27b50",
+      "destination": "build-tools/36.0.0",
+      "ui": false
+    },
+    {
+      "id": "platform-tools",
+      "version": "37.0.1",
+      "os": "linux",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip",
+      "algorithm": "sha1",
+      "checksum": "477254aa5f903c15cf51001717bdf347fb6b53e0",
+      "destination": "platform-tools",
+      "ui": false
+    },
+    {
+      "id": "platform-tools",
+      "version": "37.0.1",
+      "os": "windows",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip",
+      "algorithm": "sha1",
+      "checksum": "e03e78b1d80b396f1c3358e31251cb31740e1110",
+      "destination": "platform-tools",
+      "ui": false
+    },
+    {
+      "id": "emulator",
+      "version": "37.2.12",
+      "os": "linux",
+      "url": "https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip",
+      "algorithm": "sha1",
+      "checksum": "cd7362ea55dfb86a418958138dc396e74165dd01",
+      "destination": "emulator",
+      "ui": true
+    },
+    {
+      "id": "emulator",
+      "version": "37.2.12",
+      "os": "windows",
+      "url": "https://dl.google.com/android/repository/emulator-windows_x64-16428233.zip",
+      "algorithm": "sha1",
+      "checksum": "488ed747e82de7e9bb5247becd1ac043c7e5e85d",
+      "destination": "emulator",
+      "ui": true
+    },
+    {
+      "id": "system-images;android-35;default;x86_64",
+      "version": "2",
+      "os": "",
+      "url": "https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip",
+      "algorithm": "sha1",
+      "checksum": "2d857d170c0d1b827149565da34b3383e5306f7f",
+      "destination": "system-images/android-35/default/x86_64",
+      "ui": true
+    }
+  ]
+}

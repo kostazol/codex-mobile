@@ -1,0 +1,320 @@
+# Impact validation and delivery
+
+The owner set impact selection as the default on 2026-11-08. Broad module checks
+are explicit. This guide describes the commands and reports. The specification
+defines current requirements for test selection, evidence, authorization and
+delivery timing. [Validation and delivery specification](../openspec/specs/validation-delivery/spec.md)
+
+## Normal work
+
+For Desktop/native integration, apply the [compatibility acceptance procedure](desktop-compatibility.md)
+alongside the selected tests. Synthetic upstream success and server health do
+not replace current live send/queue-consumption evidence or the explicit owner
+verdict. A changed Desktop/native fingerprint invalidates old live proof.
+
+For project names or historical workspace files, start with the
+[Windows regression command and installed checks](desktop-compatibility.md#project-and-workspace-file-checks).
+They cover source changes and external Desktop updates with an empty diff.
+The existing Windows C# and Android cases cover these boundaries:
+
+| Scenario | Automatic check |
+| --- | --- |
+| Desktop alone supplies an assignment | `NativeCatalogTests.DesktopOnlyProjectMembershipAppearsInRecentAndFilteredCatalogs` covers recent rows, project folders, explicit projectless state and foreign or deleted mappings. `DesktopProjectToolsTests` covers local-owner history and conflicts, and `DesktopProjectCreationTests` covers the exact-match creation guard. |
+| The Android switcher receives a project | `NavigationActivityScenarioTest.projectsQuickSwitchAndActualActivityAreSeparateReachableViews` asserts both visible project labels and search by project name. |
+| Windows historical workspace link | `HistoricalAttachmentApiTests.WorkspaceMarkdownApkLinkReturnsEveryByteOverAuthenticatedHttp` exercises `C:/…` and `/C:/…`, metadata and exact streamed bytes. `WindowsSlashPrefixedDriveLinkCannotOpenProtectedOrOutsideFiles` covers the protected, outside, alternate-stream and network path refusals. The slash-prefixed and Windows denial cases execute on Windows. The Ubuntu CI run proves portable behavior. |
+| Android saves an authorized file | `MessageMediaDownloadScenarioTest` exercises cancellation, the system picker and exact saved bytes with a supplied openable attachment descriptor. |
+
+Installed readback supplies independent evidence for the real Desktop project
+catalog and Windows path resolution through the public Bridge. Compare results
+against the [accepted functional baseline and current limits](reference/desktop-function-restoration-20261127.md#capability-matrix).
+
+Real diagnostic chats follow the [quiet lifecycle](diagnostic-chats.md): dated
+TEST names and exact-ID production Push suppression before work, isolated test
+targets for Push checks, and verified archive in `finally`. Preserve creation
+receipts and report deferred cleanup. Never discover cleanup targets by title.
+
+Legacy fixture collection rejects unexpected machine/storage failures instead
+of turning them into expected API outcomes. Only classified collection failures
+can retry, at most three times, each in a new complete corpus. Failed corpora
+and bounded diagnostics remain retained; scripted refusal vectors, test counts,
+assertions and the frozen reference stay unchanged. Missing diagnostic retention
+or an unknown failure stops collection. A failed collection is not a C# product
+regression or a passing test execution.
+
+Reviewed class selectors must include their transitive fixture readers. The
+current source selection includes observation vectors for `ObservationHttpTests`,
+and history includes media vectors for `HistoricalMediaTests`. Their expected
+family lists were expanded in full-generator order; no prior family or test was
+removed to make fixture selection pass.
+
+1. Run `node scripts/mobile.mjs validation plan` before changing behavior and
+   inspect changed paths, selected modules and reasons. Recheck the plan after edits.
+2. Run `node scripts/mobile.mjs validation run` during implementation. It chooses
+   tests from `contracts/test-impact.json`, checks results and writes admission.
+   While iterating, `validation run --functional-only` deliberately leaves security
+   pending and cannot admit or prepare delivery.
+   `verify` and `release-validate` use this same default.
+3. Inspect `validation status`. Fix a failure before resuming the same command.
+   Successful stages reuse immutable raw results only when relevant inputs match.
+4. Delivery uses `deliver prepare`, then `deliver publish --confirm-owner-publication`
+   only with applicable owner authorization. Prepare is local. Publish checks the
+   admitted source, exact frozen APK/checksum, private channel and signing identity;
+   downloads and verifies draft assets before publishing. Neither step starts a
+   build, functional suite or benchmark. Expired security requires a separate check.
+5. Completed compatible PC server changes also require automatic activation of
+   the admitted server under the owner's standing authorization. Follow the
+   [restart/update algorithm](pc-server-lifecycle.md), establish the affected
+   execution boundary and verify installed endpoints and pairing. Independent
+   Desktop activity alone does not require waiting. A same-package recovery
+   restart reuses the installation; documentation-only work does not restart it.
+   Do not ask for routine update confirmation or report a package as an installed fix.
+
+Use `node scripts/mobile.mjs validation run --offline` on a bootstrapped local
+machine when external admission checks are unavailable. Gradle uses its verified
+local distribution and package cache. .NET uses installed packages and an empty
+attempt-local source. The runner executes the same local stage selection and
+records selected live FCM and security as pending. Explicitly requested
+controlled diagnostics run locally with the same offline tool cache.
+A later normal run reuses matching original local evidence and runs the remaining
+checks. The offline receipt is ineligible for delivery.
+
+Publication applies to the specific authorized release. The owner granted
+standing authorization on 2026-11-14 for compatible PC server activation after
+completed, validated server work; it does not authorize APK/source publication,
+cloud/network changes, startup-policy changes or destructive/incompatible migrations.
+The 2026-11-08 approval covered that APK and state-preserving C# PC update.
+[Original record](reference/complete-history-messages-20261108.md)
+Finish the source commit before the final security check so its reachable-history
+identity is already frozen. The normal final `validation run` includes security for source-only plans too.
+Unchanged functional stages reuse their original executions; security expiry or a
+new reachable source commit does not force compilation or functional reruns.
+A source-only fix does not create an unrelated APK version. A new APK must have
+an increased versionCode; set the intended version before validating final bytes.
+Android checks bind the generated fixture files in `artifacts/feature-fixtures/android`.
+C# comparison responses stay in the receipt corpus for the attempt that generated
+them. The reader checks those responses against the tracked contracts before the
+successful corpus is disposed.
+
+When a local plan selects standalone C# tests and JVM/lint, it prepares Android
+assets first and runs both checks concurrently. The C# worker owns its fixture
+clock and process. Reviewed class selections generate their required oracle
+families in the original order. Full and unreviewed selections prepare the
+entire corpus. Every worker gets its own fixture directory for writable evidence.
+Desktop runs after both workers finish. When a plan selects
+the Node migration foundation and JVM/lint without Desktop, only that foundation
+suite runs alongside JVM/lint. Other Node checks and all APK/native stages stay
+sequential. The parent waits for both workers and verifies their reports
+independently. Failure or interruption blocks later stages, and a successful
+peer remains reusable on retry. Hosted CI retains sequential stages.
+
+Use `--upgrade-from <previous.apk> --baseline-test-apk <matching-tests.apk>` when
+checking an upgrade. Baseline APKs must have the established signing identity.
+These arguments apply to selected native journeys, which run the signed upgrade.
+The historical fixture seeds the old APK's encrypted state. The runner then
+stops that fixture and uses the current C# host for the candidate with the same
+synthetic account and paired device.
+Current-APK composer, queue, question and FCM profiles run separately against the
+same admitted candidate; their explicit diagnostic guards reject upgrade flags.
+Keep every selected profile and the native signed-upgrade journey in the plan.
+Use the current candidate for UI regression checks. The signed-upgrade journey
+uses the baseline only to establish and verify continuity of stored state.
+
+## Explicit broader checks
+
+`node scripts/mobile.mjs recheck server` runs all C# tests, host checks and
+relevant native integration. `recheck apk` runs all JVM cases/lint and all four
+accepted Android profiles plus selected related checks. `recheck status`,
+`recheck questions`, `recheck push-runtime` etc. force that feature's checks.
+Explicit modules add to the current diff; they cannot hide other changed code.
+All requested checks rerun even if cached. `recheck all` selects every module,
+including controlled benchmarks. `release-validate --full` preserves the earlier
+12-phase release workflow; `verify --full` preserves the complete code checks.
+Never silently choose these broad commands for a small fix.
+
+## Selection and matrix maintenance
+
+| Change | Default checks |
+| --- | --- |
+| Quota screen, timer, strings | Quota JVM, two status native suites, lint/build and short minified/install/restore setup |
+| Push presentation | Child UI state and selected Push UI case |
+| Push registration/runtime | Intent/payload/registration state, notification UI, isolated live FCM proof |
+| Server status | Owning C# tests and C# native status; unchanged APK may be prepared for the fixture without creating a new app version |
+| Shared transport, auth, storage, wire protocol | Owning checks and declared consumers |
+| Test/delivery tooling | Selected tooling regression, changed test suites and short minified smoke |
+| Native acceptance harness | HTTP fixture controls, minified install and restore, composer, queue and storage recovery |
+| Documentation | Strict specifications; no APK or performance experiment |
+| Performance producer | Affected tooling tests and functional APK checks. Controlled measurements require an explicit request |
+| `recheck performance` or `recheck all` | Both controlled modes and their paired evidence check |
+| Performance report consumer | Its regression tests; no new measurements |
+
+The matrix lists source ownership, dependencies/consumers and exact test selectors.
+Add a new source/test to its feature. Unknown files expand conservatively and
+appear in plan. Shared changes reach consumers; a leaf change does not select all
+its dependencies' other consumers. Version-only edits use the unique version
+declarations and a reviewed Gradle file shape. For the move to dedicated Android
+test fixtures and removal of unused AndroidX Test Rules, the planner preserves
+APK build, JVM/lint and native coverage and skips controlled benchmarks unless
+explicitly requested. This exception compares complete build scripts and allows
+only the two anchored version values to vary. An unreviewed Gradle change keeps
+the broader checks. Changed test files are included automatically. A deleted
+selected test fails until its mapping or replacement is reviewed.
+The APK build binds the pinned native tool selection used by keep-rule inference.
+Changes to helpers that inspect or retain producer artifacts select the
+corresponding Node checks. An explicit performance request selects both
+controlled modes. A change limited to artifact inspection or mapping retention
+can still reuse the APK compilation.
+
+Selected native methods restore the encrypted paired Android baseline before each
+independent method; changing chats/plugins in one test cannot alter another
+method's starting conditions. Controls live only in the instrumentation APK and
+require an owned emulator. Impact native stages use the current C# HTTP host
+with an isolated synthetic source. When APK and server checks select the same
+journey, the planner runs it once. Lazy history and confirmations keep their
+dedicated profiles.
+The functional cold restore starts a fresh process and requires a readable
+current chat and visible saved draft within 30 seconds on the healthy fixture.
+It runs once when it also prepares the independent native baseline. The
+separate transport-loss journey covers the offline screen and retry control.
+The first C# native worker publishes the test host for that validation attempt.
+Later workers verify its source and runtime-file hashes before reusing the
+package. Each worker starts its own fixture and the runner disposes of the
+package when the attempt ends.
+Consecutive local composer, queue and storage-recovery profiles can lease one
+runner-owned emulator in turn. A profile verifies its prepared inputs before
+acquiring the emulator, resets the app and test packages, and enrolls against
+its own C# fixture. The child drains its fixture and releases its device
+mapping before the next profile. The runner closes the emulator and ADB
+before another stage or the terminal receipt. CI and signed-upgrade runs use
+separate emulator runs.
+The C# test host and each executed controlled measurement verify the frozen
+reference before starting the emulator. The Android fixture asset cache covers
+the generated test data. The C# source peer runs its TypeScript source directly
+with the pinned Node runtime.
+Question skip/answer/history is kept as its established preparation/receipt journey
+instead of starting the answer method without its required saved question draft.
+Queue storage recovery runs in its two-phase fixture with an actual simulated
+write failure and a separately checked recovery. A generic paired emulator
+cannot replace that fixture.
+
+Between independent cohorts, the owned C# emulator fixture stops the app and
+advances only its rate-window clock by one minute. It keeps the same backend,
+paired device, queue and storage. The HTTP acceptance test exercises both real
+quota buckets and verifies that expiry and device state are independent of this
+clock. Reference and explicitly supplied devices use elapsed wall time.
+The result records each boundary and its elapsed time.
+
+Selected Node/JVM suites retain accepted named checks from the feature baseline.
+Empty, skipped, failed, missing or stale outputs fail admission. Native selectors
+resolve actual Kotlin classes even when several classes share a file. The four
+full APK profiles remain available for explicit checks.
+
+## Evidence and limitations
+
+`.local/impact-validation/` contains the plan, latest attempt/admission, original
+producer commits, stage indices and hash-addressed immutable raw reports. A failed
+explicit recheck invalidates the latest admission and the failed stage index.
+Native results bind exact app/test APK bytes; C# native/live results also bind the
+C# runtime and fixture inputs. Overwritten APK outputs invalidate build reuse.
+
+When the impact plan includes the Node migration foundation, `node-csharp`
+archives its original C# TRX with the Node report and checks the selected C#
+classes against that TRX. Plans without the foundation use a separate C# stage
+when selected.
+A shared lock excludes concurrent legacy/impact runners. Do not delete a live lock.
+`validation status` reports the latest execution. A finished local run leaves
+an `incomplete` admission marker with its pending checks. A complete execution
+leaves `awaiting-admission` until the independent verifier binds its exact
+receipt bytes and replaces the marker under the shared lock.
+On SIGINT or SIGTERM, the impact runner stops dispatch and waits for active
+checks. The native UI worker handles a signal delivered to it by stopping at
+the next safe boundary and tearing down its owned emulator, ADB and fixture.
+An active synchronous tool call can delay that boundary. If the signal reaches
+only the impact runner, the active worker can finish and leave reusable proof.
+The interrupted attempt cannot admit a release. Wait for it to release the lock.
+After a hard interruption, check the recorded runner PID, its workers, the owned
+emulator and fixture listeners against the interrupted attempt. Once those
+processes have exited, preserve the stale lock and running receipt with that
+attempt. Rerun `validation run` with the original base and flags. A normal retry
+reuses only verified matching stage proofs. Explicit `--module` forces execution.
+Docs-only changes can refresh admission while reusing unchanged code stages.
+Older global receipts are never rewritten into scoped proof. Unselected features
+are reported as not run, not as a fresh pass for the candidate.
+
+CI runs the same diff planner and selected automated checks, with no production
+state, private signing secrets or physical-phone acceptance. The workflow calls
+`bootstrap --ci` once to provision the pinned base tools and .NET SDK, and
+includes emulator tools when client checks are selected. Real FCM and the
+controlled local benchmark pair remain explicit pending local checks when selected
+in hosted CI; a green automated job with pending checks is not delivery admission.
+The workflow's manual module input requests server/APK/feature/all checks.
+Security, signing, build and actual environment startup still cost time. This
+policy removes unrelated functional suites and repeated delivery work; it does
+not promise a fixed release duration on every machine or cold tool cache.
+
+## Execution reuse and report repair
+
+Execution schema 2 uses separate per-worker inputs: C# sources and fixtures for
+server checks; Android/JVM sources and the actual JDK for JVM; main/test sources,
+Gradle/configuration, generated assets and signing-key identity for compilation.
+Native execution binds the worker/fixture sources and both exact APK hashes; only
+C# native/live execution adds C# inputs. Literal script dependencies are followed.
+Changes to delivery or collectors do not enter unrelated execution keys. Node
+regressions still rerun when the tooling they test changes.
+
+Controlled measurements bind the producer and both exact APKs. Pair admission
+binds its own checking code and the two ordered original cohort execution IDs.
+A change confined to the report consumer leaves the measurement keys valid.
+The first adoption of the separate producer key requires fresh measurements.
+Earlier raw results retain their original keys and provenance.
+
+A successful child exit archives raw outputs before parsing. Each native attempt
+has an empty owned output directory and an explicit raw file manifest. Collection
+checks completed reports, counters, required methods and current accepted checks.
+Collection is derived evidence with its own identity, not a relabelled execution.
+After repairing a collector, retry validation: the same original raw execution can
+be recollected. Missing, changed, skipped, failed, truncated, stale or wrong APK
+reports fail. A failed forced execution removes that stage's previous reusable
+index. Old schema proofs are retained but cannot be promoted into schema 2.
+
+Compilation identity does not depend on security freshness. Final security is a
+separate stage and archives its accepted report; delivery checks that immutable
+report against current source/history and expiry. It never scans or builds as a
+side effect. Complete source/docs and commit before this final stage. Reusing
+functional evidence preserves the original producer, execution ID and raw hashes.
+
+## Measure the owner's actual waiting time
+
+At the publication request, before validation or review:
+
+```powershell
+node scripts/mobile.mjs deliver begin --targets apk,server --requested-at 2026-11-08T08:46:41Z
+node scripts/mobile.mjs deliver status
+```
+
+Use only requested targets (apk, source or server); omit --requested-at only when
+the original timestamp is unavailable. Begin resumes an open request with the
+same targets; --new-request explicitly starts a different request. Prepare binds
+the frozen source/APK and resets obsolete target completions if the candidate
+changes. Publish records APK/source readiness after remote byte/source readback.
+A separate server-ready --evidence <workspace-json> records a server readback with
+schema 1, kind server-delivery-readback, requestId, source, passed, checkedAt,
+permanentPairingPreserved and checks {health:200, unauthenticatedSession:401,
+internalEndpoint:404}. Its activation {file,sha256} must reference the actual
+successful applied, non-rolled-back activation completed within this request
+and linked by id, descriptor and release path to a hashed immutable plan. The
+readback includes plan {file,sha256}; the plan binds the accepted global
+sourceSha256, production descriptor and verified package file hashes. Older plans
+without this binding fail closed; do not retrofit an old activation with new source
+metadata. Create the complete bound plan before an authorized activation.
+These records document an authorized activation; this command does not activate a
+server. Protected production state is not an evidence-file destination.
+
+requestToReadyMs ends only after every requested target passes readback.
+deliveryCommandMs measures the publish command including its local/remote checks.
+If begin was omitted, prepare records startBasis=prepare-fallback and total
+owner waiting time remains unknown. Never describe a 32-second final command as
+a fast release if the owner waited two hours through preparation and retries.
+
+Literal dependency closures remain conservative across guarded legacy UI branches;
+scanner source edits may still invalidate native proof. Expiry of an unchanged
+security report does not. This is separate from delivery/collector-only reuse.

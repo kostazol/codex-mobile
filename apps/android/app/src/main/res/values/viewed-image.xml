@@ -1,0 +1,4 @@
+<resources>
+    <string name="history_viewed_image">Viewed an image</string>
+    <string name="history_viewing_image">Viewing an image</string>
+</resources>

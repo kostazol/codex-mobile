@@ -1,0 +1,360 @@
+using System.Buffers;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace CodexMobile.Host;
+
+public sealed record BridgeReleaseCandidate(string Version, string Tag, string SourceCommit, string FileName,
+    string Sha256, long Length, long AssetId);
+
+public enum BridgeReleaseError { AuthenticationRequired, Unavailable, InvalidRelease, InvalidDownload, DestinationUnavailable }
+internal sealed record BridgeReleaseChannel(string Repository, bool AllowPrivateAccess);
+
+public sealed class BridgeReleaseException(BridgeReleaseError error) : IOException(error.ToString())
+{
+    public BridgeReleaseError Error { get; } = error;
+}
+
+public sealed class BridgeReleaseClient : IDisposable
+{
+    public const string SetupFileName = "CodexMobileSetup.exe";
+    private const string ChannelFileName = "bridge-update-channel.json";
+    private const string ManifestFileName = "bridge-release.json";
+    private const int PageSize = 30;
+    private const int MaximumPages = 3;
+    private const int MaximumJson = 2 * 1024 * 1024;
+    private const int MaximumManifest = 65536;
+    private const int MaximumSetup = 128 * 1024 * 1024;
+    private const string JsonType = "application/vnd.github+json";
+    private const string BinaryType = "application/octet-stream";
+    private static readonly Regex RepositoryName = new(@"\A[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex ReleaseTag = new(
+        @"\Av(?<product>[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})(?:-preview\.(?<preview>[0-9]{1,5}))?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private readonly HttpClient http;
+    private readonly Func<CancellationToken, Task<string?>> credential;
+    private readonly BridgeReleaseChannel? channel;
+    private readonly Uri? apiRoot;
+
+    private sealed record Asset(long Id, string Name, long Length, string Sha256);
+    private sealed record Release(string Tag, (Version Product, int Preview) Order, Asset Manifest, Asset Setup);
+
+    internal BridgeReleaseClient(HttpMessageHandler handler, Func<CancellationToken, Task<string?>> credential, BridgeReleaseChannel? channel)
+    {
+        http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        this.credential = credential;
+        this.channel = channel;
+        if (channel is not null)
+        {
+            if (!ValidRepository(channel.Repository)) throw new ArgumentException("Invalid update repository.", nameof(channel));
+            apiRoot = new Uri("https://api.github.com/repos/" + channel.Repository + "/");
+        }
+    }
+
+    public static bool HasInstalledChannel => ReadInstalledChannel() is not null;
+
+    public static BridgeReleaseClient CreateDefault()
+    {
+        var channel = ReadInstalledChannel();
+        return new(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            MaxResponseHeadersLength = 32
+        }, ct => channel is null ? Task.FromResult<string?>(null) : BridgeGitHubCredential.ReadAsync(channel.Repository, ct), channel);
+    }
+
+    private static BridgeReleaseChannel? ReadInstalledChannel()
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(AppContext.BaseDirectory, ChannelFileName));
+            if (!file.Exists || file.Length is < 1 or > 1024 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            using var stream = file.OpenRead();
+            if (stream.Length is < 1 or > 1024) return null;
+            using var document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 4 });
+            return ParseChannel(document.RootElement);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    internal static BridgeReleaseChannel? ParseChannel(JsonElement value)
+    {
+        var visibility = Field(value, "private").ValueKind;
+        return ExactFields(value, "schema", "repository", "private") && Number(value, "schema") == 1 &&
+            String(value, "repository") is { } repository && ValidRepository(repository) &&
+            visibility is JsonValueKind.True or JsonValueKind.False ? new(repository, visibility == JsonValueKind.True) : null;
+    }
+
+    private static bool ValidRepository(string value) => RepositoryName.IsMatch(value) &&
+        !value.EndsWith(".git", StringComparison.OrdinalIgnoreCase) && value[(value.IndexOf('/') + 1)..] is not ("." or "..");
+
+    public static bool TryCompareVersions(string left, string right, out int comparison)
+    {
+        comparison = 0;
+        if (VersionOrder("v" + left) is not { } a || VersionOrder("v" + right) is not { } b) return false;
+        comparison = a.CompareTo(b);
+        return true;
+    }
+
+    public async Task<BridgeReleaseCandidate?> FindLatestAsync(CancellationToken ct = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            var token = await VerifyRepositoryAsync(deadline.Token).ConfigureAwait(false);
+
+            Release? latest = null;
+            for (var page = 1; page <= MaximumPages; page++)
+            {
+                using var index = await ReadJsonAsync(new Uri(apiRoot!, $"releases?per_page={PageSize}&page={page}"),
+                    token, deadline.Token).ConfigureAwait(false);
+                var rows = index.RootElement;
+                if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > PageSize)
+                    throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+                foreach (var row in rows.EnumerateArray())
+                {
+                    if (Field(row, "draft").ValueKind != JsonValueKind.False ||
+                        String(row, "tag_name") is not { } tag || VersionOrder(tag) is not { } order ||
+                        latest is not null && order.CompareTo(latest.Order) <= 0) continue;
+                    var assets = Field(row, "assets");
+                    if (assets.ValueKind != JsonValueKind.Array || !assets.EnumerateArray().Any(asset => String(asset, "name") == ManifestFileName))
+                        continue;
+                    latest = new(tag, order, RequireAsset(assets, ManifestFileName, MaximumManifest),
+                        RequireAsset(assets, SetupFileName, MaximumSetup));
+                }
+                if (rows.GetArrayLength() < PageSize) break;
+            }
+
+            if (latest is null) return null;
+            using var manifest = new MemoryStream((int)latest.Manifest.Length);
+            await TransferAsync(latest.Manifest, token, manifest, deadline.Token).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(manifest.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
+            return ReadManifest(document.RootElement, latest);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (HttpRequestException)
+        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (JsonException)
+        { throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease); }
+    }
+
+    public async Task DownloadAsync(BridgeReleaseCandidate candidate, string destination, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        if (candidate.AssetId <= 0 || candidate.Length is < 1 or > MaximumSetup || !Hex(candidate.Sha256, 64) ||
+            candidate.FileName != SetupFileName || VersionOrder(candidate.Tag) is null || candidate.Version != candidate.Tag[1..] ||
+            !Hex(candidate.SourceCommit, 40))
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+        if (!Path.IsPathFullyQualified(destination) || Path.GetFileName(destination) != SetupFileName)
+            throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromMinutes(4));
+        var staging = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        var created = false;
+        try
+        {
+            var parent = new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+            if (!parent.Exists) throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
+            for (var directory = parent; directory is not null; directory = directory.Parent)
+                if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
+            if (File.Exists(destination) || Directory.Exists(destination))
+                throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
+
+            var token = await VerifyRepositoryAsync(deadline.Token).ConfigureAwait(false);
+            using (var file = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                created = true;
+                await TransferAsync(new(candidate.AssetId, candidate.FileName, candidate.Length, candidate.Sha256),
+                    token, file, deadline.Token).ConfigureAwait(false);
+                await file.FlushAsync(deadline.Token).ConfigureAwait(false);
+            }
+            deadline.Token.ThrowIfCancellationRequested();
+            File.Move(staging, destination);
+            created = false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (HttpRequestException)
+        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (Exception error) when (error is IOException and not BridgeReleaseException or UnauthorizedAccessException)
+        { throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable); }
+        finally
+        {
+            if (created)
+                try { File.Delete(staging); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private async Task<string?> VerifyRepositoryAsync(CancellationToken ct)
+    {
+        if (channel is null || apiRoot is null) throw new BridgeReleaseException(BridgeReleaseError.Unavailable);
+        var location = new Uri(apiRoot.AbsoluteUri.TrimEnd('/'));
+        using var anonymous = await SendAsync(location, JsonType, null, ct).ConfigureAwait(false);
+        if (anonymous.StatusCode == HttpStatusCode.OK)
+        {
+            using var repository = await ReadJsonAsync(anonymous, ct).ConfigureAwait(false);
+            RequireRepository(repository.RootElement, channel, JsonValueKind.False);
+            return null;
+        }
+        if (anonymous.StatusCode != HttpStatusCode.NotFound) throw new BridgeReleaseException(BridgeReleaseError.Unavailable);
+        if (!channel.AllowPrivateAccess) throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+
+        var token = await credential(ct).ConfigureAwait(false);
+        if (!BridgeGitHubCredential.IsToken(token)) throw new BridgeReleaseException(BridgeReleaseError.AuthenticationRequired);
+        using var authenticated = await ReadJsonAsync(location, token, ct).ConfigureAwait(false);
+        RequireRepository(authenticated.RootElement, channel, JsonValueKind.True);
+        return token;
+    }
+
+    private static void RequireRepository(JsonElement value, BridgeReleaseChannel channel, JsonValueKind visibility)
+    {
+        if (!string.Equals(String(value, "full_name"), channel.Repository, StringComparison.OrdinalIgnoreCase) ||
+            Field(value, "private").ValueKind != visibility)
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+    }
+
+    private async Task<JsonDocument> ReadJsonAsync(Uri location, string? token, CancellationToken ct)
+    {
+        using var response = await SendAsync(location, JsonType, token, ct).ConfigureAwait(false);
+        return await ReadJsonAsync(response, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        RequireOk(response);
+        using var output = new MemoryStream();
+        await CopyAsync(response, output, MaximumJson, null, ct).ConfigureAwait(false);
+        return JsonDocument.Parse(output.ToArray(), new JsonDocumentOptions { MaxDepth = 32 });
+    }
+
+    private async Task TransferAsync(Asset asset, string? token, Stream target, CancellationToken ct)
+    {
+        using var response = await SendAsync(new Uri(apiRoot!, $"releases/assets/{asset.Id}"), BinaryType, token, ct)
+            .ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.Found)
+        {
+            await VerifyAssetAsync(response, asset, target, ct).ConfigureAwait(false);
+            return;
+        }
+        if (response.Headers.Location is not { IsAbsoluteUri: true } location ||
+            location.Scheme != Uri.UriSchemeHttps || !location.IsDefaultPort || location.UserInfo.Length != 0 ||
+            location.Fragment.Length != 0 || location.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
+        using var redirected = await SendAsync(location, BinaryType, null, ct).ConfigureAwait(false);
+        await VerifyAssetAsync(redirected, asset, target, ct).ConfigureAwait(false);
+    }
+
+    private static async Task VerifyAssetAsync(HttpResponseMessage response, Asset asset, Stream target, CancellationToken ct)
+    {
+        RequireOk(response);
+        if (response.Content.Headers.ContentLength is long length && length != asset.Length ||
+            response.Content.Headers.ContentEncoding.Count != 0)
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var copied = await CopyAsync(response, target, asset.Length, hash, ct).ConfigureAwait(false);
+        if (copied != asset.Length || Convert.ToHexStringLower(hash.GetHashAndReset()) != asset.Sha256)
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(Uri location, string accepts, string? token, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, location);
+        request.Headers.UserAgent.ParseAdd("CodexMobileBridge/1.0");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accepts));
+        if (location.Host == "api.github.com") request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<long> CopyAsync(HttpResponseMessage response, Stream target, long limit, IncrementalHash? hash, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentLength > limit)
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        var buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            long total = 0;
+            int count;
+            while ((count = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) != 0)
+            {
+                total += count;
+                if (total > limit) throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
+                hash?.AppendData(buffer, 0, count);
+                await target.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+            }
+            return total;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    private static void RequireOk(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.OK) return;
+        throw new BridgeReleaseException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+            ? BridgeReleaseError.AuthenticationRequired : BridgeReleaseError.Unavailable);
+    }
+
+    private static Asset RequireAsset(JsonElement assets, string name, long maximum)
+    {
+        var matching = assets.EnumerateArray().Where(asset => String(asset, "name") == name).ToArray();
+        if (matching.Length != 1) throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+        var row = matching[0];
+        if (String(row, "state") != "uploaded" || Number(row, "id") is not long id || id <= 0 ||
+            Number(row, "size") is not long length || length < 1 || length > maximum ||
+            String(row, "digest") is not { Length: 71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal) ||
+            !Hex(digest[7..], 64))
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+        return new(id, name, length, digest[7..]);
+    }
+
+    private static BridgeReleaseCandidate ReadManifest(JsonElement document, Release release)
+    {
+        var asset = Field(document, "asset");
+        if (!ExactFields(document, "schema", "kind", "platform", "version", "tag", "source", "asset") ||
+            Number(document, "schema") != 1 || String(document, "kind") != "codex-mobile-bridge-release" ||
+            String(document, "platform") != "win-x64" || String(document, "tag") != release.Tag ||
+            String(document, "version") != release.Tag[1..] || String(document, "source") is not { } source ||
+            !Hex(source, 40) || !ExactFields(asset, "name", "sha256", "sizeBytes") ||
+            String(asset, "name") != release.Setup.Name || String(asset, "sha256") != release.Setup.Sha256 ||
+            Number(asset, "sizeBytes") != release.Setup.Length)
+            throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+        return new(release.Tag[1..], release.Tag, source, release.Setup.Name, release.Setup.Sha256, release.Setup.Length, release.Setup.Id);
+    }
+
+    private static (Version Product, int Preview)? VersionOrder(string tag)
+    {
+        if (tag.Length > 31) return null;
+        var match = ReleaseTag.Match(tag);
+        if (!match.Success || !Version.TryParse(match.Groups["product"].Value, out var version)) return null;
+        var preview = match.Groups["preview"].Value;
+        return preview.Length == 0 ? (version, int.MaxValue) : int.TryParse(preview, out var value) && value > 0 ? (version, value) : null;
+    }
+
+    private static bool ExactFields(JsonElement document, params string[] names) =>
+        document.ValueKind == JsonValueKind.Object &&
+        document.EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal).SequenceEqual(names.Order(StringComparer.Ordinal));
+
+    private static bool Hex(string value, int length) =>
+        value.Length == length && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static JsonElement Field(JsonElement document, string name) =>
+        document.ValueKind == JsonValueKind.Object && document.TryGetProperty(name, out var value) ? value : default;
+    private static string? String(JsonElement document, string name) =>
+        Field(document, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+    private static long? Number(JsonElement document, string name) =>
+        Field(document, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) ? number : null;
+
+    public void Dispose() => http.Dispose();
+}

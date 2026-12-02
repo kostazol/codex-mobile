@@ -1,0 +1,1004 @@
+# session-composer Specification
+
+## Purpose
+Expose supported composer choices and authenticated session-server commands with
+durable retry semantics and bounded device-scoped file uploads.
+
+## Requirements
+
+### Requirement: Confirmed Desktop incompatibility is explicit
+
+The server SHALL distinguish confirmed unsupported current-owner protocol or
+command-handler behavior from unavailable transport and unknown delivery. It
+SHALL expose the optional typed error action `adapt_pc_server` for confirmed
+incompatibility. Android SHALL show a localized warning that PC server changes
+are required without opening generic failure details, scoped to the original
+connection, conversation and read/action source.
+
+#### Scenario: An updated Desktop emits an unsupported current stream
+- **WHEN** a well-formed protocol version is unsupported on the accepted local
+  owner/generation/follow sequence
+- **THEN** current reads fail explicitly with `desktop_incompatible` and the
+  adaptation action, without waiting through repeated snapshot recovery or
+  acquiring a different writer. Foreground observation can surface the warning
+  without sending a message.
+
+#### Scenario: A broker refuses an audited queue method
+- **WHEN** an exact matching no-handler refusal is followed by successful
+  read-only confirmation of the same live owner and generation
+- **THEN** the known HTTP 422 `command_rejected` response carries the adaptation
+  action and an explicit needs-changes message. The editable draft remains
+  available and no alternate method/writer is tried.
+
+#### Scenario: A refusal races an owner replacement
+- **WHEN** the old owner cannot be reconfirmed after the broker refusal
+- **THEN** the result remains a known refusal without a fabricated compatibility
+  verdict. Offline, malformed, foreign and missing-version observations cannot
+  produce that verdict either.
+
+#### Scenario: Incompatibility precedes any message command
+- **WHEN** initial owner acquisition proves incompatibility before dispatch
+- **THEN** mutation admission returns a known HTTP 422 refusal with the typed
+  action, retaining the draft and avoiding an unknown-delivery reservation.
+  A failure after possible admission retains its existing uncertainty fence.
+
+#### Scenario: A different source succeeds or the conversation changes
+- **WHEN** an unrelated read succeeds while a compatibility issue exists
+- **THEN** it cannot clear that issue. Matching verified recovery clears its own
+  read issue, and a retired connection/conversation cannot publish into the new
+  one. Saved ambiguous commands remain fenced until explicit result review.
+
+#### Scenario: A known refusal is retrieved again
+- **WHEN** the same operation is retried or its journal is reopened
+- **THEN** the original refusal and typed adaptation action are returned without
+  another effect; older rows without the optional field remain compatible.
+
+### Requirement: Native attachment transfer ownership
+Android SHALL give attachment transfer sources, admission slots, progress,
+explicit retry and cancellation an independent connection-owned lifetime through
+narrow context/storage ports. Completed metadata SHALL be durable before ready
+publication. Existing streaming policy, rich input and independent drafts SHALL
+remain supported, without a new client file-size restriction.
+
+#### Scenario: Removing an upload outlives its connection
+- **WHEN** cancellation waits for the old transfer and the phone pairs again
+- **THEN** cleanup cannot use the newer connection's authority, and retired
+  transfers cannot block its upload admission or publish files/progress/errors.
+
+#### Scenario: A completed upload cannot save its metadata
+- **WHEN** private storage refuses the commit
+- **THEN** the file remains visibly recoverable and unavailable for send; explicit
+  retry saves the known result without uploading it again or consuming the draft.
+
+#### Scenario: Removal races a metadata commit
+- **WHEN** the transfer is removed while a noncancellable store call is pending
+- **THEN** its late result cannot restore the file in the current draft, and the
+  current persisted state retains the removal and unrelated fields.
+
+### Requirement: Native explicit writes retain feature ownership
+Android SHALL give send/stop and queue observation/editor/mutation operations
+independent feature ownership through narrow context and typed storage ports.
+Queued/command payloads SHALL retain their exact persisted identity, rich input,
+explicit recovery and existing action eligibility. Retiring a session SHALL NOT
+allow an old completion to release, replay or publish into a newer operation.
+
+#### Scenario: A former write completes after re-pairing
+- **WHEN** the same chat ID has an active write in the newer connection
+- **THEN** former cleanup cannot remove its job, unlock another request or erase
+  its independent draft, pending operation or selected queue editor.
+
+#### Scenario: Saving a command's network failure fails
+- **WHEN** local storage refuses that update
+- **THEN** the exception remains recoverable command state, and explicit retry
+  reserves the same payload/operation before network use without an uncaught job.
+
+#### Scenario: A queue read completes after an edit
+- **WHEN** an obsolete read outlives cancellation and a replacement is pending
+- **THEN** it cannot overwrite the accepted rich edit or release the new read.
+
+#### Scenario: Reading proves a queued operation was reconciled
+- **WHEN** a validated source-scoped receipt matches the uncertain operation
+- **THEN** Android settles only that saved operation without dispatch, retaining
+  unrelated drafts, files and settings and existing explicit review behavior.
+
+#### Scenario: Restore a saved native message into the shared queue
+- **WHEN** a queue-only chat has a recoverable claim with self-contained native
+  input from the current source
+- **THEN** the queue grants restoration on that exact row, and an explicit
+  revision-checked restore preserves the original input and attachment parts
+  using the claim's stable recovery identity without changing the current turn.
+- **AND** Android offers the action only on an explicitly granted row and
+  preserves the draft. An opaque saved payload stays recoverable. An unknown
+  restore outcome remains fenced against repeat admission.
+
+### Requirement: Durable command settlement
+Command reservation SHALL reach private persistent storage before owner dispatch.
+A failed reservation SHALL remain retryable without inventing delivery. Accepted
+results and confirmed refusals SHALL NOT be acknowledged before persistence.
+Storage retries SHALL retain the operation ID, payload binding and known outcome.
+
+#### Scenario: Reservation cannot be saved
+- **WHEN** the PC cannot save a new command reservation
+- **THEN** no owner action occurs, and retrying that operation after storage recovery
+  can perform the action once.
+
+#### Scenario: Owner result cannot be saved
+- **WHEN** the owner finishes but settlement persistence fails
+- **THEN** retry saves the known outcome without redispatch; after a restart with
+  only the unknown reservation, the operation cannot silently execute again.
+
+### Requirement: Durable queue-receipt reconciliation
+An exact source-scoped receipt MAY settle an unknown queue command. Reconciliation
+SHALL persist its accepted result before reporting success and SHALL preserve
+payload/device boundaries and any in-flight command. A storage failure SHALL
+remain recoverable without replaying the queue mutation.
+
+#### Scenario: Earlier recovery rows remain unresolved
+- **WHEN** at least three eligible saved claims share a device/thread and the
+  first two repeatedly return unknown or unchanged recoverable evidence
+- **THEN** bounded reconciliation still reaches later claims and can persist their
+  exact proven result, without weakening authority checks or replaying a mutation.
+
+#### Scenario: Reconciliation cannot be saved
+- **WHEN** persistence fails while applying an exact queue receipt
+- **THEN** no accepted acknowledgement is exposed, and a retry persists that same
+  result without invoking the owner again.
+
+### Requirement: Indexed durable receipt retention
+The BFF SHALL keep historical accepted, refused and unknown operation records
+without a fixed lifetime operation-count stop. Cold records SHALL preserve exact
+payload, device and source bindings, and SHALL be committed before hot records
+are removed. Active and uncommitted settlements SHALL remain protected. A missing
+or corrupt required archive SHALL fail closed and retain a same-operation retry.
+
+#### Scenario: A journal reaches ten thousand operations
+- **WHEN** a new independent command arrives after ten thousand saved results
+- **THEN** it can execute once while old accepted results and unknown tombstones
+  remain available after restart without owner replay.
+
+#### Scenario: Archive migration or recovery fails
+- **WHEN** archive storage or hot-snapshot publication fails, or a writer dies
+- **THEN** durable prior records remain authoritative, no uncommitted result is
+  acknowledged, and recovery preserves unknown outcomes without another dispatch.
+
+### Requirement: Durable private queue claims
+Uncommitted queue claims and receipts SHALL NOT leak into observation or another
+successful save. The original native rich input SHALL remain available until
+durable resolution. Only a proven pre-owner storage refusal MAY permit a fresh
+explicit user intent; post-owner storage failure SHALL remain outcome-unknown
+until source proof or the exact durable receipt resolves it.
+
+#### Scenario: Claim reservation fails before native removal
+- **WHEN** the PC cannot persist a claim before any owner mutation
+- **THEN** the native queue item, attachments and settings remain unchanged, and
+  Android clears only the known refused intent without automatically sending.
+
+#### Scenario: Storage recovers after an uncertain delivery
+- **WHEN** an exact source-scoped identity proves the original queued or delivered
+- **THEN** both claim and command receipts settle durably without replaying it.
+
+### Requirement: Durable attachment storage
+Attachment allocation, completed metadata and retention changes SHALL be flushed
+before acknowledgement. Failed writes SHALL NOT leak uncommitted state through
+later unrelated commits. Proven history retention SHALL remain protected while
+its save is retried. Cleanup SHALL persist a scoped deletion plan before unlinking,
+preserve retained/pinned and untracked legacy bytes, and recover after restart.
+
+#### Scenario: Attachment metadata cannot be saved before sending
+- **WHEN** resolution or pin admission fails before any owner action
+- **THEN** the BFF returns a durable known refusal and Android preserves the
+  editable rich draft, allowing only a new explicit send after repair.
+
+#### Scenario: Attachment metadata cannot be saved after the owner ran
+- **WHEN** retention or confirmation fails after possible delivery or enqueue
+- **THEN** the result remains unknown, its original bytes stay protected and the
+  same saved operation cannot dispatch again.
+
+#### Scenario: Cleanup is interrupted or old metadata is reopened
+- **WHEN** deletion or finalization fails, or schema-one data is upgraded
+- **THEN** a restart resumes only proven owned deletion plans, keeps IDs/bytes/pins,
+  and a real older reader rejects the new index rather than forgetting protection.
+
+### Requirement: Reserved upload growth and read-only capacity diagnostics
+New upload growth SHALL preserve configurable disk headroom and account for
+concurrent in-flight growth, without a total file/history quota. Capacity failure
+SHALL retain the same transfer and original bytes for retry. The floor alone
+SHALL NOT reject existing verified files or identical zero-growth retries.
+Authenticated diagnostics SHALL expose bounded non-private counters, represent
+unreadable storage as unavailable, and leave metadata and source sessions unchanged.
+
+#### Scenario: Space or its measurement becomes unavailable during a file
+- **WHEN** another chunk cannot be admitted after earlier bytes were saved
+- **THEN** retry resumes the same ID and confirmed offset after repair, without
+  duplicating bytes, discarding the draft or sending a message automatically.
+
+#### Scenario: Two files compete for the remaining space
+- **WHEN** parallel writes would consume reserved disk headroom together
+- **THEN** only admitted growth proceeds, reservations release after failure,
+  and unrelated reads and completed attachments remain usable.
+
+#### Scenario: Capacity is inspected while the native source or archive is unavailable
+- **WHEN** an authorized local operator requests storage status
+- **THEN** read-only counters remain independent of native source access, SQLite
+  waits cannot block BFF health, and missing/corrupt data never becomes empty data.
+
+### Requirement: Supported composer catalog
+The BFF SHALL expose actual supported model and plugin choices with explicit
+capabilities; Android SHALL not represent unsupported actions as working controls.
+New Android messages SHALL omit an explicit collaboration mode and inherit the
+existing session's mode. Legacy pending requests SHALL retain their exact payload.
+
+#### Scenario: Select a model
+- **WHEN** the user chooses an advertised model and supported options
+- **THEN** those choices are retained for that chat and validated at submission.
+
+#### Scenario: Read saved settings for a separate Desktop owner
+- **WHEN** the authenticated composer reads a separately owned Desktop chat
+  and native metadata provides its last persisted model or reasoning effort
+- **THEN** Mobile shows the available values in the composer actions menu as
+  the last saved settings of the chat
+- **AND** neither value becomes an editable selection or overrides the
+  settings inherited by a queued message
+- **AND** absent or invalid observations leave the read-only section hidden.
+
+#### Scenario: Upgrade with a saved Plan selection
+- **WHEN** a user creates a new message after upgrading
+- **THEN** the obsolete stored selection does not silently force a mode.
+
+#### Scenario: Upgrade with an unresolved legacy request
+- **WHEN** a pending request with an explicit mode is reviewed and retried
+- **THEN** its operation ID and payload remain unchanged for durable deduplication.
+
+### Requirement: Server-directed authenticated commands
+Session commands SHALL require a valid mobile session and use the persistent session
+server with bounded payloads and operation IDs. For an already-running Desktop
+session they SHALL use its existing native peer coordinator without restarting
+Desktop, requiring a special launch, or selecting a chat. They MUST NOT turn observation into
+an implicit resume/start or permit an arbitrary native RPC passthrough.
+
+#### Scenario: Lost acknowledgement
+- **WHEN** a command may have reached its server but the response is lost
+- **THEN** retrying the same operation cannot silently create a duplicate message.
+
+#### Scenario: Session is loaded by another server
+- **WHEN** the server refuses a session because another process holds its writer
+- **THEN** the request returns an explicit unavailable result and preserves the draft.
+
+#### Scenario: A Desktop peer becomes available
+- **WHEN** a mobile command finds a current Desktop coordinator for the same chat
+- **THEN** the Bridge routes supported writes through that coordinator.
+
+#### Scenario: A native fallback session becomes idle
+- **WHEN** the Bridge used its own native subscription because Desktop had no
+  coordinator for the chat
+- **THEN** it releases that subscription after fresh evidence of idle runtime,
+  a complete empty native queue, no active goal and the completion Push
+  verification window. Active turns and outstanding Bridge commands retain
+  their original subscription.
+
+#### Scenario: Open settings explicitly
+- **WHEN** the user opens current session settings with sessionConnect support
+- **THEN** an authenticated empty-body connect operation may load the session without starting a turn, while history and background refresh remain read-only.
+
+### Requirement: Protected bounded attachments
+Each bounded transfer request SHALL authenticate the paired device and use
+device-scoped upload IDs. It SHALL NOT accept arbitrary PC paths. Android SHALL
+stream files in bounded chunks without a total per-file or accumulated-history
+upload quota. Only verified complete bytes SHALL become attachable. Sent and
+uncertain attachments SHALL remain retained. Unsubmitted drafts and incomplete
+transfers SHALL expire.
+
+#### Scenario: Another file is being verified
+- **WHEN** whole-file verification of one transfer is still running
+- **THEN** independent upload, cancellation and use of an already verified attachment
+  remain available; operations on the same transfer retain their order.
+
+#### Scenario: File changes at the verification boundary
+- **WHEN** the file path, identity, length or bytes change before final publication
+- **THEN** verification cannot publish an attachment from the changed file, and a
+  failed read releases its coordination without acknowledging completion.
+
+#### Scenario: Large file and retained history
+- **WHEN** a paired device uploads a file above 2 MiB after retaining 32 files
+- **THEN** bounded chunks and exact-byte verification allow the new file to be
+  attached and sent with the existing pairing and retained history.
+
+#### Scenario: Interrupted or unauthorized transfer
+- **WHEN** a chunk is retried or another device references the transfer
+- **THEN** identical retries resume from the confirmed offset, conflicting
+  bytes are rejected, unauthorized references reveal no file, and incomplete
+  files cannot be attached.
+
+#### Scenario: Unauthorized or oversized upload
+- **WHEN** a transfer request lacks a valid session or exceeds the per-request
+  chunk limit
+- **THEN** it is rejected without exposing private files or changing a
+  conversation. A large file can use additional bounded chunks.
+
+### Requirement: Explicit pending question interaction
+The BFF SHALL expose bounded questions actually awaiting user input on the existing
+session. Android SHALL show a persistent entry point and native answer form. Submission
+SHALL target the exact outstanding question and retain durable replay protection.
+
+#### Scenario: Reply to a pending question
+- **WHEN** a user selects an offered answer or enters supported free text and submits
+- **THEN** the session server receives that question reply with durable replay protection and Android
+  reflects its acknowledgement without creating an ordinary chat message.
+
+#### Scenario: Question changes before submission
+- **WHEN** a pending question has already been answered or replaced
+- **THEN** submission cannot answer a different question and the client refreshes the
+  current state while retaining an understandable outcome.
+
+#### Scenario: The shared App Server is waiting for a blocking question
+- **WHEN** the visible chat has an exact loaded active turn waiting for user
+  input on the shared App Server
+- **THEN** the phone can explicitly attach observation to that turn and refresh
+  the form. A question GET never subscribes or changes session settings.
+- **AND** the supported nonsecret single-question request shows the current
+  native choices. A form with required choices disables free text and dictation.
+- **AND** submission responds to the original native request and verifies the
+  recorded answer for the same turn and call. A competing answer, interrupted
+  connection or missing receipt does not trigger another dispatch.
+
+#### Scenario: A managed turn keeps working after asking an async question
+- **WHEN** later work moves a question to an older page inside the bounded
+  contiguous read of the exact active App Server turn
+- **THEN** the same unanswered question and its choices remain available for
+  submission. A matching newer committed receipt settles it.
+- **AND** the reply targets that exact active turn. If the turn ends or changes
+  before delivery, the reply cannot start a new turn or steer the replacement.
+  Replaying an accepted operation keeps the original receipt.
+
+#### Scenario: Question observation follows a separate Desktop executor
+- **WHEN** the bounded native history window contains an async question for the
+  exact turn still active in the separate Desktop executor
+- **THEN** Mobile shows the question and any matching committed reply. The page
+  disables Mobile submission and indicates that answers go through Desktop.
+  An incomplete history window is marked truncated. Display observations do
+  not update the native pending-input baseline or invalidate an independent
+  completion.
+- **AND** an available older continuation within the discovery budget can
+  supply the form. A matching reply in the newer window still settles it.
+- **WHEN** questions cannot be read during an active turn owned by a separate
+  Desktop executor
+- **THEN** the question read reports a retryable compatibility limitation.
+  Android keeps it inside question observation, retains any saved drafts and
+  treats saved questions as read-only. Foreground polling continues without a
+  conversation refresh warning or a manual retry.
+- **WHEN** that exact Desktop chat reports idle with a terminal latest turn
+- **THEN** the question read returns a complete empty page with answers disabled
+  and does not cache that observation across a later active turn.
+- **AND** that result also applies when the exact turn becomes terminal during
+  the history read and the returned history window contains no question.
+
+#### Scenario: A verified separate Desktop async question generates input Push
+- **WHEN** the complete question window for the exact active Desktop turn
+  contains a stored async question without a matching committed answer
+- **THEN** the server can enqueue input Push using that exact question ID
+  after a fresh read confirms the same source, chat, turn and unanswered
+  question. The existing delivery deduplication and quiet-chat rules apply.
+- **AND** terminal, incomplete and unverified observations do not generate
+  this Push. A Desktop waiting flag alone does not identify a request.
+
+#### Scenario: An observed shared App Server blocking question generates input Push
+- **WHEN** the Bridge connection to the shared App Server receives a supported
+  live blocking user-input request for a tracked active chat
+- **THEN** the first observation can enqueue input Push after a fresh read
+  verifies the same exact request and it is still pending at outbox admission.
+- **AND** reconnecting to the same native item and question does not duplicate
+  delivery. Quiet chats and source boundaries retain their existing rules.
+- **AND** background reads never resume or acquire a chat. A waiting flag without
+  the live request does not authorize an exact-question notification.
+
+#### Scenario: A paired user answers a live shared App Server MCP confirmation
+- **WHEN** explicit observation of the current approval turn receives an exact,
+  supported MCP tool confirmation with a described empty form
+- **THEN** Mobile offers one-time permission and refusal. Selection sends the
+  corresponding native response to that request once under the answer journal.
+- **AND** a stale or replaced request cannot receive the response. A native
+  request closure alone leaves the result uncertain and cannot trigger a replay.
+  Persistent grants and verification forms remain with Codex Desktop.
+
+#### Scenario: A paired user responds to a shared App Server file permission request
+- **WHEN** the current approval turn supplies an exact native filesystem permission
+  request whose complete read and write scope can be displayed on Mobile
+- **THEN** Mobile shows all requested paths and offers a grant for this turn
+  and refusal. The response sends the exact native scope or an empty scope to
+  the original typed request ID.
+- **AND** an ended turn, replaced request or changed source cannot accept a
+  stale choice. A dispatch without a confirmed winning choice leaves an
+  uncertain answer receipt and an exact retry does not send it again.
+
+#### Scenario: A paired user responds to a shared App Server command approval
+- **WHEN** the current shared approval request supplies the entire command,
+  its working directory and both native one-time decisions
+- **THEN** Mobile shows the complete action and offers one-time approval and
+  refusal. The response goes to the exact pending request.
+- **AND** a verified approval wait without a supported request is visible as
+  a read-only state. The wait status alone grants no answer authority.
+
+#### Scenario: A question read fails independently
+- **WHEN** the question read fails outside the separate-executor limitation
+- **THEN** Android preserves the existing error handling and recovery for that
+  failure.
+- **AND** background input observation continues with the remaining chats
+  after rechecking the same source. The failed read leaves that chat's last
+  question baseline intact.
+
+### Requirement: Honest command rejection
+Confirmed server rejection SHALL be distinguishable from an unknown transport outcome.
+The BFF MUST preserve uncertain operation records and MUST NOT silently redispatch them.
+
+#### Scenario: Server rejects a command
+- **WHEN** the server returns a confirmed error before accepting a message
+- **THEN** Android receives an actionable rejection and retains the draft, rather
+  than forcing repeated delivery-review confirmations for that known rejection.
+
+#### Scenario: The broker has no queue handler
+- **WHEN** the current connection returns the exact closed broker
+  `no-client-found` envelope for the matching queued request
+- **THEN** the server returns the existing HTTP 422 `command_rejected` known
+  refusal, preserving the draft without claiming that delivery occurred.
+- **AND** recognition uses the complete raw envelope before selective projection;
+  extra or duplicate fields, lookalikes, missing-method successes, owner errors
+  and mismatched acknowledgements remain uncertain and cannot trigger replay.
+
+#### Scenario: An old uncertain submission remains on the phone
+- **WHEN** a server update repairs queue submission while Android retains an
+  earlier uncertain intent
+- **THEN** that intent keeps its explicit result-review requirement; ordinary
+  reads or the upgrade do not clear it or resend its message automatically.
+
+#### Scenario: A committed message receipt arrives after the phone lost its reply
+- **WHEN** the phone retains the exact pending message and the same device and
+  current source have a committed accepted receipt for the original chat and
+  normalized request
+- **THEN** a lookup during normal refresh can settle that exact local command
+  while preserving newer draft content and unrelated attachments
+- **AND** the lookup neither reserves nor submits a message
+- **AND** a missing source binding, mismatched intent, uncommitted or uncertain
+  receipt, lost connection, or changed local session keeps the pending state.
+
+#### Scenario: A retry control survives after the receipt settles its send
+- **WHEN** a displayed retry action runs after its displayed command has settled
+- **THEN** Android keeps the current draft and sends no new message.
+
+#### Scenario: Queue protocol proof disappears before dispatch
+- **WHEN** the owner remains current but its admitted queue protocol is missing
+  or changes before the first request header
+- **THEN** the server returns known HTTP 422 `command_rejected` without queue
+  dispatch; genuine owner, source or authorization loss retains its own fence.
+
+### Requirement: Explicit project chat creation
+The BFF SHALL create a new empty chat only after an authenticated explicit action
+with a durable operation ID and either a current server-known project or an
+explicit projectless request. Android SHALL offer this action inside project
+folders, the No project folder and an existing chat's menu. The phone MUST NOT
+supply paths. The BFF MUST refuse unknown source membership before creation.
+
+#### Scenario: Start a separate task
+- **WHEN** the user creates a chat from a project folder or project chat menu
+- **THEN** Android opens a new empty chat in that project and preserves the
+  former chat's draft and attachments.
+- **AND** trusted PC project roots determine its workspace.
+
+#### Scenario: Start a task without a project
+- **WHEN** the user creates a chat from No project or a confirmed projectless
+  chat's menu
+- **THEN** Android opens a distinct empty projectless chat and preserves the
+  former chat's draft and attachments.
+- **AND** native defaults determine its workspace without inheriting the source
+  chat's project or directory.
+- **AND** fresh catalog reads and process recreation retain its explicit
+  projectless membership without inferring membership from its directory.
+
+#### Scenario: Invalid or changed creation context
+- **WHEN** a request names both a project and projectless mode, neither mode,
+  an unknown project, or a source chat whose fresh membership differs
+- **THEN** the BFF refuses creation before starting a native chat.
+
+#### Scenario: Lost creation acknowledgement
+- **WHEN** a creation request is retried after a lost response or app recreation
+- **THEN** Android reuses the saved operation ID and the BFF returns its receipt
+  without dispatching another start. An unknown native outcome remains uncertain.
+
+#### Scenario: Selection changes during creation
+- **WHEN** the user selects another chat before creation returns
+- **THEN** Android offers the new chat for explicit opening. Returning to the
+  originating chat before the response still requires explicit opening.
+
+### Requirement: Durable Desktop project membership
+The PC server SHALL retain an account-scoped project synchronization intent before
+acknowledging an explicitly created chat. It SHALL resolve Desktop identity only
+from the exact local profile migration map or an equal explicit project ID.
+The ordinary Desktop application SHALL perform its own membership mutation.
+The server MUST NOT overwrite Desktop's profile file or start a dummy model turn.
+
+#### Scenario: First real message materializes an empty chat
+- **WHEN** a native empty chat is ineligible for the Desktop sidebar
+- **THEN** its durable project intent remains pending without sending a message.
+  The first real turn enables recovery through the audited Desktop project operation.
+
+#### Scenario: Desktop catalog has a chat whose sidebar state is unmaterialized
+- **WHEN** the project operation returns its exact pre-mutation sidebar refusal
+  for a Mobile creation with a real first turn and the intended native project
+- **THEN** fresh affirmative active-catalog evidence admits one persisted
+  availability notification through Desktop's existing state observer
+- **AND** the next ordinary project attempt retains its own fresh invocation ID
+- **AND** an archived or unknown native state prevents an availability announcement
+- **AND** a later external archive is reconciled through the ordered archive-state
+  observer after native readback
+- **AND** a restart or uncertain project operation preserves the notification and
+  project-dispatch fences.
+- **AND** pending archive readback continues after project removal while retaining
+  its source and recorded Desktop owner checks.
+
+#### Scenario: Desktop is closed or the server restarts
+- **WHEN** the ordinary Desktop endpoint is unavailable or the PC server restarts
+- **THEN** the exact native chat and project intent survive for later synchronization
+  without another creation request or new pairing.
+
+#### Scenario: User moves the chat before synchronization
+- **WHEN** Desktop has an explicit membership or projectless decision, or native
+  project membership changes
+- **THEN** pending synchronization preserves that newer decision.
+
+#### Scenario: Desktop acknowledgement is lost
+- **WHEN** the Desktop project operation was dispatched but cannot be confirmed
+- **THEN** later checks and server restarts allow readback only and never replay
+  the uncertain operation automatically.
+
+#### Scenario: Current Desktop confirms membership outside legacy profile assignments
+- **WHEN** a bounded current Desktop catalog read confirms the exact local chat and intended project
+- **THEN** recovery can retire its dispatched intent after fresh source, native-project and Desktop owner checks
+- **AND** absent or ambiguous readback retains the uncertain reservation without replaying its move.
+
+#### Scenario: Desktop has not discovered the new chat yet
+- **WHEN** Desktop explicitly refuses the exact requested local chat lookup before mutation
+- **THEN** synchronization retains its prepared intent for another fresh attempt
+- **AND** every admitted retry uses a new Desktop invocation ID, including after restart,
+  while retaining the original creation operation and persisting the dispatch fence before writing
+- **AND** other errors or ambiguous replies retain the uncertain-outcome fence.
+
+#### Scenario: Desktop stores its current renderer owner separately
+- **WHEN** Desktop provides a renderer content owner and its owner-qualified document identity
+- **THEN** synchronization validates their hash and native account before retaining that owner
+- **AND** inconsistent identities or an owner change prevent the project write.
+
+#### Scenario: Desktop project identity is not yet known
+- **WHEN** projects share a name or folder, or Desktop membership migration is incomplete
+- **THEN** the server retains native project identity and waits for an unambiguous
+  explicit mapping. Names and working directories cannot select a destination.
+
+### Requirement: Native server follow-up queue
+New messages SHALL use the native queue and coordinator. The `messageQueue`
+capability SHALL cover native queue reads and mutations. The API SHALL reject
+standalone pause and resume and omit pause fields in replies. Actions SHALL use
+native IDs, bounded reads and durable receipts. Pending-state admission SHALL
+reread current state and disclose its non-atomic cross-client revision check.
+Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
+
+#### Scenario: Stop with queued follow-ups
+- **WHEN** the user stops the turn from Mobile while follow-ups remain
+- **THEN** the native turn is interrupted and the native queue remains authoritative;
+  the client does not invent an unsupported server pause action.
+
+#### Scenario: Send two follow-ups during work
+- **WHEN** the user submits two messages while the session is working
+- **THEN** both remain queued in order without being injected into the active turn.
+
+#### Scenario: Review the queue above the composer
+- **WHEN** Android shows queued messages or saved rows requiring recovery
+- **THEN** waiting previews stay bounded with reachable details and actions.
+  Waiting, sending, failed, stale and saved recovery states remain distinguishable.
+
+#### Scenario: Read the queue of an archived chat
+- **WHEN** the native queue read fails and the current account's catalogs
+  confirm that the exact chat is archived and absent from the visible catalog
+- **THEN** the queue display returns an empty native queue with any saved rows
+  read-only, and its revision cannot authorize a mutation
+- **AND** the saved-row status describes preservation without offering an
+  action unavailable in that read-only view
+- **AND** delivery verification still requires the strict native queue read
+- **AND** an unverified archive state preserves the native read failure, and a
+  successful queue read after reopening replaces the archive display revision.
+
+#### Scenario: The ordinary Desktop is already running
+- **WHEN** either native client adds or removes a waiting message in its active session
+- **THEN** the other client observes the original queue identity and content without a Desktop restart or window navigation.
+
+#### Scenario: The local Desktop runs a separate app server
+- **WHEN** the shared native app server reports the chat as unloaded and the
+  local Desktop app tool confirms its exact latest turn and runtime
+- **THEN** an ordinary queued submission with inherited settings uses the shared
+  native queue with its original operation identity and the existing journal
+- **AND** the Bridge does not resume the chat or update settings on either executor
+- **AND** immediate actions requiring the live owner are refused before dispatch
+  and explicit settings overrides leave the draft available for correction.
+
+#### Scenario: Mobile sends after Desktop releases the same chat
+- **WHEN** the user submits an ordinary message from Mobile and the local
+  Desktop app tool confirms the exact terminal turn of the unloaded chat
+- **THEN** the Bridge checks for an empty native and Desktop queue and no active
+  goal, resumes the original thread ID and starts one turn on that session
+  with the original operation ID
+- **AND** it rechecks the terminal turn, native queue and goal after acquiring
+  the writer and excludes competing local mutations during handoff. A definite
+  foreign writer conflict or unfinished work refuses the send before input
+  dispatch and preserves the Mobile draft
+- **AND** an unknown resume or send outcome never triggers a second dispatch
+  or a fallback to the Desktop queue.
+
+#### Scenario: Mobile requests control before composing a new turn
+- **WHEN** the selected ordinary chat has a fresh, exact terminal turn and its
+  Desktop writer is idle
+- **THEN** the composer can offer an explicit handoff action while the existing
+  Desktop model, reasoning effort and queue controls retain their authority.
+- **WHEN** the user requests handoff and both executions still identify the
+  same idle or released terminal context, with empty queues and no active goal
+- **THEN** the Bridge attempts to resume the original chat through the native
+  writer arbitration. It does not start a turn, alter settings or enqueue input.
+- **AND** Mobile enables managed composer and queue controls after ownership is
+  confirmed. If Desktop still holds the writer, Mobile explains the refusal
+  and retains the draft and the existing queue controls.
+- **AND** stale, active or unidentified ownership cannot authorize a handoff.
+  A read may refresh the visible idle composer after release without acquiring
+  ownership in the background.
+
+#### Scenario: The separate Desktop writer is idle
+- **WHEN** an ordinary queue append is accepted while its Desktop writer is idle
+- **THEN** a qualified Desktop app server may discover and consume the native
+  queue entry through its own cross-process queue watcher
+- **AND** native watcher admission is scoped to a verified Windows package and
+  performs no protocol activation
+- **AND** the Windows Bridge uses its verified local protocol association for a
+  qualified package that uses the explicit wake path after queue acknowledgement
+- **AND** explicit wake contains only the thread identity, while the queue
+  retains the original operation identity and order
+- **AND** an unavailable idle wake path refuses before enqueue, and a failed
+  wake after acceptance never replays the queue write.
+
+#### Scenario: The shared queue acknowledgement cannot be confirmed
+- **WHEN** native queue admission returns an unknown outcome
+- **THEN** a complete read from the captured source can confirm acceptance
+  through one exact native client ID, original input and client metadata
+- **AND** the confirmed item follows ordinary Desktop wake and journal handling
+- **AND** missing, different or incomplete evidence leaves the original outcome
+  unknown, and neither path repeats the enqueue command.
+
+#### Scenario: Desktop coordinates the chat without the follower channel
+- **WHEN** composer capabilities report `queueOnly`
+- **THEN** Android keeps ordinary queue submission and retained drafts available
+  as allowed by the server. The normal editor has no persistent queue-only
+  notice. The composer actions menu explains that Desktop owns immediate commands
+  and session settings.
+- **AND** when sending is unavailable with a draft ready, Android explains the
+  restriction and offers a read-only refresh.
+- **AND** pending-only Desktop rows with `canMutate: false` stay visible for
+  review. Their menu opens the full preview and explains where to manage them.
+
+#### Scenario: Prioritize a waiting native row
+- **WHEN** the current complete queue contains a movable native row behind
+  another movable native row and the user selects Move to front
+- **THEN** Android submits the ordinary revision-checked move at index zero,
+  keeping the message and operation identities and the running turn intact
+- **AND** Android disables the move while the queue is stale or has an unsettled
+  mutation, regardless of the composer mode. A move cannot cross a pending-only
+  Desktop row or become a steer.
+
+#### Scenario: Desktop mirrors a native queue row
+- **WHEN** a Desktop pending row's nonempty ID exactly matches a native queue
+  row's client message ID
+- **THEN** the queue displays the native row in native order and counts it once
+  toward the shared capacity. Pending rows with other IDs still count separately,
+  even if their text matches. The twenty-message limit still applies to additions.
+
+#### Scenario: Current Desktop uses queue method version 3
+- **WHEN** the current admitted owner publishes status stream 13
+- **THEN** queued-state writes use Desktop method version 3 with the existing
+  queue payload and owner/generation guards before any mutation is dispatched.
+- **AND** the audited stream 11 owner retains method version 1. An unsupported
+  observation or an ambiguous response never authorizes version probing,
+  another writer or a replayed queue submission.
+
+#### Scenario: One waiting message is sent now
+- **WHEN** a current native queue row grants immediate delivery and the user
+  selects Send now
+- **THEN** the operation targets the original native item, preserves neighboring
+  entries and reflects the source acknowledgement without duplicate delivery.
+- **AND** a stale composer mode cannot hide authority granted by the current
+  queue row. The server continues to validate the owner and item.
+- **AND** Android uses the existing revision-checked `send_now` request and
+  queue response. It labels the action Send now when idle, Steer instead when
+  working, and Retry for an eligible failed row.
+
+#### Scenario: A connected direct native owner is idle
+- **WHEN** Send now targets an exact waiting row on an already-connected idle
+  direct native owner
+- **THEN** the server durably retains the original row and confirms exact-row
+  removal before sending the original input with its client message ID.
+- **AND** when the latest observation still reports idle, the server uses
+  `turn/start` and requires a native turn acknowledgement. Other queue rows
+  keep their relative order.
+- **AND** an observed phase change after removal preserves the original for
+  explicit recovery. An ambiguous response keeps the existing delivery fence.
+
+#### Scenario: The exact queued row changes before removal
+- **WHEN** the selected row changes after the server saves the original and
+  before it authorizes removal
+- **THEN** the server returns `409 queue_conflict` and releases the unused
+  reservation. The current queue row remains available.
+
+#### Scenario: Send now targets a known active direct native turn
+- **WHEN** Send now captures the exact active turn and durably claims the
+  original waiting row on its direct native owner
+- **THEN** the server steers the original input with that turn's
+  `expectedTurnId` only while the same direct owner and turn remain current.
+- **AND** if the captured turn ends or is replaced after the claim, the original
+  remains saved for explicit recovery.
+
+#### Scenario: A separate Desktop owner lacks a command channel
+- **WHEN** a shared queue row belongs to a separate Desktop owner without a
+  verified owner command channel
+- **THEN** the row does not grant `canSendNow` and an immediate request is
+  refused before claiming or starting the original row.
+
+#### Scenario: Rich pending message is sent now
+- **WHEN** the user sends a supported queued image or file immediately
+- **THEN** the original context is preserved through a durable claim; unsupported opaque context is refused before removal.
+
+#### Scenario: Lost queue response or restart
+- **WHEN** an enqueue or edit acknowledgement is lost and the same operation retries
+- **THEN** one mutation is retained and unknown dispatches are not sent again.
+
+#### Scenario: The exact receipt cannot be saved on the phone
+- **WHEN** a queue refresh returns the matching receipt for an uncertain
+  operation and the phone cannot persist its settlement
+- **THEN** the phone keeps that operation fenced and can retry saving the
+  settlement on the next refresh without issuing another mutation.
+- **AND** the selected chat, independent draft and attachments remain intact.
+
+#### Scenario: Concurrent queue edit
+- **WHEN** an edit refers to an obsolete queue revision
+- **THEN** it is rejected without replacing a newer queue.
+
+#### Scenario: Queue previews are shortened while all rows remain visible
+- **WHEN** the complete sequence of queue IDs fits within the row limit and
+  message previews need shortening to fit the response budget
+- **THEN** the server returns the complete order with the applicable row actions.
+- **AND** Mobile can move rows within the verified order. An incomplete native
+  queue or a recovery preview keeps its existing reorder restriction.
+
+#### Scenario: A selected row is consumed during a queue change
+- **WHEN** the PC server returns `409 queue_item_unavailable` for the requested
+  queue mutation
+- **THEN** Android retires that refused operation, refreshes the queue and uses
+  the new revision for actions on remaining rows. The independent draft stays
+  available and the refused operation is never replayed.
+- **AND** an exact native refusal of a reorder whose set of waiting items
+  changed returns `409 queue_conflict` and follows the same refresh behavior.
+
+#### Scenario: A queued edit is refused after its original was claimed
+- **WHEN** the PC server returns `409 queue_edit_unavailable` for the requested
+  edit and exposes the original as a saved queue row
+- **THEN** Android retires only the refused operation, refreshes the queue and
+  shows the saved original. The entered edit and independent draft remain
+  available. The refused edit is never replayed.
+
+#### Scenario: A PC queue write is awaiting acknowledgement
+- **WHEN** another write for the same thread reaches the PC server while the
+  first write is pending, including from a different paired device
+- **THEN** the second write waits and uses a fresh pending-state read when
+  needed. Distinct additions are retained, and read-only queue views stay
+  independent of the write lane.
+
+#### Scenario: Native queue support is unavailable
+- **WHEN** the paired source cannot provide the native queue
+- **THEN** Android reports the limitation and preserves the draft. Immediate
+  delivery requires an explicit user action. Saved recovery rows stay separate.
+
+#### Scenario: Android cannot persist a queue edit
+- **WHEN** private storage refuses admission of a queue edit
+- **THEN** Android keeps the editor text and independent draft and sends no
+  mutation. The storage capacity check and write run off the UI thread.
+
+#### Scenario: Idle message is delivered immediately
+- **WHEN** a requested queued submission finds an idle session and empty native queue
+- **THEN** the client reports Sending and then accepted send, with no artificial waiting row; an uncertain send never falls back to enqueue.
+
+### Requirement: Connected queue and readable attachment previews
+Android SHALL show waiting rows in one connected container joined to the editor,
+as the owner's explicit exception to the original floating pills. The preview
+SHALL format authored text and show safe attachment names without exposing
+proven Desktop transport wrappers. The native source payload SHALL remain
+unchanged. Image context SHALL retain both renderable display bytes and its
+model path, with bounded admission and durable claim storage.
+
+#### Scenario: Review an image-bearing waiting message
+- **WHEN** the user opens a message queued with images from Mobile or Desktop
+- **THEN** the preview shows authored text and attachment names. The action menu
+  remains reachable without scrolling through the transport wrapper.
+
+#### Scenario: Native normalizes a Mobile upload in the shared queue
+- **WHEN** a separate Desktop owner receives a queued Mobile message with an
+  uploaded image and file, and native converts the image to inline bytes
+- **THEN** the queue and resulting history show the uploaded names and authored
+  text. Editing the waiting text keeps both attachments and the original queue
+  identity. Downloading uses the existing exact history attachment boundary.
+
+#### Scenario: Deliver a Mobile image through the ordinary Desktop
+- **WHEN** Mobile uploads an image or file and explicitly sends the queued message now
+- **THEN** the native host retains renderable bytes for images and the model
+  receives the attachments without restarting Desktop or switching its selected
+  chat.
+
+The [historical Desktop check](../../../docs/reference/connected-queue-20261030.md#verification-evidence)
+records the ordinary peer's retained bytes and model delivery on 2026-10-30.
+
+#### Scenario: Unproven wrapper-like content
+- **WHEN** user-authored text resembles a transport wrapper without matching native
+  attachment evidence and approved managed paths
+- **THEN** presentation preserves that text and does not authorize a file read.
+
+#### Scenario: Rich queue exceeds its bound
+- **WHEN** admitting the complete image context would exceed the private queue budget
+- **THEN** the server refuses the entire operation before changing the queue.
+
+#### Scenario: A local image expands during native queue preparation
+- **WHEN** a queued upload is prepared as native inline image input
+- **THEN** the server checks the prepared input and complete row against a fresh
+  native queue snapshot before appending
+- **AND** a fitting submission dispatches that same prepared input, while a
+  corrupt image or an over-budget append leaves the draft and uploads available
+- **AND** only the exact prepared input can confirm an unknown append on readback.
+
+#### Scenario: Desktop consumed a plain-text append before acknowledgement
+- **WHEN** acknowledgement of a new plain-text shared queue append without
+  plugins or attachments is lost and the complete native queue no longer
+  contains its client ID for that particular append attempt
+- **THEN** one completed native user item with that ID and exact prepared
+  input in a bounded recent history read confirms acceptance
+- **AND** a bare operation UUID, ambiguous identity or stale history keeps
+  the receipt uncertain
+- **AND** the queue and journal present the original API operation UUID
+- **AND** the confirmation appends nothing and requests no Desktop wake.
+
+#### Scenario: A text edit would make a rich native queue unreadable
+- **WHEN** the complete native queue would exceed its read budget after replacing
+  the selected row's input with its edited text and preserved attachments
+- **THEN** the server returns `409 queue_full` before issuing the native update.
+
+#### Scenario: An independent Desktop write makes its native queue too large
+- **WHEN** the native queue of a separately owned Desktop chat exceeds the
+  complete snapshot budget, its reply fits within the hard transport ceiling,
+  and a bounded head page is readable
+- **THEN** Mobile can review the observed native prefix as an incomplete,
+  read-only queue page, with actions returning after a complete refresh fits
+- **AND** a preview revision cannot authorize writes or settle delivery,
+  even when the native offset scan reaches the end of the queue.
+  The current revision, row identities, text and attachment previews stay readable.
+
+### Requirement: Current questions and local dismissal
+Only provably pending questions in the current active turn SHALL be offered.
+Skip SHALL persist the exact local dismissal; Close SHALL only hide the modal.
+Question dictation SHALL edit that answer without changing the main draft or sending.
+
+#### Scenario: A message resembles a question reply
+- **WHEN** the current turn contains a question reply envelope
+- **THEN** the same bounded parser used by history verifies the envelope and
+  matches the reply to the exact question ID before marking it answered
+- **AND** a malformed envelope remains ordinary text and leaves the question pending.
+
+#### Scenario: Skip and reopen
+- **WHEN** the user skips a question and the app refreshes or restarts
+- **THEN** the same question does not reappear for that local account and chat.
+
+#### Scenario: Dictate an answer
+- **WHEN** recognition completes for an open question
+- **THEN** the text remains editable in that exact answer until explicit submission.
+
+### Requirement: Protected bounded transcription
+The BFF SHALL expose only an authenticated fixed-format transcription operation.
+Audio bytes, duration, concurrency, response size and retention SHALL be bounded.
+PC account credentials SHALL remain on the PC. Observation and transcription SHALL
+not start a conversation turn, and audio SHALL not be retained in diagnostic files.
+
+#### Scenario: Oversized or malformed recording
+- **WHEN** a recording exceeds the fixed format/size/duration limits or authentication fails
+- **THEN** it is rejected before calling the transcription provider.
+
+#### Scenario: Same recording retries
+- **WHEN** a device retries the same operation and audio during the retention window
+- **THEN** the BFF coalesces an in-flight operation or returns its retained transcript;
+  a different payload with the same ID is rejected.
+
+### Requirement: Consistent offline private-state snapshots
+Private BFF snapshots SHALL exclude concurrent state owners and preserve the
+matching JSON, indexed receipt archives, claim originals and attachment bytes.
+Snapshotting SHALL NOT initialize/migrate source state, acquire native session
+ownership, reclaim an unverified lock, expose private manifest contents or delete
+unknown legacy files. Only fully verified/flushed snapshots SHALL be published.
+Restoration SHALL preserve the original absolute attachment namespace.
+
+#### Scenario: A private state owner or changed source prevents a safe snapshot
+- **WHEN** a BFF/snapshot lock exists, ownership changes, or source bytes change
+- **THEN** no complete snapshot is acknowledged, source bytes remain intact, and
+  another process's lock is never removed.
+
+#### Scenario: A stopped BFF is restored from its complete snapshot
+- **WHEN** verified files and archives are restored together at the original path
+- **THEN** permanent pairing, unknown operation/branch no-replay, private claim
+  originals and pinned file bytes remain unchanged without source commands.
+
+#### Scenario: Copying or private archive/reference verification fails
+- **WHEN** storage growth fails or required metadata/archive/completed bytes are
+  missing, corrupt, changed or outside the selected state
+- **THEN** no final snapshot is published, failed attempts remain inspectable and
+  terminal output contains no credentials, payloads or manifest hashes.
+
+### Requirement: Source-aware attachment reconciliation
+Maintenance SHALL preserve unknown, claimed, queued, active and history-referenced
+attachments. Exact committed device/operation/payload refusal MAY release only its
+unchanged pin. Confirmed queue disappearance SHALL require complete stable history
+evidence; delivery or observed file paths SHALL retain bytes before pin release.
+Maintenance SHALL be bounded, coalesced and private; source reads SHALL NOT start
+or resume native sessions or override unverified delivery.
+
+#### Scenario: Confirmed queue work disappears while idle
+- **WHEN** its native queue row is gone
+- **THEN** verified delivery retains the file, full stable absence permits expiry,
+  and incomplete/unavailable source evidence retains protection.
+
+#### Scenario: A durable refusal races recovery or metadata failure
+- **WHEN** exact refusal proof arrives after a newer pin or cannot be saved
+- **THEN** the newer/persisted reservation remains protected without replaying a
+  command, and repair can retry only the metadata change.
+
+#### Scenario: Another native message references a file under a different client ID
+- **WHEN** history proof observes its exact managed path
+- **THEN** the file remains retained even if the inspected client ID is absent,
+  and observation batching cannot drop later paths.
+
+### Requirement: Focused voice and media UI contracts
+Native voice controls, permission handlers, message attachments, image-view rows
+and file previews SHALL accept focused display/owner state and action contracts,
+without the controller, credentials, private store or API. Deferred callbacks
+SHALL consult current public owner coordinates instead of a stale composition.
+Existing action eligibility, exact draft targets, source item IDs, lazy reads,
+body bounds, temporary export grants and recovery SHALL remain unchanged.
+
+#### Scenario: Ownership changes before the old voice UI is disposed
+- **WHEN** a different connection owns recording before recomposition
+- **THEN** the old UI does not cancel that recording; current-owner disposal and
+  explicit finish/send/retry retain their existing behavior.
+
+#### Scenario: A file preview is composed through a narrow contract
+- **WHEN** its selected descriptor and bytes are available
+- **THEN** exact text/image preview and explicit retry/close remain available,
+  without loading hidden history or issuing a command.
+
+### Requirement: Focused editor UI contracts
+Composer, queued-message editing, goals and questions SHALL render focused state
+and dispatch through feature action interfaces. Their projections SHALL retain
+source eligibility, original queued settings, independent drafts, active voice
+locks and explicit failure/review recovery. Thin compatibility entry points MAY
+delegate old source signatures to those same projections without new policy.
+
+#### Scenario: The shared editor changes intent
+- **WHEN** a queued message or goal uses the editor while a main draft exists
+- **THEN** text/settings remain in their original contexts, cancellation restores
+  the main draft, and explicit goal commands do not enter the message queue.
+
+#### Scenario: A question is answered through its UI port
+- **WHEN** the current answer is submitted
+- **THEN** its exact question/turn/operation payload and acknowledgement recovery
+  remain separate from the main message draft and ordinary send.
+
+#### Scenario: A question or goal becomes writable before the composer refreshes
+- **WHEN** a current question page grants an exact answer, or a current goal
+  page grants a goal action, while the composer still reports `queueOnly`
+- **THEN** the applicable controls use that page, including question dictation
+  and revision-checked goal editing. A stale or read-only page grants no write.
+- **AND** a newly observed composer ownership change retires the earlier
+  focused reads. Their in-flight responses cannot grant actions after it.

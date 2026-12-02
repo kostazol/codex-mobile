@@ -1,0 +1,16 @@
+using CodexMobile.Contracts;
+
+namespace CodexMobile.Core.History;
+
+public interface ITimelineSource
+{
+    Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken cancellationToken);
+}
+public static class TimelineQuery
+{
+    public static void Validate(string id, string turnId, string? cursor)
+    {
+        ActivityDetailQuery.Validate(id, turnId, "_");
+        CursorRules.Validate(cursor);
+    }
+}

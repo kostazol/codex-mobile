@@ -1,0 +1,10 @@
+<resources>
+    <string name="history_question">Question</string>
+    <string name="history_question_answer">Answer</string>
+    <string name="history_question_answered">Answered</string>
+    <string name="history_question_view">View</string>
+    <string name="history_question_your_answer">Your answer</string>
+    <string name="history_question_saved">This question is in the saved history. It is not currently waiting for an answer.</string>
+    <string name="history_question_close">Close</string>
+    <string name="history_question_details_title">Question and answer</string>
+</resources>

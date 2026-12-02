@@ -1,0 +1,5 @@
+- [x] Diagnose the real waiting request without responding or navigating Desktop.
+- [x] Reproduce an empty pending-question page with a failing behavioral check.
+- [x] Implement bounded live confirmation projection and exact owner dispatch.
+- [x] Verify synthetic IPC/HTTP, native interaction and privacy/scope guards.
+- [x] Deploy the server-only hotfix preserving pairing and record evidence.

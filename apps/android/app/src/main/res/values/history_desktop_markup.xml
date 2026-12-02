@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_history_open_created_thread">Open created chat</string>
+    <string name="ui_history_thread_created">Chat created</string>
+    <string name="ui_history_thread_unavailable">This chat could not be opened on the connected PC.</string>
+</resources>

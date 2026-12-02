@@ -1,0 +1,187 @@
+# Windows installation
+
+## Purpose
+
+Install the current shared Codex Desktop and Codex Mobile Bridge setup for
+another Windows user with independent state and phone pairing.
+
+## Requirements
+
+### Requirement: Owner-initiated Bridge update
+
+A supported Windows installation SHALL allow its owning Windows user to apply
+a qualified Bridge release while preserving the separately stored private
+state, paired devices, settings and Windows sign-in policy.
+
+#### Scenario: Update from the private release channel
+
+- **WHEN** the owner selects Update Bridge and confirms a newer published release
+- **THEN** Bridge uses the owner's existing GitHub sign-in and verifies the pinned
+  repository, release manifest, asset identity, length and SHA-256 before launching Setup
+- **AND** Setup qualifies the current installation and affected execution boundary,
+  drains the owned Bridge, retains the previous binaries and verifies the new owner
+
+#### Scenario: Bootstrap a previous installation
+
+- **WHEN** the owner runs the verified Windows Setup from the private release
+  and selects Update Bridge on an eligible previous installation
+- **THEN** Setup applies the same guarded update and the resulting Bridge exposes
+  the update action for future releases
+
+#### Scenario: Update cannot be applied safely
+
+- **WHEN** the download fails verification, the installed owner changes, or
+  affected execution continuity cannot be established
+- **THEN** the current installation remains available and the owner sees an actionable result
+- **AND** a failure after switching recovers the previous binaries against current state
+
+### Requirement: Per-user shared Desktop and Bridge setup
+
+Setup SHALL install the framework-dependent Bridge and server for the
+signed-in Windows user. It SHALL require previously installed .NET runtimes,
+qualified Codex Desktop and the qualified managed App Server. It SHALL create
+a working shared Desktop shortcut and register both components at Windows
+sign-in. Bridge startup SHALL use the existing current-user supervisor.
+
+#### Scenario: First installation on another PC
+
+- **WHEN** the user runs Setup with the prerequisites and a free port
+- **THEN** Setup initializes an independent Bridge profile and reads back
+  the exact logon registration and live Bridge supervision.
+
+#### Scenario: A prerequisite is missing
+
+- **WHEN** the required .NET runtime, Codex Desktop or managed App Server
+  is missing or incompatible
+- **THEN** Setup reports the prerequisite for the user to install separately
+  and stops before installation and logon registration.
+
+#### Scenario: Repair an existing compatible installation
+
+- **WHEN** the user selects the default repair action for an existing
+  compatible Windows Setup profile in the current user's account
+- **THEN** Setup validates the installed layout, shared launcher registration,
+  and Bridge CLI schema, and uses the installed files to repair the shortcuts
+  and verify supervised Bridge startup.
+- **AND** an earlier compatible installation can be repaired by a newer Setup
+  build while preserving its binaries, saved address, Bridge state, and paired
+  devices.
+
+#### Scenario: Reject an unrelated or conflicting Windows installation
+
+- **WHEN** Setup encounters an unknown target, a port owned by another process,
+  or a conflicting shortcut
+- **THEN** Setup refuses the operation and preserves the other owner's resources.
+
+#### Scenario: Shared Desktop launch fails
+
+- **WHEN** the per-user shared launcher fails during preflight or while
+  starting the Desktop process
+- **THEN** the launcher reports the failure stage and available system error
+  codes without including credentials or private paths. It stores the report
+  when it can write the status file.
+
+#### Scenario: Start the qualified Windows Desktop in shared mode
+
+- **WHEN** the registered Codex Desktop package declares its qualified App
+  Execution Alias and its Desktop process is closed
+- **THEN** the shared launcher uses the package-scoped Windows alias, supplies
+  the local gateway address through the new process's environment, and reports
+  a connection after the gateway observes a new authorized client.
+
+#### Scenario: Opt in to the local codex-lb profile without a ChatGPT account
+
+- **WHEN** the Windows owner selects local codex-lb mode and the managed App
+  Server confirms the same Windows Codex home, the qualified `codex-lb`
+  provider, and an accountless provider response
+- **THEN** Bridge uses a source identity bound to the installed profile and
+  provider route, and admits only separately paired devices through the
+  existing enrollment and authentication flow.
+- **AND** it leaves OpenAI credentials unused and unavailable capabilities
+  such as ChatGPT quota and dictation disabled. A changed source invalidates
+  old command admission. Unknown provider claims fail closed.
+
+### Requirement: Use the APK's trusted HTTPS and pairing flow
+
+Setup SHALL support a loopback listener behind a local HTTPS proxy or an
+explicit listener with allowed HTTPS edge peers. Enrollment SHALL use the
+existing private Bridge pairing endpoint and expose only a short-lived
+one-use code to the user.
+
+#### Scenario: Pair the APK with the new PC
+
+- **WHEN** a trusted HTTPS origin routes the APK to the installed Bridge and
+  the Bridge has a ready source
+- **THEN** **Add phone** in the Bridge window and the **Pair Codex Mobile**
+  shortcut open the same dialog. It uses the saved phone HTTPS origin when
+  available and validates HTTPS and the API boundary before generating a
+  single-use code.
+- **AND** the dialog offers the address and code separately and a copyable
+  `codexmobile://pair` link containing both. The code and link expire after
+  five minutes and must stay private.
+- **AND** Android opens in **By link** mode with **Paste link** as the primary
+  action. A valid link reveals the HTTPS origin and the separate confirmation
+  action. **Manually** shows the address and code fields.
+
+#### Scenario: This PC cannot reach its own public address
+
+- **WHEN** DNS or the first TCP connection to the configured phone origin
+  fails before receiving a public HTTP response
+- **THEN** Bridge may check the same HTTPS host and port through a local
+  interface on this PC, with the same certificate validation and API boundary
+  checks.
+- **AND** the dialog identifies the check as local, and the pairing link
+  retains the original HTTPS origin. A public TLS or HTTP failure does not
+  use the local check.
+
+#### Scenario: Change the phone address on an existing installation
+
+- **WHEN** the user selects the address change in interactive Setup or supplies
+  a new origin with `-NonInteractive -Origin`
+- **THEN** Setup saves the new HTTPS origin in the installation descriptor
+  used by the pairing dialog, including while Bridge is waiting for Codex.
+- **AND** Setup preserves the Bridge process, settings, startup registration,
+  and paired devices.
+
+#### Scenario: Open or cancel the address change
+
+- **WHEN** the user reruns Setup interactively for an existing installation
+- **THEN** Setup shows the saved address and offers repair as the default
+  action and an address change as a separate action.
+- **AND** leaving the new address blank preserves the existing installation
+  and pairing shortcut.
+
+### Requirement: Manage phone access in Windows Bridge
+
+The main window SHALL open to **Phones** with the active phone list and a
+detail pane for the selected record. It SHALL show the stored device name,
+the short ID in the list, the full ID in the detail pane, and the access state.
+**Connection** SHALL group the local listener, port, restart and Windows
+startup controls. The status and configured phone HTTPS origin SHALL remain
+visible above both sections.
+
+#### Scenario: Read or refresh phone access
+
+- **WHEN** the user opens the window or refreshes the list
+- **THEN** the app reads the current device list from the verified local
+  Bridge. While the backend is waiting for Codex, the app can still show
+  device access if the private data is readable.
+- **AND** a successful empty list and an unavailable list have distinct states.
+
+#### Scenario: Add a phone and see its completed registration
+
+- **WHEN** the user selects **Add phone** from **Phones**
+- **THEN** the app opens the existing enrollment dialog when the source is
+  ready and refreshes the device list after the dialog closes. The app also
+  offers an explicit refresh for a phone that completes enrollment later.
+
+#### Scenario: Revoke a selected device's access
+
+- **WHEN** the user confirms revocation for the displayed name and exact device ID
+- **THEN** the app reports a successful revocation after the verified local
+  Bridge acknowledges the exact device ID and the resulting list no longer
+  contains it. If the device is already absent, the app reports that state
+  without sending a revocation.
+- **AND** cancellation leaves access unchanged. If a request cannot be confirmed,
+  the app reports it as unconfirmed even when a fresh read omits the device.
+  Refreshing the list does not repeat the request.

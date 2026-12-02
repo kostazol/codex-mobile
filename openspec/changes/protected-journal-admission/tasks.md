@@ -1,0 +1,6 @@
+- [x] Reproduce saturated command/fork admission failures with real files and SQLite before changing the original implementation.
+- [x] Preserve original source, five failing tests and independent isolated probes.
+- [x] Protect the committing entry and archive only previously committed rows.
+- [x] Pass new saturation/reopen/settlement controls and unchanged journal/storage/HTTP/branch journeys.
+- [x] Preserve every earlier feature/check and pass full Node/OpenSpec verification.
+- [x] Record one focused storage follow-up commit; retain final current native/performance/security acceptance as a separate boundary.

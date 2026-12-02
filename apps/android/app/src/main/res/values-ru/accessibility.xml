@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="semantic_expanded">развёрнуто</string>
+    <string name="semantic_collapsed">свёрнуто</string>
+    <string name="semantic_compact">компактно</string>
+    <string name="semantic_current">актуально</string>
+    <string name="semantic_saved">сохранено</string>
+    <string name="semantic_last_observed">последнее известное состояние</string>
+    <string name="semantic_details_unavailable">подробности недоступны</string>
+    <string name="semantic_shared_queue">Очередь Codex</string>
+    <string name="semantic_read_only">только просмотр</string>
+    <string name="semantic_code">Код</string>
+    <string name="semantic_unavailable_saved">Недоступно · сохранённые данные</string>
+    <string name="semantic_running">выполняется</string>
+    <string name="semantic_waiting">ожидание</string>
+    <string name="semantic_idle">без активной задачи</string>
+    <string name="semantic_completed">завершено</string>
+    <string name="semantic_failed">ошибка</string>
+    <string name="semantic_queued">в очереди</string>
+    <string name="semantic_dispatching">отправляется</string>
+    <string name="semantic_uncertain">доставка не подтверждена</string>
+    <string name="semantic_unknown">неизвестно</string>
+    <string name="semantic_started">запущен</string>
+    <string name="semantic_updated">обновлён</string>
+    <string name="semantic_interrupted">прерван</string>
+    <string name="semantic_message">сообщение</string>
+    <string name="semantic_activity">действия</string>
+    <string name="semantic_reasoning">рассуждение</string>
+    <string name="semantic_plan">план</string>
+    <string name="semantic_tool">инструмент</string>
+    <plurals name="semantic_chats">
+        <item quantity="one">%1$d чат</item>
+        <item quantity="few">%1$d чата</item>
+        <item quantity="many">%1$d чатов</item>
+        <item quantity="other">%1$d чата</item>
+    </plurals>
+    <plurals name="semantic_turns">
+        <item quantity="one">%1$d запрос</item>
+        <item quantity="few">%1$d запроса</item>
+        <item quantity="many">%1$d запросов</item>
+        <item quantity="other">%1$d запроса</item>
+    </plurals>
+    <plurals name="semantic_participants">
+        <item quantity="one">%1$d участник</item>
+        <item quantity="few">%1$d участника</item>
+        <item quantity="many">%1$d участников</item>
+        <item quantity="other">%1$d участника</item>
+    </plurals>
+    <plurals name="semantic_subagents">
+        <item quantity="one">%1$d субагент</item>
+        <item quantity="few">%1$d субагента</item>
+        <item quantity="many">%1$d субагентов</item>
+        <item quantity="other">%1$d субагента</item>
+    </plurals>
+    <plurals name="semantic_unanswered">
+        <item quantity="one">%1$d без ответа</item>
+        <item quantity="few">%1$d без ответа</item>
+        <item quantity="many">%1$d без ответа</item>
+        <item quantity="other">%1$d без ответа</item>
+    </plurals>
+</resources>

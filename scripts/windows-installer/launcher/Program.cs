@@ -1,0 +1,355 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Xml.Linq;
+
+internal static partial class Program
+{
+    private const string PackageFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+    private static readonly string InstallDirectory = AppContext.BaseDirectory;
+    private static readonly string StatusPath = Path.Combine(InstallDirectory, "status.json");
+    private static readonly string PreflightStatusPath = Path.Combine(InstallDirectory, "preflight-status.json");
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private sealed record Qualification(string DescriptorPath, string DesktopVersion, string NativeSha256);
+    private sealed record AppPackage(string PackageFamilyName, string Version, string InstallLocation);
+    private sealed record BridgeProfile(int Pid, int Port, string Home, string NativeExecutable, string Socket);
+    private sealed class LauncherRefusal(string message, Exception? cause = null) : InvalidOperationException(message, cause);
+
+    [STAThread]
+    private static async Task<int> Main(string[] args)
+    {
+        if (args is ["--check-update-idle", var installedLauncher])
+            return await CheckUpdateIdleAsync(installedLauncher);
+        var preflightOnly = args is ["--preflight"];
+        var logon = args is ["--logon"];
+        if (!preflightOnly && !logon && args.Length != 0) return 2;
+        using var identity = WindowsIdentity.GetCurrent();
+        var sid = identity.User?.Value ?? Environment.UserName;
+        // The named object's lifetime is the lease and can span awaits.
+        var exclusive = true;
+        using var lease = preflightOnly ? null : new Mutex(false, $@"Local\CodexMobile.SharedDesktop.{sid}", out exclusive);
+        if (!exclusive)
+        {
+            if (logon) return 0;
+            Show("Codex в общем режиме уже запускается или открыт.");
+            return 3;
+        }
+
+        var statusPath = preflightOnly ? PreflightStatusPath : StatusPath;
+        var stage = "launcher-configuration";
+        try
+        {
+            var qualification = Read<Qualification>(Path.Combine(InstallDirectory, "launcher.json"));
+            stage = "desktop-package";
+            var package = await FindDesktopAsync();
+            Require(package.Version == qualification.DesktopVersion,
+                $"Версия Codex Desktop {package.Version} ещё не проверена для общего запуска. Сейчас можно открыть его обычным ярлыком.");
+            stage = "desktop-manifest";
+            var activationAlias = DesktopApplicationAlias(package);
+            stage = "desktop-alias-registration";
+            RequireRegisteredAppExecLink(activationAlias);
+            stage = "desktop-existing-process";
+            var alreadyRunning = DesktopRunning(package.InstallLocation);
+            if (logon && alreadyRunning)
+            {
+                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version });
+                return 0;
+            }
+            if (!preflightOnly && alreadyRunning)
+                throw new LauncherRefusal("Закрой уже открытый Codex Desktop через Выход, когда работа закончится, и снова нажми этот ярлык.");
+
+            using var httpHandler = new SocketsHttpHandler { UseProxy = false };
+            using var http = new HttpClient(httpHandler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(4) };
+            using var wsHandler = new HttpMessageInvoker(httpHandler, disposeHandler: false);
+            var (bridge, readyGateway) = await PrepareAsync(qualification, logon, http, wsHandler, value => stage = value);
+            await using var gateway = readyGateway;
+
+            stage = "preflight-status";
+            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
+            if (preflightOnly)
+            {
+                WriteStatus(statusPath, preflight);
+                stage = "gateway-dispose";
+                return 0;
+            }
+            // A locked status file must not prevent a verified Desktop launch.
+            TryWriteStatus(statusPath, preflight);
+
+            stage = "desktop-existing-process";
+            if (DesktopRunning(package.InstallLocation))
+            {
+                if (!logon) throw new LauncherRefusal("Codex Desktop уже открылся. Для общего режима сначала закрой его через Выход.");
+                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version });
+                stage = "gateway-dispose";
+                return 0;
+            }
+            var previousConnections = gateway.AcceptedConnections;
+            stage = "desktop-create-process-alias";
+            RequireRegisteredAppExecLink(activationAlias);
+            var start = new ProcessStartInfo(activationAlias) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(activationAlias)! };
+            foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                start.Environment.Remove(key);
+            start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
+            using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
+            stage = "desktop-connect";
+            var windowExit = process.WaitForExitAsync();
+            using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            try
+            {
+                while (!windowExit.IsCompleted && (gateway.AcceptedConnections <= previousConnections || gateway.ActiveConnections == 0))
+                    await Task.Delay(150, readiness.Token);
+                Require(!windowExit.IsCompleted, "Codex Desktop завершился до подключения к общему App Server.");
+                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+            }
+            catch (OperationCanceledException)
+            {
+                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+                Show("Подключение Desktop к общему App Server не подтвердилось. Можно закрыть Desktop через Выход и открыть его обычным ярлыком.");
+            }
+            stage = "desktop-wait-exit";
+            await windowExit;
+            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+            stage = "gateway-dispose";
+            return 0;
+        }
+        catch (Exception error)
+        {
+            var refusal = error as LauncherRefusal;
+            var notice = refusal?.Message ?? "Не удалось запустить Codex через общий App Server. Можно открыть его обычным ярлыком.";
+            var cause = refusal?.InnerException ?? error;
+            var exceptionType = cause.GetType().Name;
+            var hResult = $"0x{cause.HResult:X8}";
+            int? nativeErrorCode = cause is Win32Exception windowsError ? windowsError.NativeErrorCode : null;
+            TryWriteStatus(statusPath, new { phase = "refused", stage, exceptionType, hResult, nativeErrorCode, error = notice });
+            if (!preflightOnly && !logon)
+            {
+                var windowsCode = nativeErrorCode is null ? "" : $", Win32 {nativeErrorCode}";
+                Show($"{notice}\n\nЭтап {stage}. {exceptionType}, HRESULT {hResult}{windowsCode}.");
+            }
+            return 1;
+        }
+    }
+
+    private static async Task<(BridgeProfile Bridge, Gateway Gateway)> PrepareAsync(
+        Qualification qualification, bool waitForLogon, HttpClient http, HttpMessageInvoker connection, Action<string> reportStage)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                var bridge = ReadBridge(qualification, reportStage);
+                reportStage("bridge-health");
+                await VerifyBridgeAsync(http, bridge);
+                reportStage("gateway-listen");
+                var gateway = Gateway.Start(bridge.NativeExecutable, bridge.Home, bridge.Socket);
+                try
+                {
+                    reportStage("gateway-preflight");
+                    await PreflightAsync(gateway, bridge, connection);
+                    return (bridge, gateway);
+                }
+                catch (Exception error)
+                {
+                    await gateway.DisposeAsync();
+                    throw new LauncherRefusal("App Server запущен, но проверка общего подключения не прошла. Открой Desktop обычным ярлыком.", error);
+                }
+            }
+            catch (Exception error) when (waitForLogon && watch.Elapsed < TimeSpan.FromSeconds(100)
+                && error is IOException or HttpRequestException or InvalidOperationException or ArgumentException)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4));
+            }
+        }
+    }
+
+    private static async Task<AppPackage> FindDesktopAsync()
+    {
+        var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+        foreach (var value in new[] { "-NoProfile", "-NonInteractive", "-Command",
+            "$p=@(Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0'); if($p.Count -ne 1){exit 3}; [pscustomobject]@{PackageFamilyName=$p[0].PackageFamilyName;Version=$p[0].Version.ToString();InstallLocation=$p[0].InstallLocation}|ConvertTo-Json -Compress" })
+            start.ArgumentList.Add(value);
+        using var process = Process.Start(start) ?? throw new LauncherRefusal("Не удалось найти установленный Codex Desktop.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        await process.WaitForExitAsync(timeout.Token);
+        Require(process.ExitCode == 0, "Зарегистрированный пакет Codex Desktop не найден.");
+        var package = JsonSerializer.Deserialize<AppPackage>(await output, JsonOptions);
+        Require(package?.PackageFamilyName == PackageFamily && Path.IsPathFullyQualified(package.InstallLocation), "Пакет Codex Desktop не распознан.");
+        return package!;
+    }
+
+    private static string DesktopApplicationAlias(AppPackage package)
+    {
+        var root = Path.GetFullPath(package.InstallLocation);
+        var manifest = XDocument.Load(Path.Combine(root, "AppxManifest.xml"));
+        var application = manifest.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "Applications")?
+            .Elements().SingleOrDefault(element => element.Name.LocalName == "Application" && (string?)element.Attribute("Id") == "App");
+        var relative = (string?)application?.Attribute("Executable");
+        Require(relative is not null && !Path.IsPathRooted(relative), "Исполняемый файл Codex Desktop не найден в манифесте.");
+        var executable = Path.GetFullPath(Path.Combine(root, relative!));
+        Require(executable.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(executable),
+            "Исполняемый файл Codex Desktop не найден.");
+        Require(PathEquals(executable, Path.Combine(root, "app", "ChatGPT.exe"))
+            && (string?)application!.Attribute("EntryPoint") == "Windows.FullTrustApplication",
+            "Описание установленного приложения Codex Desktop не совпадает с проверенным.");
+        return RegisteredDesktopAlias(application!);
+    }
+
+    private static bool DesktopRunning(string installLocation)
+    {
+        var prefix = Path.Combine(Path.GetDirectoryName(installLocation)!, "OpenAI.Codex_");
+        var session = Process.GetCurrentProcess().SessionId;
+        foreach (var process in Process.GetProcessesByName("ChatGPT"))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.SessionId == session && (process.MainModule?.FileName is not { } path || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                catch (System.ComponentModel.Win32Exception) when (process.SessionId == session) { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static BridgeProfile ReadBridge(Qualification qualification, Action<string> reportStage)
+    {
+        reportStage("bridge-configuration");
+        Require(Path.IsPathFullyQualified(qualification.DescriptorPath), "Не указан путь к настройкам установленного Bridge.");
+        using var descriptor = Document(qualification.DescriptorPath);
+        var installation = descriptor.RootElement;
+        using var settings = Document(installation.GetProperty("settings").GetString()!);
+        var config = settings.RootElement;
+        var port = config.GetProperty("port").GetInt32();
+        Require(!config.GetProperty("preview").GetBoolean() && config.GetProperty("nativeEnabled").GetBoolean()
+            && config.GetProperty("startDaemon").GetBoolean() && config.GetProperty("nativeObservationMode").GetString() == "shared"
+            && port is >= 1024 and <= 65535,
+            "Установленный Bridge не настроен на управляемый App Server.");
+        var home = config.GetProperty("codexHome").GetString()!;
+        Require(PathEquals(home, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex")),
+            "Профиль App Server не совпадает с профилем текущего пользователя.");
+        reportStage("app-server-package");
+        var native = config.GetProperty("codexExecutable").GetString()!;
+        Require(PathEquals(native, Path.Combine(home, "packages", "app-server-daemon", "current", "bin", "codex.exe")),
+            "Установленный Bridge указывает на другой экземпляр Codex CLI.");
+        using var bytes = File.OpenRead(native);
+        Require(Convert.ToHexString(SHA256.HashData(bytes)).Equals(qualification.NativeSha256, StringComparison.OrdinalIgnoreCase),
+            "Текущая версия App Server ещё не проверена для общего Desktop. Открой Desktop обычным ярлыком.");
+        reportStage("app-server-socket");
+        var socket = Path.Combine(home, "app-server-control", "app-server-control.sock");
+        Require(Directory.Exists(Path.GetDirectoryName(socket)) && Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(socket)!, Path.GetFileName(socket)).Any(),
+            "Не найден сокет управляемого App Server. Убедись, что PC Bridge запущен.");
+        reportStage("bridge-owner");
+        var state = config.GetProperty("stateDirectory").GetString()!;
+        Require(PathEquals(state, installation.GetProperty("stateDirectory").GetString()!), "Не распознано хранилище установленного Bridge.");
+        using var lease = Document(Path.Combine(state, "instance.lock"));
+        Require(lease.RootElement.GetProperty("port").GetInt32() == port, "Не найден рабочий экземпляр PC Bridge.");
+        var pid = lease.RootElement.GetProperty("pid").GetInt32();
+        using var bridge = Process.GetProcessById(pid);
+        var expectedServer = Path.Combine(config.GetProperty("runtimeDirectory").GetString()!, "CodexMobile.Server.exe");
+        Require(bridge.MainModule?.FileName is { } image && PathEquals(image, expectedServer), "Не удалось подтвердить владельца порта PC Bridge.");
+        return new BridgeProfile(pid, port, home, native, socket);
+    }
+
+    private static async Task VerifyBridgeAsync(HttpClient http, BridgeProfile bridge)
+    {
+        try
+        {
+            var bytes = await http.GetByteArrayAsync($"http://127.0.0.1:{bridge.Port}/healthz");
+            using var response = JsonDocument.Parse(bytes);
+            Require(response.RootElement.GetProperty("ok").GetBoolean() && response.RootElement.GetProperty("apiVersion").GetInt32() == 1,
+                "PC Bridge не подтвердил готовность.");
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            throw new LauncherRefusal("PC Bridge не отвечает на localhost. Проверь, что Bridge запущен, или открой Desktop обычным ярлыком.", error);
+        }
+    }
+
+    private static async Task PreflightAsync(Gateway gateway, BridgeProfile bridge, HttpMessageInvoker connection)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using (var wrongPeer = new ClientWebSocket())
+        {
+            var wrongPath = new Uri(gateway.Url, "/" + new string('0', 64));
+            wrongPeer.Options.CollectHttpResponseDetails = true;
+            try { await wrongPeer.ConnectAsync(wrongPath, connection, timeout.Token); }
+            catch (WebSocketException) when (wrongPeer.HttpStatusCode == HttpStatusCode.NotFound) { }
+            Require(wrongPeer.HttpStatusCode == HttpStatusCode.NotFound && gateway.AcceptedConnections == 0, "Wrong gateway capability was accepted.");
+        }
+
+        using var peer = new ClientWebSocket();
+        await peer.ConnectAsync(gateway.Url, connection, timeout.Token);
+        using var initialized = await RpcAsync(peer, 1, "initialize", new
+        {
+            clientInfo = new { name = "codex_mobile_shared_desktop", version = "1.0" },
+            capabilities = new { experimentalApi = true }
+        }, timeout.Token);
+        Require(initialized.RootElement.TryGetProperty("codexHome", out var home) && PathEquals(home.GetString()!, bridge.Home),
+            "Native App Server profile mismatch.");
+        await peer.SendAsync("{\"method\":\"initialized\"}"u8.ToArray().AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+        using var rows = await RpcAsync(peer, 2, "thread/list", new { limit = 1 }, timeout.Token);
+        Require(rows.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array, "Native read failed.");
+        peer.Abort();
+    }
+
+    private static async Task<JsonDocument> RpcAsync(ClientWebSocket peer, int id, string method, object parameters, CancellationToken cancellation)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters }, JsonOptions);
+        await peer.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, cancellation);
+        var chunk = new byte[8192];
+        while (true)
+        {
+            using var message = new MemoryStream();
+            ValueWebSocketReceiveResult frame;
+            do
+            {
+                frame = await peer.ReceiveAsync(chunk.AsMemory(), cancellation);
+                Require(frame.MessageType == WebSocketMessageType.Text && message.Length + frame.Count <= 256 * 1024, "Native reply is invalid.");
+                message.Write(chunk, 0, frame.Count);
+            } while (!frame.EndOfMessage);
+            using var document = JsonDocument.Parse(message.ToArray());
+            if (!document.RootElement.TryGetProperty("id", out var responseId) || !responseId.TryGetInt32(out var response) || response != id) continue;
+            return JsonDocument.Parse(document.RootElement.GetProperty("result").GetRawText());
+        }
+    }
+
+    private static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path), JsonOptions) ?? throw new LauncherRefusal("Файл настроек запуска не распознан.");
+    private static JsonDocument Document(string path) => JsonDocument.Parse(File.ReadAllText(path));
+    private static bool PathEquals(string left, string right) => Path.GetFullPath(left).Equals(Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+    private static void Require(bool condition, string message) { if (!condition) throw new LauncherRefusal(message); }
+
+    private static void TryWriteStatus(string path, object status)
+    {
+        try { WriteStatus(path, status); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static void WriteStatus(string path, object status)
+    {
+        var file = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(file, JsonSerializer.Serialize(new { time = DateTimeOffset.Now, status }, JsonOptions));
+            File.Move(file, path, overwrite: true);
+        }
+        finally { File.Delete(file); }
+    }
+
+    private static void Show(string message) => MessageBoxW(IntPtr.Zero, message, "Codex Desktop — общий App Server", 0x30);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
+}

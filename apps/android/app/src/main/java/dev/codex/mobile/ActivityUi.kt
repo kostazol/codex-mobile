@@ -1,0 +1,42 @@
+package dev.codex.mobile
+
+internal data class ActivityUiState(
+    val selectedId: String?, val activityDetailTarget: ActivityDetailTarget?, val activityDetail: ActivityDetail?,
+    val activityDetailBusy: Boolean, val activityDetailError: String?, val activityDetailCurrent: Boolean,
+    val detailsSupported: Boolean, val media: MessageMediaUiState
+)
+
+internal fun ScreenState.activityUi() = ActivityUiState(selectedId, activityDetailTarget, activityDetail,
+    activityDetailBusy, activityDetailError, activityDetailCurrent, session?.capabilities?.activityDetails == true, messageMediaUi())
+
+data class TurnRetryState(val threadId: String, val turnId: String, val busy: Boolean, val locked: Boolean = false,
+    val uncertain: Boolean = false, val failed: Boolean = false)
+
+internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,
+    val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null, val retry: TurnRetryState? = null)
+
+internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
+    val activity = this.activity?.takeIf { it.threadId == selectedId }
+    val currentChat = if (catalogCurrent) catalog?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
+    val currentProjectChat = if (projectChatsCurrent) projectChats?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
+    val phase = if (activityCurrent) activity?.phase else (currentChat ?: currentProjectChat)?.phase
+    return ActivityProgressUiState(phase, activityCurrent,
+        if (activityCurrent) activity?.items?.lastOrNull { it.status == "running" } else null,
+        activity?.progress?.takeIf { it.text.isNotBlank() }, activityError,
+        activity?.failure?.takeUnless { phase == "running" }?.let { it.copy(canRetry = it.canRetry && activityCurrent && !isSubagent) },
+        turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId })
+}
+
+internal interface ActivityUiActions {
+    val media: MessageMediaUiActions
+    fun openActivityDetail(turnId: String, itemId: String)
+    fun closeActivityDetail()
+    fun retryActivityDetail()
+}
+
+internal class ControllerActivityUiActions(private val controller: MobileController) : ActivityUiActions {
+    override val media get() = controller.messageMediaUiActions
+    override fun openActivityDetail(turnId: String, itemId: String) { controller.openActivityDetail(turnId, itemId) }
+    override fun closeActivityDetail() { controller.closeActivityDetail() }
+    override fun retryActivityDetail() { controller.retryActivityDetail() }
+}

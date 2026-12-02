@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_updates_title">Обновления приложения</string>
+    <string name="app_update_summary">Проверка и установка</string>
+    <string name="app_update_channel">Релизы GitHub</string>
+    <string name="app_update_channel_unavailable">Для этой сборки канал обновлений не настроен.</string>
+    <string name="app_update_setup_note">Подключите GitHub, чтобы проверять обновления в этом закрытом канале.</string>
+    <string name="app_update_automatic">Проверять обновления при открытии приложения</string>
+    <string name="app_update_check">Проверить обновления</string>
+    <string name="app_update_checking">Проверяем обновления…</string>
+    <string name="app_update_current">Установлена последняя доступная версия.</string>
+    <string name="app_update_available">Доступна версия %1$s.</string>
+    <string name="app_update_install">Скачать и установить</string>
+    <string name="app_update_install_again">Повторить установку</string>
+    <string name="app_update_downloading">Скачиваем и проверяем обновление…</string>
+    <string name="app_update_confirm">Подтвердите обновление в установщике Android.</string>
+    <string name="app_update_install_permission">Разрешите Codex Mobile установку приложений в настройках Android и вернитесь сюда.</string>
+    <string name="app_update_cancelled">Установка отменена.</string>
+    <string name="app_update_add_token">Подключить GitHub</string>
+    <string name="app_update_change_token">Управлять доступом к GitHub</string>
+    <string name="app_update_token_note">Для закрытых релизов создайте токен GitHub с точными разрешениями для %1$s и доступом Contents только на чтение.</string>
+    <string name="app_update_create_token">Создать токен GitHub</string>
+    <string name="app_update_token">Токен GitHub</string>
+    <string name="app_update_remove_token">Отключить GitHub</string>
+    <string name="app_update_save">Сохранить</string>
+    <string name="app_update_cancel">Отмена</string>
+    <string name="app_update_credentials_error">GitHub отклонил запрос. Проверьте или замените токен доступа к релизам.</string>
+    <string name="app_update_network_error">Канал обновлений недоступен. Повторите попытку позже.</string>
+    <string name="app_update_invalid_release">Обновление не прошло проверку.</string>
+    <string name="app_update_install_error">Android не смог начать или завершить установку.</string>
+    <string name="app_update_storage_error">Не удалось прочитать или сохранить настройки обновлений.</string>
+</resources>

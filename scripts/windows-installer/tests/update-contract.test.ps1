@@ -1,0 +1,219 @@
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\install.ps1')
+. (Join-Path $PSScriptRoot '..\update.ps1')
+
+function Require($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+function Save-FixtureFile([string]$File, [string]$Contents) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $File))
+    [IO.File]::WriteAllText($File, $Contents)
+}
+
+function Get-SharedDesktopQualification { return @{} }
+function Assert-InstalledRepairCompatibility {}
+function Assert-WindowsRuntimePrerequisites {}
+function Assert-OwnedBridge {}
+function Assert-FreePort {}
+function Read-InstalledSetupProfile { return $fixtureProfile }
+
+function New-FixtureProcess([int]$Id, [string]$Path) {
+    $result = [pscustomobject]@{ Id = $Id; Path = $Path; SessionId = 1; HasExited = $false }
+    $result | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+    return $result
+}
+
+function Get-Process {
+    [CmdletBinding()]
+    param([int]$Id, [string[]]$Name)
+    if ($Id -eq $PID) { return @{ SessionId = 1 } }
+    Require ($Name.Count -eq 2) 'Unexpected process inventory in the isolated update.'
+    if ($mock.controller) {
+        New-FixtureProcess 13001 $bridgeImage
+        New-FixtureProcess 13002 (Join-Path $runtime 'CodexMobile.Server.exe')
+    }
+    New-FixtureProcess 13003 (Join-Path $fixture 'other-profile\CodexMobileBridge.exe')
+    if ($mock.extraWindow) { New-FixtureProcess 13004 $bridgeImage }
+}
+
+function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
+    Require ($Command[0] -eq 'status') 'Unexpected installed command in isolated update.'
+    if ($mock.controller) { return @{ status = @{ hostPid = 13001; hostInstance = $mock.controller; backend = @{ phase = 'ready'; processId = 13002 } } } }
+    if (-not $AllowUnavailable) { throw 'Fixture owner unavailable.' }
+}
+
+function Read-UpdateStartup {
+    return @{ startup = @{ enabled = $false; mode = 'disabled'; autoRecovery = $false }; supervision = @{ state = 'notRunning' } }
+}
+
+function Get-UpdateDaemon {
+    $result = [pscustomobject]@{ HasExited = $false }
+    $result | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+    return $result
+}
+
+function Assert-UpdateIdle {
+    if ($mock.busy) { throw 'Fixture native owner is active.' }
+}
+
+function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
+    Require ($Status.hostInstance -ceq $mock.controller) 'Stopping a different fixture controller.'
+    $mock.stop++
+    $mock.controller = $null
+}
+
+function Backup-UpdateState {
+    $directory = Join-Path $state '.backups\923731fc-84ce-4637-81c3-74d54cea46fe'
+    [void][IO.Directory]::CreateDirectory((Join-Path $directory 'data'))
+    Copy-Item -LiteralPath (Join-Path $state 'devices.json') -Destination (Join-Path $directory 'data\devices.json')
+    return $directory
+}
+
+function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost) {
+    $mock.boot++
+    $mock.controller = 'fixture-boot-' + $mock.boot
+    if ($StartedHost) { $StartedHost.Value = $mock.controller }
+    if ($mock.fail -and $mock.boot -eq 1) { throw 'Fixture candidate readiness failed.' }
+    return @{ hostInstance = $mock.controller }
+}
+
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path
+$area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($area)
+
+try {
+    foreach ($scenario in 'applied', 'busy', 'rollback', 'downgrade', 'pairing-window',
+        'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
+        'recovery-active-owner', 'recovery-inventory-drift') {
+        $fixture = Join-Path $area $scenario
+        $installPath = Join-Path $fixture 'Windows'
+        $payload = Join-Path $fixture 'payload'
+        $state = Join-Path $installPath 'bff'
+        $settingsPath = Join-Path $installPath 'bridge.settings.json'
+        $descriptor = Join-Path $installPath 'launch.json'
+        $launcherFolder = Join-Path $installPath 'shared-launcher'
+        $startupFolder = Join-Path $fixture 'Startup'
+        [void][IO.Directory]::CreateDirectory($startupFolder)
+        $nativeExecutable = Join-Path $fixture 'codex.exe'
+        $oldApp = Join-Path $installPath 'app\CodexMobileBridge.exe'
+        $oldServer = Join-Path $installPath 'runtime\CodexMobile.Server.exe'
+        $oldConfig = Join-Path $installPath 'runtime\appsettings.json'
+        $phone = Join-Path $state 'devices.json'
+        Save-FixtureFile $oldApp 'fixture old app'
+        $cli = Join-Path $installPath 'app\CodexMobileBridge.Cli.exe'
+        Save-FixtureFile $cli 'fixture old CLI'
+        Save-FixtureFile $oldServer 'fixture old runtime'
+        Save-FixtureFile $oldConfig '{"Bff":{"Native":{"AccountMode":"local-codex-lb"}}}'
+        Save-FixtureFile $settingsPath 'fixture saved settings'
+        Save-FixtureFile $descriptor 'fixture saved launch'
+        Save-FixtureFile (Join-Path $launcherFolder 'launcher.json') 'fixture saved launcher'
+        Save-FixtureFile $phone '{"serverId":"test-server","accountEpoch":"test-epoch","devices":[{"id":"test-device","refreshHash":"fixture-hash","revoked":false}]}'
+        Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.exe') 'fixture new app'
+        Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.Cli.exe') 'fixture new CLI'
+        Save-FixtureFile (Join-Path $payload 'runtime\CodexMobile.Server.exe') 'fixture new runtime'
+        Save-FixtureFile (Join-Path $payload 'runtime\appsettings.json') '{}'
+        Save-FixtureFile (Join-Path $payload 'app\bridge-release.version') '0.12.0-preview.2'
+        if ($scenario -eq 'downgrade') { Save-FixtureFile (Join-Path $installPath 'app\bridge-release.version') '0.12.0' }
+        $saved = @($oldConfig, $settingsPath, $descriptor, (Join-Path $launcherFolder 'launcher.json'), $phone)
+        $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
+        $mock = @{ controller = 'fixture-original'; stop = 0; boot = 0; busy = $scenario -eq 'busy'; fail = $scenario -eq 'rollback'; extraWindow = $scenario -eq 'pairing-window' }
+        $installed = @{ nativePairing = $true; settings = @{ port = 18731; mobileListener = $null } }
+        $fixtureProfile = $installed
+        if ($scenario.StartsWith('recovery-')) {
+            $history = Join-Path $installPath ('update-' + [guid]::NewGuid().ToString('N'))
+            $next = Join-Path $history 'candidate'
+            $prior = Join-Path $history 'previous'
+            [void][IO.Directory]::CreateDirectory($next)
+            [void][IO.Directory]::CreateDirectory($prior)
+            Copy-Item -LiteralPath (Join-Path $payload 'app') -Destination $next -Recurse
+            Copy-Item -LiteralPath (Join-Path $payload 'runtime') -Destination $next -Recurse
+            Copy-Item -LiteralPath $oldConfig -Destination (Join-Path $next 'runtime\appsettings.json') -Force
+            $backup = Backup-UpdateState
+            $expectedOld = Read-UpdatePairing $state
+            Write-UpdateTransition $history @{
+                schema = 2; release = '0.12.0-preview.2'; oldHost = '85057fb8-bc60-4107-8f78-96d2b71aa7ff'; backup = Split-Path -Leaf $backup
+                settingsHash = Get-UpdateHash $settingsPath; descriptorHash = Get-UpdateHash $descriptor
+                startup = (Read-UpdateStartup).startup; startupShortcutHash = $null; pairingDigest = Get-UpdateTextDigest $expectedOld
+                app = @{
+                    previous = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $installPath 'app'))
+                    candidate = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $next 'app'))
+                }
+                runtime = @{
+                    previous = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $installPath 'runtime'))
+                    candidate = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $next 'runtime'))
+                }
+            }
+            [IO.Directory]::Move((Join-Path $installPath 'app'), (Join-Path $prior 'app'))
+            if ($scenario -ne 'recovery-app-moved') { [IO.Directory]::Move((Join-Path $installPath 'runtime'), (Join-Path $prior 'runtime')) }
+            if ($scenario -in 'recovery-candidate-partial', 'recovery-candidate-complete', 'recovery-active-owner') {
+                [IO.Directory]::Move((Join-Path $next 'app'), (Join-Path $installPath 'app'))
+            }
+            if ($scenario -in 'recovery-candidate-complete', 'recovery-active-owner') {
+                [IO.Directory]::Move((Join-Path $next 'runtime'), (Join-Path $installPath 'runtime'))
+            }
+            if ($scenario -ne 'recovery-active-owner') { $mock.controller = $null }
+            if ($scenario -eq 'recovery-inventory-drift') { Save-FixtureFile (Join-Path $prior 'runtime\CodexMobile.Server.exe') 'fixture different runtime' }
+            $failure = $null
+            try { $recovered = Restore-InterruptedBridgeUpdate }
+            catch { $failure = $_.Exception.Message }
+            if ($scenario -in 'recovery-active-owner', 'recovery-inventory-drift') {
+                Require ($failure -and $mock.boot -eq 0 -and $mock.stop -eq 0) 'Recovery mutated an unmatched or active fixture.'
+                if ($scenario -eq 'recovery-inventory-drift') {
+                    Require (-not (Test-Path -LiteralPath $oldApp) -and -not (Test-Path -LiteralPath $oldServer)) 'Recovery moved files after a digest mismatch.'
+                } else {
+                    Require ([IO.File]::ReadAllText($oldApp) -ceq 'fixture new app') 'Recovery replaced a running candidate.'
+                }
+            } else {
+                Require ($recovered -and -not $failure -and $mock.boot -eq 1 -and $mock.stop -eq 0) "Interrupted package did not recover: $failure"
+                Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'Recovery did not restore both old components.'
+                Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) 'Recovery changed the device or saved settings.'
+                Require (-not (Restore-InterruptedBridgeUpdate)) 'Recovery replayed a completed transition.'
+            }
+            Write-Host "PASS isolated update $scenario"
+            continue
+        }
+        $failure = $null
+        try { Invoke-InstalledBridgeUpdate $installed $payload }
+        catch { $failure = $_.Exception.Message }
+        Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) "Preservation failed in $scenario."
+        if ($scenario -eq 'applied') {
+            Require (-not $failure -and $mock.stop -eq 1 -and $mock.boot -eq 1) "Apply did not complete: $failure"
+            Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture new app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture new runtime')) 'The new package did not replace both components.'
+            $receipt = @(Get-ChildItem -LiteralPath $installPath -Filter 'completed.json' -Recurse)
+            Require ($receipt.Count -eq 1) 'The verified update did not persist its completion receipt.'
+        } else {
+            Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'The previous package changed after refusal or rollback.'
+            if ($scenario -eq 'rollback') {
+                Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
+            } else {
+                $message = switch ($scenario) {
+                    'busy' { 'Fixture native owner is active.' }
+                    'pairing-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
+                    default { 'This Setup is older than the installed Bridge.' }
+                }
+                Require ($failure -ceq $message -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation."
+                Require ($mock.controller -ceq 'fixture-original') "The $scenario refusal changed the ready controller."
+            }
+        }
+        Write-Host "PASS isolated update $scenario"
+    }
+
+    function Open-SetupLock {
+        $result = [pscustomobject]@{}
+        $result | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+        return $result
+    }
+    function Read-Host { return '3' }
+    function Read-InstalledSetup { throw 'Interactive recovery must run before requiring the installed binaries.' }
+    function Invoke-SetupBridgeUpdate { $script:interactiveUpdateInvoked = $true }
+    $script:interactiveUpdateInvoked = $false
+    $originWasSpecified = $false
+    Require (-not (Test-Path -LiteralPath $oldApp) -and -not (Test-Path -LiteralPath $oldServer)) 'The interactive fixture must have interrupted paths.'
+    Require ((Invoke-ExistingPairingChoice) -and $script:interactiveUpdateInvoked) 'The interactive Update choice did not reach guarded recovery.'
+    Write-Host 'PASS isolated interactive recovery dispatch with absent installed binaries'
+}
+finally {
+    $resolved = (Resolve-Path -LiteralPath $area).Path
+    if ((Split-Path -Parent $resolved) -ine (Join-Path $repo '.local') -or (Split-Path -Leaf $resolved) -notmatch '^installer-update-test-[a-f0-9]{32}$') {
+        throw 'Unexpected isolated update fixture path.'
+    }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}

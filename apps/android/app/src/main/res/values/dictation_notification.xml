@@ -1,0 +1,5 @@
+<resources>
+    <string name="dictation_notification_channel">Dictation recording</string>
+    <string name="dictation_notification_recording">Recording dictation</string>
+    <string name="dictation_notification_stop">Stop and transcribe</string>
+</resources>

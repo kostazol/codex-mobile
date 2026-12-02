@@ -1,0 +1,11 @@
+{
+  "name": "codex-mobile-push",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": { "PUSH_ENABLED": "false" },
+  "triggers": { "crons": ["17 * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "codex-mobile-push", "database_id": "REPLACE_AFTER_CREATE", "migrations_dir": "migrations" }]
+}

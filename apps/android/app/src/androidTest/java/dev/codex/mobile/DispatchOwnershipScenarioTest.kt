@@ -1,0 +1,166 @@
+package dev.codex.mobile
+
+import android.content.ContextWrapper
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class DispatchOwnershipScenarioTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val capabilities = Capabilities(commands = true, composer = true, messageQueue = true)
+    private inner class Peer(name: String, private val retired: Boolean) : MobileApi by ComposerReferenceApi() {
+        val session = Session(1, "$name-server", "$name-account", capabilities, "$name-device", "synthetic-access", "synthetic-refresh", Long.MAX_VALUE, Long.MAX_VALUE)
+        val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>(); val job = AtomicReference<Job?>()
+        val sends = CopyOnWriteArrayList<MessageRequest>(); val changes = CopyOnWriteArrayList<QueueMutation>()
+        var readReceipt: (suspend (MessageRequest) -> CommandResult?)? = null
+        private val item = QueueItem("queued-row", MessageRequest("source-operation", "Original queued text", "model-a", "low"), emptyList(), "queued", createdAt = 1, canSendNow = true)
+        private suspend fun hold() { job.set(currentCoroutineContext().job); entered.complete(Unit); if (retired) withContext(NonCancellable) { release.await() } else release.await() }
+        override suspend fun pair(secret: String, operationId: String) = session
+        override suspend fun refresh(token: String, operationId: String) = session
+        override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, capabilities)
+        override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("shared-chat", "Synthetic queued work", 1, "running"), Chat("other", "Other synthetic work", 1, "idle")), revision = "catalog", observedAt = 1000, activityCoverage = "complete"))
+        override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id, emptyList(), revision = "history", observedAt = 1000))
+        override suspend fun composer(token: String, id: String) = ComposerOptions(models = listOf(ComposerModel("model-a", "Synthetic model", efforts = listOf("low"), defaultEffort = "low")), selectedModel = "model-a", selectedEffort = "low", canSend = true)
+        override suspend fun queue(token: String, id: String, revision: String?) = Reply(QueuePage(1, id, listOf(item), "queue", 1000, source = "codex"))
+        override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult { sends += body; hold(); return CommandResult(body.operationId, "accepted", "send") }
+        override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? = readReceipt?.invoke(body)
+        override suspend fun changeQueue(token: String, id: String, mutation: QueueMutation): QueuePage { changes += mutation; hold(); return QueuePage(1, id, listOf(item), "changed", 1000, source = "codex") }
+        override suspend fun logout(token: String) {}
+    }
+    private suspend fun store(name: String, peer: Peer): EncryptedStore {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = object : ContextWrapper(base) { override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "dispatch-owner-$name").apply { mkdirs() } }
+        return EncryptedStore(isolated).also { it.save(SavedState(serverUrl = "https://old.example.invalid", session = peer.session, selectedId = "shared-chat", drafts = mapOf("shared-chat" to "Old held request"))) }
+    }
+    private fun captureFailure(name: String, controller: MobileController) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation(); val state = controller.state.value
+        val directory = instrumentation.targetContext.getExternalFilesDir(null)
+        File(directory, "dispatch-owner-$name-failure.txt").writeText("paired=${state.session != null}\nsending=${state.sending}\npendingSend=${state.pendingSend}\nqueueMutating=${state.queueMutating}\npendingMutation=${state.pendingQueueMutation}\nqueueCurrent=${state.queueCurrent}\n")
+        UiDevice.getInstance(instrumentation).takeScreenshot(File(directory, "dispatch-owner-$name-failure.png"))
+    }
+    private fun edit(text: String) {
+        compose.onNodeWithTag("queue-more-queued-row").assertIsEnabled().performClick()
+        compose.onNodeWithTag("queue-edit-queued-row").assertIsEnabled().performClick()
+        compose.onNodeWithTag("draft-input").performTextReplacement(text)
+        compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+    }
+    private suspend fun exercise(queue: Boolean) {
+        val name = if (queue) "mutation" else "command"
+        val old = Peer("old", true); val fresh = Peer("new", false); val disk = store(name, old)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ if (it.contains("new")) fresh else old }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.waitUntil(5000) { controller.state.value.composer?.canSend == true && controller.state.value.queueCurrent }
+            if (queue) edit("Old held edit") else compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { old.entered.isCompleted }
+            compose.runOnIdle { controller.logout() }
+            compose.waitUntil(5000) { controller.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending } }
+            compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
+            compose.waitUntil(5000) { controller.state.value.session?.serverId == fresh.session.serverId }
+            compose.runOnIdle { controller.select("shared-chat") }
+            compose.waitUntil(5000) { controller.state.value.composer?.canSend == true && controller.state.value.queueCurrent }
+            val editor = compose.onNodeWithTag("draft-input")
+            if (!queue) editor.performClick()
+            editor.performTextReplacement("New independent request")
+            if (queue) edit("New held edit") else {
+                val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+                fun keyboardVisible() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+                compose.waitUntil(5000) { keyboardVisible() }
+                assertTrue("The system Back action should close the keyboard", device.pressBack())
+                compose.waitUntil(5000) { !keyboardVisible() }
+                editor.assertTextEquals("New independent request")
+                compose.onNodeWithTag("send-message").assertIsDisplayed().assertIsEnabled().performClick()
+            }
+            compose.waitUntil(5000) { fresh.entered.isCompleted }
+            old.release.complete(Unit); compose.waitUntil(5000) { old.job.get()?.isCompleted == true }
+            compose.runOnIdle { controller.select("other") }; compose.waitUntil(5000) { controller.state.value.selectedId == "other" }
+            compose.runOnIdle { controller.select("shared-chat") }
+            compose.waitUntil(5000) { controller.state.value.selectedId == "shared-chat" && controller.state.value.composer?.canSend == true }
+            compose.runOnIdle { if (queue) controller.retryQueueMutation() else controller.send() }
+            assertEquals(1, if (queue) fresh.changes.size else fresh.sends.size)
+            assertTrue(if (queue) controller.state.value.queueMutating else controller.state.value.sending)
+            assertEquals("New independent request", controller.state.value.draft)
+            val saved = disk.load()
+            assertEquals(fresh.session, saved.session)
+            if (queue) assertEquals(fresh.changes.single(), saved.pendingQueueMutations["shared-chat"]?.request)
+            else assertEquals(fresh.sends.single(), saved.pendingCommands["shared-chat"]?.message)
+        } catch (failure: Throwable) { runCatching { captureFailure(name, controller) }; throw failure }
+        finally { old.release.complete(Unit); fresh.release.complete(Unit); compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin() }
+    }
+    @Test fun oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest() = runBlocking { exercise(false) }
+    @Test fun oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit() = runBlocking { exercise(true) }
+
+    private suspend fun verifyRestoredReceipt(uncertain: Boolean) {
+        val peer = Peer("receipt", false)
+        val disk = store("receipt-$uncertain", peer)
+        val original = MessageRequest("113f6091-0e3b-466e-b3cc-16839aab701a", "Already queued", delivery = "queue")
+        val pending = PendingCommand(original.operationId, "send", original, uncertain = uncertain)
+        val newerDraft = "Keep the new draft"
+        disk.save(disk.load().copy(
+            drafts = mapOf("shared-chat" to newerDraft),
+            pendingCommands = mapOf("shared-chat" to pending)
+        ))
+        val read = CompletableDeferred<MessageRequest>()
+        val releaseReceipt = CompletableDeferred<Unit>()
+        peer.readReceipt = { payload ->
+            read.complete(payload)
+            releaseReceipt.await()
+            CommandResult(payload.operationId, "accepted", "queue")
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peer }, disk, scope)
+        var displayed by mutableStateOf<ScreenState?>(null)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(displayed ?: state, controller) }
+            }
+            compose.runOnIdle { controller.foreground() }
+            compose.waitUntil(5000) { read.isCompleted && controller.state.value.composer?.canSend == true }
+            assertEquals(original, read.await())
+            assertEquals(uncertain, controller.state.value.commandUncertain)
+            val button = compose.onNodeWithTag("send-message")
+            if (uncertain) {
+                button.assertIsNotEnabled()
+            } else {
+                button.assertIsEnabled()
+                compose.runOnIdle { displayed = controller.state.value }
+            }
+            assertEquals(pending, disk.load().pendingCommands["shared-chat"])
+
+            releaseReceipt.complete(Unit)
+            compose.waitUntil(5000) { !controller.state.value.pendingSend && !controller.state.value.commandUncertain }
+            if (!uncertain) {
+                // Keep the previous frame on screen until its Retry runs.
+                button.performClick()
+                compose.waitForIdle()
+                assertFalse(controller.state.value.pendingSend)
+                compose.runOnIdle { displayed = null }
+            }
+            compose.onNodeWithTag("draft-input").assertTextEquals(newerDraft)
+            compose.onNodeWithTag("send-message").assertIsEnabled()
+            val saved = disk.load()
+            assertNull(saved.pendingCommands["shared-chat"])
+            assertEquals(newerDraft, saved.drafts["shared-chat"])
+            assertTrue(peer.sends.isEmpty())
+        } catch (failure: Throwable) { runCatching { captureFailure("receipt", controller) }; throw failure }
+        finally { releaseReceipt.complete(Unit); compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin() }
+    }
+    @Test fun chatRefreshSettlesTheExactSavedReceiptAndPreservesTheNewerDraft() = runBlocking { verifyRestoredReceipt(true) }
+    @Test fun staleRetryControlCannotSendTheNewerDraftAfterReceipt() = runBlocking { verifyRestoredReceipt(false) }
+}
