@@ -8,12 +8,16 @@ param(
     [switch]$LocalCodexLb,
     [switch]$NonInteractive,
     [switch]$ValidateOnly,
-    [switch]$Update
+    [switch]$Update,
+    [switch]$UpdateAppServer,
+    [string]$ExpectedAppServerVersion,
+    [string]$ExpectedAppServerSha256
 )
 
 $ErrorActionPreference = 'Stop'
 $portWasSpecified = $PSBoundParameters.ContainsKey('Port')
 $originWasSpecified = $PSBoundParameters.ContainsKey('Origin')
+$pinWasSpecified = $PSBoundParameters.ContainsKey('ExpectedAppServerVersion') -or $PSBoundParameters.ContainsKey('ExpectedAppServerSha256')
 
 function Get-PhoneOrigin([string]$Value) {
     if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
@@ -366,8 +370,18 @@ function Assert-CompatibleStartupReply($Reply) {
 function Invoke-SetupBridgeUpdate {
     . (Join-Path $PSScriptRoot 'desktop.ps1')
     . (Join-Path $PSScriptRoot 'update.ps1')
-    if (Restore-InterruptedBridgeUpdate) { throw 'The previous Bridge was recovered. Run Setup again to request an update.' }
-    Invoke-InstalledBridgeUpdate (Read-InstalledSetup)
+    $pin = Read-SetupAppServerPin $PSScriptRoot -Optional
+    Assert-NoInterruptedAppServerUpdate $base
+    if (Restore-InterruptedBridgeUpdate $pin) { throw 'The previous Bridge was recovered. Run Setup again to request an update.' }
+    Invoke-InstalledBridgeUpdate (Read-InstalledSetup) -NativePin $pin
+}
+
+function Assert-ExpectedAppServerPin($Pin) {
+    if ($pinWasSpecified) {
+        if (-not $UpdateAppServer -or $ExpectedAppServerVersion -cne $Pin.version -or $ExpectedAppServerSha256 -cne $Pin.sha256) {
+            throw 'The packaged App Server pin differs from the release you selected.'
+        }
+    }
 }
 
 function Invoke-ExistingPairingChoice {
@@ -410,8 +424,8 @@ function Test-LocalCodexLbRuntime([string]$Root) {
 function Install-WindowsBridge {
     Assert-SetupPayload
     . (Join-Path $PSScriptRoot 'prerequisites.ps1')
-    if ($Update -and ($ValidateOnly -or $originWasSpecified -or $portWasSpecified -or $MobileAddress -or
-        $AllowedPeers -or $ConfigureFirewall -or $LocalCodexLb)) { throw 'Use -Update on its own or with -NonInteractive.' }
+    if (($Update -or $UpdateAppServer) -and $ValidateOnly) { throw 'Payload validation does not apply updates.' }
+    if ($pinWasSpecified -and -not $UpdateAppServer) { throw 'The expected pin requires -UpdateAppServer.' }
     if ($ValidateOnly) {
         Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot
         & (Join-Path $PSScriptRoot 'app\CodexMobileBridge.Cli.exe') --help | Out-Null
@@ -446,14 +460,28 @@ function Install-WindowsBridge {
     Assert-SafePath $installPath
 
     $existingAtStart = Test-Path -LiteralPath $installPath
-    if ($Update) {
-        if (-not $existingAtStart) { throw 'Bridge Setup must already be installed for this Windows user.' }
+    if (($Update -or ($UpdateAppServer -and $existingAtStart)) -and
+        ($originWasSpecified -or $portWasSpecified -or $MobileAddress -or $AllowedPeers -or $ConfigureFirewall -or $LocalCodexLb)) {
+        throw 'Use installed update flags with -NonInteractive and the expected App Server pin when applicable.'
+    }
+    if ($Update -or $UpdateAppServer) {
+        if ($Update -and -not $existingAtStart) { throw 'Bridge Setup must already be installed for this Windows user.' }
+        if ($UpdateAppServer) {
+            . (Join-Path $PSScriptRoot 'desktop.ps1')
+            . (Join-Path $PSScriptRoot 'update.ps1')
+            $pin = Read-SetupAppServerPin $PSScriptRoot
+            Assert-ExpectedAppServerPin $pin
+            if (-not $existingAtStart) { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot }
+        }
+        [IO.Directory]::CreateDirectory($base) | Out-Null
         $lock = Open-SetupLock
         try {
-            Invoke-SetupBridgeUpdate
-            return
+            if ($UpdateAppServer) {
+                Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update
+            } else { Invoke-SetupBridgeUpdate }
         }
         finally { $lock.Dispose() }
+        if ($existingAtStart) { return }
     }
     if ($existingAtStart -and $LocalCodexLb -and -not (Test-LocalCodexLbRuntime $installPath)) {
         throw 'Use the local codex-lb runtime update to enable this mode on an existing installation.'
@@ -465,7 +493,8 @@ function Install-WindowsBridge {
 
     if (-not $existingAtStart) { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot }
     . (Join-Path $PSScriptRoot 'desktop.ps1')
-    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable
+    $previousPin = if ($existingAtStart) { Read-InstalledAppServerPin $installPath $descriptor } else { $null }
+    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable -NativePin (Read-SetupAppServerPin $PSScriptRoot -Optional) -PreviousNativePin $previousPin
     if ($qualification.stockStartupEnabled) {
         throw 'Turn off the stock ChatGPT/Codex entry in Windows Settings > Apps > Startup, then rerun Setup. The shared Codex shortcut has its own logon entry.'
     }
@@ -545,7 +574,7 @@ function Install-WindowsBridge {
             }
             Write-NewJson (Join-Path $stage 'shared-launcher\launcher.json') @{
                 descriptorPath = $qualification.descriptorPath; desktopVersion = $qualification.desktopVersion
-                nativeSha256 = $qualification.nativeSha256
+                nativeSha256 = $qualification.nativeSha256; nativeVersion = $qualification.nativeVersion
             }
             [IO.Directory]::Move($stage, $installPath)
         }

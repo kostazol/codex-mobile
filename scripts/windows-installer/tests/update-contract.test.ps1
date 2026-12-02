@@ -9,6 +9,7 @@ function Save-FixtureFile([string]$File, [string]$Contents) {
 }
 
 function Get-SharedDesktopQualification { return @{} }
+function Read-InstalledAppServerPin { return @{} }
 function Assert-InstalledRepairCompatibility {}
 function Assert-WindowsRuntimePrerequisites {}
 function Assert-OwnedBridge {}

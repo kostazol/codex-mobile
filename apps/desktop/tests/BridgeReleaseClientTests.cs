@@ -21,6 +21,8 @@ internal static partial class Program
             asset = new { name = BridgeReleaseClient.SetupFileName, sha256 = setupHash, sizeBytes = publishedSetup.Length }
         });
         var manifestHash = Convert.ToHexStringLower(SHA256.HashData(manifest));
+        var compatibility = JsonSerializer.SerializeToUtf8Bytes(new { schema = 1, version = "0.173.0", sha256 = new string('c', 64) });
+        var compatibilityHash = Convert.ToHexStringLower(SHA256.HashData(compatibility));
         object Asset(long id, string name, int size, string sha256) => new { id, name, size, state = "uploaded", digest = "sha256:" + sha256 };
         object Release(string tag, bool draft, params object[] assets) => new { tag_name = tag, draft, assets };
         var releases = new[]
@@ -33,6 +35,8 @@ internal static partial class Program
         var downloadMode = "valid";
         var isPrivate = true;
         var remoteHash = setupHash;
+        var advertiseAppServer = false;
+        var corruptAppServer = false;
         var sends = 0;
         var redirects = 0;
         var credentialReads = 0;
@@ -57,13 +61,17 @@ internal static partial class Program
             return uri.AbsolutePath switch
             {
                 repositoryPath => Json(new { full_name = repository, @private = isPrivate }),
-                repositoryPath + "/releases" => Json(remoteHash == setupHash ? releases : [
-                    Release(expectedTag, false, Asset(1, "bridge-release.json", manifest.Length, manifestHash),
-                        Asset(2, BridgeReleaseClient.SetupFileName, publishedSetup.Length, remoteHash))
+                repositoryPath + "/releases" => Json(remoteHash == setupHash && !advertiseAppServer ? releases : [
+                    Release(expectedTag, false, [Asset(1, "bridge-release.json", manifest.Length, manifestHash),
+                        Asset(2, BridgeReleaseClient.SetupFileName, publishedSetup.Length, remoteHash),
+                        ..(advertiseAppServer ? new[] { Asset(4, AppServerCompatibility.FileName, compatibility.Length, compatibilityHash) }
+                            : Array.Empty<object>())])
                 ]),
                 repositoryPath + "/releases/assets/1" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(manifest) },
                 repositoryPath + "/releases/assets/2" => Redirect(downloadMode == "off-host"
                     ? "https://example.invalid/?should-not-follow=true" : "https://release-assets.githubusercontent.com/?signed=synthetic"),
+                repositoryPath + "/releases/assets/4" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(corruptAppServer
+                    ? new byte[compatibility.Length] : compatibility) },
                 _ => throw new InvalidOperationException("The update made an unexpected GitHub request.")
             };
         }
@@ -116,6 +124,13 @@ internal static partial class Program
             await client.DownloadAsync(candidate, destination);
             Check(credentialReads == beforePublicCredentials && (await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(publishedSetup),
                 "A same-repository transition used an old credential or failed to verify the public download.");
+
+            advertiseAppServer = true;
+            var paired = await publicOnly.FindLatestAsync();
+            Check(paired?.AppServer == new AppServerCompatibility("0.173.0", new string('c', 64)) && candidate.AppServer is null,
+                "Exact App Server compatibility was not read alongside the existing Bridge manifest.");
+            corruptAppServer = true;
+            await Fails(() => publicOnly.FindLatestAsync(), BridgeReleaseError.InvalidDownload);
 
             using var unconfigured = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, null);
             var beforeUnconfigured = sends;

@@ -49,6 +49,12 @@ internal static partial class Program
             Console.WriteLine("PASS authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host");
             return;
         }
+        if (args.Length == 1 && args[0] == "--app-server-status")
+        {
+            await AppServerStatusRegression();
+            Console.WriteLine("PASS managed App Server status distinguishes tested, untested and unknown versions");
+            return;
+        }
         if (args.Length == 2 && args[0] == "--device-management-runtime" && OperatingSystem.IsWindows())
         {
             await RuntimeDeviceManagement(args[1]);
@@ -98,6 +104,7 @@ internal static partial class Program
             ("desktop pairing protects the local admin route and encodes a short-lived invitation", PairingProtocol),
             ("desktop device management verifies one exact revocation against the active phone list", DeviceManagementProtocol),
             ("authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host", ReleaseDownloadProtocol),
+            ("managed App Server status distinguishes tested, untested and unknown versions", AppServerStatusRegression),
             ("Desktop discovery scopes exact executable identity to the current Windows session", CodexDiscoveryRegression),
             ("Desktop queue wake activates only the audited registered protocol with an exact UUID", CodexQueueWakeRegression),
             ("Desktop native queue wake requires the audited owner and never activates a URI", CodexNativeQueueWakeRegression),

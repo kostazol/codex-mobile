@@ -37,22 +37,214 @@ function Get-SharedDesktopRegistration {
 function Get-SharedDesktopQualification {
     param(
         [Parameter(Mandatory)][string]$DescriptorPath,
-        [Parameter(Mandatory)][string]$NativeExecutable
+        [Parameter(Mandatory)][string]$NativeExecutable,
+        $NativePin,
+        $PreviousNativePin
     )
     $registration = Get-SharedDesktopRegistration
-    $nativeHash = '3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6'
     if (-not [IO.File]::Exists($NativeExecutable)) {
-        throw "Install managed Codex App Server 0.172.0 separately at $NativeExecutable. Use the official installer at https://github.com/openai/codex/blob/rust-v0.172.0/scripts/install/install.ps1 with CODEX_INSTALL_DAEMON_ONLY=1 and -Release 0.172.0."
+        throw 'Managed App Server is missing. Run Setup with -UpdateAppServer to install the pinned release.'
     }
-    if ((Get-FileHash -LiteralPath $NativeExecutable -Algorithm SHA256 -ErrorAction Stop).Hash -ine $nativeHash) {
-        throw 'The managed App Server executable differs from the qualified Codex 0.172.0 Windows x64 binary.'
+    $nativeHash = (Get-FileHash -LiteralPath $NativeExecutable -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $legacy = Get-LegacyAppServerPin
+    if ($nativeHash -ceq $legacy.sha256) { $nativeVersion = $legacy.version }
+    elseif ($NativePin -and $nativeHash -ceq $NativePin.sha256) { $nativeVersion = $NativePin.version }
+    elseif ($PreviousNativePin -and $nativeHash -ceq $PreviousNativePin.sha256) { $nativeVersion = $PreviousNativePin.version }
+    else {
+        throw 'The managed App Server executable differs from the releases qualified by this Setup.'
     }
     [pscustomobject]@{
         descriptorPath = [IO.Path]::GetFullPath($DescriptorPath)
         desktopVersion = $registration.desktopVersion
         nativeSha256 = $nativeHash
+        nativeVersion = $nativeVersion
         desktopExecutable = $registration.desktopExecutable
         stockStartupEnabled = $registration.stockStartupEnabled
+    }
+}
+
+function Get-LegacyAppServerPin {
+    return @{ schema = 1; version = '0.172.0'; sha256 = '3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6' }
+}
+
+function Read-InstalledAppServerPin([string]$InstallDirectory, [string]$DescriptorPath) {
+    $advertised = Read-SetupAppServerPin $InstallDirectory -Optional
+    $config = Join-Path $InstallDirectory 'shared-launcher\launcher.json'
+    Assert-SafeFile $config
+    if ((Get-Item -LiteralPath $config).Length -gt 32768) { throw 'The installed launcher configuration is too large.' }
+    $saved = [IO.File]::ReadAllText($config) | ConvertFrom-Json
+    if ($saved.descriptorPath -ine $DescriptorPath -or $saved.nativeSha256 -cnotmatch '\A[a-f0-9]{64}\z') {
+        throw 'The installed launcher native identity could not be verified.'
+    }
+    if ($advertised -and $saved.nativeSha256 -ceq $advertised.sha256 -and
+        (-not $saved.nativeVersion -or $saved.nativeVersion -ceq $advertised.version)) { return $advertised }
+    # App Server-only Setup can advance the active qualification without
+    # replacing the installed Bridge build or its advertised target.
+    if ($saved.nativeVersion -is [string] -and $saved.nativeVersion -cmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') {
+        return @{ schema = 1; version = $saved.nativeVersion; sha256 = $saved.nativeSha256 }
+    }
+    $legacy = Get-LegacyAppServerPin
+    if (-not $saved.nativeVersion -and $saved.nativeSha256 -ceq $legacy.sha256) { return $legacy }
+    throw 'The installed App Server pin could not be verified.'
+}
+
+function Read-SetupAppServerPin([string]$PayloadDirectory, [switch]$Optional) {
+    $name = Join-Path $PayloadDirectory 'app\app-server-compatibility.json'
+    if ($Optional -and -not (Test-Path -LiteralPath $name)) { return $null }
+    Assert-SafePath (Split-Path -Parent $name)
+    Assert-SafeFile $name
+    if ((Get-Item -LiteralPath $name).Length -gt 2048) { throw 'The App Server release pin is too large.' }
+    $pin = [IO.File]::ReadAllText($name) | ConvertFrom-Json
+    if ((($pin.PSObject.Properties.Name | Sort-Object -CaseSensitive) -join ',') -cne 'schema,sha256,version' -or
+        $pin.schema -isnot [int] -or $pin.schema -ne 1 -or $pin.version -isnot [string] -or
+        $pin.version -cnotmatch '\A(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\z' -or
+        $pin.sha256 -isnot [string] -or $pin.sha256 -cnotmatch '\A[a-f0-9]{64}\z') {
+        throw 'The App Server release pin is invalid.'
+    }
+    return $pin
+}
+
+function Read-ManagedAppServerSelection([string]$CodexProfileDirectory) {
+    $packageRoot = Join-Path $CodexProfileDirectory 'packages\app-server-daemon'
+    Assert-SafePath $packageRoot
+    $existing = @(Get-ChildItem -LiteralPath $packageRoot -Force -ErrorAction Stop | Where-Object Name -CEQ 'current')
+    if ($existing.Count -eq 0) { return $null }
+    if ($existing.Count -ne 1 -or $existing[0].LinkType -cne 'Junction') {
+        throw 'The existing App Server selection is not an owned Windows junction.'
+    }
+    $anchor = Join-Path $packageRoot 'releases'
+    $target = [IO.Path]::GetFullPath([string]$existing[0].Target[0])
+    $release = Split-Path -Leaf $target
+    if ((Split-Path -Parent $target) -ine $anchor -or
+        $release -cnotmatch '\A(?<version>(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4}))-x86_64-pc-windows-msvc\z') {
+        throw 'The selected App Server release or architecture could not be verified.'
+    }
+    $version = $Matches.version
+    $binary = Join-Path $target 'bin\codex.exe'
+    Assert-SafePath (Split-Path -Parent $binary)
+    Assert-SafeFile $binary
+    return [pscustomobject]@{
+        version = $version
+        sha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+        binary = $binary
+        release = $release
+    }
+}
+
+function Get-SetupAppServerUpdatePlan([string]$CodexProfileDirectory, $Pin, $InstalledPin) {
+    if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+        throw 'This Setup qualifies the Windows x64 App Server. Windows ARM64 is not supported by this release.'
+    }
+    $root = Join-Path $CodexProfileDirectory 'packages\app-server-daemon'
+    Assert-SafePath $root
+    $previous = if (Test-Path -LiteralPath $root) { Read-ManagedAppServerSelection $CodexProfileDirectory } else { $null }
+    if (-not $previous) { return @{ action = 'install'; previous = $null; pin = $Pin } }
+    if ([version]$previous.version -gt [version]$Pin.version) { throw 'The selected App Server is newer. Setup will not downgrade it.' }
+    if ($previous.version -ceq $Pin.version) {
+        if ($previous.sha256 -cne $Pin.sha256) { throw 'The selected version has a different App Server executable.' }
+        return @{ action = 'unchanged'; previous = $previous; pin = $Pin }
+    }
+    $qualified = if ($InstalledPin) { $InstalledPin } else { Get-LegacyAppServerPin }
+    if ($previous.version -cne $qualified.version -or $previous.sha256 -cne $qualified.sha256) {
+        throw 'Setup could not verify the previous App Server release for rollback.'
+    }
+    return @{ action = 'advance'; previous = $previous; pin = $Pin }
+}
+
+function Save-QualifiedAppServerInstaller([string]$File) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.UseCookies = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    $client.MaxResponseContentBufferSize = 65536
+    $client.Timeout = [TimeSpan]::FromSeconds(20)
+    try {
+        $uri = 'https://raw.githubusercontent.com/openai/codex/fcff6f6317b59220fa4a928b10c8f75cc706960d/scripts/install/install.ps1'
+        $bytes = $client.GetByteArrayAsync($uri).GetAwaiter().GetResult()
+        $output = [IO.File]::Open($File, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $output.Write($bytes, 0, $bytes.Length) }
+        finally { $output.Dispose() }
+        Assert-QualifiedAppServerInstaller $File
+    }
+    finally { $client.Dispose() }
+}
+
+function Assert-QualifiedAppServerInstaller([string]$File) {
+    Assert-SafeFile $File
+    $hash = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
+    if ($hash -ine '9c7ec5ecb7c90718808d3ab1fc8b285f51f8c28f90c1505aadf333f96645c706') {
+        throw 'The downloaded OpenAI installer does not match the reviewed release.'
+    }
+}
+
+function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDirectory, [string]$Command, [int]$TimeoutSeconds, [switch]$Installer, [string]$ProcessRecord) {
+    $start = [Diagnostics.ProcessStartInfo]::new($Binary)
+    $start.Arguments = $Command
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($key in @($start.EnvironmentVariables.Keys)) {
+        if ($key -match '^(CODEX_|PSModulePath$)') { $start.EnvironmentVariables.Remove($key) }
+    }
+    $start.EnvironmentVariables['CODEX_HOME'] = $CodexProfileDirectory
+    if ($Installer) {
+        $start.EnvironmentVariables['CODEX_INSTALL_DAEMON_ONLY'] = '1'
+        $start.EnvironmentVariables['CODEX_NON_INTERACTIVE'] = '1'
+    }
+    if ($ProcessRecord) { Write-NewJson "$ProcessRecord.pending.json" @{ schema = 1; executable = $Binary } }
+    try { $process = [Diagnostics.Process]::Start($start) }
+    catch {
+        if ($ProcessRecord) { Write-NewJson "$ProcessRecord.exit.json" @{ schema = 1; started = $false } }
+        throw
+    }
+    if ($null -eq $process) {
+        if ($ProcessRecord) { Write-NewJson "$ProcessRecord.exit.json" @{ schema = 1; started = $false } }
+        throw 'The qualified native command could not start.'
+    }
+    try {
+        if ($ProcessRecord) {
+            Write-NewJson "$ProcessRecord.process.json" @{
+                schema = 1; pid = $process.Id; created = $process.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()
+            }
+        }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            # Do not terminate an official installer or its owned subprocesses while
+            # selection might be in progress. The transaction remains pending.
+            $failure = [TimeoutException]::new('The App Server command has not yet finished. Reconcile this update before retrying.')
+            $failure.Data['processPending'] = $true
+            if ($ProcessRecord) { $failure.Data['processRecord'] = "$ProcessRecord.process.json" }
+            throw $failure
+        }
+        if ($ProcessRecord) { Write-NewJson "$ProcessRecord.exit.json" @{ schema = 1; started = $true; code = $process.ExitCode } }
+        $null = $stderr.GetAwaiter().GetResult()
+        $result = $stdout.GetAwaiter().GetResult()
+        if ($result.Length -gt 65536) { throw 'The App Server command returned an oversized response.' }
+        return @{ code = $process.ExitCode; stdout = $result }
+    }
+    finally { $process.Dispose() }
+}
+
+function Invoke-QualifiedAppServerInstall([string]$Script, [string]$CodexProfileDirectory, [string]$Version, [string]$ProcessRecord) {
+    Assert-QualifiedAppServerInstaller $Script
+    if ($Version -cnotmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') { throw 'An exact App Server release is required.' }
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Release {1}' -f $Script, $Version
+    $outcome = Invoke-ManagedAppServerCommand $powershell $CodexProfileDirectory $arguments 900 -Installer -ProcessRecord $ProcessRecord
+    if ($outcome.code -ne 0) { throw 'The pinned OpenAI daemon-only installer did not complete.' }
+}
+
+function Confirm-ManagedAppServerRunning([string]$CodexProfileDirectory, $Expected) {
+    $result = Invoke-ManagedAppServerCommand $Expected.binary $CodexProfileDirectory 'app-server daemon version' 12
+    if ($result.code -ne 0) { throw 'The official App Server version check could not reach the running daemon.' }
+    $row = $result.stdout | ConvertFrom-Json
+    if ($row.status -cne 'running' -or $row.backend -cne 'pid' -or $row.cliVersion -cne $Expected.version -or
+        $row.managedCodexVersion -cne $Expected.version -or $row.appServerVersion -cne $Expected.version -or
+        [IO.Path]::GetFullPath([string]$row.socketPath) -ine (Join-Path $CodexProfileDirectory 'app-server-control\app-server-control.sock')) {
+        throw 'The running App Server, selected release and expected profile did not match.'
     }
 }
 

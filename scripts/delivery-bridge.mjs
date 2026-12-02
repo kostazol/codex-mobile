@@ -6,6 +6,7 @@ import { assertReleasePath } from './release-paths.mjs';
 export const bridgeSetupName = 'CodexMobileSetup.exe';
 export const bridgeSetupBuildReceipt = 'bridge-setup-build.json';
 export const bridgeReleaseManifest = 'bridge-release.json';
+export const bridgeAppServerCompatibility = 'app-server-compatibility.json';
 export const bridgeSetupByteLimit = 128 * 1024 * 1024;
 export function isBridgeReleaseTag(tag) {
   if (typeof tag !== 'string' || tag !== tag.trim()) return false;
@@ -17,6 +18,27 @@ const sha256 = /^[a-f0-9]{64}$/;
 const checksum = digest => digest + '  ' + bridgeSetupName + '\n';
 const ensure = (ok, message) => { if (!ok) throw Error(message); };
 const releasePath = (root, file) => assertReleasePath(file, [path.join(root, '.local/bff')]);
+
+export function appServerCompatibility(record) {
+  ensure(record && Object.keys(record).sort().join(',') === 'schema,sha256,version' && record.schema === 1 &&
+    typeof record.version === 'string' && /^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/.test(record.version) &&
+    record.version === record.version.trim() && typeof record.sha256 === 'string' && sha256.test(record.sha256) &&
+    record.sha256.length === 64, 'Invalid App Server compatibility record');
+  return record;
+}
+
+export async function readAppServerCompatibility(root) {
+  const file = path.join(root, 'config', bridgeAppServerCompatibility);
+  await releasePath(root, file);
+  return appServerCompatibility(JSON.parse(await readFile(file, 'utf8')));
+}
+
+async function frozenCompatibility(root, release) {
+  if (!Object.hasOwn(release, 'appServer')) return null;
+  const pinned = await readAppServerCompatibility(root);
+  ensure(stable(appServerCompatibility(release.appServer)) === stable(pinned), 'Bridge Setup App Server compatibility differs from source');
+  return Buffer.from(stable(pinned) + '\n');
+}
 
 function requirePackagedChannel(record, plan) {
   if (Object.hasOwn(record, 'updateChannel') || plan.private === false) {
@@ -79,16 +101,19 @@ export async function freezeBridgeSetup(root, directory, receiptFile, plan) {
     && await readFile(checksumPath, 'utf8') === checksum(digest), 'Bridge Setup or its checksum changed after build');
   const release = manifest({ source, tag, digest, sizeBytes: bytes.length });
   const releaseBytes = Buffer.from(stable(release) + '\n');
-  const destination = path.join(directory, 'delivery', 'bridge', hash(releaseBytes));
+  const nativeBytes = await frozenCompatibility(root, receipt);
+  const destination = path.join(directory, 'delivery', 'bridge', hash(nativeBytes ? Buffer.concat([releaseBytes, nativeBytes]) : releaseBytes));
   await releasePath(root, destination);
   await mkdir(destination, { recursive: true });
   const assets = [];
-  for (const [name, content] of [[bridgeSetupName, bytes], [bridgeSetupName + '.sha256', Buffer.from(checksum(digest))], [bridgeReleaseManifest, releaseBytes]]) {
+  const files = [[bridgeSetupName, bytes], [bridgeSetupName + '.sha256', Buffer.from(checksum(digest))], [bridgeReleaseManifest, releaseBytes]];
+  if (nativeBytes) files.push([bridgeAppServerCompatibility, nativeBytes]);
+  for (const [name, content] of files) {
     const file = path.join(destination, name);
     await writeFrozen(root, file, content);
     assets.push({ name, file: path.relative(root, file).split(path.sep).join('/'), sha256: hash(content), sizeBytes: content.length });
   }
-  return { sha256: digest, sizeBytes: bytes.length, assets, ...(receipt.updateChannel ? { updateChannel: receipt.updateChannel,
+  return { sha256: digest, sizeBytes: bytes.length, assets, ...(nativeBytes ? { appServer: receipt.appServer } : {}), ...(receipt.updateChannel ? { updateChannel: receipt.updateChannel,
     ownerPushConfigured: receipt.ownerPushConfigured, sourcePathsNormalized: receipt.sourcePathsNormalized } : {}) };
 }
 
@@ -99,8 +124,10 @@ export async function verifyFrozenBridgeSetup(root, directory, bridge, plan) {
   requirePackagedChannel(bridge, plan);
   const release = manifest({ source, tag, digest: bridge.sha256, sizeBytes: bridge.sizeBytes });
   const releaseBytes = Buffer.from(stable(release) + '\n');
-  const destination = path.join(directory, 'delivery', 'bridge', hash(releaseBytes));
+  const nativeBytes = await frozenCompatibility(root, bridge);
+  const destination = path.join(directory, 'delivery', 'bridge', hash(nativeBytes ? Buffer.concat([releaseBytes, nativeBytes]) : releaseBytes));
   const expected = [[bridgeSetupName, bridge.sha256, bridge.sizeBytes], [bridgeSetupName + '.sha256', hash(checksum(bridge.sha256)), Buffer.byteLength(checksum(bridge.sha256))], [bridgeReleaseManifest, hash(releaseBytes), releaseBytes.length]];
+  if (nativeBytes) expected.push([bridgeAppServerCompatibility, hash(nativeBytes), nativeBytes.length]);
   ensure(Array.isArray(bridge.assets) && bridge.assets.length === expected.length, 'Invalid frozen Bridge assets');
   for (const [name, digest, sizeBytes] of expected) {
     const file = path.join(destination, name);

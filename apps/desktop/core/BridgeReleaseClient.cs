@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace CodexMobile.Host;
 
 public sealed record BridgeReleaseCandidate(string Version, string Tag, string SourceCommit, string FileName,
-    string Sha256, long Length, long AssetId);
+    string Sha256, long Length, long AssetId, AppServerCompatibility? AppServer = null);
 
 public enum BridgeReleaseError { AuthenticationRequired, Unavailable, InvalidRelease, InvalidDownload, DestinationUnavailable }
 internal sealed record BridgeReleaseChannel(string Repository, bool AllowPrivateAccess);
@@ -41,7 +41,7 @@ public sealed class BridgeReleaseClient : IDisposable
     private readonly Uri? apiRoot;
 
     private sealed record Asset(long Id, string Name, long Length, string Sha256);
-    private sealed record Release(string Tag, (Version Product, int Preview) Order, Asset Manifest, Asset Setup);
+    private sealed record Release(string Tag, (Version Product, int Preview) Order, Asset Manifest, Asset Setup, Asset? AppServer);
 
     internal BridgeReleaseClient(HttpMessageHandler handler, Func<CancellationToken, Task<string?>> credential, BridgeReleaseChannel? channel)
     {
@@ -126,7 +126,9 @@ public sealed class BridgeReleaseClient : IDisposable
                     if (assets.ValueKind != JsonValueKind.Array || !assets.EnumerateArray().Any(asset => String(asset, "name") == ManifestFileName))
                         continue;
                     latest = new(tag, order, RequireAsset(assets, ManifestFileName, MaximumManifest),
-                        RequireAsset(assets, SetupFileName, MaximumSetup));
+                        RequireAsset(assets, SetupFileName, MaximumSetup),
+                        assets.EnumerateArray().Any(asset => String(asset, "name") == AppServerCompatibility.FileName)
+                            ? RequireAsset(assets, AppServerCompatibility.FileName, AppServerCompatibility.MaximumBytes) : null);
                 }
                 if (rows.GetArrayLength() < PageSize) break;
             }
@@ -135,7 +137,14 @@ public sealed class BridgeReleaseClient : IDisposable
             using var manifest = new MemoryStream((int)latest.Manifest.Length);
             await TransferAsync(latest.Manifest, token, manifest, deadline.Token).ConfigureAwait(false);
             using var document = JsonDocument.Parse(manifest.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
-            return ReadManifest(document.RootElement, latest);
+            var candidate = ReadManifest(document.RootElement, latest);
+            if (latest.AppServer is not { } native) return candidate;
+            using var compatibility = new MemoryStream((int)native.Length);
+            await TransferAsync(native, token, compatibility, deadline.Token).ConfigureAwait(false);
+            using var nativeDocument = JsonDocument.Parse(compatibility.ToArray(), new JsonDocumentOptions { MaxDepth = 4 });
+            var appServer = AppServerCompatibility.Parse(nativeDocument.RootElement)
+                ?? throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+            return candidate with { AppServer = appServer };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }

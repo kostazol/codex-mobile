@@ -3,7 +3,7 @@ using System.Text.Json;
 
 internal static partial class Program
 {
-    private static async Task<int> CheckUpdateIdleAsync(string installedLauncher)
+    private static async Task<int> CheckUpdateIdleAsync(string installedLauncher, bool nativeUpdate = false)
     {
         try
         {
@@ -11,7 +11,13 @@ internal static partial class Program
                 "CodexMobile", "Windows", "shared-launcher", "launcher.json");
             Require(Path.IsPathFullyQualified(installedLauncher) && PathEquals(installedLauncher, expected),
                 "The update requires the current user's installed launcher.");
-            var profile = ReadBridge(Read<Qualification>(expected), _ => { });
+            AppPackage? desktop = null;
+            if (nativeUpdate)
+            {
+                desktop = await FindDesktopAsync();
+                Require(!DesktopRunning(desktop.InstallLocation), "Close Codex Desktop before updating App Server.");
+            }
+            var profile = ReadBridge(Read<Qualification>(expected), _ => { }, requireBridgeOwner: !nativeUpdate);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
             using var connection = new HttpMessageInvoker(handler, disposeHandler: false);
@@ -20,7 +26,7 @@ internal static partial class Program
             await peer.ConnectAsync(gateway.Url, connection, timeout.Token);
             using var initialized = await RpcAsync(peer, 1, "initialize", new
             {
-                clientInfo = new { name = "codex_mobile_update_observer", version = "1.0" },
+                clientInfo = new { name = "codex_app_server_daemon", version = "1.0" },
                 capabilities = new { experimentalApi = true }
             }, timeout.Token);
             Require(PathEquals(initialized.RootElement.GetProperty("codexHome").GetString()!, profile.Home),
@@ -44,9 +50,17 @@ internal static partial class Program
             {
                 using var result = await RpcAsync(peer, ++sequence, "thread/read", new { threadId = id, includeTurns = false }, timeout.Token);
                 Require(IsIdleUpdateThread(result.RootElement.GetProperty("thread"), id), "A loaded native thread is active or unverified.");
+                if (nativeUpdate)
+                {
+                    using var queue = await RpcAsync(peer, ++sequence, "thread/queue/list", new { threadId = id, limit = 1 }, timeout.Token);
+                    Require(IsEmptyUpdateQueue(queue.RootElement), "A loaded native thread has queued or unverified work.");
+                    using var goal = await RpcAsync(peer, ++sequence, "thread/goal/get", new { threadId = id }, timeout.Token);
+                    Require(IsInactiveUpdateGoal(goal.RootElement, id), "A loaded native thread has an active or unverified goal.");
+                }
             }
             var after = await ReadLoadedAsync();
             Require(before.SequenceEqual(after), "The loaded thread inventory changed.");
+            if (desktop is not null) Require(!DesktopRunning(desktop.InstallLocation), "Codex Desktop opened during the update check.");
             peer.Abort();
             return 0;
         }
@@ -64,4 +78,13 @@ internal static partial class Program
         return status.GetProperty("type").GetString() == "idle" &&
             (!status.TryGetProperty("activeFlags", out var flags) || flags.ValueKind == JsonValueKind.Array && flags.GetArrayLength() == 0);
     }
+
+    private static bool IsEmptyUpdateQueue(JsonElement queue) =>
+        queue.TryGetProperty("data", out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() == 0 &&
+        queue.TryGetProperty("nextCursor", out var cursor) && cursor.ValueKind == JsonValueKind.Null;
+
+    private static bool IsInactiveUpdateGoal(JsonElement result, string id) =>
+        result.TryGetProperty("goal", out var goal) && (goal.ValueKind == JsonValueKind.Null ||
+            goal.ValueKind == JsonValueKind.Object && goal.TryGetProperty("threadId", out var thread) && thread.GetString() == id &&
+            goal.TryGetProperty("status", out var status) && status.GetString() is "paused" or "complete");
 }

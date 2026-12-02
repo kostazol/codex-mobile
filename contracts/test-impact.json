@@ -835,6 +835,7 @@
     },
     "windows-installer": {
       "owns": [
+        "config/app-server-compatibility.json",
         "scripts/windows-installer/**",
         "tests/windows-installer*"
       ],

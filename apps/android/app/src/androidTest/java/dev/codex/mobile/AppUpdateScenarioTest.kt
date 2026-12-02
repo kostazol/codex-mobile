@@ -34,7 +34,8 @@ class AppUpdateScenarioTest {
 
     @Test fun discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction() {
         val application = compose.activity.application
-        var stored = AppUpdatePreferences()
+        val savedPrivateToken = "github_pat_fixture"
+        var stored = AppUpdatePreferences(token = savedPrivateToken)
         val preferences = object : AppUpdatePreferenceStore {
             override suspend fun load() = stored
             override suspend fun save(preferences: AppUpdatePreferences) { stored = preferences }
@@ -50,6 +51,7 @@ class AppUpdateScenarioTest {
         var downloads = 0
         val releases = object : AppUpdateReleases {
             override val repository = "fixture/codex-mobile"
+            override val privateChannel = false
 
             override suspend fun latest(token: String?, currentVersion: String): AppUpdateRelease {
                 assertNull(token)
@@ -92,11 +94,12 @@ class AppUpdateScenarioTest {
         compose.onNodeWithTag("settings-app-updates").assertIsDisplayed()
             .assertTextContains(application.getString(R.string.app_update_available, release.version)).performClick()
         compose.onNodeWithTag("app-update-version").assertIsDisplayed()
+        compose.onNodeWithTag("app-update-edit-token").assertDoesNotExist()
         compose.onNodeWithTag("app-update-automatic").assertIsOn().performClick()
         compose.onNodeWithTag("app-update-automatic").assertIsOff()
         compose.runOnIdle {
             model.foreground()
-            assertEquals(AppUpdatePreferences(automatic = false), stored)
+            assertEquals(AppUpdatePreferences(token = savedPrivateToken, automatic = false), stored)
             assertEquals(1, checks)
             assertEquals(0, downloads)
         }

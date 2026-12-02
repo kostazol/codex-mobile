@@ -19,6 +19,7 @@ internal enum class AppUpdateWork { Settings, Check, Download, Confirmation }
 
 internal data class AppUpdateUiState(
     val repository: String? = null,
+    val privateChannel: Boolean = false,
     val loaded: Boolean = false,
     val configured: Boolean = false,
     val automatic: Boolean = true,
@@ -46,7 +47,9 @@ internal class AppUpdateViewModel(
     private var lastCheck: Long? = null
     private var work: Job? = null
     private var noticedTag: String? = null
-    private val mutableState = MutableStateFlow(AppUpdateUiState(repository = releases.repository))
+    private val mutableState = MutableStateFlow(
+        AppUpdateUiState(repository = releases.repository, privateChannel = releases.privateChannel)
+    )
     val state = mutableState.asStateFlow()
     private val mutableConfirmation = MutableStateFlow<Intent?>(null)
     val confirmation = mutableConfirmation.asStateFlow()
@@ -60,7 +63,9 @@ internal class AppUpdateViewModel(
         runWork(AppUpdateWork.Settings, AppUpdateProblem.Storage, after = { check(automatic = true) }) {
             try {
                 preferences = store.load()
-                mutableState.update { it.copy(configured = preferences.token != null, automatic = preferences.automatic) }
+                mutableState.update {
+                    it.copy(configured = releases.privateChannel && preferences.token != null, automatic = preferences.automatic)
+                }
             } finally {
                 mutableState.update { it.copy(loaded = true) }
             }
@@ -68,7 +73,7 @@ internal class AppUpdateViewModel(
     }
 
     fun setToken(token: String?) {
-        if (state.value.repository == null) return
+        if (state.value.repository == null || !releases.privateChannel) return
         val trimmed = token?.trim()
         if (trimmed != null && !validUpdateToken(trimmed)) return
         save(preferences.copy(token = trimmed), resetRelease = true) { check() }
@@ -85,7 +90,7 @@ internal class AppUpdateViewModel(
             preferences = value
             if (resetRelease) lastCheck = null
             mutableState.update {
-                it.copy(configured = value.token != null, automatic = value.automatic,
+                it.copy(configured = releases.privateChannel && value.token != null, automatic = value.automatic,
                     checked = !resetRelease && it.checked, available = it.available.takeUnless { resetRelease },
                     installPermissionNeeded = !resetRelease && it.installPermissionNeeded)
             }
@@ -94,7 +99,7 @@ internal class AppUpdateViewModel(
 
     fun check(automatic: Boolean = false) {
         if (state.value.repository == null) return
-        val token = preferences.token
+        val token = preferences.token.takeIf { releases.privateChannel }
         if (automatic && (!preferences.automatic || lastCheck?.let { elapsed() - it < CHECK_INTERVAL_MS } == true)) return
         runWork(AppUpdateWork.Check, AppUpdateProblem.Network) {
             lastCheck = elapsed()
@@ -113,7 +118,7 @@ internal class AppUpdateViewModel(
     }
 
     fun startInstall(): Intent? {
-        val token = preferences.token
+        val token = preferences.token.takeIf { releases.privateChannel }
         val release = state.value.available ?: return null
         if (state.value.work != null) return null
         if (!installation.permissionGranted()) {
@@ -165,8 +170,10 @@ internal class AppUpdateViewModel(
                 throw cancelled
             } catch (failure: Exception) {
                 val problem = (failure as? AppUpdateException)?.problem ?: fallback
+                val releaseInvalid = problem == AppUpdateProblem.ChannelUnavailable ||
+                    problem == AppUpdateProblem.Credentials || problem == AppUpdateProblem.InvalidRelease
                 mutableState.update {
-                    if (kind == AppUpdateWork.Check && problem == AppUpdateProblem.Credentials) {
+                    if (kind == AppUpdateWork.Check && releaseInvalid) {
                         it.copy(problem = problem, checked = false, available = null, installPermissionNeeded = false)
                     } else it.copy(problem = problem)
                 }

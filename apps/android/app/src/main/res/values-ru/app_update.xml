@@ -2,12 +2,12 @@
     <string name="app_updates_title">Обновления приложения</string>
     <string name="app_update_summary">Проверка и установка</string>
     <string name="app_update_channel">Релизы GitHub</string>
-    <string name="app_update_channel_unavailable">Для этой сборки канал обновлений не настроен.</string>
+    <string name="app_update_channel_unavailable">Канал обновлений недоступен.</string>
     <string name="app_update_setup_note">Подключите GitHub, чтобы проверять обновления в этом закрытом канале.</string>
     <string name="app_update_automatic">Проверять обновления при открытии приложения</string>
     <string name="app_update_check">Проверить обновления</string>
     <string name="app_update_checking">Проверяем обновления…</string>
-    <string name="app_update_current">Установлена последняя доступная версия.</string>
+    <string name="app_update_current">Обновлений нет.</string>
     <string name="app_update_available">Доступна версия %1$s.</string>
     <string name="app_update_install">Скачать и установить</string>
     <string name="app_update_install_again">Повторить установку</string>

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, exists, root, run, win } from '../bootstrap.mjs';
 import { dotnetEnvironment, pinnedDotnet } from '../dotnet-sdk.mjs';
 import { assertReleasePath, assertReleaseTree } from '../release-paths.mjs';
-import { bridgeSetupBuildReceipt, bridgeSetupName, isBridgeReleaseTag } from '../delivery-bridge.mjs';
+import { bridgeAppServerCompatibility, bridgeSetupBuildReceipt, bridgeSetupName, isBridgeReleaseTag, readAppServerCompatibility } from '../delivery-bridge.mjs';
 import { featureSourceDigest } from '../feature-inventory.mjs';
 import { git, stable } from '../impact-util.mjs';
 import { pushConfigPath } from '../push-config.mjs';
@@ -46,6 +46,7 @@ export async function buildWindowsInstaller({ version } = {}) {
   const dotnet = await pinnedDotnet();
   const env = dotnetEnvironment(dotnet);
   const delivery = await readDeliveryConfig(root);
+  const appServer = await readAppServerCompatibility(root);
   const updateChannel = delivery.repository ? { schema: 1, repository: delivery.repository, private: delivery.private } : null;
   const source = git(root, ['rev-parse', 'HEAD']).trim();
   const sourceSha256 = await featureSourceDigest(root);
@@ -83,6 +84,7 @@ export async function buildWindowsInstaller({ version } = {}) {
       throw Error('The Windows Bridge did not publish the supported Add phone marker.');
     }
     await writeFile(path.join(payload, 'app/bridge-release.version'), `${version}\n`, { flag: 'wx' });
+    await writeFile(path.join(payload, 'app', bridgeAppServerCompatibility), stable(appServer) + '\n', { flag: 'wx' });
     if (updateChannel) await writeFile(path.join(payload, 'app/bridge-update-channel.json'), stable(updateChannel) + '\n', { flag: 'wx' });
     await assertReleaseTree(payload);
     const tar = path.join(windows, 'System32/tar.exe');
@@ -103,7 +105,7 @@ export async function buildWindowsInstaller({ version } = {}) {
     await writeFile(`${executable}.sha256`, `${sha256}  ${executableName}\n`, { flag: 'wx' });
     await writeFile(path.join(output, bridgeSetupBuildReceipt), stable({ schema: 1, kind: 'codex-mobile-bridge-setup-build',
       platform: runtime, source, sourceSha256, sourceClean: exactSource, setupValidated: true, version, name: executableName, sha256, sizeBytes,
-      updateChannel, ownerPushConfigured, sourcePathsNormalized: true }), { flag: 'wx' });
+      updateChannel, appServer, ownerPushConfigured, sourcePathsNormalized: true }), { flag: 'wx' });
     await assertReleasePath(destination);
     await rename(output, destination);
     const result = { executable: path.join(destination, executableName), sha256, buildReceipt: path.join(destination, bridgeSetupBuildReceipt) };

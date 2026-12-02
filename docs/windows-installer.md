@@ -137,14 +137,33 @@ Check the executable hash against the sidecar, run Setup in the Windows
 account that owns Bridge, and select **Update Bridge**. Use this once for a
 previous installation that has no update button.
 
-Later, click **Update Bridge** in the Bridge window. Public channels support
-anonymous reads. For a private channel, sign in through Git Credential Manager
-or GitHub CLI with repository read access. Bridge selects a newer published Windows release,
-compares the release manifest with GitHub's asset metadata, and verifies the
-download before it opens Setup. Setup checks the owned installation and active
-work, retains the previous binaries for rollback, and preserves the existing
-settings, pairing and Windows startup state. If active work blocks the update,
-finish that work and reopen the update from the Bridge window.
+Later, open the Bridge window to check the release channel, or select
+**Check for updates** in **Connection** to check it again.
+Public channels support anonymous reads. For a private channel, sign in through
+Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
+the Setup asset against the release manifest and GitHub's asset metadata before
+opening it. Setup preserves the existing settings, pairing and Windows startup
+state and retains the previous Bridge binaries for rollback.
+
+## Managed App Server releases
+
+The **Connection** tab shows the installed Bridge, its tested App Server pin,
+the package selected on disk and the version that the shared daemon reports.
+Bridge displays a warning when a reported version differs from the tested pin.
+Checking these versions leaves the current connection available.
+
+A published Windows release can include an App Server pin with its exact
+version and Windows x64 executable SHA-256. Bridge offers the paired update
+when a newer Bridge release verifies a newer pin. It offers App Server alone
+when the pin matches the installed Bridge. Applying a different pin requires
+an explicitly confirmed Setup invocation and a verified idle boundary. Close
+Desktop and finish active work before applying it. Setup can keep an already
+selected pin and reports when it cannot establish ownership or a rollback path.
+
+The managed package is downloaded through an exact, pinned version of OpenAI's
+daemon-only installer. Codex Desktop uses the registered Microsoft Store
+application and the shared launcher. These controls manage Bridge and the
+shared App Server package.
 
 If Setup closes during replacement, run the same Setup again and select
 **Update Bridge**. Setup can restore the recorded previous package when it

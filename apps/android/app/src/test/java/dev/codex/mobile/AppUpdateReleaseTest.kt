@@ -73,7 +73,7 @@ class AppUpdateReleaseTest {
     }
 
     @Test(timeout = 10_000) fun discoversAndDownloadsPublicReleasesAnonymouslyEvenWithASavedToken() = runBlocking {
-        val public = client { request ->
+        val public = client(privateChannel = false) { request ->
             assertNull(request.header("Authorization"))
             when (request.url.host) {
                 "api.github.com" -> when (request.url.encodedPath) {
@@ -102,6 +102,25 @@ class AppUpdateReleaseTest {
                 assertArrayEquals(apk, file.readBytes())
             }
         }
+    }
+
+    @Test(timeout = 10_000) fun publicChannelNeverFallsBackToSavedTokenWhenEmptyOrUnavailable() = runBlocking {
+        val empty = client(privateChannel = false) { request ->
+            assertNull(request.header("Authorization"))
+            when (request.url.encodedPath) {
+                repo -> response(request, repository(isPrivate = false).toByteArray())
+                "$repo/releases" -> response(request, "[]".toByteArray())
+                else -> error("Unexpected public metadata path")
+            }
+        }
+        assertNull(empty.latest(token, "0.11.87"))
+
+        val unavailable = client(privateChannel = false) { request ->
+            assertEquals(repo, request.url.encodedPath)
+            assertNull(request.header("Authorization"))
+            response(request, byteArrayOf(), code = 404)
+        }
+        assertFailure(AppUpdateProblem.ChannelUnavailable) { unavailable.latest(token, "0.11.87") }
     }
 
     @Test(timeout = 10_000) fun requestsCredentialsOnlyAfterTheExactAnonymousRepository404() = runBlocking {
@@ -140,9 +159,9 @@ class AppUpdateReleaseTest {
             privateRepository = false,
         )
         val corrupted = checksum.copyOf().apply { this[0] = (this[0] + 1).toByte() }
-        val wrongChecksum = client { request -> response(request, corrupted) }
+        val wrongChecksum = client(privateChannel = false) { request -> response(request, corrupted) }
         assertFailure { wrongChecksum.download(token, candidate, folder.newFile()) }
-        val untrusted = client { request ->
+        val untrusted = client(privateChannel = false) { request ->
             when (request.url.encodedPath) {
                 "$publicAsset.sha256" -> response(request, checksum)
                 publicAsset -> response(request, byteArrayOf(), code = 302,
@@ -172,9 +191,10 @@ class AppUpdateReleaseTest {
           {"name":"codex-mobile-$version.apk.sha256","state":"uploaded","size":${checksum.size},"id":101,"digest":"sha256:${sha256(checksum)}"}
         ]}"""
 
-    private fun client(repository: String = repositoryName, answer: (Request) -> Response) = GitHubAppUpdateReleases(
+    private fun client(repository: String = repositoryName, privateChannel: Boolean = true, answer: (Request) -> Response) = GitHubAppUpdateReleases(
         OkHttpClient.Builder().followRedirects(false).addInterceptor { answer(it.request()) }.build(),
         configuredRepository = repository,
+        privateChannel = privateChannel,
     )
 
     private fun response(request: Request, body: ByteArray, code: Int = 200, location: String? = null): Response =

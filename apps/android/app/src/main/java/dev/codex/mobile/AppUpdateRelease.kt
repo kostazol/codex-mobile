@@ -35,6 +35,7 @@ internal data class AppUpdateRelease(
 
 internal interface AppUpdateReleases {
     val repository: String?
+    val privateChannel: Boolean
     suspend fun latest(token: String?, currentVersion: String): AppUpdateRelease?
     suspend fun download(token: String?, release: AppUpdateRelease, destination: File)
 }
@@ -106,6 +107,7 @@ internal class GitHubAppUpdateReleases(
         .followSslRedirects(false)
         .build(),
     configuredRepository: String = BuildConfig.APP_UPDATE_REPOSITORY,
+    override val privateChannel: Boolean = BuildConfig.APP_UPDATE_PRIVATE_CHANNEL,
 ) : AppUpdateReleases {
     override val repository = configuredRepository.takeIf {
         repositorySlug.matches(it) && it.substringAfter('/') !in setOf(".", "..")
@@ -117,7 +119,11 @@ internal class GitHubAppUpdateReleases(
         val name = repositoryName()
         val api = "https://api.github.com/repos/$name".toHttpUrl()
         val current = versionOrder("v$currentVersion") ?: invalidRelease()
-        val visibility = readRepository(api, name, null) ?: readRepository(api, name, token ?: credentialsRequired()) ?: invalidRelease()
+        val visibility = readRepository(api, name, null) ?: if (privateChannel) {
+            readRepository(api, name, token ?: credentialsRequired()) ?: invalidRelease()
+        } else {
+            throw AppUpdateException(AppUpdateProblem.ChannelUnavailable)
+        }
         val releaseToken = if (visibility.isPrivate) token ?: credentialsRequired() else null
         var best: GitHubRelease? = null
         var bestOrder = current
@@ -154,7 +160,9 @@ internal class GitHubAppUpdateReleases(
         val name = repositoryName()
         val api = "https://api.github.com/repos/$name".toHttpUrl()
         // Check visibility again before using a token saved for a previously private channel.
-        val releaseToken = if (release.privateRepository && readRepository(api, name, null) == null) token ?: credentialsRequired() else null
+        val releaseToken = if (privateChannel && release.privateRepository && readRepository(api, name, null) == null) {
+            token ?: credentialsRequired()
+        } else null
         val assetRoot = if (releaseToken == null) "https://github.com/$name/releases/download".toHttpUrl() else api
         val checksum = asset(assetRoot, releaseToken, release.tag, release.checksum) { response ->
             response.text(release.checksum.size).also {

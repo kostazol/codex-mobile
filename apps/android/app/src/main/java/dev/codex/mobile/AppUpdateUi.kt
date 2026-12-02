@@ -110,13 +110,17 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
             OutlinedButton(onClick = check, enabled = idle, modifier = Modifier.fillMaxWidth().testTag("app-update-check")) {
                 Text(stringResource(R.string.app_update_check))
             }
-            OutlinedButton(onClick = { editingToken = true }, enabled = idle,
-                modifier = Modifier.fillMaxWidth().testTag("app-update-edit-token")) {
-                Text(stringResource(if (state.configured) R.string.app_update_change_token else R.string.app_update_add_token))
+            if (state.privateChannel) {
+                OutlinedButton(onClick = { editingToken = true }, enabled = idle,
+                    modifier = Modifier.fillMaxWidth().testTag("app-update-edit-token")) {
+                    Text(stringResource(if (state.configured) R.string.app_update_change_token else R.string.app_update_add_token))
+                }
             }
         }
     }
-    if (editingToken && repository != null) AppUpdateTokenDialog(repository, state.configured, setToken) { editingToken = false }
+    if (editingToken && repository != null && state.privateChannel) {
+        AppUpdateTokenDialog(repository, state.configured, setToken) { editingToken = false }
+    }
 }
 
 @Composable private fun AppUpdateStatus(state: AppUpdateUiState) {
@@ -138,7 +142,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         state.installCancelled -> stringResource(R.string.app_update_cancelled)
         state.installPermissionNeeded -> stringResource(R.string.app_update_install_permission)
         release != null -> stringResource(R.string.app_update_available, release.version)
-        state.checked -> stringResource(R.string.app_update_current)
+        state.checked && error == null -> stringResource(R.string.app_update_current)
         else -> null
     }
     if (state.work != null && state.work != AppUpdateWork.Confirmation) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -17,6 +17,9 @@ drafts and the permanent device pairing. See the
 - This repository contains the Android and Windows source. Build a preview
   locally or use an APK and Windows package from your deployment's release
   channel. See [local operation](docs/handoff.md) for configuration.
+- Packaged builds check the configured GitHub release channel. The public
+  default is `kostazol/codex-mobile-public`. Private deployments can select
+  their own repository with `CODEX_MOBILE_DELIVERY_CONFIG` at build time.
 - Pair through the current PC server with a one-use enrollment secret. Use the
   configured HTTPS origin in the app. Normal upgrades preserve the existing
   device key, drafts and saved reading window.

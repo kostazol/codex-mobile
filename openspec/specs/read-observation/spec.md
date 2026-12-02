@@ -311,6 +311,12 @@ number alone SHALL NOT prevent a compatible peer from reconnecting.
 - **THEN** the server reconnects using the selected executable, validates the
   handshake and restores source readiness without replaying operations.
 
+#### Scenario: The app-server reports the Desktop display name
+- **WHEN** a managed app-server returns a bounded, control-free `userAgent`
+  with the exact `Codex Desktop` product and a valid build version
+- **THEN** the adapter completes the handshake and reads through the current
+  connection. Other multiword products remain invalid.
+
 ### Requirement: Bounded observation without ownership
 The adapter SHALL read existing chats without resume, start, mark-read or writer
 acquisition. The API SHALL distinguish activity coverage from per-process loaded IDs.

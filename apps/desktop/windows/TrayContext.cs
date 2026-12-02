@@ -16,6 +16,11 @@ internal sealed class TrayContext : ApplicationContext
         window = new StatusWindow(settings, settingsFile, supervisor, launcher, startup, appIcon, ExitAsync);
         var menu = new ContextMenuStrip();
         menu.Items.Add(UiText.Text("Open Bridge", "Открыть Bridge"), null, (_, _) => Show());
+        if (window.HasVersionPanel) menu.Items.Add(UiText.Text("Connection and updates", "Подключение и обновления"), null, (_, _) =>
+        {
+            window.ShowConnection();
+            Show();
+        });
         codexStart = new ToolStripMenuItem(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), null, async (_, _) => await window.StartCodexAsync());
         menu.Items.Add(codexStart);
         menu.Items.Add(UiText.Text("Restart bridge", "Перезапустить подключение"), null, async (_, _) => await window.RestartAsync());
@@ -24,7 +29,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(UiText.Text("Quit", "Выйти"), null, async (_, _) => await ExitAsync());
         icon = new NotifyIcon { Icon = appIcon, Visible = true, Text = "Codex Mobile Bridge" + (settings.Preview ? " · Preview" : ""), ContextMenuStrip = menu };
         icon.DoubleClick += (_, _) => Show();
-        menu.Opening += (_, _) => codexStart.Enabled = !launcher.IsRunning();
+        menu.Opening += (_, _) => codexStart.Enabled = window.CanStartCodex;
         _ = window.Handle; // Hidden login launch still needs a UI dispatch target.
         supervisor.Changed += Update;
         if (show) Show();

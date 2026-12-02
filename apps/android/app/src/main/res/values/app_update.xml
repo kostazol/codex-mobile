@@ -2,12 +2,12 @@
     <string name="app_updates_title">App updates</string>
     <string name="app_update_summary">Check and install</string>
     <string name="app_update_channel">GitHub releases</string>
-    <string name="app_update_channel_unavailable">No update channel is configured for this build.</string>
+    <string name="app_update_channel_unavailable">The update channel is unavailable.</string>
     <string name="app_update_setup_note">Connect GitHub to check this private release channel.</string>
     <string name="app_update_automatic">Check automatically when the app opens</string>
     <string name="app_update_check">Check for updates</string>
     <string name="app_update_checking">Checking for updates…</string>
-    <string name="app_update_current">This is the latest available version.</string>
+    <string name="app_update_current">No update is available.</string>
     <string name="app_update_available">Version %1$s is available.</string>
     <string name="app_update_install">Download and install</string>
     <string name="app_update_install_again">Try installation again</string>

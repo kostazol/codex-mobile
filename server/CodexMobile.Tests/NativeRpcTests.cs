@@ -165,6 +165,10 @@ public sealed class NativeRpcTests
     [InlineData("{\"userAgent\":\"fixture\"}")]
     [InlineData("{\"userAgent\":\"codex/0.167\"}")]
     [InlineData("{\"userAgent\":\"codex/0.167.1\\nfixture\"}")]
+    [InlineData("{\"userAgent\":\"Codex Other/0.173.0 (Windows)\"}")]
+    [InlineData("{\"userAgent\":\"Codex  Desktop/0.173.0 (Windows)\"}")]
+    [InlineData("{\"userAgent\":\"Codex Desktop/0.173 (Windows)\"}")]
+    [InlineData("{\"userAgent\":\"Codex Desktop/0.173.0\\t(Windows)\"}")]
     public async Task MalformedHandshakeClosesOnlyTheOwnedTransport(string initialization)
     {
         var transport = new FixtureRpcTransport { HandshakeAutomatically = false };
@@ -178,6 +182,23 @@ public sealed class NativeRpcTests
         Assert.Equal("codex_protocol_error", failure.Code);
         Assert.True(transport.Closed);
         Assert.Equal(new[] { "initialize" }, transport.Methods.ToArray());
+    }
+
+    [Fact]
+    public async Task DesktopAppServerDisplayNameCompletesTheObservedHandshake()
+    {
+        var transport = new FixtureRpcTransport { UserAgent = "Codex Desktop/0.173.0 (Windows 10.0.26200; x86_64) synthetic" };
+        var factory = new FixtureRpcFactory { Create = () => transport };
+        await using var rpc = new NativeRpc(factory, new RpcClock());
+        var ct = TestContext.Current.CancellationToken;
+
+        await rpc.StartAsync(ct);
+
+        var read = rpc.ReadAsync("thread/list", null, ct);
+        transport.Reply(await transport.Next("thread/list", ct), new { synthetic = true });
+        Assert.True((await read).GetProperty("synthetic").GetBoolean());
+        Assert.Equal("ready", rpc.Phase);
+        Assert.Equal(new[] { "initialize", "initialized", "thread/list" }, transport.Methods.ToArray());
     }
 
     [Theory]

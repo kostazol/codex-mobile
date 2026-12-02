@@ -433,7 +433,7 @@ internal static partial class CodexProviderIdentity
     [GeneratedRegex(@"\Acodex-cli " + Version + @"\z", RegexOptions.CultureInvariant)]
     private static partial Regex CliVersion();
 
-    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_.-]*/" + Version + @"(?: |\z)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:[A-Za-z][A-Za-z0-9_.-]*|Codex Desktop)/" + Version + @"(?: |\z)", RegexOptions.CultureInvariant)]
     private static partial Regex UserAgentPrefix();
 
     internal static void RequireCliVersion(string output)

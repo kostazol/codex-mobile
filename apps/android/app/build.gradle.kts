@@ -152,8 +152,10 @@ android {
             else file(channelOverride).also { require(File(channelOverride).isAbsolute && it.isFile) }
         val channel = JsonSlurper().parse(channelFile) as Map<*, *>
         val repository = (channel["repository"] as? String).orEmpty()
+        val privateChannel = requireNotNull(channel["private"] as? Boolean) { "Release channel visibility is required" }
         require(repository.isEmpty() || repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
         buildConfigField("String", "APP_UPDATE_REPOSITORY", "\"$repository\"")
+        buildConfigField("boolean", "APP_UPDATE_PRIVATE_CHANNEL", privateChannel.toString())
         val localPush = rootProject.file("../../.local/push-public.json")
         val pushFile = if (localPush.isFile) localPush else rootProject.file("../../config/push-public.json")
         val push = JsonSlurper().parse(pushFile) as Map<*, *>
@@ -167,8 +169,8 @@ android {
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 102
-        versionName = "0.11.89"
+        versionCode = 103
+        versionName = "0.11.90"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

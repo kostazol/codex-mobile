@@ -6,6 +6,8 @@ namespace CodexMobile.Bridge;
 
 internal sealed class StatusWindow : Form
 {
+    private enum UpdateChoice { Bridge, AppServer, Both }
+
     private readonly string settingsFile;
     private readonly BackendSupervisor supervisor;
     private readonly CodexLauncher launcher;
@@ -18,9 +20,24 @@ internal sealed class StatusWindow : Form
     private readonly Button restart = new() { AutoSize = true };
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Width = 90 };
     private readonly Button applyPort = new() { AutoSize = true };
-    private readonly Button update = new() { AutoSize = true };
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly TabPage connectionTab = new(UiText.Text("Connection", "Подключение"));
+    private readonly Button checkUpdates = new() { AutoSize = true };
+    private readonly Button installBridge = new() { AutoSize = true };
+    private readonly Button installAppServer = new() { AutoSize = true };
+    private readonly Button installBoth = new() { AutoSize = true };
+    private readonly Label appServerVersions = new() { AutoSize = true, Margin = new Padding(3, 5, 3, 3) };
+    private readonly Label appServerWarning = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 8), ForeColor = Color.DarkGoldenrod };
+    private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
+    private readonly CancellationTokenSource lifetime = new();
     private readonly string? installedVersion;
+    private readonly AppServerCompatibility? installedCompatibility;
+    private readonly bool showManagedVersions;
     private readonly bool hasUpdateChannel;
+    private BridgeReleaseCandidate? candidate;
+    private ManagedAppServerStatus appServer = ManagedAppServerStatus.Unknown;
+    private Task<ManagedAppServerStatus>? appServerRead;
+    private bool automaticReleaseCheckStarted;
     private bool updating;
     private bool changingPort;
     private bool restarting;
@@ -35,7 +52,10 @@ internal sealed class StatusWindow : Form
         this.supervisor = supervisor;
         this.launcher = launcher;
         this.settingsFile = settingsFile;
-        installedVersion = ReadInstalledVersion(settings, settingsFile);
+        var supportedInstall = IsInstalledBridge(settings, settingsFile);
+        installedVersion = supportedInstall ? ReadInstalledVersion() : null;
+        showManagedVersions = supportedInstall && settings.NativeEnabled;
+        installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;
         hasUpdateChannel = installedVersion is not null && BridgeReleaseClient.HasInstalledChannel;
         Text = "Codex Mobile Bridge" + (settings.Preview ? " — Preview" : "");
         Icon = appIcon;
@@ -51,9 +71,7 @@ internal sealed class StatusWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(BuildHeader(), 0, 0);
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var phoneTab = new TabPage(UiText.Text("Phones", "Телефоны"));
-        var connectionTab = new TabPage(UiText.Text("Connection", "Подключение"));
         phones = new PhoneManagement(supervisor, ShowAddPhone);
         phoneTab.Controls.Add(phones);
         connectionTab.Controls.Add(BuildConnection(settings, startup));
@@ -67,17 +85,32 @@ internal sealed class StatusWindow : Form
         hide.Click += (_, _) => Hide();
         var quit = new Button { Text = UiText.Text("Quit", "Выйти"), AutoSize = true };
         quit.Click += async (_, _) => await exit();
-        update.Text = UiText.Text("Update Bridge", "Обновить Bridge");
-        update.Visible = hasUpdateChannel;
-        update.Click += async (_, _) => await UpdateBridgeAsync();
-        bottom.Controls.AddRange([hide, quit, update]);
+        bottom.Controls.AddRange([hide, quit]);
         layout.Controls.Add(bottom, 0, 2);
         Controls.Add(layout);
         ActiveControl = tabs;
 
         UpdatePhoneAddress();
         UpdateSnapshot(supervisor.Snapshot);
-        VisibleChanged += (_, _) => { if (Visible) UpdatePhoneAddress(); };
+        UpdateVersionLabels();
+        VisibleChanged += async (_, _) =>
+        {
+            if (!Visible) { versionTimer.Stop(); return; }
+            UpdatePhoneAddress();
+            if (stopping) return;
+            if (showManagedVersions)
+            {
+                versionTimer.Start();
+                await RefreshAppServerAsync();
+            }
+            if (Visible && !IsDisposed && !automaticReleaseCheckStarted && checkUpdates.Enabled)
+            {
+                automaticReleaseCheckStarted = true;
+                await CheckForUpdatesAsync(reportResult: false);
+            }
+        };
+        versionTimer.Tick += async (_, _) => await RefreshAppServerAsync();
+        Disposed += (_, _) => { versionTimer.Dispose(); lifetime.Cancel(); lifetime.Dispose(); };
         FormClosing += (_, e) =>
         {
             if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
@@ -182,8 +215,37 @@ internal sealed class StatusWindow : Form
         actions.Margin = new Padding(0, 12, 0, 0);
         actions.Controls.AddRange([startCodex, restart]);
         options.Controls.Add(actions);
+
+        if (showManagedVersions || hasUpdateChannel)
+        {
+            var heading = RowLabel("Versions and updates", "Версии и обновления");
+            heading.Font = new Font(Font, FontStyle.Bold);
+            heading.Margin = new Padding(3, 15, 3, 0);
+            options.Controls.Add(heading);
+            options.Controls.Add(appServerVersions);
+            options.Controls.Add(appServerWarning);
+            scroll.SizeChanged += (_, _) => appServerWarning.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
+
+            if (hasUpdateChannel)
+            {
+                checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");
+                checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync();
+                installBridge.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Bridge);
+                installAppServer.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.AppServer);
+                installBoth.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Both);
+                var releases = ButtonRow();
+                releases.Controls.AddRange([checkUpdates, installBridge, installAppServer, installBoth]);
+                options.Controls.Add(releases);
+            }
+        }
         return scroll;
     }
+
+    public void ShowConnection() => tabs.SelectedTab = connectionTab;
+
+    public bool HasVersionPanel => showManagedVersions || hasUpdateChannel;
+
+    public bool CanStartCodex => !stopping && !startingCodex && !updating && !launcher.IsRunning();
 
     private void ShowAddPhone()
     {
@@ -220,6 +282,8 @@ internal sealed class StatusWindow : Form
     public void SetStopping()
     {
         stopping = true;
+        versionTimer.Stop();
+        lifetime.Cancel();
         status.Text = UiText.Text("Stopping bridge…", "Остановка подключения…");
         phones.SetStopping();
         UpdateActions();
@@ -236,7 +300,7 @@ internal sealed class StatusWindow : Form
 
     public async Task StartCodexAsync()
     {
-        if (stopping || startingCodex) return;
+        if (stopping || startingCodex || updating) return;
         startingCodex = true;
         UpdateActions();
         try { await launcher.StartAsync(); }
@@ -271,18 +335,34 @@ internal sealed class StatusWindow : Form
 
     private void UpdateActions()
     {
-        startCodex.Enabled = !stopping && !startingCodex && !launcher.IsRunning();
-        restart.Enabled = applyPort.Enabled = port.Enabled = !stopping && !restarting && !changingPort && !updating;
-        update.Enabled = hasUpdateChannel && !stopping && !restarting && !changingPort && !updating;
+        startCodex.Enabled = CanStartCodex;
+        var available = !stopping && !restarting && !changingPort && !updating;
+        restart.Enabled = applyPort.Enabled = port.Enabled = available;
+        checkUpdates.Enabled = hasUpdateChannel && available && !startingCodex;
+
+        var release = candidate;
+        installBridge.Visible = release is not null && CanInstall(release, UpdateChoice.Bridge);
+        installAppServer.Visible = release is not null && CanInstall(release, UpdateChoice.AppServer);
+        installBoth.Visible = release is not null && CanInstall(release, UpdateChoice.Both);
+        installBridge.Enabled = installAppServer.Enabled = installBoth.Enabled = checkUpdates.Enabled;
+        if (release is not null)
+        {
+            installBridge.Text = UiText.Text($"Update Bridge to {release.Version}", $"Обновить Bridge до {release.Version}");
+            installAppServer.Text = UiText.Text($"Update App Server to {release.AppServer?.Version}", $"Обновить App Server до {release.AppServer?.Version}");
+            installBoth.Text = UiText.Text($"Update both to {release.Version} + {release.AppServer?.Version}", $"Обновить оба компонента до {release.Version} + {release.AppServer?.Version}");
+        }
     }
 
-    private static string? ReadInstalledVersion(HostSettings settings, string settingsFile)
+    private static bool IsInstalledBridge(HostSettings settings, string settingsFile)
     {
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
-        if (settings.Preview || settings.ProfileId != "windows-install" ||
-            !Path.GetFullPath(settingsFile).Equals(Path.Combine(root, "bridge.settings.json"), StringComparison.OrdinalIgnoreCase) ||
-            !Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory).Equals(Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase)) return null;
+        return !settings.Preview && settings.ProfileId == "windows-install" &&
+            Path.GetFullPath(settingsFile).Equals(Path.Combine(root, "bridge.settings.json"), StringComparison.OrdinalIgnoreCase) &&
+            Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory).Equals(Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase);
+    }
 
+    private static string? ReadInstalledVersion()
+    {
         try
         {
             var marker = new FileInfo(Path.Combine(AppContext.BaseDirectory, "bridge-release.version"));
@@ -293,28 +373,107 @@ internal sealed class StatusWindow : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private async Task UpdateBridgeAsync()
+    private void UpdateVersionLabels()
     {
-        if (installedVersion is null || !update.Enabled) return;
+        var unknown = UiText.Text("unknown", "неизвестна");
+        var bridge = installedVersion ?? unknown;
+        var tested = installedCompatibility?.Version ?? unknown;
+        var installed = appServer.InstalledVersion ?? unknown;
+        var running = appServer.RunningVersion ?? unknown;
+        appServerVersions.Text = showManagedVersions
+            ? UiText.Text($"Bridge: {bridge}\nTested App Server: {tested}\nInstalled App Server: {installed}\nRunning App Server: {running}",
+                $"Bridge: {bridge}\nПроверенная версия App Server: {tested}\nУстановленная версия App Server: {installed}\nЗапущенная версия App Server: {running}")
+            : $"Bridge: {bridge}";
+        appServerWarning.Visible = installedCompatibility is not null && appServer.HasUntestedVersion(installedCompatibility.Version);
+        appServerWarning.Text = UiText.Text(
+            "An observed App Server version differs from the tested version. Bridge keeps running with its current settings.",
+            "Обнаруженная версия App Server отличается от проверенной. Bridge продолжает работу с текущими настройками.");
+    }
+
+    private async Task RefreshAppServerAsync()
+    {
+        if (!showManagedVersions || stopping || IsDisposed) return;
+        var read = appServerRead ??= ManagedAppServerStatus.ReadAsync(supervisor.Settings, lifetime.Token);
+        try
+        {
+            var observed = await read;
+            if (stopping || IsDisposed) return;
+            appServer = observed;
+            UpdateVersionLabels();
+            UpdateActions();
+        }
+        catch (OperationCanceledException) when (stopping || IsDisposed) { }
+        finally { if (ReferenceEquals(appServerRead, read)) appServerRead = null; }
+    }
+
+    private bool CanInstall(BridgeReleaseCandidate release, UpdateChoice choice)
+    {
+        var availability = appServer.AvailableUpdates(release, installedVersion, installedCompatibility);
+        return choice switch
+        {
+            UpdateChoice.Bridge => availability.Bridge,
+            UpdateChoice.AppServer => availability.AppServer,
+            UpdateChoice.Both => availability.Both,
+            _ => false
+        };
+    }
+
+    private async Task CheckForUpdatesAsync(bool reportResult = true)
+    {
+        if (!checkUpdates.Enabled) return;
+        candidate = null;
         updating = true;
         UpdateActions();
         using var client = BridgeReleaseClient.CreateDefault();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
-            update.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
-            var candidate = await client.FindLatestAsync(deadline.Token);
+            checkUpdates.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
+            var release = await client.FindLatestAsync(deadline.Token);
             if (IsDisposed || stopping) return;
-            if (candidate is null || !BridgeReleaseClient.TryCompareVersions(candidate.Version, installedVersion, out var comparison) || comparison <= 0)
+            await RefreshAppServerAsync();
+            if (IsDisposed || stopping) return;
+            candidate = release;
+            if (reportResult && (release is null || !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))))
             {
-                MessageBox.Show(this, UiText.Text("No newer Bridge update is available.", "Более свежего обновления Bridge нет."), Text);
+                MessageBox.Show(this, UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления."), Text);
+            }
+        }
+        catch (Exception error) when (IsUpdateFailure(error)) { if (reportResult) ReportUpdateFailure(error); }
+        finally { FinishUpdate(); }
+    }
+
+    private async Task InstallUpdateAsync(UpdateChoice choice)
+    {
+        if (!checkUpdates.Enabled || candidate is not { } release || !CanInstall(release, choice)) return;
+        updating = true;
+        UpdateActions();
+        using var client = BridgeReleaseClient.CreateDefault();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        try
+        {
+            if (choice != UpdateChoice.Bridge) await RefreshAppServerAsync();
+            if (IsDisposed || stopping) return;
+            if (!CanInstall(release, choice))
+            {
+                MessageBox.Show(this, UiText.Text("App Server version changed or could not be verified. Check for updates again.", "Версия App Server изменилась или не подтверждена. Проверьте обновления ещё раз."), Text);
                 return;
             }
-            if (MessageBox.Show(this,
-                UiText.Text($"Install Bridge {candidate.Version} from GitHub?", $"Установить Bridge {candidate.Version} из GitHub?"),
-                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            var native = release.AppServer?.Version;
+            var confirmation = choice switch
+            {
+                UpdateChoice.AppServer => UiText.Text($"Install tested App Server {native}?", $"Установить проверенную версию App Server {native}?"),
+                UpdateChoice.Both => UiText.Text($"Install Bridge {release.Version} and tested App Server {native}?", $"Установить Bridge {release.Version} и проверенную версию App Server {native}?"),
+                _ => UiText.Text($"Install Bridge {release.Version} from GitHub?", $"Установить Bridge {release.Version} из GitHub?")
+            };
+            if (choice != UpdateChoice.Bridge) confirmation += "\n\n" + UiText.Text(
+                "Finish active work and close Codex Desktop before continuing. Setup checks whether it can update safely.",
+                "Завершите активную работу и закройте Codex Desktop. Установщик проверит, можно ли безопасно обновиться.");
+            if (MessageBox.Show(this, confirmation, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-            update.Text = UiText.Text("Downloading…", "Скачиваем…");
+            checkUpdates.Text = UiText.Text("Downloading…", "Скачиваем…");
             var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CodexMobile", "Updates", Guid.NewGuid().ToString("N"));
             for (var directory = new DirectoryInfo(storage); directory is not null; directory = directory.Parent)
@@ -322,35 +481,55 @@ internal sealed class StatusWindow : Form
                     throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
             Directory.CreateDirectory(storage);
             var executable = Path.Combine(storage, BridgeReleaseClient.SetupFileName);
-            await client.DownloadAsync(candidate, executable, deadline.Token);
+            await client.DownloadAsync(release, executable, deadline.Token);
             if (IsDisposed || stopping) return;
 
             var setup = new ProcessStartInfo(executable) { WorkingDirectory = storage, UseShellExecute = true };
-            setup.ArgumentList.Add("-Update");
-            using var installer = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
-            update.Text = UiText.Text("Setup is open…", "Открыт установщик…");
-            await installer.WaitForExitAsync();
-        }
-        catch (BridgeReleaseException error) when (error.Error == BridgeReleaseError.AuthenticationRequired)
-        {
-            if (!IsDisposed && !stopping) MessageBox.Show(this, UiText.Text(
-                "Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.",
-                "Войдите в GitHub через Git Credential Manager или GitHub CLI и проверьте доступ к настроенному репозиторию обновлений."), Text);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception)
-        {
-            if (!IsDisposed && !stopping) MessageBox.Show(this, UiText.Text(
-                "Bridge could not verify the download or launch Setup. Try again from this Windows account.",
-                "Не удалось проверить загрузку или открыть установщик Bridge. Повторите из этой учётной записи Windows."), Text);
-        }
-        finally
-        {
-            updating = false;
-            if (!IsDisposed)
+            if (choice != UpdateChoice.AppServer) setup.ArgumentList.Add("-Update");
+            if (choice != UpdateChoice.Bridge)
             {
-                update.Text = UiText.Text("Update Bridge", "Обновить Bridge");
-                UpdateActions();
+                var target = release.AppServer!;
+                setup.ArgumentList.Add("-UpdateAppServer");
+                setup.ArgumentList.Add("-NonInteractive");
+                setup.ArgumentList.Add("-ExpectedAppServerVersion");
+                setup.ArgumentList.Add(target.Version);
+                setup.ArgumentList.Add("-ExpectedAppServerSha256");
+                setup.ArgumentList.Add(target.Sha256);
             }
+            using var installer = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
+            checkUpdates.Text = UiText.Text("Setup is open…", "Открыт установщик…");
+            await installer.WaitForExitAsync(lifetime.Token);
+            if (IsDisposed || stopping) return;
+            await RefreshAppServerAsync();
+            if (installer.ExitCode != 0 && !IsDisposed && !stopping) MessageBox.Show(this, UiText.Text(
+                "Setup could not complete the update. Finish active work, close Codex Desktop, and try again.",
+                "Не удалось завершить обновление. Завершите активную работу, закройте Codex Desktop и повторите попытку."), Text);
+        }
+        catch (Exception error) when (IsUpdateFailure(error)) { ReportUpdateFailure(error); }
+        finally { FinishUpdate(); }
+    }
+
+    private static bool IsUpdateFailure(Exception error) =>
+        error is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception;
+
+    private void ReportUpdateFailure(Exception error)
+    {
+        if (IsDisposed || stopping) return;
+        var message = error is BridgeReleaseException { Error: BridgeReleaseError.AuthenticationRequired }
+            ? UiText.Text("Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.",
+                "Войдите в GitHub через Git Credential Manager или GitHub CLI и проверьте доступ к настроенному репозиторию обновлений.")
+            : UiText.Text("Bridge could not verify the release or open Setup. Try again from this Windows account.",
+                "Не удалось проверить выпуск или открыть установщик Bridge. Повторите из этой учётной записи Windows.");
+        MessageBox.Show(this, message, Text);
+    }
+
+    private void FinishUpdate()
+    {
+        updating = false;
+        if (!IsDisposed)
+        {
+            checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");
+            UpdateActions();
         }
     }
 

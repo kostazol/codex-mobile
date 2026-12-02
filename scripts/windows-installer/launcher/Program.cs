@@ -26,6 +26,8 @@ internal static partial class Program
     {
         if (args is ["--check-update-idle", var installedLauncher])
             return await CheckUpdateIdleAsync(installedLauncher);
+        if (args is ["--check-app-server-update-idle", var nativeLauncher])
+            return await CheckUpdateIdleAsync(nativeLauncher, nativeUpdate: true);
         var preflightOnly = args is ["--preflight"];
         var logon = args is ["--logon"];
         if (!preflightOnly && !logon && args.Length != 0) return 2;
@@ -223,7 +225,7 @@ internal static partial class Program
         return false;
     }
 
-    private static BridgeProfile ReadBridge(Qualification qualification, Action<string> reportStage)
+    private static BridgeProfile ReadBridge(Qualification qualification, Action<string> reportStage, bool requireBridgeOwner = true)
     {
         reportStage("bridge-configuration");
         Require(Path.IsPathFullyQualified(qualification.DescriptorPath), "Не указан путь к настройкам установленного Bridge.");
@@ -250,6 +252,7 @@ internal static partial class Program
         var socket = Path.Combine(home, "app-server-control", "app-server-control.sock");
         Require(Directory.Exists(Path.GetDirectoryName(socket)) && Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(socket)!, Path.GetFileName(socket)).Any(),
             "Не найден сокет управляемого App Server. Убедись, что PC Bridge запущен.");
+        if (!requireBridgeOwner) return new BridgeProfile(0, port, home, native, socket);
         reportStage("bridge-owner");
         var state = config.GetProperty("stateDirectory").GetString()!;
         Require(PathEquals(state, installation.GetProperty("stateDirectory").GetString()!), "Не распознано хранилище установленного Bridge.");

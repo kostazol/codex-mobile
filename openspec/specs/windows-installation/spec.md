@@ -13,13 +13,40 @@ A supported Windows installation SHALL allow its owning Windows user to apply
 a qualified Bridge release while preserving the separately stored private
 state, paired devices, settings and Windows sign-in policy.
 
-#### Scenario: Update from the private release channel
+#### Scenario: Update from the configured release channel
 
 - **WHEN** the owner selects Update Bridge and confirms a newer published release
-- **THEN** Bridge uses the owner's existing GitHub sign-in and verifies the pinned
-  repository, release manifest, asset identity, length and SHA-256 before launching Setup
+- **THEN** Bridge reads a public channel anonymously or uses the owner's existing
+  GitHub sign-in for a private channel. It verifies the configured repository,
+  release manifest, asset identity, length and SHA-256 before launching Setup
 - **AND** Setup qualifies the current installation and affected execution boundary,
   drains the owned Bridge, retains the previous binaries and verifies the new owner
+
+#### Scenario: Show App Server compatibility without interrupting work
+
+- **WHEN** Bridge learns the selected managed App Server package and the version
+  running in the owner's shared daemon
+- **THEN** the Connection screen shows the observed versions and the exact tested
+  release pin. An untested selection or running version produces a warning and
+  keeps the existing connection available
+- **AND** an unavailable version observation differs from a confirmed stopped daemon.
+
+#### Scenario: Offer an App Server update for a verified Bridge release
+
+- **WHEN** a published Bridge release includes verified metadata for a newer
+  managed App Server and the owner explicitly chooses the update
+- **THEN** Bridge downloads the verified Setup and passes the selected operation.
+  The existing Bridge-only path continues to accept releases with no App Server metadata
+- **AND** Setup keeps an already installed exact pin, refuses automatic downgrades and
+  changes the native package only at a verified idle boundary. Unknown activity or
+  an unverifiable owner preserves the current processes and shows the reason for refusal.
+
+#### Scenario: Check release availability when opening Bridge
+
+- **WHEN** the owner first opens an installed Bridge window with a configured
+  release channel
+- **THEN** Bridge silently checks for releases and exposes verified update
+  actions. It runs Setup only after explicit owner confirmation.
 
 #### Scenario: Bootstrap a previous installation
 
