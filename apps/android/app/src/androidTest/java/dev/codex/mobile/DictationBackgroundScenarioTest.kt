@@ -60,20 +60,18 @@ class DictationBackgroundScenarioTest {
             clearKnownLauncherDialog(activity, device, "dictation-background")
             compose.onNodeWithTag("voice-input").assertIsEnabled().performClick()
             await("Initial microphone samples") { recordingDuration() >= 300 }
-            val beforeRecents = recordingDuration()
-            assertTrue("Dispatch the system Recents action", device.pressRecentApps())
-            // The overview can keep the underlying Activity resumed during its preview.
-            await("Microphone samples continue after the Recents action") { recordingDuration() >= beforeRecents + 500 }
-            // Settle Quickstep before pressing Home. It can otherwise keep the
-            // preview transition active and consume Home without stopping us.
-            returnToActivity()
             val beforeHome = recordingDuration()
-            assertTrue("Returning from Recents preserves the recording", beforeHome >= beforeRecents + 500)
-            assertTrue("Home must open", device.pressHome())
+            assertTrue("Dispatch the system Home action", device.pressHome())
             await("Home stops the Activity") { !lifecycleAtLeast(Lifecycle.State.STARTED) }
             val atHome = recordingDuration()
             assertTrue("Home preserves the recording", atHome >= beforeHome)
             await("Microphone samples continue while the Activity is stopped") { recordingDuration() >= atHome + 500 }
+
+            // Open Recents from Home so the recording already has a stopped Activity.
+            val beforeRecents = recordingDuration()
+            assertTrue("Dispatch the system Recents action", device.pressRecentApps())
+            await("Microphone samples continue after the Recents action") { recordingDuration() >= beforeRecents + 500 }
+            assertTrue("Recents preserves the recording that reached Home", beforeRecents >= atHome + 500)
             assertFalse(lifecycleAtLeast(Lifecycle.State.STARTED))
 
             await("The recording notification is posted") { notice() != null }
