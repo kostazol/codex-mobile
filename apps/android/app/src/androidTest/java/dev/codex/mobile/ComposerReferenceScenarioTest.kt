@@ -180,7 +180,10 @@ class ComposerReferenceScenarioTest {
             compose.onNodeWithTag("queue-edit-reference-queue-item").assertIsEnabled().performClick()
             compose.onNodeWithTag("draft-input").assertTextEquals("Queued text")
             compose.onNodeWithTag("permission-picker").assertContentDescriptionEquals("Permissions: Read only")
-            compose.onNodeWithTag("queue-edit-cancel").performClick()
+            // Opening the queue editor moves this control as the keyboard arrives.
+            readyControl("queue-edit-cancel").performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            compose.waitUntil(5000) { fixture.controller.state.value.queueEdit == null }
+            compose.onNodeWithTag("queue-edit-context").assertDoesNotExist()
             compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
             compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
             compose.waitUntil(5000) { fixture.api.sent.size == 1 }
