@@ -118,6 +118,11 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("copy-activity-command").assertTextContains("Copied", substring = true)
         compose.onNodeWithTag("activity-detail-close").performClick()
         compose.onNodeWithTag("activity-detail-command").assertDoesNotExist()
+        // The timeline scenario opens this same group from persisted reading state.
+        compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag(actions.key))
+        compose.onNodeWithTag(actions.key).assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(10000) { saved().historyPositions["chat-01"]?.expandedWork?.contains(actions.key) == false }
+        compose.onNodeWithTag("activity-item-chat-01-terminal").assertDoesNotExist()
 
         compose.onNodeWithTag("chat-switcher").performClick()
         compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
