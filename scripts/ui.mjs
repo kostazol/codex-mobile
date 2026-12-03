@@ -775,6 +775,7 @@ try {
       projectCreateMs = await instrumentation('ProjectCreationScenarioTest', [], 'ProjectCreationScenarioTest', 2);
       await instrumentation('ChatRenameScenarioTest');
       for (const name of ['chat-rename-dialog.png', 'chat-renamed.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
+      await waitDeviceRateWindow('before independent chat branching acceptance');
       await instrumentation('MessageBranchScenarioTest');
       for (const name of ['message-branch-action.png', 'message-branch-result.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
       for (const name of ['project-create-folder.png', 'project-create-empty.png', 'project-create-menu.png', 'project-create-menu-result.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
