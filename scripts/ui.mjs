@@ -603,7 +603,7 @@ try {
   } else if (performanceOnly) {
     console.log(JSON.stringify(await runAndroidPerformance({ mode: performanceMode, out, env, adbText, buildEvidence, artifactEvidence: performanceArtifacts, preparationRecords: featureRecords, readingOnly: performanceReadingOnly }), null, 2));
   } else if (distributionOnly) {
-    const distributionMs = await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 4);
+    const distributionMs = await instrumentationSuite('DistributionScenarioTest');
     const result = { passed: true, scope: 'Installed distribution flags and transport policy only; not full acceptance', distributionMs, verticalMs, ...buildEvidence };
     await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
@@ -638,7 +638,7 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (pushOnly) {
     adbText(['shell', 'pm', 'grant', packageName, 'android.permission.POST_NOTIFICATIONS']);
-    const pushMs = await instrumentation('PushNotificationScenarioTest');
+    const pushMs = await instrumentationSuite('PushNotificationScenarioTest');
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/native-push-notification.png`, path.join(out, 'native-push-notification.png')]);
     const result = { passed: true, scope: 'Native notification rendering, dedupe and paired chat routing only; synthetic payload, no FCM transport', pushMs, verticalMs, ...buildEvidence };
     await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
@@ -655,11 +655,11 @@ try {
   } else if (historyReferenceOnly) {
     const observationOwnershipMs = await instrumentation('ObservationOwnershipScenarioTest');
     const readingOwnershipMs = await instrumentation('ReadingOwnershipScenarioTest', [], 'ReadingOwnershipScenarioTest', 2);
-    const historyMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 16);
+    const historyMs = await instrumentationSuite('HistoryReferenceScenarioTest');
     await instrumentation('HistorySelectionScenarioTest');
     await waitDeviceRateWindow('after fixture Activity observation');
     const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
-    const timelineMs = await instrumentation('TimelineScenarioTest');
+    const timelineMs = await instrumentationSuite('TimelineScenarioTest');
     const viewedImageMs = await instrumentation('ViewedImageScenarioTest');
     const historyPagingMs = await instrumentation('HistoryPagingScenarioTest');
     await waitDeviceRateWindow('before child navigation acceptance');
@@ -798,7 +798,7 @@ try {
     await unlink(path.join(out, 'failure.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
     console.log(JSON.stringify(result, null, 2));
   } else if (timelineOnly) {
-    const timelineMs = await instrumentation('TimelineScenarioTest');
+    const timelineMs = await instrumentationSuite('TimelineScenarioTest');
     const historyPagingMs = await instrumentation('HistoryPagingScenarioTest');
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/history-top-paging.png`, path.join(out, 'history-top-paging.png')]);
     for (const name of ['ordered-timeline.png', 'older-command-detail.png', 'older-command-before-click.png', 'older-command-diagnostic.txt'])
@@ -840,7 +840,7 @@ try {
   // persistence/offline evidence. Rich queue acceptance must execute against
   // the installed candidate and its matching fixture classes.
   if (featureProfile === 'full') {
-    await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 4);
+    await instrumentationSuite('DistributionScenarioTest');
     await instrumentation('QueueCompatibilityScenarioTest', [], 'QueueCompatibilityScenarioTest', 18);
   }
   let audioRecordMs = null, dictationMs = null, dictationRecoveryMs = null, dictationBackgroundMs = null;
@@ -863,13 +863,13 @@ try {
   for (const name of ['session-status-menu.png', 'session-status-details.png', 'session-status-unknown-context.png', 'session-status-menu-ru.png', 'session-status-details-ru.png', 'session-status-reset-pending-ru.png', 'session-status-reset-unknown-ru.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const encryptedStoreMs = await instrumentation('EncryptedStoreConcurrencyTest', [], 'EncryptedStoreConcurrencyTest', 3);
   adbText(['shell', 'pm', 'grant', packageName, 'android.permission.POST_NOTIFICATIONS']);
-  await instrumentation('PushNotificationScenarioTest');
+  await instrumentationSuite('PushNotificationScenarioTest');
   adbText(['pull', `/sdcard/Android/data/${packageName}/files/native-push-notification.png`, path.join(out, 'native-push-notification.png')]);
   const remoteAppearanceMs = await instrumentation('RemoteAppearanceRegressionTest');
   const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-  const historyReferenceMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 16);
+  const historyReferenceMs = await instrumentationSuite('HistoryReferenceScenarioTest');
   await instrumentation('HistorySelectionScenarioTest');
   await waitDeviceRateWindow('after fixture Activity observation');
   const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
@@ -877,7 +877,7 @@ try {
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   for (const name of ['history-reference-images.png', 'history-reference-answer.png', 'history-reference-collapsed.png', 'history-reference-expanded.png', 'history-reference-user-link-dark.png', 'history-reference-user-link-light.png', 'history-disclosure-before.png', 'history-disclosure-downward.png', 'history-disclosure-collapsed.png', 'history-disclosure-window-before.png', 'history-disclosure-window-after.png', 'history-top-loading.png', 'history-top-retry.png', 'history-reader-tail-before.png', 'history-reader-tail-after.png', 'history-quiet-polling.png', 'history-quiet-agent-running.png', 'history-initial-connection.png', 'history-group-pending.png', 'history-group-loaded.png', 'conversation-one-problem.png', 'conversation-two-problems.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-  const timelineMs = await instrumentation('TimelineScenarioTest');
+  const timelineMs = await instrumentationSuite('TimelineScenarioTest');
   const viewedImageMs = await instrumentation('ViewedImageScenarioTest');
   for (const name of ['viewed-image-expanded.png', 'viewed-image-preview.png', 'viewed-image-unavailable.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
