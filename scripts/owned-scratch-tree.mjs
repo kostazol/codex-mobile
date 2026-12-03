@@ -29,7 +29,10 @@ export async function createOwnedScratchTree(parent, prefix, protectedDirectorie
   await assertReleasePath(parent);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   await assertReleasePath(parent);
-  const directory = await mkdtemp(path.join(parent, prefix));
+  // libuv's Windows mkdtemp needs an extended-length path near MAX_PATH.
+  // Keep the canonical path for ownership checks and the evidence manifest.
+  const createdPath = await mkdtemp(path.toNamespacedPath(path.join(parent, prefix)));
+  const directory = path.join(parent, path.basename(createdPath));
   await assertReleasePath(directory, protectedDirectories);
   const created = await inspect(directory);
   if (!created.isDirectory()) throw Error('Scratch creation did not return a directory.');

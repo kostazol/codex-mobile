@@ -37,7 +37,7 @@ test('native mapping snapshots share immutable bytes only inside their own evide
   const scratch = await createOwnedScratchTree(path.join(root, '.local'), 'native-mapping-test-');
   t.after(() => scratch.dispose());
   const source = path.join(scratch.directory, 'build-mapping.txt');
-  const producer = path.join(scratch.directory, 'producer');
+  const producer = path.join(scratch.directory, 'artifact-inspection-'.padEnd(120, 'a'), 'candidate-'.padEnd(120, 'b'));
   const mapping = 'original code -> compiled code';
   const sha256 = createHash('sha256').update(mapping).digest('hex');
   await writeFile(source, mapping);
