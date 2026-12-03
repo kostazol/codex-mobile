@@ -50,8 +50,8 @@ internal static partial class Program
             var qualification = Read<Qualification>(Path.Combine(InstallDirectory, "launcher.json"));
             stage = "desktop-package";
             var package = await FindDesktopAsync();
-            Require(package.Version == qualification.DesktopVersion,
-                $"Версия Codex Desktop {package.Version} ещё не проверена для общего запуска. Сейчас можно открыть его обычным ярлыком.");
+            var compatibilityWarning = package.Version == qualification.DesktopVersion ? null :
+                $"Codex Desktop {package.Version} ещё не тестировали с общим App Server.";
             stage = "desktop-manifest";
             var activationAlias = DesktopApplicationAlias(package);
             stage = "desktop-alias-registration";
@@ -60,7 +60,7 @@ internal static partial class Program
             var alreadyRunning = DesktopRunning(package.InstallLocation);
             if (logon && alreadyRunning)
             {
-                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version });
+                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning });
                 return 0;
             }
             if (!preflightOnly && alreadyRunning)
@@ -73,7 +73,7 @@ internal static partial class Program
             await using var gateway = readyGateway;
 
             stage = "preflight-status";
-            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
+            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
             if (preflightOnly)
             {
                 WriteStatus(statusPath, preflight);
@@ -87,7 +87,7 @@ internal static partial class Program
             if (DesktopRunning(package.InstallLocation))
             {
                 if (!logon) throw new LauncherRefusal("Codex Desktop уже открылся. Для общего режима сначала закрой его через Выход.");
-                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version });
+                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning });
                 stage = "gateway-dispose";
                 return 0;
             }
@@ -99,6 +99,8 @@ internal static partial class Program
                 start.Environment.Remove(key);
             start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
             using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
+            if (compatibilityWarning is not null)
+                _ = Task.Run(() => Show(compatibilityWarning));
             stage = "desktop-connect";
             var windowExit = process.WaitForExitAsync();
             using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -107,16 +109,16 @@ internal static partial class Program
                 while (!windowExit.IsCompleted && (gateway.AcceptedConnections <= previousConnections || gateway.ActiveConnections == 0))
                     await Task.Delay(150, readiness.Token);
                 Require(!windowExit.IsCompleted, "Codex Desktop завершился до подключения к общему App Server.");
-                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
             }
             catch (OperationCanceledException)
             {
-                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
                 Show("Подключение Desktop к общему App Server не подтвердилось. Можно закрыть Desktop через Выход и открыть его обычным ярлыком.");
             }
             stage = "desktop-wait-exit";
             await windowExit;
-            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, bridge.Pid, desktopPid = process.Id });
+            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
             stage = "gateway-dispose";
             return 0;
         }

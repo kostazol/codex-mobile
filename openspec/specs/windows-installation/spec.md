@@ -28,6 +28,9 @@ state, paired devices, settings and Windows sign-in policy.
   App Server running
 - **THEN** Setup replaces the Bridge package and leaves the App Server process
   and selected native package in place.
+- **AND** Setup updates the shared Desktop launcher, preserves its settings,
+  and retains the previous launcher with the rollback package. A launcher
+  that is still serving a Desktop connection keeps the update pending.
 
 #### Scenario: Show App Server compatibility without interrupting work
 
@@ -73,7 +76,7 @@ state, paired devices, settings and Windows sign-in policy.
 
 Setup SHALL install the framework-dependent Bridge and server for the
 signed-in Windows user. It SHALL require previously installed .NET runtimes,
-qualified Codex Desktop and the qualified managed App Server. It SHALL create
+the registered Codex Desktop package and the qualified managed App Server. It SHALL create
 a working shared Desktop shortcut and register both components at Windows
 sign-in. Bridge startup SHALL use the existing current-user supervisor.
 
@@ -126,13 +129,21 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
   codes without including credentials or private paths. It stores the report
   when it can write the status file.
 
-#### Scenario: Start the qualified Windows Desktop in shared mode
+#### Scenario: Start the registered Windows Desktop in shared mode
 
 - **WHEN** the registered Codex Desktop package declares its qualified App
   Execution Alias and its Desktop process is closed
 - **THEN** the shared launcher uses the package-scoped Windows alias, supplies
   the local gateway address through the new process's environment, and reports
   a connection after the gateway observes a new authorized client.
+
+#### Scenario: Start an untested Windows Desktop version
+
+- **WHEN** the installed registered Codex Desktop version differs from the
+  tested baseline and the shared App Server preflight succeeds
+- **THEN** Setup and the launcher report a compatibility warning
+- **AND** Setup keeps the tested baseline and the launcher starts Desktop
+  without waiting for the user to dismiss the warning.
 
 #### Scenario: Opt in to the local codex-lb profile without a ChatGPT account
 

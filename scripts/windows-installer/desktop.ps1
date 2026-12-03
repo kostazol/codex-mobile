@@ -7,9 +7,7 @@ function Get-SharedDesktopRegistration {
     }
     $package = $packages[0]
     $version = $package.Version.ToString()
-    if ($version -cne '26.1120.6357.0') {
-        throw "Installed Codex Desktop $version needs qualification for shared App Server. This installer supports 26.1120.6357.0."
-    }
+    $testedVersion = '26.1120.6357.0'
 
     $manifest = Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
     $app = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application' and @Id='App']")
@@ -18,6 +16,9 @@ function Get-SharedDesktopRegistration {
     }
     $desktopExecutable = Join-Path $package.InstallLocation 'app\ChatGPT.exe'
     if (-not [IO.File]::Exists($desktopExecutable)) { throw 'The registered Codex Desktop executable is missing.' }
+    if ($version -cne $testedVersion) {
+        Write-Warning "Codex Desktop $version has not been tested with the shared App Server. Tested version: $testedVersion."
+    }
 
     $task = $app.SelectSingleNode(".//*[local-name()='Extension' and @Category='windows.startupTask']/*[local-name()='StartupTask' and @TaskId='App']")
     $stockStartupEnabled = $false
@@ -28,7 +29,7 @@ function Get-SharedDesktopRegistration {
         else { $stockStartupEnabled = $task.GetAttribute('Enabled') -ieq 'true' }
     }
     [pscustomobject]@{
-        desktopVersion = $version
+        testedDesktopVersion = $testedVersion
         desktopExecutable = $desktopExecutable
         stockStartupEnabled = $stockStartupEnabled
     }
@@ -55,7 +56,7 @@ function Get-SharedDesktopQualification {
     }
     [pscustomobject]@{
         descriptorPath = [IO.Path]::GetFullPath($DescriptorPath)
-        desktopVersion = $registration.desktopVersion
+        desktopVersion = $registration.testedDesktopVersion
         nativeSha256 = $nativeHash
         nativeVersion = $nativeVersion
         desktopExecutable = $registration.desktopExecutable
@@ -67,12 +68,12 @@ function Get-LegacyAppServerPin {
     return @{ schema = 1; version = '0.172.0'; sha256 = '3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6' }
 }
 
-function Read-InstalledAppServerPin([string]$InstallDirectory, [string]$DescriptorPath) {
+function Read-InstalledAppServerPin([string]$InstallDirectory, [string]$DescriptorPath,
+    [string]$LauncherConfig = (Join-Path $InstallDirectory 'shared-launcher\launcher.json')) {
     $advertised = Read-SetupAppServerPin $InstallDirectory -Optional
-    $config = Join-Path $InstallDirectory 'shared-launcher\launcher.json'
-    Assert-SafeFile $config
-    if ((Get-Item -LiteralPath $config).Length -gt 32768) { throw 'The installed launcher configuration is too large.' }
-    $saved = [IO.File]::ReadAllText($config) | ConvertFrom-Json
+    Assert-SafeFile $LauncherConfig
+    if ((Get-Item -LiteralPath $LauncherConfig).Length -gt 32768) { throw 'The installed launcher configuration is too large.' }
+    $saved = [IO.File]::ReadAllText($LauncherConfig) | ConvertFrom-Json
     if ($saved.descriptorPath -ine $DescriptorPath -or $saved.nativeSha256 -cnotmatch '\A[a-f0-9]{64}\z') {
         throw 'The installed launcher native identity could not be verified.'
     }

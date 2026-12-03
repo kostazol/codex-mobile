@@ -84,6 +84,14 @@ explicitly requested controlled benchmark checks pending for local completion.
   missing, failed, skipped, empty or stale selected checks and marks unselected
   features as outside the candidate run.
 
+#### Scenario: Validate a public APK with neutral Push configuration
+
+- **WHEN** Push is selected for a public delivery channel whose effective Push
+  fields are all empty
+- **THEN** the validator verifies the neutral marker in the exact signed APK
+  and confirms that the installed candidate leaves Firebase uninitialized
+- **AND** configured Push builds retain the isolated real relay and FCM check.
+
 #### Scenario: Execute local checks from installed dependencies
 - **WHEN** a bootstrapped local runner starts an offline validation
 - **THEN** package restores use local inputs, selected live FCM and security

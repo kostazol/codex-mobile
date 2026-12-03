@@ -6,6 +6,7 @@ import {readFile,readdir,lstat} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {featureSourceDigest,loadFeatureBaseline} from './feature-inventory.mjs';
+import {usesNeutralPublicPush} from './impact-push.mjs';
 export const impactPolicyVersion = 1;
 export function validateImpactManifest(manifest) {
   if(manifest?.schema!==1||!manifest.modules||!Object.keys(manifest.modules).length)throw Error('Missing impact matrix');
@@ -39,17 +40,21 @@ export function selectImpact(manifest,files,requested=[],overrides={}) {
   return {modules:[...selected].sort(),reasons:Object.fromEntries(Object.entries(reasons).sort()),unknown};
 }
 export function resolveImpactBase(root,base) {
+  const emptyTree=()=>git(root,['hash-object','-t','tree','--stdin'],{input:''}).trim();
   if(!base){
     for(const file of ['.local/impact-validation/published-baseline.json','contracts/validation-baseline.json'])try {
       const accepted=JSON.parse(readFileSync(path.join(root,file),'utf8'));
       if(accepted.schema!==1||accepted.state!=='published'||!/^[a-f0-9]{40}$/.test(accepted.source)||!/^[a-f0-9]{64}$/.test(accepted.apkSha256))throw Error('Invalid accepted baseline');
       if(file.startsWith('.local/')){if(!/^\.local\/impact-validation\/deliveries\/[a-f0-9]{64}\.json$/.test(accepted.delivery?.file)||!accepted.delivery.file.endsWith(accepted.delivery.sha256+'.json'))throw Error('Invalid publication baseline path');const raw=readFileSync(path.join(root,accepted.delivery.file));const proof=JSON.parse(raw);if(hash(raw)!==accepted.delivery.sha256||proof.source!==accepted.source||proof.passed!==true||proof.state!=='published'||proof.apkSha256!==accepted.apkSha256)throw Error('Modified publication baseline');}
+      // The earlier APK supplies a version floor. Its source is outside the
+      // public Git history, so include the whole tree until the first release.
+      if(file==='contracts/validation-baseline.json'&&accepted.sourceHistory==='legacy')break;
       base=accepted.source;break;
     }catch(e){if(e.code!=='ENOENT')throw e;}
   }
-  if(base){if(!/^[A-Za-z0-9][A-Za-z0-9._/^-]*$/.test(base)||base.startsWith('-'))throw Error('Invalid impact baseline');return git(root,['rev-parse','--verify',base+'^{commit}']).trim();}
+  if(base){if(!/^[A-Za-z0-9][A-Za-z0-9._/^-]*$/.test(base)||base.startsWith('-'))throw Error('Invalid impact baseline');return base===emptyTree()?base:git(root,['rev-parse','--verify',base+'^{commit}']).trim();}
   // No accepted release yet: compare every tracked file, not just a clean HEAD.
-  return git(root,['hash-object','-t','tree','--stdin'],{input:''}).trim();
+  return emptyTree();
 }
 export function changedFiles(root,base) {
   return [...new Set([...git(root,['diff','--name-only','--no-renames','-z',base,'--']).split('\0'),...git(root,['ls-files','--others','--exclude-standard','-z']).split('\0')].filter(Boolean))].sort();
@@ -120,10 +125,16 @@ export async function createImpactPlan(root,{base,modules=[],files:specifiedFile
   const changedNative=[];
   for(const f of files.filter(f=>/apps\/android\/.*\/src\/androidTest\/.*\.kt$/.test(f)))try{changedNative.push(...nativeClassesInSource(await readFile(path.join(root,f),'utf8')).filter(x=>x.methods.length).map(x=>x.suite));}catch(e){if(e.code!=='ENOENT')throw e;try{changedNative.push(...nativeClassesInSource(git(root,['show',baseline+':'+f])).filter(x=>x.methods.length).map(x=>x.suite));}catch{}}
   const native=uniq([...entries.flatMap(x=>x.native??[]),...changedNative.filter(x=>x!=='LivePushScenarioTest')]),nativeDotnet=uniq(entries.flatMap(x=>x.nativeDotnet??[]));
-  const apk=entries.some(x=>x.target==='apk'),server=entries.some(x=>x.target==='server'),client=apk||entries.some(x=>x.smoke)||nativeDotnet.length>0;
+  const liveFcm=entries.some(x=>x.liveFcm),neutralPush=liveFcm&&await usesNeutralPublicPush(root);
+  const apk=entries.some(x=>x.target==='apk'),server=entries.some(x=>x.target==='server');
+  const client=apk||entries.some(x=>x.smoke)||nativeDotnet.length>0||neutralPush;
+  if(neutralPush){
+    selection.reasons['neutral-push']=['verify the signed public APK and installed app with neutral Push configuration'];
+    (selection.reasons['apk-build']??=[]).push('exact APK and instrumentation for the public neutral Push check');
+  }
   const performance=(modules.includes('performance')||modules.includes('all'))&&entries.some(x=>x.performance);
   const plan={schema:1,policyVersion:impactPolicyVersion,policySha256:hash(stable(manifest)),base:baseline,producer:git(root,['rev-parse','HEAD']).trim(),mode:modules.length?'recheck':'impact',requested:modules,changed:files,...selection,
-    targets:{apk,server,client},checks:{node,jvm,csharp,native,nativeDotnet,liveFcm:entries.some(x=>x.liveFcm),performance,desktop:entries.some(x=>x.desktop)},
+    targets:{apk,server,client},checks:{node,jvm,csharp,native,nativeDotnet,liveFcm,...(neutralPush?{neutralPush}:{}),performance,desktop:entries.some(x=>x.desktop)},
     broadApk:modules.includes('apk')||modules.includes('all'),broadServer:modules.includes('server')||modules.includes('all'),
     inputs:await readInputs(root,uniq([...selectedFiles,...policyFiles,...files])),sourceSha256:await featureSourceDigest(root),
     coverage:Object.keys(manifest.modules).filter(id=>!selection.modules.includes(id)).map(id=>({module:id,state:'not-run',reason:'unchanged by this plan; no current-candidate pass claimed'}))};

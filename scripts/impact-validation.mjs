@@ -156,6 +156,7 @@ export async function runImpactValidation(root,plan,options={}) {
       if(await stageExecutionKey(root,stage)!==stage.key)throw Error('Execution inputs changed during '+stage.id);
       const apkKinds=['build','native','legacy-ui','live','performance','performance-check'];
       const body={stage:stage.id,key:stage.key,passed:true,executionSchema,phase:'raw-exit',processExitCode:0,executionRoot:root,producer:plan.producer,sourceSha256:plan.sourceSha256,startedAt:new Date(entry.startedAt).toISOString(),finishedAt:new Date(entry.finishedAt).toISOString(),elapsedMs:entry.finishedAt-entry.startedAt,testStartedAt:result.startedAt,...(stage.kind==='build'?{compileInputs:await compileInputs(root)}:{}),...(apkKinds.includes(stage.kind)?{candidateApkSha256:hash(await readFile(path.join(root,distributionPaths.apk))),instrumentationApkSha256:hash(await readFile(path.join(root,distributionPaths.testApk)))}:{})};
+      if(stage.kind==='neutral-push')body.candidateApkSha256=hash(await readFile(path.join(root,distributionPaths.apk)));
       const reference=await archiveProof(root,body,result.outputs);
       await writeFile(stamp,stable({schema:2,reference}));
       const {proof,verifiedText}=await rawProof(root,reference,stage);

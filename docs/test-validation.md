@@ -58,7 +58,7 @@ removed to make fixture selection pass.
    Successful stages reuse immutable raw results only when relevant inputs match.
 4. Delivery uses `deliver prepare`, then `deliver publish --confirm-owner-publication`
    only with applicable owner authorization. Prepare is local. Publish checks the
-   admitted source, exact frozen APK/checksum, private channel and signing identity;
+   admitted source, exact frozen APK/checksum, configured channel and signing identity;
    downloads and verifies draft assets before publishing. Neither step starts a
    build, functional suite or benchmark. Expired security requires a separate check.
 5. Completed compatible PC server changes also require automatic activation of
@@ -86,6 +86,9 @@ The 2026-11-08 approval covered that APK and state-preserving C# PC update.
 [Original record](reference/complete-history-messages-20261108.md)
 Finish the source commit before the final security check so its reachable-history
 identity is already frozen. The normal final `validation run` includes security for source-only plans too.
+The first public release covers the public source tree. The tracked legacy APK
+baseline supplies its historical version and checksum. The first verified
+public delivery establishes a baseline in the new Git history.
 Unchanged functional stages reuse their original executions; security expiry or a
 new reachable source commit does not force compilation or functional reruns.
 A source-only fix does not create an unrelated APK version. A new APK must have
@@ -137,7 +140,7 @@ Never silently choose these broad commands for a small fix.
 | --- | --- |
 | Quota screen, timer, strings | Quota JVM, two status native suites, lint/build and short minified/install/restore setup |
 | Push presentation | Child UI state and selected Push UI case |
-| Push registration/runtime | Intent/payload/registration state, notification UI, isolated live FCM proof |
+| Push registration/runtime | Intent, payload and registration state, notification UI, isolated live FCM for configured builds or the neutral Push checks for public builds |
 | Server status | Owning C# tests and C# native status; unchanged APK may be prepared for the fixture without creating a new app version |
 | Shared transport, auth, storage, wire protocol | Owning checks and declared consumers |
 | Test/delivery tooling | Selected tooling regression, changed test suites and short minified smoke |
@@ -146,6 +149,11 @@ Never silently choose these broad commands for a small fix.
 | Performance producer | Affected tooling tests and functional APK checks. Controlled measurements require an explicit request |
 | `recheck performance` or `recheck all` | Both controlled modes and their paired evidence check |
 | Performance report consumer | Its regression tests; no new measurements |
+
+When a public channel uses the empty Push configuration, `neutral-push` verifies
+the signed APK's configuration marker and the native test verifies that the
+installed app leaves Firebase uninitialized. This covers the public package's
+actual behavior. A configured build runs the isolated live FCM profile.
 
 The matrix lists source ownership, dependencies/consumers and exact test selectors.
 Add a new source/test to its feature. Unknown files expand conservatively and

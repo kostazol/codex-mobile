@@ -36,8 +36,10 @@ requests elevation separately.
 
 The installed launcher's `--preflight` command checks the local Bridge and
 the managed App Server. A passed preflight confirms that route. Launching
-Desktop itself is a separate Windows step. For a failing launch, use the
-latest `status.json` beside the launcher and retain its failure stage and
+Desktop itself is a separate Windows step. An installed Desktop version that
+differs from the tested baseline starts with a compatibility notice if the
+shared App Server preflight succeeds. The latest `status.json` beside the
+launcher records the notice. For a failing launch, retain its failure stage and
 system error codes. A `connected` receipt confirms that Desktop connected
 through the launcher's local gateway. If `desktop-alias-registration` fails,
 check **Windows Settings > Apps > Advanced app settings > App execution
@@ -48,8 +50,10 @@ aliases** under the same Windows account.
 - Install **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**
   using [Microsoft's runtime downloads](https://dotnet.microsoft.com/download/dotnet/10.0).
   The SDK is only required on the build machine.
-- Install **Codex Desktop 26.1120.6357.0** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
-  An unqualified Desktop build requires a new compatibility check.
+- Install **Codex Desktop** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
+  The shared launcher uses **26.1120.6357.0** as its tested Desktop baseline.
+  Other installed versions can launch once the registered app alias and App
+  Server preflight succeed, with a compatibility warning.
 - The tested managed App Server for this release is **0.173.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`

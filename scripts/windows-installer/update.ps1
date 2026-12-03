@@ -17,13 +17,15 @@ function Test-OlderBridgeRelease($Candidate, $Installed) {
     return $null -eq $Installed.preview -or $Candidate.preview -lt $Installed.preview
 }
 
-function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings) {
+function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings, [switch]$Launcher, [switch]$IgnoreLauncherConfiguration) {
     Assert-SafePath $Directory
     $result = foreach ($entry in Get-ChildItem -LiteralPath $Directory -Force -Recurse) {
         if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'A Bridge package directory contains a linked entry.' }
         if (-not $entry.PSIsContainer) {
             $relative = $entry.FullName.Substring($Directory.Length + 1)
             if ($IgnoreRuntimeSettings -and $entry.DirectoryName -ieq $Directory -and $entry.Name -like 'appsettings*.json') { continue }
+            if ($Launcher -and $relative -iin 'status.json', 'preflight-status.json') { continue }
+            if ($IgnoreLauncherConfiguration -and $relative -ieq 'launcher.json') { continue }
             "$(Get-UpdateHash $entry.FullName) $relative"
         }
     }
@@ -31,6 +33,20 @@ function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings)
 }
 
 function Get-UpdateHash([string]$Path) { Assert-SafeFile $Path; return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+
+function Open-UpdateLauncherLease {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $sid = $identity.User.Value }
+    finally { $identity.Dispose() }
+    # Keep the same per-user object alive as the shared Desktop launcher.
+    $created = $false
+    $lease = [Threading.Mutex]::new($false, "Local\CodexMobile.SharedDesktop.$sid", [ref]$created)
+    if (-not $created) {
+        $lease.Dispose()
+        throw 'The shared Desktop launcher is open. Exit it when its work has finished, then retry Setup.'
+    }
+    return $lease
+}
 
 function Get-UpdateTextDigest([string]$Text) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -329,11 +345,13 @@ function Read-UpdateRecoveryLocation([string]$History, [string]$Name, $Digests) 
     }
     $old = if ($priorExists) { $prior } else { $live }
     $new = if ($nextExists) { $next } else { $live }
-    if ((Get-UpdateTextDigest (Get-UpdateInventory $old)) -cne $Digests.previous -or
-        (Get-UpdateTextDigest (Get-UpdateInventory $new)) -cne $Digests.candidate) {
+    $launcher = $Name -ceq 'shared-launcher'
+    if ((Get-UpdateTextDigest (Get-UpdateInventory $old -Launcher:$launcher)) -cne $Digests.previous -or
+        (Get-UpdateTextDigest (Get-UpdateInventory $new -Launcher:$launcher)) -cne $Digests.candidate) {
         throw 'An interrupted update package no longer matches its recorded inventory.'
     }
-    return @{ live = $live; next = $next; old = $old; candidateAtLive = -not $nextExists; previousAtLive = -not $priorExists }
+    return @{ live = $live; next = $next; old = $old; candidateAtLive = -not $nextExists; previousAtLive = -not $priorExists
+        launcher = $launcher; previousDigest = $Digests.previous }
 }
 
 function Restore-InterruptedBridgeUpdate($NativePin) {
@@ -348,7 +366,7 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
     Assert-SafePath $history
     $record = Read-UpdateJson (Join-Path $history 'transition.json') 32768
     $previousHost = [guid]::Empty
-    if ($record.schema -ne 2 -or -not [guid]::TryParseExact($record.oldHost, 'D', [ref]$previousHost) -or
+    if ($record.schema -notin 2, 3 -or -not [guid]::TryParseExact($record.oldHost, 'D', [ref]$previousHost) -or
         $record.backup -cnotmatch '\A[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\z' -or
         $record.startup.enabled -isnot [bool] -or $record.startup.autoRecovery -ne $record.startup.enabled -or
         $record.startup.mode -cne $(if ($record.startup.enabled) { 'startup-folder' } else { 'disabled' })) {
@@ -368,22 +386,30 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
     }
     $appPlan = Read-UpdateRecoveryLocation $history 'app' $record.app
     $runtimePlan = Read-UpdateRecoveryLocation $history 'runtime' $record.runtime
+    $plans = @($appPlan, $runtimePlan)
+    $launcherConfig = Join-Path $launcherFolder 'launcher.json'
+    if ($record.schema -eq 3) {
+        $launcherPlan = Read-UpdateRecoveryLocation $history 'shared-launcher' $record.launcher
+        $plans += $launcherPlan
+        $launcherConfig = Join-Path $launcherPlan.old 'launcher.json'
+    }
     $installedCli = $cli
     $cli = Join-Path $appPlan.old 'CodexMobileBridge.Cli.exe'
     Assert-SafeFile $cli
     Assert-UpdateControllersAbsent
-    $previousPin = Read-InstalledAppServerPin $installPath $descriptor
+    $previousPin = Read-InstalledAppServerPin $installPath $descriptor $launcherConfig
     $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable -NativePin $NativePin -PreviousNativePin $previousPin
     $daemon = Get-UpdateDaemon $qualification
+    $launcherLease = $null
     try {
+        if ($record.schema -eq 3) { $launcherLease = Open-UpdateLauncherLease }
         if ($daemon.HasExited) { throw 'The managed App Server exited before interrupted update recovery.' }
-        foreach ($plan in $appPlan, $runtimePlan) {
+        foreach ($plan in $plans) {
             if ($plan.candidateAtLive) { [IO.Directory]::Move($plan.live, $plan.next) }
             if (-not $plan.previousAtLive) { [IO.Directory]::Move($plan.old, $plan.live) }
-        }
-        if ((Get-UpdateTextDigest (Get-UpdateInventory $appPlan.live)) -cne $record.app.previous -or
-            (Get-UpdateTextDigest (Get-UpdateInventory $runtimePlan.live)) -cne $record.runtime.previous) {
-            throw 'The restored Bridge package differs from the verified previous inventory.'
+            if ((Get-UpdateTextDigest (Get-UpdateInventory $plan.live -Launcher:$plan.launcher)) -cne $plan.previousDigest) {
+                throw 'The restored Bridge package differs from the verified previous inventory.'
+            }
         }
         $cli = $installedCli
         Start-UpdatedBridge @{ startup = $record.startup } $record.oldHost | Out-Null
@@ -395,7 +421,10 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
         Write-NewJson (Join-Path $history 'recovered.json') @{ schema = 1; ready = $true }
         return $true
     }
-    finally { $daemon.Dispose() }
+    finally {
+        if ($launcherLease) { $launcherLease.Dispose() }
+        $daemon.Dispose()
+    }
 }
 
 function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $PSScriptRoot, $NativePin) {
@@ -410,6 +439,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     $bridgeImage = Join-Path $app 'CodexMobileBridge.exe'
     $candidateApp = Join-Path $PayloadDirectory 'app'
     $candidateRuntime = Join-Path $PayloadDirectory 'runtime'
+    $candidateLauncher = Join-Path $PayloadDirectory 'shared-launcher'
     $previousRelease = Read-BridgeRelease $app -Optional
     $nextRelease = Read-BridgeRelease $candidateApp
     if ($previousRelease -and (Test-OlderBridgeRelease $nextRelease $previousRelease)) {
@@ -422,7 +452,8 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     if ($status.backend.phase -cne 'ready') { throw 'The installed Bridge must reach readiness before an update can be verified.' }
     if ($previousRelease -and $nextRelease.name -ceq $previousRelease.name) {
         if ((Get-UpdateInventory $app) -cne (Get-UpdateInventory $candidateApp) -or
-            (Get-UpdateInventory $runtime -IgnoreRuntimeSettings) -cne (Get-UpdateInventory $candidateRuntime -IgnoreRuntimeSettings)) {
+            (Get-UpdateInventory $runtime -IgnoreRuntimeSettings) -cne (Get-UpdateInventory $candidateRuntime -IgnoreRuntimeSettings) -or
+            (Get-UpdateInventory $launcherFolder -Launcher -IgnoreLauncherConfiguration) -cne (Get-UpdateInventory $candidateLauncher -Launcher)) {
             throw 'This release identifier already belongs to different Bridge package bytes.'
         }
         $ready = Read-UpdateBackend 'readiness' $status.backend.processId
@@ -433,25 +464,32 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     Assert-UpdateKnownControllers $status $startup
     $settingsHash = Get-UpdateHash $settingsPath
     $descriptorHash = Get-UpdateHash $descriptor
+    $launcherConfig = Join-Path $launcherFolder 'launcher.json'
+    $launcherConfigHash = Get-UpdateHash $launcherConfig
     $startupShortcutHash = Read-UpdateStartupShortcutHash
     if ([bool]$startupShortcutHash -ne $startup.startup.enabled) { throw 'The installed startup shortcut could not be verified.' }
     $pairing = Read-UpdatePairing $state
     $history = Join-Path $installPath ('update-' + [guid]::NewGuid().ToString('N'))
     $next = Join-Path $history 'candidate'
     $prior = Join-Path $history 'previous'
-    $oldAppMoved = $oldRuntimeMoved = $candidateAppMoved = $candidateRuntimeMoved = $controllerStopAttempted = $bootAttempted = $false
+    $oldAppMoved = $oldRuntimeMoved = $oldLauncherMoved = $candidateAppMoved = $candidateRuntimeMoved = $candidateLauncherMoved = $false
+    $controllerStopAttempted = $bootAttempted = $false
     $backup = $null
     $candidateHost = $null
     $daemon = Get-UpdateDaemon $qualification
+    $launcherLease = $null
     try {
+        $launcherLease = Open-UpdateLauncherLease
         Assert-UpdateIdle
         Assert-SafePath $history
         [void][IO.Directory]::CreateDirectory($next)
         [void][IO.Directory]::CreateDirectory($prior)
-        foreach ($directory in $candidateApp, $candidateRuntime) {
-            $inventory = Get-UpdateInventory $directory
+        foreach ($directory in $candidateApp, $candidateRuntime, $candidateLauncher) {
+            $name = Split-Path -Leaf $directory
+            $launcher = $name -ceq 'shared-launcher'
+            $inventory = Get-UpdateInventory $directory -Launcher:$launcher
             Copy-Item -LiteralPath $directory -Destination $next -Recurse
-            if ((Get-UpdateInventory (Join-Path $next (Split-Path -Leaf $directory))) -cne $inventory) { throw 'The staged package bytes changed.' }
+            if ((Get-UpdateInventory (Join-Path $next $name) -Launcher:$launcher) -cne $inventory) { throw 'The staged package bytes changed.' }
         }
         foreach ($file in Get-ChildItem -LiteralPath $runtime -Force -File -Filter 'appsettings*.json') {
             $oldHash = Get-UpdateHash $file.FullName
@@ -459,11 +497,17 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             Copy-Item -LiteralPath $file.FullName -Destination $stagedSettings -Force
             if ((Get-UpdateHash $stagedSettings) -cne $oldHash) { throw 'The installed runtime settings could not be preserved.' }
         }
+        $stagedLauncherConfig = Join-Path $next 'shared-launcher\launcher.json'
+        [IO.File]::Copy($launcherConfig, $stagedLauncherConfig)
+        if ((Get-UpdateHash $stagedLauncherConfig) -cne $launcherConfigHash) { throw 'The installed launcher configuration could not be preserved.' }
         $nextAppInventory = Get-UpdateInventory (Join-Path $next 'app')
         $nextRuntimeInventory = Get-UpdateInventory (Join-Path $next 'runtime')
+        $nextLauncherInventory = Get-UpdateInventory (Join-Path $next 'shared-launcher') -Launcher
         $oldAppInventory = Get-UpdateInventory $app
         $oldRuntimeInventory = Get-UpdateInventory $runtime
-        if ((Get-UpdateHash $settingsPath) -cne $settingsHash -or (Get-UpdateHash $descriptor) -cne $descriptorHash -or $daemon.HasExited) {
+        $oldLauncherInventory = Get-UpdateInventory $launcherFolder -Launcher
+        if ((Get-UpdateHash $settingsPath) -cne $settingsHash -or (Get-UpdateHash $descriptor) -cne $descriptorHash -or
+            (Get-UpdateHash $launcherConfig) -cne $launcherConfigHash -or $daemon.HasExited) {
             throw 'The installed settings or App Server changed before the update.'
         }
         Write-Host 'Draining the installed Bridge and preserving its state.'
@@ -471,24 +515,29 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         Stop-UpdateControllers $status $startup
         $backup = Backup-UpdateState
         if ((Read-UpdatePairing (Join-Path $backup 'data')) -cne $pairing -or (Read-UpdatePairing $state) -cne $pairing -or
-            (Get-UpdateInventory $app) -cne $oldAppInventory -or (Get-UpdateInventory $runtime) -cne $oldRuntimeInventory -or $daemon.HasExited) {
+            (Get-UpdateInventory $app) -cne $oldAppInventory -or (Get-UpdateInventory $runtime) -cne $oldRuntimeInventory -or
+            (Get-UpdateInventory $launcherFolder -Launcher) -cne $oldLauncherInventory -or $daemon.HasExited) {
             throw 'The installed Bridge package, pairing, backup, or App Server changed during drain.'
         }
         Write-UpdateTransition $history @{
-            schema = 2; release = $nextRelease.name; backup = Split-Path -Leaf $backup; oldHost = $status.hostInstance
+            schema = 3; release = $nextRelease.name; backup = Split-Path -Leaf $backup; oldHost = $status.hostInstance
             settingsHash = $settingsHash; descriptorHash = $descriptorHash; startup = $startup.startup
             startupShortcutHash = $startupShortcutHash; pairingDigest = Get-UpdateTextDigest $pairing
             app = @{ previous = Get-UpdateTextDigest $oldAppInventory; candidate = Get-UpdateTextDigest $nextAppInventory }
             runtime = @{ previous = Get-UpdateTextDigest $oldRuntimeInventory; candidate = Get-UpdateTextDigest $nextRuntimeInventory }
+            launcher = @{ previous = Get-UpdateTextDigest $oldLauncherInventory; candidate = Get-UpdateTextDigest $nextLauncherInventory }
         }
         [IO.Directory]::Move($app, (Join-Path $prior 'app')); $oldAppMoved = $true
         [IO.Directory]::Move($runtime, (Join-Path $prior 'runtime')); $oldRuntimeMoved = $true
+        [IO.Directory]::Move($launcherFolder, (Join-Path $prior 'shared-launcher')); $oldLauncherMoved = $true
         [IO.Directory]::Move((Join-Path $next 'app'), $app); $candidateAppMoved = $true
         [IO.Directory]::Move((Join-Path $next 'runtime'), $runtime); $candidateRuntimeMoved = $true
+        [IO.Directory]::Move((Join-Path $next 'shared-launcher'), $launcherFolder); $candidateLauncherMoved = $true
         Write-Host "Starting Bridge $($nextRelease.name)."
         $bootAttempted = $true
         Start-UpdatedBridge $startup $status.hostInstance ([ref]$candidateHost) | Out-Null
         if ((Get-UpdateInventory $app) -cne $nextAppInventory -or (Get-UpdateInventory $runtime) -cne $nextRuntimeInventory -or
+            (Get-UpdateInventory $launcherFolder -Launcher) -cne $nextLauncherInventory -or
             (Read-UpdatePairing $state) -cne $pairing -or (Get-UpdateHash $settingsPath) -cne $settingsHash -or
             (Get-UpdateHash $descriptor) -cne $descriptorHash -or $daemon.HasExited) {
             throw 'The updated Bridge did not preserve the verified package, settings, pairing, or App Server.'
@@ -522,10 +571,15 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             }
             if ($candidateAppMoved) { [IO.Directory]::Move($app, (Join-Path $next 'app')) }
             if ($candidateRuntimeMoved) { [IO.Directory]::Move($runtime, (Join-Path $next 'runtime')) }
+            if ($candidateLauncherMoved) { [IO.Directory]::Move($launcherFolder, (Join-Path $next 'shared-launcher')) }
             if ($oldAppMoved) { [IO.Directory]::Move((Join-Path $prior 'app'), $app) }
             if ($oldRuntimeMoved) { [IO.Directory]::Move((Join-Path $prior 'runtime'), $runtime) }
+            if ($oldLauncherMoved) { [IO.Directory]::Move((Join-Path $prior 'shared-launcher'), $launcherFolder) }
             Start-UpdatedBridge $startup $status.hostInstance | Out-Null
-            if ((Read-UpdatePairing $state) -cne $pairing) { throw 'The restored Bridge pairing could not be verified.' }
+            if ((Read-UpdatePairing $state) -cne $pairing -or
+                (Get-UpdateInventory $launcherFolder -Launcher) -cne $oldLauncherInventory) {
+                throw 'The restored Bridge pairing or launcher could not be verified.'
+            }
             if (Test-Path -LiteralPath (Join-Path $history 'transition.json')) {
                 Write-NewJson (Join-Path $history 'recovered.json') @{ schema = 1; ready = $true }
             }
@@ -536,7 +590,10 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         }
         throw $failure
     }
-    finally { $daemon.Dispose() }
+    finally {
+        if ($launcherLease) { $launcherLease.Dispose() }
+        $daemon.Dispose()
+    }
 }
 
 function Assert-AppServerOwnerAbsent {

@@ -51,6 +51,13 @@ function Get-UpdateDaemon {
     return $result
 }
 
+function Open-UpdateLauncherLease {
+    if ($mock.launcherActive) { throw 'Fixture launcher owns the active gateway.' }
+    $result = [pscustomobject]@{}
+    $result | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+    return $result
+}
+
 function Assert-UpdateIdle {
     if ($mock.busy) { throw 'Fixture native owner is active.' }
 }
@@ -81,8 +88,9 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 [void][IO.Directory]::CreateDirectory($area)
 
 try {
-    foreach ($scenario in 'applied', 'busy', 'rollback', 'downgrade', 'pairing-window',
+    foreach ($scenario in 'applied', 'busy', 'rollback', 'downgrade', 'pairing-window', 'launcher-active',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
+        'recovery-launcher-moved', 'recovery-launcher-candidate',
         'recovery-active-owner', 'recovery-inventory-drift') {
         $fixture = Join-Path $area $scenario
         $installPath = Join-Path $fixture 'Windows'
@@ -96,6 +104,8 @@ try {
         $nativeExecutable = Join-Path $fixture 'codex.exe'
         $oldApp = Join-Path $installPath 'app\CodexMobileBridge.exe'
         $oldServer = Join-Path $installPath 'runtime\CodexMobile.Server.exe'
+        $oldLauncher = Join-Path $launcherFolder 'SharedDesktopLauncher.exe'
+        $launcherConfig = Join-Path $launcherFolder 'launcher.json'
         $oldConfig = Join-Path $installPath 'runtime\appsettings.json'
         $phone = Join-Path $state 'devices.json'
         Save-FixtureFile $oldApp 'fixture old app'
@@ -105,17 +115,21 @@ try {
         Save-FixtureFile $oldConfig '{"Bff":{"Native":{"AccountMode":"local-codex-lb"}}}'
         Save-FixtureFile $settingsPath 'fixture saved settings'
         Save-FixtureFile $descriptor 'fixture saved launch'
-        Save-FixtureFile (Join-Path $launcherFolder 'launcher.json') 'fixture saved launcher'
+        Save-FixtureFile $oldLauncher 'fixture old launcher'
+        Save-FixtureFile $launcherConfig 'fixture saved launcher'
+        Save-FixtureFile (Join-Path $launcherFolder 'status.json') 'fixture launcher status'
         Save-FixtureFile $phone '{"serverId":"test-server","accountEpoch":"test-epoch","devices":[{"id":"test-device","refreshHash":"fixture-hash","revoked":false}]}'
         Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.exe') 'fixture new app'
         Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.Cli.exe') 'fixture new CLI'
         Save-FixtureFile (Join-Path $payload 'runtime\CodexMobile.Server.exe') 'fixture new runtime'
         Save-FixtureFile (Join-Path $payload 'runtime\appsettings.json') '{}'
+        Save-FixtureFile (Join-Path $payload 'shared-launcher\SharedDesktopLauncher.exe') 'fixture new launcher'
         Save-FixtureFile (Join-Path $payload 'app\bridge-release.version') '0.12.0-preview.2'
         if ($scenario -eq 'downgrade') { Save-FixtureFile (Join-Path $installPath 'app\bridge-release.version') '0.12.0' }
-        $saved = @($oldConfig, $settingsPath, $descriptor, (Join-Path $launcherFolder 'launcher.json'), $phone)
+        $saved = @($oldConfig, $settingsPath, $descriptor, $launcherConfig, $phone)
         $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
-        $mock = @{ controller = 'fixture-original'; stop = 0; boot = 0; busy = $scenario -eq 'busy'; fail = $scenario -eq 'rollback'; extraWindow = $scenario -eq 'pairing-window' }
+        $mock = @{ controller = 'fixture-original'; stop = 0; boot = 0; busy = $scenario -eq 'busy'; fail = $scenario -eq 'rollback'
+            extraWindow = $scenario -eq 'pairing-window'; launcherActive = $scenario -eq 'launcher-active' }
         $installed = @{ nativePairing = $true; settings = @{ port = 18731; mobileListener = $null } }
         $fixtureProfile = $installed
         if ($scenario.StartsWith('recovery-')) {
@@ -129,7 +143,7 @@ try {
             Copy-Item -LiteralPath $oldConfig -Destination (Join-Path $next 'runtime\appsettings.json') -Force
             $backup = Backup-UpdateState
             $expectedOld = Read-UpdatePairing $state
-            Write-UpdateTransition $history @{
+            $transition = @{
                 schema = 2; release = '0.12.0-preview.2'; oldHost = '85057fb8-bc60-4107-8f78-96d2b71aa7ff'; backup = Split-Path -Leaf $backup
                 settingsHash = Get-UpdateHash $settingsPath; descriptorHash = Get-UpdateHash $descriptor
                 startup = (Read-UpdateStartup).startup; startupShortcutHash = $null; pairingDigest = Get-UpdateTextDigest $expectedOld
@@ -142,13 +156,28 @@ try {
                     candidate = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $next 'runtime'))
                 }
             }
+            if ($scenario.StartsWith('recovery-launcher-')) {
+                Copy-Item -LiteralPath (Join-Path $payload 'shared-launcher') -Destination $next -Recurse
+                Copy-Item -LiteralPath $launcherConfig -Destination (Join-Path $next 'shared-launcher\launcher.json')
+                $transition.schema = 3
+                $transition.launcher = @{
+                    previous = Get-UpdateTextDigest (Get-UpdateInventory $launcherFolder -Launcher)
+                    candidate = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $next 'shared-launcher') -Launcher)
+                }
+            }
+            Write-UpdateTransition $history $transition
             [IO.Directory]::Move((Join-Path $installPath 'app'), (Join-Path $prior 'app'))
             if ($scenario -ne 'recovery-app-moved') { [IO.Directory]::Move((Join-Path $installPath 'runtime'), (Join-Path $prior 'runtime')) }
-            if ($scenario -in 'recovery-candidate-partial', 'recovery-candidate-complete', 'recovery-active-owner') {
+            if ($transition.schema -eq 3) { [IO.Directory]::Move($launcherFolder, (Join-Path $prior 'shared-launcher')) }
+            if ($scenario -in 'recovery-candidate-partial', 'recovery-candidate-complete', 'recovery-active-owner', 'recovery-launcher-candidate') {
                 [IO.Directory]::Move((Join-Path $next 'app'), (Join-Path $installPath 'app'))
             }
-            if ($scenario -in 'recovery-candidate-complete', 'recovery-active-owner') {
+            if ($scenario -in 'recovery-candidate-complete', 'recovery-active-owner', 'recovery-launcher-candidate') {
                 [IO.Directory]::Move((Join-Path $next 'runtime'), (Join-Path $installPath 'runtime'))
+            }
+            if ($scenario -eq 'recovery-launcher-candidate') {
+                [IO.Directory]::Move((Join-Path $next 'shared-launcher'), $launcherFolder)
+                Save-FixtureFile (Join-Path $launcherFolder 'preflight-status.json') 'fixture preflight after interruption'
             }
             if ($scenario -ne 'recovery-active-owner') { $mock.controller = $null }
             if ($scenario -eq 'recovery-inventory-drift') { Save-FixtureFile (Join-Path $prior 'runtime\CodexMobile.Server.exe') 'fixture different runtime' }
@@ -165,6 +194,7 @@ try {
             } else {
                 Require ($recovered -and -not $failure -and $mock.boot -eq 1 -and $mock.stop -eq 0) "Interrupted package did not recover: $failure"
                 Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'Recovery did not restore both old components.'
+                Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'Recovery did not preserve the old launcher.'
                 Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) 'Recovery changed the device or saved settings.'
                 Require (-not (Restore-InterruptedBridgeUpdate)) 'Recovery replayed a completed transition.'
             }
@@ -178,15 +208,18 @@ try {
         if ($scenario -eq 'applied') {
             Require (-not $failure -and $mock.stop -eq 1 -and $mock.boot -eq 1) "Apply did not complete: $failure"
             Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture new app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture new runtime')) 'The new package did not replace both components.'
+            Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture new launcher') 'The new package did not replace the launcher.'
             $receipt = @(Get-ChildItem -LiteralPath $installPath -Filter 'completed.json' -Recurse)
             Require ($receipt.Count -eq 1) 'The verified update did not persist its completion receipt.'
         } else {
             Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'The previous package changed after refusal or rollback.'
+            Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'The previous launcher changed after refusal or rollback.'
             if ($scenario -eq 'rollback') {
                 Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
             } else {
                 $message = switch ($scenario) {
                     'busy' { 'Fixture native owner is active.' }
+                    'launcher-active' { 'Fixture launcher owns the active gateway.' }
                     'pairing-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
                     default { 'This Setup is older than the installed Bridge.' }
                 }

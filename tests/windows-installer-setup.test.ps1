@@ -423,8 +423,52 @@ Require-Refusal {
 . (Join-Path $setup 'desktop.ps1')
 function Get-AppxPackage { param($Name, $ErrorAction) }
 Require-Refusal { Get-SharedDesktopRegistration } 'Setup accepted uninstalled Codex Desktop.'
+
+function Test-DesktopVersionQualification {
+    $applicationDirectory = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileDesktopTest-' + [guid]::NewGuid().ToString('N'))
+    $executableDirectory = Join-Path $applicationDirectory 'app'
+    $executable = Join-Path $executableDirectory 'ChatGPT.exe'
+    $manifestExecutable = 'app/ChatGPT.exe'
+    function Get-AppxPackage {
+        param($Name, $ErrorAction)
+        return @{ PackageFamilyName = 'OpenAI.Codex_2p2nqsd0c76g0'; PackageFullName = 'DesktopFixture'
+            Version = [Version]$version; InstallLocation = $applicationDirectory }
+    }
+    function Get-AppxPackageManifest {
+        param($Package, $ErrorAction)
+        return [xml]"<Package><Applications><Application Id='App' Executable='$manifestExecutable' /></Applications></Package>"
+    }
+    try {
+        [void][IO.Directory]::CreateDirectory($executableDirectory)
+        [IO.File]::WriteAllText($executable, 'Desktop fixture')
+        $nativePin = @{ version = '0.173.0'; sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant() }
+        $testedVersion = '26.1120.6357.0'
+        foreach ($version in $testedVersion, '26.1203.1.0', '26.1001.1.0') {
+            $result = Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable $executable -NativePin $nativePin 3>&1
+            $warnings = @($result | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            $qualification = $result | Where-Object { $_ -isnot [Management.Automation.WarningRecord] }
+            if ($qualification.desktopVersion -cne $testedVersion -or $qualification.desktopExecutable -ne $executable) {
+                throw 'Setup did not preserve the tested Desktop baseline and registered executable.'
+            }
+            if ($version -ceq $testedVersion) {
+                if ($warnings.Count -ne 0) { throw 'Setup warned about the tested Desktop version.' }
+            } elseif ($warnings.Count -ne 1 -or $warnings[0].Message -notlike "*$version*has not been tested*") {
+                throw 'Setup did not warn once about the untested Desktop version.'
+            }
+        }
+        $manifestExecutable = 'app/other.exe'
+        Require-Refusal { Get-SharedDesktopRegistration 3>$null } 'Setup accepted an unexpected Desktop manifest executable.'
+    }
+    finally {
+        [IO.File]::Delete($executable)
+        [IO.Directory]::Delete($executableDirectory)
+        [IO.Directory]::Delete($applicationDirectory)
+    }
+}
+Test-DesktopVersionQualification
+
 function Get-SharedDesktopRegistration {
-    @{ desktopVersion = '26.1120.6357.0'; desktopExecutable = 'test.exe'; stockStartupEnabled = $false }
+    @{ testedDesktopVersion = '26.1120.6357.0'; desktopExecutable = 'test.exe'; stockStartupEnabled = $false }
 }
 Require-Refusal {
     Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable (Join-Path $folder 'missing.exe')

@@ -6,6 +6,7 @@ import {loadFeatureBaseline,requireFeatureEvidence,instrumentationEvidence,uiFea
 import {nodeExecutionRecords} from './impact-node.mjs';
 import {readProofOutput,requireRecords} from './impact-proof.mjs';
 import {inspectDistributionApk,distributionPaths} from './distribution.mjs';
+import {requireNeutralPushDistribution} from './impact-push.mjs';
 import {requireCurrentSecurityReceipt} from './security.mjs';
 import {scriptClosure} from './impact-inputs.mjs';
 import {isImpactPerformanceDirectory,requireMeasuredPerformanceMode,requirePerformanceCapture,verifyRetainedPerformanceBytes} from './performance-delivery.mjs';
@@ -65,6 +66,13 @@ export async function collectImpactStage(root,stage,proof,options={}) {
   extra.testCount=result.testCount;
  }
  else if(stage.kind==='build'){for(const file of [distributionPaths.apk,distributionPaths.testApk]){const o=outputs.find(x=>x.original===file);if(!o||hash(await readFile(path.join(root,file)))!==o.sha256)throw Error('Built APK/test bytes changed');}const distribution=await (options.inspect??inspectDistributionApk)(path.join(root,distributionPaths.apk),{baseline:options.upgradeFrom});if(distribution.sha256!==proof.candidateApkSha256)throw Error('APK collection differs from execution');extra={distribution,testsSha256:proof.instrumentationApkSha256,compileInputs:proof.compileInputs};}
+ else if(stage.kind==='neutral-push'){
+  const report=JSON.parse(await get(byBase('neutral-push.json')));
+  if(report.schema!==1||!proof.candidateApkSha256)throw Error('Missing signed neutral Push execution evidence');
+  requireNeutralPushDistribution(report.distribution,proof.candidateApkSha256);
+  records=[{id:'signed-apk-neutral-push',status:'passed'}];
+  extra.distribution=report.distribution;
+ }
  else if(['native','legacy-ui','live'].includes(stage.kind)) {
   const result=JSON.parse(await get(byBase('result.json')));if(!result.passed||result.candidateApkSha256!==proof.candidateApkSha256||result.instrumentationApkSha256!==proof.instrumentationApkSha256)throw Error('Native result has wrong APK/test identity');
   if(result.serverRuntime!==((stage.dotnet||stage.kind==='live')?'dotnet':'node-reference'))throw Error('Wrong native server runtime');

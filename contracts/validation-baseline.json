@@ -4,6 +4,7 @@
   "source": "0041a4735410167412264eea9bf9aa5a2fc7cd00",
   "tag": "v0.11.38-preview.1",
   "apkSha256": "c6e1b154bb8230737be38af093e65752b6db9a973d6ebca01bbbe9b97c357dd2",
-  "basis": "Private release downloaded and verified 2026-11-08; see docs/handoff.md",
+  "sourceHistory": "legacy",
+  "basis": "Private release downloaded and verified 2026-11-08. Retained as an APK version and checksum reference during the public history transition.",
   "versionCode": 51
 }

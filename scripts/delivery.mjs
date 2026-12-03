@@ -64,11 +64,10 @@ export async function prepareDelivery(root,{tag,bridgeSetup}={}) {
 }
 function github(root,args) {
  ensure(['repo','release'].includes(args[0]),'Unsupported GitHub operation');
- const credential=spawnSync('git',['credential','fill'],{cwd:root,input:'protocol=https\nhost=github.com\npath='+String(args[0]==='repo'?args[2]:args[args.indexOf('--repo')+1])+'.git\n\n',encoding:'utf8',windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
- const token=credential.status===0?credential.stdout.split(/\r?\n/).find(x=>x.startsWith('password='))?.slice(9):null;
- ensure(token,'Existing GitHub credential is unavailable');
- const result=spawnSync('gh',args,{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout:240000,env:{...process.env,GH_TOKEN:token}});
- ensure(result.status===0&&!result.error,'GitHub delivery operation failed');return result.stdout;
+ const result=spawnSync('gh',args,{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout:240000,env:{...process.env,GH_PROMPT_DISABLED:'1'}});
+ ensure(result.error?.code!=='ENOENT','GitHub CLI is required for delivery');
+ ensure(result.status===0&&!result.error,`GitHub CLI ${args[0]} ${args[1]} failed. Check gh auth status --hostname github.com.`);
+ return result.stdout;
 }
 export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
  ensure(ownerAuthorized===true,'Owner publication authorization is required');

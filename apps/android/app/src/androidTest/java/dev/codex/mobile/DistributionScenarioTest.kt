@@ -4,12 +4,26 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.security.NetworkSecurityPolicy
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.FirebaseApp
 import org.junit.Assert.*
 import org.junit.Test
 import org.xmlpull.v1.XmlPullParser
 
 /** Inspect the installed target, never the instrumentation APK's BuildConfig. */
 class DistributionScenarioTest {
+    @Test fun installedNeutralDistributionDoesNotConfigureFirebase() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val application = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+        when (val configuration = application.metaData?.getString("dev.codex.mobile.PUSH_CONFIGURATION")) {
+            "neutral" -> {
+                assertFalse("The neutral distribution cannot enroll in Firebase Push", PushRuntime.configured)
+                assertTrue("The neutral distribution did not initialize a Firebase app", FirebaseApp.getApps(context).isEmpty())
+            }
+            "configured" -> Unit // Configured builds have a separate delivery test.
+            else -> fail("Unexpected Push configuration: $configuration")
+        }
+    }
+
     @Test fun installedDistributionExcludesModernCloudAndDeviceExtractionForPrivateStorage() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals(0, context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)

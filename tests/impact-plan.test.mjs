@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {selectImpact,validateImpactManifest,createImpactPlan,resolveImpactBase,git,hash,matches} from '../scripts/impact-plan.mjs';
 const manifest=JSON.parse(await readFile(new URL('../contracts/test-impact.json',import.meta.url),'utf8'));
 const file='apps/android/app/src/main/java/dev/codex/mobile/QuotaResetTime.kt';
@@ -66,6 +66,17 @@ test('accepted baseline includes clean committed changes and ignores local draft
  await put(root,file,'val quota=2');git(root,['add',file]);git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','candidate']);git(root,['tag','v99-preview.1']);
  const plan=await createImpactPlan(root);assert.equal(plan.base,base);assert(plan.modules.includes('status'));assert(plan.changed.includes(file));
 }));
+test('a legacy release baseline validates the full public tree until an exact local publication exists',()=>fixture(async(root,base)=>{
+ await put(root,'contracts/validation-baseline.json',JSON.stringify({schema:1,state:'published',source:'b'.repeat(40),sourceHistory:'legacy',apkSha256:'c'.repeat(64),versionCode:51}));
+ assert.equal((await createImpactPlan(root)).base,base);
+ await rm(path.join(root,'.local/impact-validation/published-baseline.json'));
+ const plan=await createImpactPlan(root);
+ assert.equal(plan.base,git(root,['hash-object','-t','tree','--stdin'],{input:''}).trim());
+ assert(plan.changed.includes(file));
+ assert(plan.modules.includes('status'));
+ assert.equal((await createImpactPlan(root,{base:plan.base})).id,plan.id);
+ assert.equal((await createImpactPlan(root,{base})).base,base);
+}));
 test('committing the identical tested bytes does not change impact identity',()=>fixture(async(root)=>{await put(root,file,'val quota=2');const before=await createImpactPlan(root);git(root,['add',file]);git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','candidate']);const after=await createImpactPlan(root);assert.equal(before.id,after.id);}));
 test('quota plus ordinary version bump does not expand to the full APK',()=>fixture(async(root)=>{
  const source=reviewedGradle('e11c052d2c0fd56ff30ff680a57d5dc893d07d90'),base=await gradleBaseline(root,source);
@@ -95,7 +106,20 @@ test('affected performance tooling runs without making measurements mandatory',(
 }));
 
 const appGradle='apps/android/app/build.gradle.kts';
-const reviewedGradle=(blob)=>git(fileURLToPath(new URL('../',import.meta.url)),['cat-file','blob',blob]);
+// The planner recognizes complete normalized Gradle shapes. Verify the original
+// Git blob bytes so the cases have the same baselines in a clean public clone.
+const gradleFixtures = new Map(await Promise.all([
+ ['83b6694778214460a0752105700fea669db98333', './fixtures/impact-plan/pre-isolated-fixtures.gradle.kts'],
+ ['707b3481288379a3e21ad792de38f93a43267d2a', './fixtures/impact-plan/isolated-fixtures.gradle.kts'],
+ ['e11c052d2c0fd56ff30ff680a57d5dc893d07d90', './fixtures/impact-plan/without-test-rules.gradle.kts'],
+ ['e8856c6feaab2a59d0d69e49fe16d433e0700116', './fixtures/impact-plan/native-build-inputs.gradle.kts'],
+].map(async ([blob, file]) => {
+ const bytes = await readFile(new URL(file, import.meta.url));
+ const actual = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+ assert.equal(actual, blob, `${file} must match its original Git blob`);
+ return [blob, bytes.toString('utf8')];
+})));
+const reviewedGradle = blob => gradleFixtures.get(blob);
 async function gradleBaseline(root,source) {
  await put(root,appGradle,source);
  git(root,['add',appGradle]);

@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';import path from 'node:path';import {nativeSelection} from './impact-selectors.mjs';import {executionIdentity} from './impact-inputs.mjs';import {hash,stable} from './impact-util.mjs';import {distributionPaths} from './distribution.mjs';import {gitInputFiles,securityInputDigest,gitHistoryIdentity} from './security-scans.mjs';import {validationInputs} from './validation-inputs.mjs';
 export async function stageExecutionKey(root,stage){const identity=await executionIdentity(root,stage,stage._plan??{inputs:[]});if(stage.kind==='security')identity.security={source:await securityInputDigest(root,await gitInputFiles(root)),history:gitHistoryIdentity(root)};
  if(['native','legacy-ui','live','performance','performance-check'].includes(stage.kind)){identity.apk=hash(await readFile(path.join(root,distributionPaths.apk)));identity.tests=hash(await readFile(path.join(root,distributionPaths.testApk)));for(const [name,file]of Object.entries(stage._upgrade??{}))if(file)identity[name]=hash(await readFile(file));}
+ if(stage.kind==='neutral-push')identity.apk=hash(await readFile(path.join(root,distributionPaths.apk)));
  if(stage.kind==='performance')identity.performance=await validationInputs(root,'performance');
  if(stage.kind==='performance-check'){
   const ids=stage.performanceExecutionIds;
@@ -59,6 +60,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const bySuite=new Map(profiles.flatMap(profile=>profile.suites.map(suite=>[suite,profile.id])));
  const selectedProfiles=new Set(selected.map(selection=>bySuite.get(selection.split('#')[0])));
  const ordinary=selected.filter(selection=>!bySuite.has(selection.split('#')[0]));
+ if(plan.checks.neutralPush)ordinary.push('DistributionScenarioTest#installedNeutralDistributionDoesNotConfigureFirebase');
  const nativeProfile=(id,flags,folder,tests)=>push(id,'legacy-ui',{args:[...flags,'--csharp-server'],folder:'csharp-ui'+folder,dotnet:true,tests});
  if(broad){
   nativeProfile('native-full',[],'');
@@ -74,7 +76,8 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
   const tests=id==='lazy'||id==='confirmations'?undefined:await nativeSelection(root,suites);
   nativeProfile(profilePrefix+id,[flag],'-'+folder,tests);
  }
- if(plan.checks.liveFcm)push('live-fcm',ci?'manual':'live');
+ if(plan.checks.neutralPush)push('neutral-push','neutral-push');
+ else if(plan.checks.liveFcm)push('live-fcm',ci?'manual':'live');
  if(plan.checks.performance&&ci)push('controlled-performance','manual');
  if(plan.checks.performance&&!ci){for(const mode of ['before','measure'])push('performance-'+mode,'performance',{mode});push('performance-admission','performance-check');}
  push('security','security');
