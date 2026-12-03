@@ -21,9 +21,11 @@ export async function run(root,plan,stage,directory,{workerEnvironment}={}){
  await prepareNodeSources(root,stage.files);
  await compileTooling();
  const files=stage.files.map(f=>f.endsWith('.ts')?'dist/'+f.replace(/\.ts$/,'.js'):f);
- // The Windows CLI lifecycle test exercises COM startup registration and process recovery.
- const startupIsolation=stage.id==='node-windows-startup'?['--test-concurrency=1']:[];
- await executeAsync(process.execPath,['--test',...startupIsolation,'--test-reporter=./scripts/impact-node-reporter.mjs',...files],{root,log,env});
+ // Serialize Windows startup registration tests. Limit the mixed Windows run
+ // where Node suites can each launch native builds and intensive fixture I/O.
+ const concurrency=stage.id==='node-windows-startup'?['--test-concurrency=1']:
+  process.platform==='win32'&&stage.csharpClasses?['--test-concurrency=4']:[];
+ await executeAsync(process.execPath,['--test',...concurrency,'--test-reporter=./scripts/impact-node-reporter.mjs',...files],{root,log,env});
  if(results){
   const entries=await readdir(results,{withFileTypes:true});
   const reports=entries.filter(entry=>entry.isFile()&&entry.name.endsWith('.trx'));

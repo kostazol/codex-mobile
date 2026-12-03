@@ -109,7 +109,7 @@ test('C# core and contracts remain independent of HTTP Windows and Node hosts', 
   assert.doesNotMatch(runner, /from ['"]\.\/desktop\.mjs/);
 });
 
-test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: 440000 }, async context => {
+test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: 500000 }, async context => {
   const dotnet = await pinnedDotnet();
   const impactRun = process.env.CODEX_MOBILE_IMPACT_TRX_RUN;
   let directory = path.join(root, 'artifacts/server-tests');
@@ -122,8 +122,8 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   let fixtures;
   // Generation, the unchanged bounded native runner, and reverse readers are
   // independent gates. The parent retains every existing assertion/name while
-  // their sum no longer consumes one phase's120s budget as the corpus grows.
-  await context.test('prepare the complete unchanged legacy compatibility corpus', { timeout: 120000 }, async () => {
+  // the generation phase can complete a fresh corpus after a storage retry.
+  await context.test('prepare the complete unchanged legacy compatibility corpus', { timeout: 180000 }, async () => {
     fixtures = await prepareLegacyReceiptFixtures({ compile: !impactRun && !process.env.CODEX_MOBILE_FEATURE_RUN });
   });
   assert.ok(fixtures, 'Legacy fixture preparation did not complete.');

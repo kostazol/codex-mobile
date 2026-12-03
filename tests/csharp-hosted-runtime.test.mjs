@@ -8,7 +8,8 @@ import { stageServerRuntime } from '../scripts/server-package.mjs';
 import { pinnedDotnet, dotnetEnvironment } from '../scripts/dotnet-sdk.mjs';
 import { root } from '../scripts/bootstrap.mjs';
 
-test('the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node', { timeout: 90000 }, async () => {
+// Package publication, SDK discovery and cleanup also use the outer budget.
+test('the C# packaged server preserves hosted stop private shutdown and parent-loss recovery without Node', { timeout: 150000 }, async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), 'codex-csharp-host-'));
   try {
     const runtime = path.join(temporary, 'runtime'); await stageServerRuntime(runtime);
