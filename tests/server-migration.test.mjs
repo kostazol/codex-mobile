@@ -109,7 +109,7 @@ test('C# core and contracts remain independent of HTTP Windows and Node hosts', 
   assert.doesNotMatch(runner, /from ['"]\.\/desktop\.mjs/);
 });
 
-test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: 500000 }, async context => {
+test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: 750000 }, async context => {
   const dotnet = await pinnedDotnet();
   const impactRun = process.env.CODEX_MOBILE_IMPACT_TRX_RUN;
   let directory = path.join(root, 'artifacts/server-tests');
@@ -128,12 +128,13 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   });
   assert.ok(fixtures, 'Legacy fixture preparation did not complete.');
   let checked = false;
-  // The complete aggregate must contain its120s per-case budgets plus build,
-  // parallel conformance tails and report flush. A110s wrapper killed live
-  // passing cases; no individual test or application deadline is changed.
-  await context.test('run every mandatory C# journey with no failed or skipped result', { timeout: 190000 }, async () => {
+  // The complete aggregate also includes build and report flushing. Bound the
+  // Windows test host's concurrency to reduce contention on fixture storage.
+  const testEnvironment = { ...dotnetEnvironment(dotnet), CODEX_MOBILE_RECEIPT_FIXTURES: fixtures,
+    ...(process.platform === 'win32' ? { DOTNET_PROCESSOR_COUNT: '4' } : {}) };
+  await context.test('run every mandatory C# journey with no failed or skipped result', { timeout: 430000 }, async () => {
   const result = spawnSync(dotnet, ['test', '--project', 'server/CodexMobile.Tests/CodexMobile.Tests.csproj', '-c', 'Release', '--report-trx', '--results-directory=' + directory], {
-    cwd: root, env: { ...dotnetEnvironment(dotnet), CODEX_MOBILE_RECEIPT_FIXTURES: fixtures }, encoding: 'utf8', windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024
+    cwd: root, env: testEnvironment, encoding: 'utf8', windowsHide: true, timeout: 420000, maxBuffer: 4 * 1024 * 1024
   });
   // Synthetic runner diagnostics stay private. A pre-TRX build/host failure
   // must not be hidden behind an older successful report or erased on retry.
