@@ -18,6 +18,7 @@ class MessageBranchScenarioTest {
     }
     @Test fun branchFromEarlierResponseOpensIndependentChatAndBackKeepsDraft() {
         val controller = compose.runOnIdle { ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
+        compose.waitUntil(15000) { controller.state.value.ready && controller.state.value.session != null }
         compose.runOnIdle { controller.select("chat-03") }
         compose.waitUntil(20000) { controller.state.value.history?.threadId == "chat-03" && controller.state.value.history?.turns?.lastOrNull()?.messages?.lastOrNull()?.branchable == true }
         compose.onNodeWithTag("draft-input").performTextReplacement("Keep the source draft")
