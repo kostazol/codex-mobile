@@ -36,11 +36,13 @@ requests elevation separately.
 
 The installed launcher's `--preflight` command checks the local Bridge and
 the managed App Server. A passed preflight confirms that route. Launching
-Desktop itself is a separate Windows step. An installed Desktop version that
-differs from the tested baseline starts with a compatibility notice if the
-shared App Server preflight succeeds. The latest `status.json` beside the
-launcher records the notice. For a failing launch, retain its failure stage and
-system error codes. A `connected` receipt confirms that Desktop connected
+Desktop itself is a separate Windows step. When the installed Desktop differs
+from the tested baseline and shared App Server preflight succeeds, the launcher
+starts Desktop and reports the version in a temporary Windows notification.
+The notification needs no acknowledgment. The latest `status.json` beside
+the launcher records the warning even when Windows suppresses notifications.
+For a failing launch, retain its failure stage and system error codes. A
+`connected` receipt confirms that Desktop connected
 through the launcher's local gateway. If `desktop-alias-registration` fails,
 check **Windows Settings > Apps > Advanced app settings > App execution
 aliases** under the same Windows account.

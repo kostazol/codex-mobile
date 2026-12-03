@@ -100,7 +100,7 @@ internal static partial class Program
             start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
             using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
             if (compatibilityWarning is not null)
-                _ = Task.Run(() => Show(compatibilityWarning));
+                CompatibilityNotification.Post(compatibilityWarning);
             stage = "desktop-connect";
             var windowExit = process.WaitForExitAsync();
             using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -353,7 +353,7 @@ internal static partial class Program
         finally { File.Delete(file); }
     }
 
-    private static void Show(string message) => MessageBoxW(IntPtr.Zero, message, "Codex Desktop — общий App Server", 0x30);
+    private static void Show(string message) => MessageBoxW(IntPtr.Zero, message, CompatibilityNotification.Title, 0x30);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { root, win } from '../scripts/bootstrap.mjs';
@@ -22,3 +23,14 @@ for (const [name, file] of Object.entries(cases)) {
     assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
   });
 }
+
+test('the shared launcher reports an untested Desktop build without requiring a dismissal', async () => {
+  const launcher = path.join(root, 'scripts/windows-installer/launcher');
+  const source = await readFile(path.join(launcher, 'Program.cs'), 'utf8');
+  const notification = await readFile(path.join(launcher, 'CompatibilityNotification.cs'), 'utf8');
+  assert.match(source, /Process\.Start\(start\)[^\n]*\n\s*if \(compatibilityWarning is not null\)\s+CompatibilityNotification\.Post\(compatibilityWarning\);/);
+  assert.match(source, /phase = "connected"[^\n]*compatibilityWarning/);
+  assert.doesNotMatch(source, /\bShow\(compatibilityWarning\)/);
+  assert.match(notification, /\.ShowBalloonTip\(/);
+  assert.doesNotMatch(notification, /\bMessageBox/);
+});

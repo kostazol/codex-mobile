@@ -142,8 +142,11 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
 - **WHEN** the installed registered Codex Desktop version differs from the
   tested baseline and the shared App Server preflight succeeds
 - **THEN** Setup and the launcher report a compatibility warning
-- **AND** Setup keeps the tested baseline and the launcher starts Desktop
-  without waiting for the user to dismiss the warning.
+- **AND** Setup keeps the tested baseline
+- **AND** the launcher starts Desktop and shows a temporary Windows
+  notification that needs no acknowledgment
+- **AND** the launcher records the warning in its status even if Windows
+  suppresses notifications.
 
 #### Scenario: Opt in to the local codex-lb profile without a ChatGPT account
 
