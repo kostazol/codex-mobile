@@ -11,16 +11,14 @@ import org.xmlpull.v1.XmlPullParser
 
 /** Inspect the installed target, never the instrumentation APK's BuildConfig. */
 class DistributionScenarioTest {
-    @Test fun installedNeutralDistributionDoesNotConfigureFirebase() {
+    @Test fun installedDistributionDeclaresItsPushConfiguration() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val application = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
-        when (val configuration = application.metaData?.getString("dev.codex.mobile.PUSH_CONFIGURATION")) {
-            "neutral" -> {
-                assertFalse("The neutral distribution cannot enroll in Firebase Push", PushRuntime.configured)
-                assertTrue("The neutral distribution did not initialize a Firebase app", FirebaseApp.getApps(context).isEmpty())
-            }
-            "configured" -> Unit // Configured builds have a separate delivery test.
-            else -> fail("Unexpected Push configuration: $configuration")
+        val configuration = application.metaData?.getString("dev.codex.mobile.PUSH_CONFIGURATION")
+        assertTrue("Unexpected Push configuration: $configuration", configuration in setOf("neutral", "configured"))
+        if (configuration == "neutral") {
+            assertFalse("The neutral distribution cannot enroll in Firebase Push", PushRuntime.configured)
+            assertTrue("The neutral distribution did not initialize a Firebase app", FirebaseApp.getApps(context).isEmpty())
         }
     }
 

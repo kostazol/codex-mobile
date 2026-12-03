@@ -11,10 +11,16 @@ import { usesNeutralPublicPush } from '../scripts/impact-push.mjs';
 import { fixture, minimalClient, put } from './impact-fixture.mjs';
 
 const neutral = { relayOrigin: '', firebaseProjectId: '', firebaseApplicationId: '', firebaseSenderId: '', firebaseApiKey: '' };
-const method = 'installedNeutralDistributionDoesNotConfigureFirebase';
+const method = 'installedDistributionDeclaresItsPushConfiguration';
 const setPublicChannel = (root, isPrivate = false) => put(root, 'config/delivery.json', JSON.stringify({
   schema: 1, private: isPrivate, repository: 'owner/public-repository',
 }));
+
+const releaseChannelOverride = process.env.CODEX_MOBILE_DELIVERY_CONFIG;
+test.before(() => { delete process.env.CODEX_MOBILE_DELIVERY_CONFIG; });
+test.after(() => {
+  if (releaseChannelOverride !== undefined) process.env.CODEX_MOBILE_DELIVERY_CONFIG = releaseChannelOverride;
+});
 
 test('public neutral Push adds exact signed and native Android evidence without turning a server change into an APK release', () => fixture(async root => {
   await minimalClient(root);

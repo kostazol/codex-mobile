@@ -60,7 +60,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const bySuite=new Map(profiles.flatMap(profile=>profile.suites.map(suite=>[suite,profile.id])));
  const selectedProfiles=new Set(selected.map(selection=>bySuite.get(selection.split('#')[0])));
  const ordinary=selected.filter(selection=>!bySuite.has(selection.split('#')[0]));
- if(plan.checks.neutralPush)ordinary.push('DistributionScenarioTest#installedNeutralDistributionDoesNotConfigureFirebase');
+ if(plan.checks.neutralPush)ordinary.push('DistributionScenarioTest#installedDistributionDeclaresItsPushConfiguration');
  const nativeProfile=(id,flags,folder,tests)=>push(id,'legacy-ui',{args:[...flags,'--csharp-server'],folder:'csharp-ui'+folder,dotnet:true,tests});
  if(broad){
   nativeProfile('native-full',[],'');

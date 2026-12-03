@@ -21,7 +21,8 @@ export async function usesNeutralPublicPush(root) {
 
 export function requireNeutralPushDistribution(distribution, candidateSha256 = distribution?.sha256) {
   if (distribution?.ownerPushConfigured !== false) throw Error('Expected neutral Push metadata in the signed APK');
-  if (distribution.packageName !== distributionPackage || !sha256.test(distribution.signerSha256) ||
+  if (distribution.packageName !== distributionPackage || typeof distribution.signerSha256 !== 'string' ||
+      !sha256.test(distribution.signerSha256) || typeof distribution.sha256 !== 'string' ||
       !sha256.test(distribution.sha256) || distribution.sha256 !== candidateSha256) {
     throw Error('Neutral Push check has the wrong signed APK identity');
   }
