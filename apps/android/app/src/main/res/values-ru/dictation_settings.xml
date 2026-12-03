@@ -11,6 +11,7 @@
     <string name="dictation_provider_title">OpenAI-совместимый провайдер</string>
     <string name="dictation_provider_hint">Телефон отправляет записи на этот адрес, когда все сохранённые ПК подтверждают, что диктовка недоступна. Подойдёт адрес Codex LB.</string>
     <string name="dictation_provider_endpoint">Адрес провайдера</string>
+    <string name="dictation_provider_address_example">example.com</string>
     <string name="dictation_provider_address_help">Введите домен или базовый URL. Приложение само добавит HTTPS и путь для распознавания.</string>
     <string name="dictation_provider_model">Модель распознавания</string>
     <string name="dictation_provider_key">Ключ API (необязательно)</string>

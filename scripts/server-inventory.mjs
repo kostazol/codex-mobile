@@ -6,6 +6,7 @@ import { prepareLegacyReference } from './legacy-reference.mjs';
 export const legacyRouteFiles = ['services/bff/server.ts', 'services/bff/chat-routes.ts', 'services/bff/attachment-routes.ts', 'services/bff/push-routes.ts'];
 // Accepted additions have no legacy TS counterpart; never merge them into or weaken that inventory.
 export const additionalRoutes = [
+  { method: 'POST', path: '/v1/threads/:id/questions/observe', owner: 'server/CodexMobile.Server/Endpoints/QuestionAnswerEndpoints.cs' },
   { method: 'GET', path: '/v1/desktop', owner: 'server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs' },
   { method: 'POST', path: '/v1/desktop/start', owner: 'server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs' },
   { method: 'POST', path: '/v1/push/receipt', owner: 'server/CodexMobile.Server/Endpoints/PushEndpoints.cs' },

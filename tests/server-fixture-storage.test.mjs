@@ -17,7 +17,7 @@ test('reviewed C# module selectors use their owned oracle families in full-gener
     'server-push': ['queue-command', 'push-relay', 'push-bridge', 'push-observer'],
     'server-auth': ['auth'],
     'server-storage': ['queue-claim', 'storage'],
-    'server-source': ['ipc', 'status', 'owner', 'usage', 'catalog', 'observation', 'composer', 'composer-control', 'queue-command', 'message'],
+    'server-source': ['ipc', 'status', 'owner', 'usage', 'catalog', 'observation', 'answer', 'composer', 'composer-control', 'queue-command', 'message'],
     'wire-protocol': ['account'],
     'server-history': ['history', 'timeline', 'native-events', 'native-history', 'lazy-projection', 'lazy-index', 'media'],
     desktop: [],

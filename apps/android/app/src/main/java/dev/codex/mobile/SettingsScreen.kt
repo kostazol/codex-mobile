@@ -48,7 +48,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     controller: MobileController,
     notificationProfiles: List<PushUiBinding>,
     inspectedNotificationProfile: String?,
-    open: (SettingsPage) -> Unit,
+    openPage: (SettingsPage) -> Unit,
     inspectComputer: (String) -> Unit,
     inspectNotificationProfile: (String) -> Unit
 ) {
@@ -75,7 +75,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     }
     key(if (page == SettingsPage.NotificationComputer) SettingsPage.Notifications else page) {
         when (page) {
-            SettingsPage.Overview -> SettingsOverview(state, open)
+            SettingsPage.Overview -> SettingsOverview(state, openPage)
             SettingsPage.Computers -> ComputerList(state, controller, computerListScroll, reachability, inspectComputer)
             SettingsPage.Computer -> if (inspectedComputer != null && inspectedComputer in state.savedServers) {
                 val profile = notificationProfiles.firstOrNull { it.serverUrl == inspectedComputer }
@@ -85,7 +85,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
             SettingsPage.Notifications, SettingsPage.NotificationComputer -> NotificationSettings(
                 state, notificationProfiles,
                 inspectedNotificationProfile.takeIf { page == SettingsPage.NotificationComputer },
-                inspectNotificationProfile, { open(SettingsPage.Computers) }
+                inspectNotificationProfile, { openPage(SettingsPage.Computers) }
             )
             SettingsPage.Dictation -> DictationSettings(state, controller::refreshDictationServers,
                 controller::saveDictationProvider, controller::clearDictationProvider)
@@ -166,7 +166,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     }
 }
 
-@Composable private fun SettingsOverview(state: ScreenState, open: (SettingsPage) -> Unit) {
+@Composable private fun SettingsOverview(state: ScreenState, openPage: (SettingsPage) -> Unit) {
     val pc = state.serverLabel(state.serverUrl)
     val dictationPc = preferredDictationServer(state.dictationServerStatuses)
     val dictationSummary = when {
@@ -177,20 +177,20 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     SettingsColumn {
         SettingsGroup(R.string.ui_connection) {
             SettingsRow(ChatGlyph.Monitor, R.string.settings_computers, stringResource(R.string.settings_active_pc, pc),
-                "settings-computers") { open(SettingsPage.Computers) }
+                "settings-computers") { openPage(SettingsPage.Computers) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsRow(ChatGlyph.Bell, R.string.push_settings_title, stringResource(R.string.settings_notifications_all_pcs),
-                "settings-notifications") { open(SettingsPage.Notifications) }
+                "settings-notifications") { openPage(SettingsPage.Notifications) }
         }
         SettingsGroup(R.string.settings_on_phone) {
             SettingsRow(ChatGlyph.Mic, R.string.settings_dictation_tab, dictationSummary,
-                "settings-dictation") { open(SettingsPage.Dictation) }
+                "settings-dictation") { openPage(SettingsPage.Dictation) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsRow(ChatGlyph.Moon, R.string.ui_appearance, stringResource(themeTitle(state.theme)),
-                "settings-appearance") { open(SettingsPage.Appearance) }
+                "settings-appearance") { openPage(SettingsPage.Appearance) }
             if (LocalAppUpdater.current != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                AppUpdateSettingsRow { open(SettingsPage.Updates) }
+                AppUpdateSettingsRow { openPage(SettingsPage.Updates) }
             }
         }
         Text(

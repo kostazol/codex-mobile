@@ -11,6 +11,7 @@
     <string name="dictation_provider_title">OpenAI-compatible provider</string>
     <string name="dictation_provider_hint">The phone sends recordings to this address when every saved PC confirms that dictation is unavailable. You can use a Codex LB endpoint.</string>
     <string name="dictation_provider_endpoint">Provider address</string>
+    <string name="dictation_provider_address_example">example.com</string>
     <string name="dictation_provider_address_help">Enter a domain or base URL. The app adds HTTPS and the transcription path as needed.</string>
     <string name="dictation_provider_model">Transcription model</string>
     <string name="dictation_provider_key">API key (optional)</string>

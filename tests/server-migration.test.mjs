@@ -24,7 +24,8 @@ test('C# migration inventory retains every legacy route and accepted feature and
   assert.deepEqual(manifest.additionalRoutes.map(({ method, path, owner }) => ({ method, path, owner })), additionalRoutes);
   for (const route of additionalRoutes) {
     const source = await readFile(path.join(root, route.owner), 'utf8');
-    assert.ok(source.includes(`app.Map${route.method === 'GET' ? 'Get' : 'Post'}("${route.path}"`));
+    const template = route.path.replace(/:([a-z][a-z0-9_]*)/gi, '{$1}');
+    assert.ok(source.includes(`app.Map${route.method === 'GET' ? 'Get' : 'Post'}("${template}"`));
   }
   const absentAddition = structuredClone(manifest); absentAddition.additionalRoutes.pop();
   assert.ok(cutoverProblems(absentAddition, routes, baseline).some(problem => problem.startsWith('Untracked additional route')));

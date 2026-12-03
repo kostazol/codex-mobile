@@ -167,7 +167,7 @@ private val DictationProviderUiState.displayAddress: String
                     modifier = Modifier.fillMaxWidth().testTag("dictation-provider-endpoint"),
                     enabled = !saving, singleLine = true,
                     label = { Text(stringResource(R.string.dictation_provider_endpoint)) },
-                    placeholder = { Text("example.com") },
+                    placeholder = { Text(stringResource(R.string.dictation_provider_address_example)) },
                     supportingText = { Text(stringResource(R.string.dictation_provider_address_help)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(model, { model = it; failure = null },

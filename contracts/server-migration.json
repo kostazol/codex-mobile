@@ -929,7 +929,11 @@
         "jvm: dev.codex.mobile.ReadObservationSchedulerTest / retiredValidationCannotInitializeReportFailureOrClearTheNextLoop",
         "jvm: dev.codex.mobile.ReadObservationSchedulerTest / retirementInsideIdentityOrParallelCatalogLetsPrivateCleanupFinish",
         "jvm: dev.codex.mobile.ReadObservationSchedulerTest / unreadyRestoreAndCancelledScopeSettleWaitersWithoutAdmittingReads",
-        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / replacedOrStoppedReadLoopSettlesItsWaiterAndPreservesTheMountedDraft"
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / replacedOrStoppedReadLoopSettlesItsWaiterAndPreservesTheMountedDraft",
+        "jvm: dev.codex.mobile.ApplicationObservationStateTest / catalogFailureCannotMarkFreshMessagesOfflineAndRecoveryClearsItsOwnWarning",
+        "jvm: dev.codex.mobile.ApplicationObservationStateTest / parallelPrimaryFailuresRetainTheirOwnCausesAndRecoverIndependently",
+        "jvm: dev.codex.mobile.ApplicationObservationStateTest / identityFailureRemainsVisibleUntilTheCurrentReadOwnerRecovers",
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / catalogFailureDoesNotMarkFreshMountedHistoryOfflineAndClearsWithoutRetry"
       ]
     },
     {
@@ -941,7 +945,9 @@
         "jvm: dev.codex.mobile.EditorUiPortsTest / questionPortKeepsTheExactAnswerAndIndependentMainDraft",
         "jvm: dev.codex.mobile.EditorUiPortsTest / queuedActionPhaseIgnoresStaleAndUnrelatedSources",
         "jvm: dev.codex.mobile.EditorUiPortsTest / navigationAndPushProjectionRetainFreshnessAndPermanentDeviceIdentity",
-        "ui: dev.codex.mobile.ChildUiPortsScenarioTest / narrowPushSettingsRetainEnableRecoveryTestAndSystemActions"
+        "ui: dev.codex.mobile.ChildUiPortsScenarioTest / narrowPushSettingsRetainEnableRecoveryTestAndSystemActions",
+        "jvm: dev.codex.mobile.StateTest / freshExactQuestionAllowsAnswerWhileComposerAvailabilityIsStale",
+        "jvm: dev.codex.mobile.StateTest / questionDictationUsesTheFreshExactTargetWhileComposerIsQueueOnly"
       ]
     },
     {
@@ -1041,7 +1047,16 @@
         "jvm: dev.codex.mobile.DispatchRepositoryTest / commandSettlementConsumesOnlyItsBoundDraftAndAttachments",
         "jvm: dev.codex.mobile.DispatchRepositoryTest / queueSettlementRejectsAnotherPayloadAndPreservesUnrelatedPrivateFields",
         "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest",
-        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit"
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / queueReceiptSaveFailureKeepsExactRecoveryForTheNextRefresh",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / latestHistorySettlesTheExactStoredRequestOnlyAfterSave",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / inconclusiveReceiptsKeepTheOriginalCommandAndItsManualReview",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / lostSendAcknowledgementChecksTheReceiptWithoutAnotherHistoryRefreshOrSend",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / receiptReadsTimeOutAndWaitForTheSameOperationInterval",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / failedReceiptSaveKeepsTheFenceThenPreservesNewerDraftAndFiles",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / aLateReceiptCannotSettleAReplacementAfterManualReviewOrPairing",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / chatRefreshSettlesTheExactSavedReceiptAndPreservesTheNewerDraft",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / staleRetryControlCannotSendTheNewerDraftAfterReceipt"
       ]
     },
     {
@@ -1231,7 +1246,8 @@
         "jvm: dev.codex.mobile.ConversationReadProblemsTest / obsoleteEarlierPageFailuresDoNotLeaveAnUnretryableProblem",
         "jvm: dev.codex.mobile.StateTest / oneReadRecoveryRestartsExhaustedSourcesCoalescesTapsAndClearsOnlyRecoveredProblems",
         "jvm: dev.codex.mobile.StateTest / readRecoveryNeverReplaysAnUncertainCommandAndBackgroundReleasesItsBusyState",
-        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / duplicateReadFailuresHaveOneBottomRetryAndDisappearOnRecovery"
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / duplicateReadFailuresHaveOneBottomRetryAndDisappearOnRecovery",
+        "jvm: dev.codex.mobile.StateTest / separateDesktopQuestionLimitStaysQuietAndAutomaticallyRecovers"
       ]
     },
     {
@@ -1296,7 +1312,12 @@
         "SharedQueueShutdownFencesAMutationWaitingOnItsNativeReadWithoutClosingSharedJournals",
         "node: desktop-queue.test.js / native edit durably claims before restaging through Desktop and preserves neighbors",
         "ui: dev.codex.mobile.QueueScenarioTest / activeFollowupsRemainEditableOrderedAndSurviveRecreation",
-        "ui: dev.codex.mobile.QueueLayoutScenarioTest / narrowQueueAndRecoveryKeepEveryActionTargetWhole"
+        "ui: dev.codex.mobile.QueueLayoutScenarioTest / narrowQueueAndRecoveryKeepEveryActionTargetWhole",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / queuedActionReturnsWhenCurrentNativeRowAcquiresSendAuthority",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / queueMoveUsesWireOrderCompletenessWithLegacyTruncationFallback",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / consumedRowRefusalRefreshesAndAllowsChangingTheRemainingQueue",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / refusedEditRetainsEditorTextAndRefreshesTheSavedOriginal",
+        "ui: dev.codex.mobile.QueueLayoutScenarioTest / queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim"
       ]
     },
     {
@@ -1462,7 +1483,12 @@
       "status": "verified",
       "checks": [
         "jvm: dev.codex.mobile.HistoryMarkdownTest / importedLinkAndSpaceEntityRenderAsReadableText",
-        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / userMarkdownLinksAreReadableAndOpenTheirDestinationInBothThemes"
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / userMarkdownLinksAreReadableAndOpenTheirDestinationInBothThemes",
+        "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectionHandleCopiesAcrossNumberedListItems",
+        "jvm: dev.codex.mobile.HistoryMarkdownTest / recognizesExactDesktopControlsAndRejectsLookalikes",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / desktopMarkupShowsCompletionAndOpensTheExactReferencedChat",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / desktopMarkupInUserTextAndLiteralCodeDoesNotCreateActions",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / unavailableDesktopMediaShowsNoPrivatePathOrOpenAction"
       ]
     },
     {
@@ -1486,7 +1512,9 @@
         "jvm: dev.codex.mobile.QuestionHistoryTest / partialBatchRetainsUnmatchedAnswersAndOriginalSource",
         "jvm: dev.codex.mobile.QuestionHistoryTest / matchingAnswerKeepsItsAttachmentsAndTurnEndAnchor",
         "jvm: dev.codex.mobile.QuestionHistoryTest / aReplyRemainsReadableUntilItsClosedSourceGroupIsActuallyExpanded",
-        "jvm: dev.codex.mobile.QuestionHistoryTest / aDifferentOlderAnswerIsNotHiddenByTheLatestQuestionAnswer"
+        "jvm: dev.codex.mobile.QuestionHistoryTest / aDifferentOlderAnswerIsNotHiddenByTheLatestQuestionAnswer",
+        "jvm: dev.codex.mobile.StateTest / visibleChatAttachesOneExactNativeQuestionAndRefreshesBeforeOfferingItsChoices",
+        "jvm: dev.codex.mobile.StateTest / retiredNativeQuestionRefreshesWithoutARepeatedAttachOrModalError"
       ]
     },
     {
@@ -1565,7 +1593,9 @@
         "jvm: dev.codex.mobile.GoalStateTest / retiredGoalWriteCannotSettleTheNextOwnersSameChatOperation",
         "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / installedGoalOpensDetailsAndCannotLeakIntoAnotherChat",
         "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / unavailableGoalControlsRemainReadOnlyAndDoNotFollowNavigation",
-        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / measuredQuietVoiceChangesWaveformPixelsAndNewCaptureStartsSilent"
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / measuredQuietVoiceChangesWaveformPixelsAndNewCaptureStartsSilent",
+        "jvm: dev.codex.mobile.GoalStateTest / freshGoalPermissionsRestoreControlsBeforeTheComposerRefreshes",
+        "jvm: dev.codex.mobile.GoalStateTest / observedOwnerChangeRetiresAnInFlightGoalPageBeforeItCanGrantWrites"
       ]
     },
     {
@@ -1731,7 +1761,8 @@
       "id": "settings.version",
       "status": "verified",
       "checks": [
-        "ui: dev.codex.mobile.ComposerScenarioTest / familiarChatAppearanceAndRealComposerControls"
+        "ui: dev.codex.mobile.ComposerScenarioTest / familiarChatAppearanceAndRealComposerControls",
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
       ]
     },
     {
@@ -2047,6 +2078,111 @@
         "jvm: dev.codex.mobile.CompleteHistoryTransportTest / oversizedStructuredReplyKeepsItsWholeSourceEnvelope",
         "ui: dev.codex.mobile.CompleteHistoryScenarioTest / longFinalAnswerRendersItsTailAndCopiesTheEntireSource"
       ]
+    },
+    {
+      "id": "dictation.source-selection",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.DictationRoutingTest / confirmedSecondaryServerWinsOverActiveLegacyBridgeAndConfiguredProvider",
+        "jvm: dev.codex.mobile.DictationRoutingTest / providerIsSelectedOnlyWhenEverySavedServerConfirmsUnavailability",
+        "jvm: dev.codex.mobile.DictationProviderTest / sendsWavInOpenAiMultipartAndReturnsProviderText",
+        "jvm: dev.codex.mobile.DictationProviderTest / normalizesCodexLbAndFullEndpointUrls"
+      ]
+    },
+    {
+      "id": "voice.background-recording",
+      "status": "pending",
+      "checks": [
+        "ui: dev.codex.mobile.DictationBackgroundScenarioTest / recordingContinuesThroughRecentsAndHomeAndNotificationStopTranscribes"
+      ]
+    },
+    {
+      "id": "push.android-vibration",
+      "status": "pending",
+      "checks": [
+        "ui: dev.codex.mobile.PushNotificationScenarioTest / vibrationPresetsPersistAndConfigureSystemChannels",
+        "ui: dev.codex.mobile.PushNotificationScenarioTest / encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat",
+        "ui: dev.codex.mobile.PushNotificationOverviewScenarioTest / showsSavedProfileStatusesAndRoutesDeviceSettingsSeparately"
+      ]
+    },
+    {
+      "id": "push.android-quiet-hours",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.PushQuietHoursTest / sameDayWindowIncludesStartAndExcludesEnd",
+        "jvm: dev.codex.mobile.PushQuietHoursTest / overnightWindowWrapsAcrossMidnight",
+        "jvm: dev.codex.mobile.PushQuietHoursTest / disabledAndEqualBoundariesDoNotMute",
+        "ui: dev.codex.mobile.PushNotificationScenarioTest / quietHoursSilenceAlertsWithoutHidingNoticesOrChangingChannels",
+        "ui: dev.codex.mobile.PushNotificationOverviewScenarioTest / quietHoursEditorSavesAndDiscardsDeviceWideSchedule"
+      ]
+    },
+    {
+      "id": "pairing.saved-servers",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.PhonePairingLinkTest / decodesWindowsLinkAndNormalizesOnlyTheHttpsOrigin",
+        "jvm: dev.codex.mobile.PhonePairingLinkTest / rejectsUntrustedOrNonOriginAddresses",
+        "jvm: dev.codex.mobile.PhonePairingLinkTest / rejectsUnknownOrAmbiguousLinksAndUnexpectedSecrets",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / threeConnectionsKeepTheirOwnDraftsAndReceiptsAcrossSwitchRestartAndLogout",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / savedServerSwitchRejectsLateRepliesEvenAfterReselectingTheOriginalServer",
+        "jvm: dev.codex.mobile.SavedServerNamesTest / namesFollowProfilesAcrossSwitchAndRestoreWithoutChangingPairingOrDrafts",
+        "jvm: dev.codex.mobile.SavedServerNamesTest / invalidOrFailedRenameDoesNotChangeExistingName",
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+      ]
+    },
+    {
+      "id": "settings.saved-pc-reachability",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.ReadTransportTest / computerProbeRecognizesTheAnonymousBridgeHealthResponse",
+        "jvm: dev.codex.mobile.ReadTransportTest / computerProbeVerifiesOlderProxiesWithTheExactAnonymousSessionDenial",
+        "jvm: dev.codex.mobile.ReadTransportTest / computerProbeRejectsOtherServicesAndDoesNotFollowRedirectsOrFallbackAfterVersionMismatch",
+        "jvm: dev.codex.mobile.ReadTransportTest / computerProbeSeparatesTransportAndGatewayOutagesFromAnUnverifiedResponse",
+        "jvm: dev.codex.mobile.ReadTransportTest / cancellingAComputerProbeClosesItsReadAndDoesNotPublishAnOutage",
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+      ]
+    },
+    {
+      "id": "navigation.cross-server-active",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.CrossServerActiveCatalogTest / mergesOnlyPriorityRowsAndReportsOfflinePeersIndependently",
+        "jvm: dev.codex.mobile.CrossServerActiveCatalogTest / quickRowsLimitAndSortRecentsWithinFilterAndKeepPerServerIdentity",
+        "jvm: dev.codex.mobile.CrossServerActiveCatalogTest / aSlowOriginDoesNotDelayAnotherAndTimesOut",
+        "jvm: dev.codex.mobile.CrossServerAuthorizationTest / inactiveRefreshCommitsOnlyItsOwnProfileAndUsesTheExistingOperationId",
+        "jvm: dev.codex.mobile.CrossServerAuthorizationTest / anInactiveRefreshSharesItsGateWithTheNewForegroundOwner",
+        "ui: dev.codex.mobile.QuickServerPickerScenarioTest / allFiltersBrowseAndOpenKeepTheirServerScope"
+      ]
+    },
+    {
+      "id": "composer.desktop-queue-only",
+      "status": "pending",
+      "checks": [
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / russianQueueOnlyComposerExplainsInheritedDesktopSettings",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / savedDesktopSettingsAreReadOnlyAndNeverOverrideAQueueSend",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / queueOnlyRevokesOpenImmediateActionsWhileKeepingTheDraftAndQueueEditing",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls",
+        "jvm: dev.codex.mobile.DesktopCompatibilityStateTest / idleDesktopComposerRefreshesWithoutANewActivityPhaseOrAnImplicitConnect",
+        "jvm: dev.codex.mobile.DesktopCompatibilityStateTest / advertisedHandoffRefusalKeepsTheDraftAndConfirmedConnectRestoresSameChatControls"
+      ]
+    },
+    {
+      "id": "settings.notification-pc-delivery",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.PushIntentTest / settingsActionsResolveAnExactSavedPairingRegardlessOfTheActiveChatServer",
+        "jvm: dev.codex.mobile.PushIntentTest / settingsActionsRejectAnotherProfileAndAnOutdatedNotificationIntent",
+        "ui: dev.codex.mobile.PushNotificationOverviewScenarioTest / showsSavedProfileStatusesAndRoutesDeviceSettingsSeparately",
+        "ui: dev.codex.mobile.QuickServerPickerScenarioTest / allFiltersBrowseAndOpenKeepTheirServerScope"
+      ]
+    },
+    {
+      "id": "settings.app-updates",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / checksBothPublishedDigestsAndKeepsGitHubTokenOffTheAssetHost",
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction"
+      ]
     }
   ],
   "additionalRoutes": [
@@ -2057,7 +2193,7 @@
       "status": "verified",
       "checks": [
         "OnlyAnAuthenticatedExactObservePostAttachesAnActiveNativeQuestion",
-        "RunningTurnWithoutTheExactUserInputFlagDoesNotInviteOrAdmitObservation"
+        "RunningTurnWithoutQuestionOrApprovalFlagDoesNotInviteOrAdmitObservation"
       ]
     },
     {

@@ -44,11 +44,11 @@ import androidx.lifecycle.repeatOnLifecycle
 
 internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { null }
 
-@Composable internal fun AppUpdateSettingsRow(open: () -> Unit) {
+@Composable internal fun AppUpdateSettingsRow(openUpdates: () -> Unit) {
     val model = LocalAppUpdater.current ?: return
     val state by model.state.collectAsStateWithLifecycle()
     val version = state.available?.version
-    SettingsSectionRow(stringResource(R.string.app_updates_title), "settings-app-updates", open, ChatGlyph.Retry) {
+    SettingsSectionRow(stringResource(R.string.app_updates_title), "settings-app-updates", openUpdates, ChatGlyph.Retry) {
         SettingsRowSubtitle(
             if (version != null) stringResource(R.string.app_update_available, version)
             else stringResource(R.string.app_update_summary)
@@ -184,7 +184,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     )
 }
 
-@Composable internal fun AppUpdateNotice(host: SnackbarHostState, open: () -> Unit) {
+@Composable internal fun AppUpdateNotice(host: SnackbarHostState, openUpdates: () -> Unit) {
     val model = LocalAppUpdater.current ?: return
     val state by model.state.collectAsStateWithLifecycle()
     val release = state.available ?: return
@@ -195,7 +195,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (model.claimNotice(release.tag) &&
                 host.showSnackbar(message, actionLabel = action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                open()
+                openUpdates()
             }
         }
     }

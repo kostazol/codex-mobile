@@ -55,7 +55,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     var browseServer by remember { mutableStateOf<String?>(null) }
     val activeFilterScroll = rememberLazyListState()
     val browseServerScroll = rememberLazyListState()
-    val open: (String, Chat) -> Unit = { origin, chat ->
+    val openChat: (String, Chat) -> Unit = { origin, chat ->
         controller.openServerChat(origin, chat)
         if (origin == state.serverUrl) close()
     }
@@ -70,11 +70,11 @@ private enum class ServerBrowseTab { Chats, Projects, History }
             if (origin == null) {
                 Text(stringResource(R.string.quick_servers_choose_pc), modifier = Modifier.padding(16.dp))
             } else key(origin) {
-                ScopedServerBrowser(state, controller, origin, open, Modifier.weight(1f))
+                ScopedServerBrowser(state, controller, origin, openChat, Modifier.weight(1f))
             }
         } else {
             ServerFilterRow(state, activeFilter, activeFilterScroll, showAll = true, choose = { activeFilter = it })
-            QuickServerChats(state, controller, activeFilter, open, Modifier.weight(1f))
+            QuickServerChats(state, controller, activeFilter, openChat, Modifier.weight(1f))
             HorizontalDivider()
             TextButton(onClick = { browse = true }, modifier = Modifier.fillMaxWidth().testTag("quick-servers-browse")) {
                 Text(stringResource(R.string.quick_servers_browse), modifier = Modifier.weight(1f))
@@ -106,7 +106,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     state: ScreenState,
     controller: MobileController,
     selected: String?,
-    open: (String, Chat) -> Unit,
+    openChat: (String, Chat) -> Unit,
     modifier: Modifier
 ) {
     val origins = state.savedServers
@@ -134,14 +134,14 @@ private enum class ServerBrowseTab { Chats, Projects, History }
             Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
         }
-        items(rows.active, key = rowKey) { (origin, chat) -> QuickServerChatRow(state, origin, chat, open) }
+        items(rows.active, key = rowKey) { (origin, chat) -> QuickServerChatRow(state, origin, chat, openChat) }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(10.dp)) }
         if (rows.active.isEmpty() && !loading && unavailable.size < visible.size) item {
             Text(stringResource(R.string.quick_servers_no_active), modifier = Modifier.padding(10.dp))
         }
         if (rows.recent.isNotEmpty()) {
             item(key = "quick-servers-recent") { SectionLabel(stringResource(R.string.ui_recent), Modifier.testTag("quick-servers-recent")) }
-            items(rows.recent, key = rowKey) { (origin, chat) -> QuickServerChatRow(state, origin, chat, open) }
+            items(rows.recent, key = rowKey) { (origin, chat) -> QuickServerChatRow(state, origin, chat, openChat) }
         }
         if (visible.any { it.activityCoverage == "observed" }) item {
             Text(stringResource(R.string.ui_live_status_note), style = MaterialTheme.typography.bodySmall,
@@ -150,8 +150,8 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     }
 }
 
-@Composable private fun QuickServerChatRow(state: ScreenState, origin: String, chat: Chat, open: (String, Chat) -> Unit) {
-    ChatRow(chat, origin == state.serverUrl && chat.id == state.selectedId, { open(origin, chat) },
+@Composable private fun QuickServerChatRow(state: ScreenState, origin: String, chat: Chat, openChat: (String, Chat) -> Unit) {
+    ChatRow(chat, origin == state.serverUrl && chat.id == state.selectedId, { openChat(origin, chat) },
         serverName = state.serverLabel(origin), testTag = "quick-chat-$origin-${chat.id}", enabled = !state.serverSwitchBusy)
 }
 
@@ -159,7 +159,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     state: ScreenState,
     controller: MobileController,
     origin: String,
-    open: (String, Chat) -> Unit,
+    openChat: (String, Chat) -> Unit,
     modifier: Modifier
 ) {
     var tab by remember { mutableStateOf(ServerBrowseTab.Chats) }
@@ -178,7 +178,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         key(tab, project?.id) {
-            ServerBrowsePage(state, controller, origin, tab, project, { project = it }, { open(origin, it) },
+            ServerBrowsePage(state, controller, origin, tab, project, { project = it }, { openChat(origin, it) },
                 onProjectUnavailable = { id -> if (tab == ServerBrowseTab.Projects && project?.id == id) project = null },
                 modifier = Modifier.weight(1f))
         }

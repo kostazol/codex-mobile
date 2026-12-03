@@ -4,5 +4,6 @@ gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
 apps/android/app/src/main/*-prof.txt text eol=lf
+server/CodexMobile.Infrastructure/Codex/Catalog/LegacyCaseData.cs text eol=lf
 test-oracles/legacy-reference/** -text
 tests/fixtures/impact-plan/*.gradle.kts text eol=lf
