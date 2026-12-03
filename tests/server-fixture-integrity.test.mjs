@@ -95,6 +95,27 @@ test('three classified failures retain all fresh corpora and never return a part
   assert.deepEqual(retained.map(row => row.report.attempt), [1, 2, 3]);
 });
 
+test('a pinned oracle authorization write failure restarts collection in a fresh corpus', async () => {
+  let created = 0;
+  const retained = [];
+  const result = await fixtures.retryLegacyFixtureGeneration({
+    createDirectory: async () => 'corpus-' + ++created,
+    generate: async directory => {
+      if (directory === 'corpus-1') {
+        throw Object.assign(Error('Synthetic authorization write failure.'), {
+          status: 503, code: 'auth_storage_unavailable',
+        });
+      }
+    },
+    retainFailure: async (directory, report) => retained.push({ directory, report }),
+  });
+  assert.equal(result, 'corpus-2');
+  assert.equal(retained.length, 1);
+  assert.equal(retained[0].directory, 'corpus-1');
+  assert.equal(retained[0].report.error.code, 'auth_storage_unavailable');
+  assert.equal(retained[0].report.retryable, true);
+});
+
 test('unclassified generation failures are retained and fail immediately without retry', async () => {
   let created = 0; const retained = []; const original = Error('Synthetic contract assertion failed.');
   await assert.rejects(fixtures.retryLegacyFixtureGeneration({

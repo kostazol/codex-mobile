@@ -109,6 +109,9 @@ suite runs alongside JVM/lint. Other Node checks and all APK/native stages stay
 sequential. The parent waits for both workers and verifies their reports
 independently. Failure or interruption blocks later stages, and a successful
 peer remains reusable on retry. Hosted CI retains sequential stages.
+The broad Windows plan gives the C# foundation its own stage and runs Windows
+startup journeys serially. This reduces competition for temporary state files
+and leaves individual server test deadlines in place.
 
 Use `--upgrade-from <previous.apk> --baseline-test-apk <matching-tests.apk>` when
 checking an upgrade. Baseline APKs must have the established signing identity.

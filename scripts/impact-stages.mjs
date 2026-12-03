@@ -15,7 +15,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  push('specs','specs');
  const csharpClasses=plan.broadServer?['*']:plan.checks.csharp;
  const foundation='tests/server-migration.test.mjs';
- const startupSuites=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs'];
+ const startupSuites=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs','tests/service-lifecycle.test.mjs'];
  const startupFiles=process.platform==='win32'?plan.checks.node.filter(file=>startupSuites.includes(file)):[];
  if(startupFiles.length)push('node-windows-startup','node',{files:startupFiles});
  const nodeFiles=plan.checks.node.filter(file=>!startupFiles.includes(file));
@@ -26,11 +26,12 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const pairFoundation=localJvm&&hasFoundation&&!plan.checks.desktop;
  const pairServer=localJvm&&!hasFoundation&&plan.checks.csharp.length>0;
  if(hasFoundation) {
-  // The foundation Node suite already runs the full C# aggregate and the reverse
-  // readers. Only that suite has an audited independent output boundary with Gradle.
-  push('node-csharp','node',{files:pairFoundation?[foundation]:nodeFiles,csharpClasses:csharpClasses.length?csharpClasses:['*']});
-  if(pairFoundation){
-   push('jvm-lint','jvm',{classes:jvmClasses});
+  // The full Windows C# foundation owns a large corpus of synchronous disk
+  // writes. Keep it separate from other Node suites that start servers or write fixtures.
+  const isolateFoundation=pairFoundation||process.platform==='win32'&&plan.broadServer;
+  push('node-csharp','node',{files:isolateFoundation?[foundation]:nodeFiles,csharpClasses:csharpClasses.length?csharpClasses:['*']});
+  if(pairFoundation)push('jvm-lint','jvm',{classes:jvmClasses});
+  if(isolateFoundation){
    const other=nodeFiles.filter(file=>file!==foundation);
    if(other.length)push('node','node',{files:other});
   }

@@ -56,13 +56,21 @@ test('docs closeout does not invalidate code stage inputs but a real runner sour
 
 test('native proof execution keys change with exact APK and instrumentation bytes',()=>fixture(async root=>{await put(root,'apps/android/app/build/outputs/apk/preview/app-preview.apk','apk');await put(root,'apps/android/app/build/outputs/apk/androidTest/preview/app-preview-androidTest.apk','tests');const stage={kind:'native',baseKey:'same'};const old=await stageExecutionKey(root,stage);await put(root,'apps/android/app/build/outputs/apk/preview/app-preview.apk','new apk');assert.notEqual(await stageExecutionKey(root,stage),old);}));
 test('Windows startup tests get their own stage without removing other Node coverage',async()=>{
- const startup=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs'];
+ const startup=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs','tests/service-lifecycle.test.mjs'];
  const ordinary='tests/desktop-host.test.mjs';
- const plan={checks:{node:[startup[0],ordinary,startup[1]],csharp:[],nativeDotnet:[]},targets:{client:false},modules:[],inputs:[]};
+ const plan={checks:{node:[startup[0],ordinary,...startup.slice(1)],csharp:[],nativeDotnet:[]},targets:{client:false},modules:[],inputs:[]};
  const stages=(await impactStages(process.cwd(),plan)).filter(stage=>stage.kind==='node');
  assert.deepEqual(stages.map(stage=>[stage.id,stage.files]),process.platform==='win32'
   ? [['node-windows-startup',startup],['node',[ordinary]]]
   : [['node',plan.checks.node]]);
+});
+test('a broad Windows validation runs the C# foundation separately from other Node suites',async()=>{
+ const foundation='tests/server-migration.test.mjs',ordinary='tests/impact-proof.test.mjs';
+ const plan={broadServer:true,checks:{node:[foundation,ordinary],csharp:['SelectedTests'],nativeDotnet:[],desktop:true},targets:{client:false},modules:[]};
+ const stages=(await impactStages(process.cwd(),plan)).filter(stage=>stage.kind==='node');
+ assert.deepEqual(stages.map(stage=>[stage.id,stage.files]),process.platform==='win32'
+  ? [['node-csharp',[foundation]],['node',[ordinary]]]
+  : [['node-csharp',[foundation,ordinary]]]);
 });
 test('Node foundation and selected C# classes use one aggregate with both source identities',()=>fixture(async root=>{
  const foundation='tests/server-migration.test.mjs',file='server/CodexMobile.Tests/SelectedTests.cs';

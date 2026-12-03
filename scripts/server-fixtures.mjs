@@ -159,7 +159,10 @@ export async function retryLegacyFixtureGeneration({ createDirectory, generate, 
     const directory = await createDirectory();
     try { await generate(directory); return directory; }
     catch (error) {
-      const retryable = error instanceof LegacyFixtureGenerationError;
+      // The pinned oracle reports a failed private authorization write as an
+      // exact 503. Retain the failed corpus before collecting a fresh one.
+      const retryable = error instanceof LegacyFixtureGenerationError ||
+        (error?.status === 503 && error.code === 'auth_storage_unavailable');
       const report = { schema: 1, attempt, maximumAttempts, retryable, directory,
         error: legacyFixtureErrorDiagnostic(error), ...(error?.diagnostic ? { diagnostic: error.diagnostic } : {}) };
       // A failed diagnostic write must stop, rather than losing evidence and
