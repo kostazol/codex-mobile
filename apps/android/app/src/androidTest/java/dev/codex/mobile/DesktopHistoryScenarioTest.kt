@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -65,7 +66,15 @@ class DesktopHistoryScenarioTest {
             compose.onNodeWithText("Inspecting the synthetic candidate.").assertDoesNotExist()
             compose.onNodeWithText("Also check the synthetic output.").assertIsDisplayed()
             compose.onNodeWithText("Result 35: the example change is ready for review.").assertIsDisplayed()
-            row("history-timestamp")
+            val firstRequest = "timeline-event-chat-06-35-u"
+            row(firstRequest)
+            val requestTop = compose.onNodeWithTag(firstRequest).fetchSemanticsNode().boundsInRoot.top
+            val maxGap = with(compose.density) { 12.dp.toPx() }
+            val timestamps = compose.onAllNodesWithTag("history-timestamp").fetchSemanticsNodes()
+            assertEquals("The latest request has one timestamp directly above it", 1, timestamps.count {
+                val bounds = it.boundsInRoot
+                bounds.height > 0f && requestTop - bounds.bottom in 0f..maxGap
+            })
             capture("desktop-history-collapsed.png")
             row(outer); tap(outer)
             row(group)
