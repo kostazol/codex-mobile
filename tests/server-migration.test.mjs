@@ -150,7 +150,8 @@ test('C# foundation preserves permanent pairing isolated state source fences and
     'ProductionReadinessCannotReportReadyAfterCommandAuthorityClosesBeforeProbeDisposal',
     // Provider update support retired the exact-version handshake gate; retain
     // its current positive, malformed-peer and unsupported-operation guards.
-    'ValidHandshakeWithUpdatedProviderAllowsARead', 'UpdatedPeerCanStillRejectAnUnsupportedOperation',
+    'ValidHandshakeWithUpdatedProviderAllowsARead', 'DesktopAppServerDisplayNameCompletesTheObservedHandshake',
+    'UpdatedPeerCanStillRejectAnUnsupportedOperation',
     'OfflinePcRefreshRetainsPermanentPhoneKeyAndEnablesOnlyDesktopActivation', 'DirectServerKeepsLegacyRefreshBoundaryAndTruthfulUnsupportedDesktopStatus',
     'DesktopHttpRequiresDeviceAuthorityAndClosedBoundedFields', 'ConcurrentAndDisconnectedCallersReuseOneScopedActivationAndExactUncertainOutcome',
     'RevokedPhoneCannotCrossAQueuedFinalActivationBoundary', 'DesktopDisposalDrainsAdmittedWorkAndRefusesNewAdmission',
@@ -551,7 +552,7 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   assert.ok(results.filter(row => row.includes('ManagedDaemonCannotStartAnUnidentifiedProvider')).length >= 3);
   assert.ok(results.filter(row => row.includes('RealSyntheticDaemonCommandsEnforcePrivatePipeBoundsDeadlinesAndOwnedCancellation')).length >= 5);
   assert.equal(results.filter(row => row.includes('ValidHandshakeWithUpdatedProviderAllowsARead')).length, 7);
-  assert.equal(results.filter(row => row.includes('MalformedHandshakeClosesOnlyTheOwnedTransport')).length, 7);
+  assert.equal(results.filter(row => row.includes('MalformedHandshakeClosesOnlyTheOwnedTransport')).length, 11);
   assert.ok(results.filter(row => row.includes('PushBridgeStateStatusesAndEncryptedCallsMatchActualLegacyAcrossRestartAndSourceChange')).length >= 5);
   assert.ok(results.filter(row => row.includes('PushRootArrayPrevalidationMatchesActualFastifyForEveryMutation')).length >= 4);
   assert.ok(results.filter(row => row.includes('LatePushDeliveryCannotChangeReplacementRegistrationOrCrossRevocationAndSourceVerification')).length >= 3);
