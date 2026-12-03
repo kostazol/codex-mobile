@@ -603,7 +603,7 @@ try {
   } else if (performanceOnly) {
     console.log(JSON.stringify(await runAndroidPerformance({ mode: performanceMode, out, env, adbText, buildEvidence, artifactEvidence: performanceArtifacts, preparationRecords: featureRecords, readingOnly: performanceReadingOnly }), null, 2));
   } else if (distributionOnly) {
-    const distributionMs = await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 3);
+    const distributionMs = await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 4);
     const result = { passed: true, scope: 'Installed distribution flags and transport policy only; not full acceptance', distributionMs, verticalMs, ...buildEvidence };
     await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
@@ -655,7 +655,7 @@ try {
   } else if (historyReferenceOnly) {
     const observationOwnershipMs = await instrumentation('ObservationOwnershipScenarioTest');
     const readingOwnershipMs = await instrumentation('ReadingOwnershipScenarioTest', [], 'ReadingOwnershipScenarioTest', 2);
-    const historyMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 13);
+    const historyMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 16);
     await instrumentation('HistorySelectionScenarioTest');
     await waitDeviceRateWindow('after fixture Activity observation');
     const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
@@ -840,7 +840,7 @@ try {
   // persistence/offline evidence. Rich queue acceptance must execute against
   // the installed candidate and its matching fixture classes.
   if (featureProfile === 'full') {
-    await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 3);
+    await instrumentation('DistributionScenarioTest', [], 'DistributionScenarioTest', 4);
     await instrumentation('QueueCompatibilityScenarioTest', [], 'QueueCompatibilityScenarioTest', 18);
   }
   let audioRecordMs = null, dictationMs = null, dictationRecoveryMs = null, dictationBackgroundMs = null;
@@ -869,7 +869,7 @@ try {
   const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-  const historyReferenceMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 13);
+  const historyReferenceMs = await instrumentation('HistoryReferenceScenarioTest', [], 'HistoryReferenceScenarioTest', 16);
   await instrumentation('HistorySelectionScenarioTest');
   await waitDeviceRateWindow('after fixture Activity observation');
   const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
