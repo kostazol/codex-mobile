@@ -7,7 +7,7 @@ function Get-SharedDesktopRegistration {
     }
     $package = $packages[0]
     $version = $package.Version.ToString()
-    $testedVersion = '26.1120.6357.0'
+    $testedVersion = '26.1123.13983.0'
 
     $manifest = Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
     $app = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application' and @Id='App']")

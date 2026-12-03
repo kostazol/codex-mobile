@@ -322,6 +322,24 @@ function Test-InstalledRepairCompatibility {
             throw 'Repair did not check and preserve the earlier installed package.'
         }
 
+        $newerQualification = $qualification.PSObject.Copy()
+        $newerQualification.desktopVersion = '26.1204.1000.0'
+        Assert-InstalledRepairCompatibility $settings $newerQualification
+        if (((Get-FileHash -LiteralPath $files.ToArray()).Hash -join ',') -cne $before) {
+            throw 'Repair changed the existing Desktop baseline while preserving the installed package.'
+        }
+
+        $originalConfig = [IO.File]::ReadAllBytes($launcherConfig)
+        $invalid = $qualification.PSObject.Copy()
+        $invalid.desktopVersion = 'not-tested'
+        [IO.File]::WriteAllText($launcherConfig, ($invalid | ConvertTo-Json -Compress))
+        Require-Refusal { Assert-InstalledRepairCompatibility $settings $newerQualification } 'Repair accepted an invalid installed Desktop baseline.'
+        $invalid.desktopVersion = $qualification.desktopVersion
+        $invalid.descriptorPath = Join-Path $installPath 'different-launch.json'
+        [IO.File]::WriteAllText($launcherConfig, ($invalid | ConvertTo-Json -Compress))
+        Require-Refusal { Assert-InstalledRepairCompatibility $settings $newerQualification } 'Repair accepted a different launcher descriptor.'
+        [IO.File]::WriteAllBytes($launcherConfig, $originalConfig)
+
         $changed = $qualification.PSObject.Copy()
         $changed.nativeSha256 = 'b' * 64
         Require-Refusal { Assert-InstalledRepairCompatibility $settings $changed } 'Repair accepted a mismatched shared App Server fingerprint.'
@@ -442,7 +460,7 @@ function Test-DesktopVersionQualification {
         [void][IO.Directory]::CreateDirectory($executableDirectory)
         [IO.File]::WriteAllText($executable, 'Desktop fixture')
         $nativePin = @{ version = '0.173.0'; sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant() }
-        $testedVersion = '26.1120.6357.0'
+        $testedVersion = '26.1123.13983.0'
         foreach ($version in $testedVersion, '26.1203.1.0', '26.1001.1.0') {
             $result = Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable $executable -NativePin $nativePin 3>&1
             $warnings = @($result | Where-Object { $_ -is [Management.Automation.WarningRecord] })

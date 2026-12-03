@@ -11,6 +11,12 @@ through the installed shared launcher. See the [Bridge window guide](windows-tra
 
 ## Release transition
 
+The Windows installer qualifies Desktop `26.1123.13983.0` for shared chat
+operations with managed App Server `0.173.0`. Existing Bridge updates advance
+the tested version in the staged launcher. The previous qualification stays in
+the rollback package. See the [live verification record](desktop-compatibility.md#current-verification-record)
+and the [shared browser result](desktop-compatibility.md#built-in-browser-with-shared-desktop).
+
 The shared launcher starts the registered Desktop and posts a short Windows
 notification when its version differs from the tested baseline. The launcher
 records the warning in its status and opening Desktop needs no acknowledgment.

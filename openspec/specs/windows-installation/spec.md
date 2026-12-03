@@ -32,6 +32,14 @@ state, paired devices, settings and Windows sign-in policy.
   and retains the previous launcher with the rollback package. A launcher
   that is still serving a Desktop connection keeps the update pending.
 
+#### Scenario: Advance the shared Desktop qualification in a Bridge update
+
+- **WHEN** an admitted Bridge release qualifies a Desktop version newer than
+  the one in the installed launcher configuration
+- **THEN** Setup advances the tested version in the staged launcher while
+  keeping the descriptor, App Server pin, and other settings
+- **AND** the previous launcher retains its original qualification for rollback.
+
 #### Scenario: Show App Server compatibility without interrupting work
 
 - **WHEN** Bridge learns the selected managed App Server package and the version

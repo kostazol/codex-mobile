@@ -366,9 +366,10 @@ function Assert-InstalledRepairCompatibility($Settings, $Qualification) {
     $launcherConfig = Join-Path $launcherFolder 'launcher.json'
     Assert-SafeFile $launcherConfig
     $launcher = Get-Content -Raw -LiteralPath $launcherConfig | ConvertFrom-Json
-    if ($launcher.descriptorPath -ne $descriptor -or $launcher.desktopVersion -cne $Qualification.desktopVersion -or
+    if ($launcher.descriptorPath -ne $descriptor -or $launcher.desktopVersion -isnot [string] -or
+        $launcher.desktopVersion -cnotmatch '\A[0-9]{1,5}(\.[0-9]{1,5}){3}\z' -or
         $launcher.nativeSha256 -ne $Qualification.nativeSha256) {
-        throw 'The installed shared Desktop launcher does not match this profile and the qualified Desktop and App Server.'
+        throw 'The installed shared Desktop launcher has an invalid Desktop baseline or does not match this profile and App Server.'
     }
 
     # Repair keeps the installed payload and uses its own runtime and CLI contract.

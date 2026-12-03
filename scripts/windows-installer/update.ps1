@@ -500,6 +500,11 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         $stagedLauncherConfig = Join-Path $next 'shared-launcher\launcher.json'
         [IO.File]::Copy($launcherConfig, $stagedLauncherConfig)
         if ((Get-UpdateHash $stagedLauncherConfig) -cne $launcherConfigHash) { throw 'The installed launcher configuration could not be preserved.' }
+        $stagedQualification = Read-UpdateJson $stagedLauncherConfig 32768
+        if ([version]$qualification.desktopVersion -gt [version]$stagedQualification.desktopVersion) {
+            $stagedQualification.desktopVersion = $qualification.desktopVersion
+            [IO.File]::WriteAllText($stagedLauncherConfig, ($stagedQualification | ConvertTo-Json -Depth 100) + "`r`n")
+        }
         $nextAppInventory = Get-UpdateInventory (Join-Path $next 'app')
         $nextRuntimeInventory = Get-UpdateInventory (Join-Path $next 'runtime')
         $nextLauncherInventory = Get-UpdateInventory (Join-Path $next 'shared-launcher') -Launcher

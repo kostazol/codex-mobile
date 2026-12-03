@@ -250,6 +250,22 @@ unverified. Check the affected chat IDs in the recent switcher and in their
 assigned project folders. Download a known authorized file through the same
 ingress and compare its length and SHA-256 with the source file.
 
+### Built-in browser with shared Desktop
+
+On Windows Desktop `26.1123.13983.0` with shared App Server `0.173.0`,
+the Desktop window could display its embedded tab while the agent's browser
+inventory and direct in-app browser lookup both reported
+`The browser access host is unavailable`. Browser access requires the host
+provided by Desktop. The shared daemon's documented environment comes from its
+own startup, and the documented App Server protocol provides no browser-host
+attachment for this setup. See the [shared daemon contract](https://raw.githubusercontent.com/openai/codex/refs/tags/rust-v0.173.0/codex-rs/app-server-daemon/README.md)
+and the [reported Windows comparison](https://github.com/openai/codex/issues/25914).
+
+For browser automation in the shared session, headless Playwright opens its own
+browser context without using the desktop pointer or an interactive browser
+window. A separate local page was opened and read this way in the same Windows
+session. See [running Playwright in Codex](https://learn.chatgpt.com/docs/browser#run-playwright-tests).
+
 ## Project and workspace file checks
 
 On Windows, select this focused regression coverage against the current commit.
@@ -305,6 +321,19 @@ The [stream-13 incident](reference/desktop-stream-13-20261115.md) and
 for keeping read and write/consumption checks separate.
 
 ## Current verification record
+
+Windows Desktop `26.1123.13983.0`, managed App Server `0.173.0` and
+installed Bridge `0.11.91-preview.4` passed the live shared chat checks on
+4 December 2026. A quiet diagnostic verified exact Desktop and Mobile HTTPS
+turns in the same chat and confirmed activity, history, composer, question and
+queue reads. A second diagnostic confirmed the exact question answer, Send Now
+on the selected row while preserving its neighbor, and Stop on the same turn.
+The recorded FIFO run verified two ordered, once-only queue turns, exact
+operation replay and an empty queue. Archived native and Desktop history
+confirmed those queue outcomes after a synthetic base reply differed from the
+test prompt. Diagnostic archives and temporary pairing revocations were
+verified. See the [built-in browser result](#built-in-browser-with-shared-desktop)
+for the separate browser capability.
 
 Windows Desktop `26.1120.6357.0` and Bridge `2e602ae2` are **compatible** for
 the exercised project and historical workspace file paths. Installed readback
