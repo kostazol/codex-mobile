@@ -378,7 +378,7 @@ function Assert-InstalledRepairCompatibility($Settings, $Qualification) {
             Assert-SafeFile (Join-Path $installPath ($entry + $extension))
         }
     }
-    Assert-WindowsRuntimePrerequisites -PayloadDirectory $installPath
+    Assert-WindowsRuntimePrerequisites -PayloadDirectory $installPath -AllowInstalledStandaloneRuntime
 }
 
 function Assert-CompatibleStartupReply($Reply) {

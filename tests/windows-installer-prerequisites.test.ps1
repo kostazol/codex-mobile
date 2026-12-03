@@ -6,8 +6,8 @@ function Assert-Runtime([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
 }
 
-function Get-PrerequisiteFailure([string]$PayloadDirectory) {
-    try { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PayloadDirectory }
+function Get-PrerequisiteFailure([string]$PayloadDirectory, [switch]$AllowInstalledStandaloneRuntime) {
+    try { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PayloadDirectory -AllowInstalledStandaloneRuntime:$AllowInstalledStandaloneRuntime }
     catch { return $_.Exception.Message }
     throw 'Expected Setup to refuse an incomplete runtime.'
 }
@@ -42,6 +42,10 @@ try {
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $file))
         [IO.File]::WriteAllText($file, $configs[$relative])
     }
+    $external = Get-CodexMobileRuntimeRequirements $payload
+    Assert-Runtime ($external.Count -eq 3 -and $external['Microsoft.NETCore.App'] -eq [version]'10.0.0' -and
+        $external['Microsoft.WindowsDesktop.App'] -eq [version]'10.0.12' -and
+        $external['Microsoft.AspNetCore.App'] -eq [version]'10.0.0') 'Framework-dependent Setup lost a runtime requirement.'
 
     Write-RuntimeFixture $dotnet 'host\fxr\10.0.12\hostfxr.dll'
     Write-RuntimeFixture $dotnet 'shared\Microsoft.NETCore.App\10.0.12\coreclr.dll'
@@ -59,6 +63,44 @@ try {
     $missing = Get-PrerequisiteFailure $payload
     Assert-Runtime ($missing.Contains('ASP.NET Core Runtime 10.0 for Windows x64') -and
         -not $missing.Contains('.NET Desktop Runtime 10.0 for Windows x64')) 'Setup did not identify ASP.NET Core as the only missing runtime.'
+    $missing = Get-PrerequisiteFailure $payload -AllowInstalledStandaloneRuntime
+    Assert-Runtime ($missing.Contains('ASP.NET Core Runtime 10.0 for Windows x64')) 'A framework-dependent incumbent lost its external ASP.NET Core requirement.'
+
+    $standalone = Join-Path $root 'installed-standalone'
+    Copy-Item -LiteralPath $payload -Destination $standalone -Recurse
+    $serverConfig = Join-Path $standalone 'runtime\CodexMobile.Server.runtimeconfig.json'
+    $validConfig = '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.15"},{"name":"Microsoft.AspNetCore.App","version":"10.0.15"}]}}'
+    [IO.File]::WriteAllText($serverConfig, $validConfig)
+    foreach ($name in 'CodexMobile.Server.exe', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll') {
+        Write-RuntimeFixture $standalone "runtime\$name"
+    }
+    Write-RuntimeFixture $standalone 'runtime\Microsoft.AspNetCore.Hosting.dll' 0x014c
+    $missing = Get-PrerequisiteFailure $standalone
+    Assert-Runtime ($missing.Contains('framework-dependent')) 'A new Setup payload accepted an incumbent-only standalone runtime.'
+    $legacy = Get-CodexMobileRuntimeRequirements $standalone -AllowInstalledStandaloneRuntime
+    Assert-Runtime ($legacy.Count -eq 2 -and $legacy['Microsoft.NETCore.App'] -eq $external['Microsoft.NETCore.App'] -and
+        $legacy['Microsoft.WindowsDesktop.App'] -eq $external['Microsoft.WindowsDesktop.App'] -and
+        -not $legacy.ContainsKey('Microsoft.AspNetCore.App')) 'Bundled frameworks leaked into installed external runtime requirements.'
+    Assert-WindowsRuntimePrerequisites -PayloadDirectory $standalone -AllowInstalledStandaloneRuntime
+
+    $hosting = Join-Path $standalone 'runtime\Microsoft.AspNetCore.Hosting.dll'
+    [IO.File]::Delete($hosting)
+    [void](Get-PrerequisiteFailure $standalone -AllowInstalledStandaloneRuntime)
+    Write-RuntimeFixture $standalone 'runtime\Microsoft.AspNetCore.Hosting.dll' 0x014c
+    Write-RuntimeFixture $standalone 'runtime\coreclr.dll' 0x014c
+    [void](Get-PrerequisiteFailure $standalone -AllowInstalledStandaloneRuntime)
+    Write-RuntimeFixture $standalone 'runtime\coreclr.dll'
+    [IO.File]::WriteAllText($serverConfig, ($validConfig.Replace('Microsoft.AspNetCore.App', 'Microsoft.WindowsDesktop.App')))
+    [void](Get-PrerequisiteFailure $standalone -AllowInstalledStandaloneRuntime)
+    [IO.File]::WriteAllText($serverConfig, ($validConfig.Replace('10.0.15', '9.0.15')))
+    [void](Get-PrerequisiteFailure $standalone -AllowInstalledStandaloneRuntime)
+    [IO.File]::WriteAllText($serverConfig, $validConfig)
+    $launcherConfig = Join-Path $standalone 'shared-launcher\SharedDesktopLauncher.runtimeconfig.json'
+    [IO.File]::WriteAllText($launcherConfig, $validConfig)
+    [void](Get-PrerequisiteFailure $standalone -AllowInstalledStandaloneRuntime)
+    [IO.File]::WriteAllText($launcherConfig, $configs['shared-launcher\SharedDesktopLauncher'])
+    Assert-WindowsRuntimePrerequisites -PayloadDirectory $standalone -AllowInstalledStandaloneRuntime
+
     Write-RuntimeFixture $dotnet 'shared\Microsoft.AspNetCore.App\10.0.15\Microsoft.AspNetCore.Hosting.dll'
     $missing = Get-PrerequisiteFailure $payload
     Assert-Runtime ($missing.Contains('.NET Desktop Runtime 10.0 for Windows x64')) 'An older base runtime passed a newer framework requirement.'
@@ -77,7 +119,7 @@ try {
     Write-RuntimeFixture $dotnet 'host\fxr\10.0.15\hostfxr.dll'
     Assert-WindowsRuntimePrerequisites -PayloadDirectory $payload
 
-    Write-Output '{"passed":true,"supportedFrameworks":true,"patchRequirements":true,"missingRuntimeGuidance":true,"apphostRootPrecedence":true,"x64Architecture":true}'
+    Write-Output '{"passed":true,"supportedFrameworks":true,"patchRequirements":true,"missingRuntimeGuidance":true,"apphostRootPrecedence":true,"x64Architecture":true,"installedStandaloneRuntime":true}'
 } finally {
     $env:DOTNET_ROOT_X64 = $oldX64
     $env:DOTNET_ROOT = $oldDefault

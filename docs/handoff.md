@@ -8,12 +8,17 @@ workspace and bind build artifacts to that configuration. See the
 
 ## Release transition
 
-The 0.11.91 candidate starts the registered Desktop with a warning when its
+The 0.11.91 public preview starts the registered Desktop with a warning when its
 version differs from the tested baseline. The Bridge update includes the shared
 launcher, preserves its configured App Server and keeps the previous launcher
 with the rollback package. The launcher preflight succeeded against Desktop
 26.1123.12889.0 and the managed 0.173.0 App Server. Full shared-Desktop send and
 queue readback belongs to a verified shared launch.
+
+Windows Setup 0.11.91-preview.2 supports an existing self-contained Bridge
+server by checking its bundled x64 runtime before the update. The new package
+still checks its shared runtime dependencies. The Android package remains
+available in the 0.11.91-preview.1 release.
 
 Use `node scripts/mobile.mjs deliver status` in the public checkout to read the
 current delivery receipt. Release asset upload uses the publisher's standard

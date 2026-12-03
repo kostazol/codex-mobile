@@ -149,6 +149,9 @@ the Setup asset against the release manifest and GitHub's asset metadata before
 opening it. Setup preserves the existing settings, pairing and Windows startup
 state and retains the previous Bridge binaries for rollback. A Bridge-only
 update leaves the independent App Server running on its existing package.
+Setup verifies the bundled x64 .NET runtime when the installed server is an
+earlier self-contained build. The replacement package still checks its shared
+.NET Desktop and ASP.NET Core runtime dependencies.
 
 ## Managed App Server releases
 

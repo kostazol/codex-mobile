@@ -36,13 +36,37 @@ function Test-CodexMobileAmd64Binary([string]$Path) {
     } finally { $reader.Dispose() }
 }
 
-function Get-CodexMobileRuntimeRequirements([string]$PayloadDirectory) {
+function Assert-CodexMobileStandaloneServer([string]$Directory, $Options) {
+    $included = @($Options.includedFrameworks)
+    $expected = @('Microsoft.NETCore.App', 'Microsoft.AspNetCore.App')
+    if ($included.Count -ne 2 -or @($included | Where-Object { $_.version -cnotmatch '^10\.0\.\d+$' }).Count -or
+        @(Compare-Object $expected $included.name -CaseSensitive).Count) {
+        throw 'The installed self-contained server has invalid bundled .NET runtime requirements.'
+    }
+    foreach ($name in 'CodexMobile.Server.exe', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'Microsoft.AspNetCore.Hosting.dll') {
+        $file = Get-Item -LiteralPath (Join-Path $Directory $name) -Force -ErrorAction SilentlyContinue
+        if (-not $file -or $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -eq 0) {
+            throw "The installed self-contained server is missing a normal bundled runtime file: $name."
+        }
+        if ($name -cne 'Microsoft.AspNetCore.Hosting.dll' -and -not (Test-CodexMobileAmd64Binary $file.FullName)) {
+            throw "The installed self-contained server requires a Windows x64 binary: $name."
+        }
+    }
+}
+
+function Get-CodexMobileRuntimeRequirements([string]$PayloadDirectory, [switch]$AllowInstalledStandaloneRuntime) {
     $requirements = @{}
+    $serverIsStandalone = $false
     foreach ($name in 'app\CodexMobileBridge', 'app\CodexMobileBridge.Cli', 'runtime\CodexMobile.Server',
         'shared-launcher\SharedDesktopLauncher') {
         $file = Join-Path $PayloadDirectory ($name + '.runtimeconfig.json')
         $options = (Get-Content -Raw -LiteralPath $file | ConvertFrom-Json).runtimeOptions
         $frameworks = @($options.frameworks; $options.framework) | Where-Object { $null -ne $_ }
+        if (-not $frameworks -and $AllowInstalledStandaloneRuntime -and $name -ceq 'runtime\CodexMobile.Server' -and $options.includedFrameworks) {
+            Assert-CodexMobileStandaloneServer (Split-Path -Parent $file) $options
+            $serverIsStandalone = $true
+            continue
+        }
         if (-not $frameworks) { throw 'The Setup payload is missing its framework-dependent runtime requirements.' }
         foreach ($framework in $frameworks) {
             if ($framework.name -notin 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App', 'Microsoft.AspNetCore.App' -or
@@ -53,7 +77,9 @@ function Get-CodexMobileRuntimeRequirements([string]$PayloadDirectory) {
             }
         }
     }
-    foreach ($name in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App', 'Microsoft.AspNetCore.App') {
+    $expected = @('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App')
+    if (-not $serverIsStandalone) { $expected += 'Microsoft.AspNetCore.App' }
+    foreach ($name in $expected) {
         if (-not $requirements.ContainsKey($name)) { throw "The Setup payload is missing the $name runtime requirement." }
     }
     return $requirements
@@ -68,13 +94,16 @@ function Get-CodexMobileRuntimeVersion([string]$Directory, [Version]$Minimum, [s
 }
 
 function Assert-WindowsRuntimePrerequisites {
-    param([Parameter(Mandatory)][string]$PayloadDirectory)
+    param([Parameter(Mandatory)][string]$PayloadDirectory, [switch]$AllowInstalledStandaloneRuntime)
 
-    $requirements = Get-CodexMobileRuntimeRequirements $PayloadDirectory
+    $requirements = Get-CodexMobileRuntimeRequirements $PayloadDirectory -AllowInstalledStandaloneRuntime:$AllowInstalledStandaloneRuntime
     $location = Get-CodexMobileDotnetRoot
     $shared = Join-Path $location.Path 'shared'
     $desktop = Get-CodexMobileRuntimeVersion (Join-Path $shared 'Microsoft.WindowsDesktop.App') ($requirements['Microsoft.WindowsDesktop.App']) 'System.Windows.Forms.dll'
-    $aspnet = Get-CodexMobileRuntimeVersion (Join-Path $shared 'Microsoft.AspNetCore.App') ($requirements['Microsoft.AspNetCore.App']) 'Microsoft.AspNetCore.Hosting.dll'
+    $needsAspnet = $requirements.ContainsKey('Microsoft.AspNetCore.App')
+    $aspnet = if ($needsAspnet) {
+        Get-CodexMobileRuntimeVersion (Join-Path $shared 'Microsoft.AspNetCore.App') ($requirements['Microsoft.AspNetCore.App']) 'Microsoft.AspNetCore.Hosting.dll'
+    }
     # Desktop and ASP.NET Core shared frameworks require the corresponding base runtime patch or a later patch.
     $minimumCore = @($requirements['Microsoft.NETCore.App']; $desktop; $aspnet) | Sort-Object -Descending | Select-Object -First 1
     $coreDirectory = Join-Path $shared 'Microsoft.NETCore.App'
@@ -84,13 +113,13 @@ function Assert-WindowsRuntimePrerequisites {
     $nativeHost = Get-ChildItem -LiteralPath $hostDirectory -Directory -ErrorAction SilentlyContinue |
         Where-Object Name -Match '^\d+\.\d+\.\d+$' | Sort-Object { [Version]$_.Name } -Descending | Select-Object -First 1
     $hostX64 = $nativeHost -and (Test-CodexMobileAmd64Binary (Join-Path $nativeHost.FullName 'hostfxr.dll'))
-    if ($desktop -and $aspnet -and $coreX64 -and $hostX64) { return }
+    if ($desktop -and (-not $needsAspnet -or $aspnet) -and $coreX64 -and $hostX64) { return }
 
     $missing = @()
     if (-not $desktop -or -not $coreX64 -or -not $hostX64) {
         $missing += '.NET Desktop Runtime 10.0 for Windows x64 (includes the base .NET Runtime)'
     }
-    if (-not $aspnet -or -not $coreX64 -or -not $hostX64) { $missing += 'ASP.NET Core Runtime 10.0 for Windows x64' }
+    if ($needsAspnet -and (-not $aspnet -or -not $coreX64 -or -not $hostX64)) { $missing += 'ASP.NET Core Runtime 10.0 for Windows x64' }
     $official = 'https://dotnet.microsoft.com/en-us/download/dotnet/10.0'
     $guidance = if ($location.Source -like 'DOTNET_ROOT*') {
         "Windows will use $($location.Source) for this launch. Install the runtimes there or correct that override before reopening Setup."
