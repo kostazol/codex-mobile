@@ -45,6 +45,66 @@ internal static partial class Program
         CodexMobile.Bridge.Process.Reset(new CodexMobile.Bridge.Process(8, executable));
         Check(!await new CodexLauncher().StartAsync() && CodexMobile.Bridge.Process.Starts == 0,
             "Explicit activation relaunched an existing current-session Desktop.");
+        await BridgeWindowLaunchRegression(executable);
+    }
+
+    private static async Task BridgeWindowLaunchRegression(string desktopExecutable)
+    {
+        var fixture = Directory.CreateTempSubdirectory("codex-bridge-launch-fixture-");
+        var launcherDirectory = fixture.CreateSubdirectory("shared-launcher");
+        var launcherPath = Path.Combine(launcherDirectory.FullName, "SharedDesktopLauncher.exe");
+        var configPath = Path.Combine(launcherDirectory.FullName, "launcher.json");
+        try
+        {
+            var installed = Settings with { Preview = false, ProfileId = "windows-install", NativeObservationMode = "shared" };
+            var installedSettings = Path.Combine(fixture.FullName, "bridge.settings.json");
+            var installedApp = Path.Combine(fixture.FullName, "app");
+            var sourceSettings = Path.Combine(fixture.FullName, "preview.json");
+            var sourceApp = Path.Combine(fixture.FullName, "preview");
+            var launcher = new CodexLauncher();
+            async Task ExpectManagedRefusal(Func<Task<bool>> launch)
+            {
+                try { await launch(); }
+                catch (SharedDesktopLauncherUnavailableException)
+                {
+                    Check(CodexMobile.Bridge.Process.Starts == 0, "A broken managed launch fell back to ordinary Desktop.");
+                    return;
+                }
+                throw new Exception("A broken managed launch did not report the installation problem.");
+            }
+
+            CodexMobile.Bridge.Process.Reset();
+            await ExpectManagedRefusal(() => launcher.StartFromBridgeAsync(installed, installedSettings, fixture.FullName, installedApp));
+            File.WriteAllText(launcherPath, "Fixture executable. The process shim does not run it.");
+            await ExpectManagedRefusal(() => launcher.StartFromBridgeAsync(installed, installedSettings, fixture.FullName, installedApp));
+            File.WriteAllText(configPath, "{}");
+            await ExpectManagedRefusal(() => launcher.StartFromBridgeAsync(installed, sourceSettings, fixture.FullName, installedApp));
+            await ExpectManagedRefusal(() => launcher.StartFromBridgeAsync(installed with { NativeObservationMode = "desktop" }, installedSettings, fixture.FullName, installedApp));
+
+            CodexMobile.Bridge.Process.Reset(new CodexMobile.Bridge.Process(8, desktopExecutable));
+            Check(!await launcher.StartFromBridgeAsync(installed, installedSettings, fixture.FullName, installedApp)
+                && CodexMobile.Bridge.Process.Starts == 0, "The Bridge window relaunched an active Desktop.");
+
+            CodexMobile.Bridge.Process.Reset(new CodexMobile.Bridge.Process(1, desktopExecutable));
+            Check(await launcher.StartFromBridgeAsync(installed, installedSettings, fixture.FullName, installedApp)
+                && CodexMobile.Bridge.Process.Starts == 1, "The Bridge window did not start the installed launcher exactly once.");
+            var start = CodexMobile.Bridge.Process.LastStart;
+            Check(start is not null && start.FileName == launcherPath && start.WorkingDirectory == launcherDirectory.FullName
+                && !start.UseShellExecute && start.ArgumentList.Count == 0,
+                "The Bridge window did not use the installed shared shortcut's executable and working directory.");
+
+            CodexMobile.Bridge.Process.Reset();
+            Check(await launcher.StartFromBridgeAsync(Settings, sourceSettings, fixture.FullName, sourceApp)
+                && CodexMobile.Bridge.Process.LastStart?.ArgumentList.Single() == "shell:AppsFolder\\" + CodexLauncher.AppId,
+                "The source preview tried to use a production installation's shared launcher.");
+        }
+        finally
+        {
+            File.Delete(launcherPath);
+            File.Delete(configPath);
+            launcherDirectory.Delete();
+            fixture.Delete();
+        }
     }
 
     private static Task CodexQueueWakeRegression()

@@ -6,6 +6,9 @@ source for clean clones. Configure private deployments in the local operator
 workspace and bind build artifacts to that configuration. See the
 [tool registry](tooling.md) and [validation](test-validation.md).
 
+The Bridge window and tray menu in a shared Windows Setup profile open Desktop
+through the installed shared launcher. See the [Bridge window guide](windows-tray.md).
+
 ## Release transition
 
 The shared launcher starts the registered Desktop and posts a short Windows

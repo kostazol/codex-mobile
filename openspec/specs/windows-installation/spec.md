@@ -137,6 +137,15 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
   the local gateway address through the new process's environment, and reports
   a connection after the gateway observes a new authorized client.
 
+#### Scenario: Start shared Desktop from the installed Bridge window or tray
+
+- **WHEN** the installed Windows Setup profile uses shared observation mode,
+  Desktop is closed, and the owner selects **Start ChatGPT Desktop** in Bridge
+- **THEN** Bridge invokes the same installed launcher as the shared Desktop
+  shortcut
+- **AND** if the launcher is unavailable, Bridge reports the installation error
+  without opening Desktop.
+
 #### Scenario: Start an untested Windows Desktop version
 
 - **WHEN** the installed registered Codex Desktop version differs from the

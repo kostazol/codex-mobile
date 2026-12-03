@@ -52,7 +52,7 @@ internal sealed class StatusWindow : Form
         this.supervisor = supervisor;
         this.launcher = launcher;
         this.settingsFile = settingsFile;
-        var supportedInstall = IsInstalledBridge(settings, settingsFile);
+        var supportedInstall = CodexLauncher.IsInstalledBridge(settings, settingsFile);
         installedVersion = supportedInstall ? ReadInstalledVersion() : null;
         showManagedVersions = supportedInstall && settings.NativeEnabled;
         installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;
@@ -311,7 +311,12 @@ internal sealed class StatusWindow : Form
         if (stopping || startingCodex || updating) return;
         startingCodex = true;
         UpdateActions();
-        try { await launcher.StartAsync(); }
+        try { await launcher.StartFromBridgeAsync(supervisor.Settings, settingsFile); }
+        catch (SharedDesktopLauncherUnavailableException)
+        {
+            MessageBox.Show(this, UiText.Text("The shared Desktop launcher could not start. Run Setup to repair the Bridge installation.",
+                "Не удалось запустить Desktop через общий App Server. Восстановите установку Bridge через Setup."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
         catch { MessageBox.Show(this, UiText.Text("Windows could not launch the registered ChatGPT Desktop app.", "Windows не удалось запустить установленный ChatGPT Desktop."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
         finally { startingCodex = false; if (!IsDisposed) UpdateActions(); }
     }
@@ -359,14 +364,6 @@ internal sealed class StatusWindow : Form
             installAppServer.Text = UiText.Text($"Update App Server to {release.AppServer?.Version}", $"Обновить App Server до {release.AppServer?.Version}");
             installBoth.Text = UiText.Text($"Update both to {release.Version} + {release.AppServer?.Version}", $"Обновить оба компонента до {release.Version} + {release.AppServer?.Version}");
         }
-    }
-
-    private static bool IsInstalledBridge(HostSettings settings, string settingsFile)
-    {
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
-        return !settings.Preview && settings.ProfileId == "windows-install" &&
-            Path.GetFullPath(settingsFile).Equals(Path.Combine(root, "bridge.settings.json"), StringComparison.OrdinalIgnoreCase) &&
-            Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory).Equals(Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ReadInstalledVersion()

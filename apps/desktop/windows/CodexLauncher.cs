@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using CodexMobile.Host;
 
 namespace CodexMobile.Bridge;
 
@@ -11,6 +13,9 @@ public interface ICodexProcessDiscovery
     int CurrentSessionId { get; }
     IReadOnlyList<CodexProcessIdentity> ReadProcesses();
 }
+
+internal sealed class SharedDesktopLauncherUnavailableException(Exception? cause = null)
+    : InvalidOperationException("The installed shared Desktop launcher is unavailable.", cause);
 
 /// <summary>Read only the current Windows session; unreadable/exited processes are not evidence of Desktop availability.</summary>
 public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
@@ -41,9 +46,10 @@ public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
     }
 }
 
-public sealed class CodexLauncher : CodexMobile.Host.IBridgeApplication
+public sealed class CodexLauncher : IBridgeApplication
 {
     public const string AppId = "OpenAI.Codex_2p2nqsd0c76g0!App";
+    private const string InstalledProfile = "windows-install";
     private const string ProtocolQueueWakeExecutable = @"\OpenAI.Codex_26.1117.3838.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
     private static readonly string[] NativeQueueWakeExecutables =
     [
@@ -85,6 +91,53 @@ public sealed class CodexLauncher : CodexMobile.Host.IBridgeApplication
         Process.Start(new ProcessStartInfo(explorer) { UseShellExecute = true, ArgumentList = { "shell:AppsFolder\\" + AppId } })?.Dispose();
         return Task.FromResult(true);
     }
+
+    private static string InstalledRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
+
+    private static (bool App, bool Settings) MatchInstalledLayout(string settingsFile, string root, string appDirectory) =>
+        (Path.TrimEndingDirectorySeparator(appDirectory).Equals(Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase),
+         Path.GetFullPath(settingsFile).Equals(Path.Combine(root, "bridge.settings.json"), StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsInstalledBridge(HostSettings settings, string settingsFile) =>
+        !settings.Preview && settings.ProfileId == InstalledProfile &&
+        MatchInstalledLayout(settingsFile, InstalledRoot, AppContext.BaseDirectory) == (true, true);
+
+    internal Task<bool> StartFromBridgeAsync(HostSettings settings, string settingsFile) =>
+        StartFromBridgeAsync(settings, settingsFile, InstalledRoot, AppContext.BaseDirectory);
+
+    internal Task<bool> StartFromBridgeAsync(HostSettings settings, string settingsFile, string root, string appDirectory)
+    {
+        var (installedApp, installedSettings) = MatchInstalledLayout(settingsFile, root, appDirectory);
+        var installedProfile = settings.ProfileId == InstalledProfile;
+        if (!installedProfile && !installedApp && !installedSettings) return StartAsync();
+        if (IsRunning()) return Task.FromResult(false);
+        if (!installedProfile || !installedApp || !installedSettings || settings.Preview ||
+            settings.NativeObservationMode != "shared" || !settings.NativeEnabled || !settings.StartDaemon)
+            throw new SharedDesktopLauncherUnavailableException();
+
+        // Use the same managed launcher and working directory as the desktop shortcut.
+        var launcherDirectory = Path.Combine(root, "shared-launcher");
+        var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
+        try
+        {
+            if ((File.GetAttributes(launcherDirectory) & FileAttributes.ReparsePoint) != 0 ||
+                !IsPlainFile(launcher) || !IsPlainFile(Path.Combine(launcherDirectory, "launcher.json")))
+                throw new IOException("The managed launcher uses an invalid file or directory.");
+            using var process = Process.Start(new ProcessStartInfo(launcher)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = launcherDirectory,
+            }) ?? throw new InvalidOperationException("Windows did not start the managed launcher.");
+            return Task.FromResult(true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
+        {
+            throw new SharedDesktopLauncherUnavailableException(error);
+        }
+    }
+
+    private static bool IsPlainFile(string file) =>
+        (File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
 
     private enum QueueWakeMode { Unavailable, Native, Protocol }
 
