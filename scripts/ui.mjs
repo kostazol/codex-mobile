@@ -645,6 +645,7 @@ try {
     await unlink(path.join(out, 'failure.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
     console.log(JSON.stringify(result, null, 2));
   } else if (navigationOnly) {
+    await waitDeviceRateWindow('before project navigation acceptance');
     const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
     for (const name of ['chat-project-search.png', 'chat-projects.png', 'chat-project-history.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -866,9 +867,11 @@ try {
   await instrumentationSuite('PushNotificationScenarioTest');
   adbText(['pull', `/sdcard/Android/data/${packageName}/files/native-push-notification.png`, path.join(out, 'native-push-notification.png')]);
   const remoteAppearanceMs = await instrumentation('RemoteAppearanceRegressionTest');
+  await waitDeviceRateWindow('before project navigation acceptance');
   const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
+  await waitDeviceRateWindow('before history reference acceptance');
   const historyReferenceMs = await instrumentationSuite('HistoryReferenceScenarioTest');
   await instrumentation('HistorySelectionScenarioTest');
   await waitDeviceRateWindow('after fixture Activity observation');
