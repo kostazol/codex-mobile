@@ -135,6 +135,13 @@ first observation, quiet suppression, reconnect deduplication and retirement
 before outbox admission. A Desktop-origin question in an unobserved chat has
 no verified request ID for background Push.
 
+When qualifying a Desktop or Computer Use update, select an owned test browser
+window with Computer Use from a quiet Desktop diagnostic chat. Verify that Bridge
+observation surfaces the application scope and both one-time choices, then
+decline through the paired test client and verify that the exact native request
+closes. `SharedNativeQuestionRouteTests` keeps the recorded empty-form shape
+with an omitted tool name in the normal `server-source` validation gate.
+
 The pinned schema has no capacity retry with an expected failed/latest turn and
 no archive with an expected idle state. In a two-client isolated test,
 `turn/start` with the failed turn as parent still started a third turn after

@@ -400,6 +400,13 @@ SHALL target the exact outstanding question and retain durable replay protection
   request closure alone leaves the result uncertain and cannot trigger a replay.
   Persistent grants and verification forms remain with Codex Desktop.
 
+#### Scenario: Computer Use asks to open an application window
+- **WHEN** the current shared approval turn supplies a described empty Computer
+  Use confirmation with an application scope and omits the tool name
+- **THEN** Mobile shows the source and requested application and offers one-time
+  approval and refusal. The selected response targets the original request ID.
+- **AND** the same live-request, response and replay rules apply.
+
 #### Scenario: A paired user responds to a shared App Server file permission request
 - **WHEN** the current approval turn supplies an exact native filesystem permission
   request whose complete read and write scope can be displayed on Mobile

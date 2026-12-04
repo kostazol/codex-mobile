@@ -74,11 +74,18 @@ public static class QuestionProjection
         if (input.ValueKind != JsonValueKind.Object || Encoding.UTF8.GetByteCount(input.GetRawText()) > 65536 ||
             input.EnumerateObject().Any(field => field.Name is not ("threadId" or "turnId" or "serverName" or "environmentId" or "mode" or "_meta" or "message" or "requestedSchema")) ||
             Text(Field(input, "serverName")) is not { } server || !Name(server) ||
-            Text(Field(meta, "tool_name")) is not { } tool || !Name(tool) ||
             !Inactive(Field(meta, "codex_requires_user_input")) || !Inactive(Field(meta, "codex_sensitive_action"))) return null;
+
+        var toolName = Field(meta, "tool_name");
+        var tool = Text(toolName);
+        // Computer Use identifies the application in the approval description and can omit the tool name.
+        var computerUse = server == "cua_repl" && Text(Field(meta, "connector_name")) == "Computer Use";
+        if (!Name(tool) && !(computerUse && toolName.ValueKind == JsonValueKind.Undefined)) return null;
+
         var description = ConfirmationDescription(input);
         if (description is null) return null;
-        var prompt = $"MCP: {server}/{tool}\n{description}";
+        var source = tool is null ? server : $"{server}/{tool}";
+        var prompt = $"MCP: {source}\n{description}";
         return Encoding.UTF8.GetByteCount(prompt) <= 2048 ? prompt : null;
     }
 

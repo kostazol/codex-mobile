@@ -97,13 +97,23 @@ public sealed class SharedNativeQuestionRouteTests
     [Theory(Timeout = 30000)]
     [InlineData("Allow once", "accept")]
     [InlineData("Decline", "decline")]
-    public async Task SharedMcpChoiceRepliesToTheExactLiveRequestWithoutClaimingItsOutcome(string choice, string action)
+    public Task SharedMcpChoiceRepliesToTheExactLiveRequestWithoutClaimingItsOutcome(string choice, string action) =>
+        SharedMcpChoiceRepliesToExactRequest(ApprovalRequest(), "fixture/prompt_choice", choice, action, TestContext.Current.CancellationToken);
+
+    [Theory(Timeout = 30000)]
+    [InlineData("Allow once", "accept")]
+    [InlineData("Decline", "decline")]
+    public Task SharedComputerUseApprovalWithoutToolNameShowsItsScopeAndAcceptsOnlyAnExplicitChoice(string choice, string action) =>
+        SharedMcpChoiceRepliesToExactRequest(ComputerUseApprovalRequest(),
+            "MCP: cua_repl\nAllow access to Example Browser?\nComputer Use\nRisk: low\nApp: Example Browser", choice, action,
+            TestContext.Current.CancellationToken);
+
+    private static async Task SharedMcpChoiceRepliesToExactRequest(string frame, string expectedPrompt, string choice, string action, CancellationToken ct)
     {
-        var ct = TestContext.Current.CancellationToken;
         using var profile = new TestDirectory();
         await using var peer = new PendingQuestionPeer(profile.Root)
         {
-            ActiveFlags = ["waitingOnApproval"], ApprovalFrame = ApprovalRequest()
+            ActiveFlags = ["waitingOnApproval"], ApprovalFrame = frame
         };
         await using var fixture = new ServerFixture { OverrideSource = peer.Source };
         var (phone, _) = await fixture.Phone();
@@ -111,6 +121,7 @@ public sealed class SharedNativeQuestionRouteTests
 
         var beforeObservation = await GetQuestions(client, ct);
         Assert.Equal(ActiveTurn, beforeObservation.GetProperty("pendingNativeTurnId").GetString());
+        Assert.True(beforeObservation.GetProperty("pendingNativeApproval").GetBoolean());
         Assert.Empty(beforeObservation.GetProperty("questions").EnumerateArray());
         Assert.DoesNotContain("thread/resume", peer.Stream.Methods);
         using var attached = await client.PostAsJsonAsync(ObserveRoute, new { turnId = ActiveTurn }, ct);
@@ -121,9 +132,11 @@ public sealed class SharedNativeQuestionRouteTests
         var page = await GetQuestions(client, ct);
         Assert.True(page.GetProperty("canAnswer").GetBoolean());
         var question = Assert.Single(page.GetProperty("questions").EnumerateArray());
+        Assert.False(page.TryGetProperty("pendingNativeApproval", out _));
         Assert.StartsWith("mcp-confirmation:native:", question.GetProperty("id").GetString()!, StringComparison.Ordinal);
         Assert.True(question.GetProperty("choicesOnly").GetBoolean());
-        Assert.Contains("fixture/prompt_choice", question.GetProperty("question").GetString());
+        Assert.Contains(expectedPrompt, question.GetProperty("question").GetString());
+        Assert.DoesNotContain(ApprovalRequestId.ToString(System.Globalization.CultureInfo.InvariantCulture), question.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(new[] { "Allow once", "Decline" }, question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
         var answer = new AnswerRequest(Guid.NewGuid().ToString(), question.GetProperty("id").GetString()!, ActiveTurn, choice);
         using var persistent = await client.PostAsJsonAsync(AnswerRoute, answer with { OperationId = Guid.NewGuid().ToString(), Answer = "Allow always" }, ct);
@@ -161,13 +174,22 @@ public sealed class SharedNativeQuestionRouteTests
     [InlineData("openai/userVerification", "mcp_tool_call", false)]
     [InlineData("form", "mcp_tool_call", true)]
     [InlineData("form", "unclassified", false)]
-    public async Task SharedApprovalDoesNotExposeAnUnsupportedForm(string mode, string kind, bool requiresInput)
+    public Task SharedApprovalDoesNotExposeAnUnsupportedForm(string mode, string kind, bool requiresInput) =>
+        SharedApprovalStaysWithTheNativeOwner(ApprovalRequest(mode, kind, requiresInput), TestContext.Current.CancellationToken);
+
+    [Theory(Timeout = 30000)]
+    [InlineData("other_server", "Computer Use", false)]
+    [InlineData("cua_repl", "Other Connector", false)]
+    [InlineData("cua_repl", "Computer Use", true)]
+    public Task SharedNamelessMcpFormStaysWithTheNativeOwnerOutsideComputerUseApproval(string server, string connector, bool sensitive) =>
+        SharedApprovalStaysWithTheNativeOwner(ComputerUseApprovalRequest(server, connector, sensitive), TestContext.Current.CancellationToken);
+
+    private static async Task SharedApprovalStaysWithTheNativeOwner(string frame, CancellationToken ct)
     {
-        var ct = TestContext.Current.CancellationToken;
         using var profile = new TestDirectory();
         await using var peer = new PendingQuestionPeer(profile.Root)
         {
-            ActiveFlags = ["waitingOnApproval"], ApprovalFrame = ApprovalRequest(mode, kind, requiresInput)
+            ActiveFlags = ["waitingOnApproval"], ApprovalFrame = frame
         };
         await using var fixture = new ServerFixture { OverrideSource = peer.Source };
         var (phone, _) = await fixture.Phone();
@@ -176,6 +198,7 @@ public sealed class SharedNativeQuestionRouteTests
         using var attached = await client.PostAsJsonAsync(ObserveRoute, new { turnId = ActiveTurn }, ct);
         Assert.Equal(HttpStatusCode.NoContent, attached.StatusCode);
         var page = await GetQuestions(client, ct);
+        Assert.True(page.GetProperty("pendingNativeApproval").GetBoolean());
         Assert.Empty(page.GetProperty("questions").EnumerateArray());
         Assert.False(peer.Stream.Replies.Reader.TryRead(out _));
     }
@@ -409,6 +432,32 @@ public sealed class SharedNativeQuestionRouteTests
                 }
             }
         }, ApiJson.Wire);
+
+    // The local computer-use consent has no tool_name. Replace its app identity with a synthetic one.
+    private static string ComputerUseApprovalRequest(string server = "cua_repl", string connector = "Computer Use", bool sensitive = false)
+    {
+        var metadata = new Dictionary<string, object>
+        {
+            ["codex_approval_kind"] = "mcp_tool_call",
+            ["connector_name"] = connector,
+            ["tool_params_display"] = new[] { new { name = "App", value = "Example Browser" } },
+            ["riskLevel"] = "low",
+            ["persist"] = new[] { "session", "always" }
+        };
+        if (sensitive) metadata["codex_sensitive_action"] = true;
+        return JsonSerializer.Serialize(new
+        {
+            id = ApprovalRequestId,
+            method = "mcpServer/elicitation/request",
+            @params = new
+            {
+                threadId = Chat, turnId = ActiveTurn, serverName = server, mode = "form",
+                message = "Allow access to Example Browser?",
+                requestedSchema = new { type = "object", properties = new { } },
+                _meta = metadata
+            }
+        }, ApiJson.Wire);
+    }
 
     [Fact(Timeout = 30000)]
     public async Task DesktopAnswerObservedBeforeDispatchPreventsAnyNativeReply()

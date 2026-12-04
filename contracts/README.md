@@ -1092,6 +1092,9 @@ approval requests are outside this Mobile command. Connector-supplied metadata
 cannot authorize a persistent choice. The shared server's closure notification
 does not identify the winning selection, so a dispatched choice remains
 `uncertain` in the answer journal and an exact retry returns that record.
+Computer Use (`cua_repl`) can omit `_meta.tool_name` from its described empty
+form. The Bridge displays the server and the original permission description,
+including the requested application, and offers the same one-time choices.
 
 In the same shared mode, `item/permissions/requestApproval` can project a
 filesystem grant when its entire scope consists of concrete absolute paths.
