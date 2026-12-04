@@ -87,8 +87,59 @@ try {
     $installPath = $area
     $base = $area
     function Restore-InterruptedBridgeUpdate { return $false }
-    function Confirm-ManagedAppServerRunning { throw 'Fixture unmanaged socket' }
+    function Confirm-ManagedAppServerRunning {
+        if (-not $script:fixtureVerifiedDaemon) { throw 'Fixture unmanaged socket' }
+    }
     Refuses { Invoke-SetupAppServerUpdate -Pin $pin } 'launcher qualification'
+    function Read-InstalledSetup { return $fixtureInstalled }
+    function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory, $NativePin, [Threading.Mutex]$ExistingLauncherLease) {
+        Require ($Installed -eq $fixtureInstalled -and $NativePin -eq $pin) 'The exact packaged pin was not passed to the guarded Bridge transaction.'
+        if ($fixtureSelection -eq $pin) {
+            Require (-not $ExistingLauncherLease) 'The already selected release should acquire its own Bridge update lease.'
+            $script:fixtureReconciliationInvoked = $true
+        } else {
+            Require ([object]::ReferenceEquals($ExistingLauncherLease, $script:fixtureLauncherLease) -and
+                -not $ExistingLauncherLease.SafeWaitHandle.IsClosed) 'The paired Bridge advance did not receive the actual live App Server update lease.'
+            $script:fixtureBridgeAdvanceInvoked = $true
+        }
+    }
+    $fixtureInstalled = @{}
+    $script:fixtureReconciliationInvoked = $false
+    $oldLauncherHash = Get-UpdateHash (Join-Path $launcherFolder 'launcher.json')
+    Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge
+    Require ($script:fixtureReconciliationInvoked) 'A paired update did not reconcile an already selected qualified package.'
+    Require ((Get-UpdateHash (Join-Path $launcherFolder 'launcher.json')) -ceq $oldLauncherHash) 'Paired dispatch changed the live qualification before the guarded transaction.'
+
+    function Get-SharedDesktopRegistration { return @{ stockStartupEnabled = $false } }
+    function Open-UpdateLauncherLease([switch]$AppServerUpdate) {
+        Require ($AppServerUpdate -and -not $script:fixtureLauncherLease) 'The App Server update tried to acquire another launcher lease.'
+        $script:fixtureLauncherLease = [Threading.Mutex]::new()
+        return $script:fixtureLauncherLease
+    }
+    function Assert-WindowsRuntimePrerequisites {}
+    function Get-SharedDesktopQualification { return @{} }
+    function Assert-InstalledRepairCompatibility {}
+    function Invoke-BridgeCli { return @{ status = @{ backend = @{ phase = 'ready' } } } }
+    function Assert-OwnedBridge {}
+    function Read-UpdateStartup { return @{} }
+    function Assert-UpdateStartup {}
+    function Assert-UpdateSettled {}
+    function Assert-UpdateIdle([switch]$AppServerUpdate) { Require $AppServerUpdate 'The App Server idle guard was not applied.' }
+    function Save-QualifiedAppServerInstaller {}
+    function Invoke-InstalledAppServerUpdate {
+        Require ($script:fixtureBridgeAdvanceInvoked -and -not $script:fixtureLauncherLease.SafeWaitHandle.IsClosed) 'App Server advance lost the paired Bridge or the launcher lease.'
+        $script:fixtureAppServerAdvanceInvoked = $true
+    }
+    $script:fixtureVerifiedDaemon = $true
+    $script:fixtureBridgeAdvanceInvoked = $false
+    $script:fixtureAppServerAdvanceInvoked = $false
+    $fixtureSelection = $previous
+    $fixtureInstalled.settings = @{ port = 18731 }
+    Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge
+    Require ($script:fixtureAppServerAdvanceInvoked -and $script:fixtureLauncherLease.SafeWaitHandle.IsClosed) 'Paired Setup did not close its launcher lease after both advances.'
+
+    $fixtureSelection = $pin
+    $script:fixtureVerifiedDaemon = $false
     [IO.File]::WriteAllText($pinFile, (@{ schema = 1; version = $pin.version; sha256 = $pin.sha256 } | ConvertTo-Json))
     [IO.File]::WriteAllText((Join-Path $launcherFolder 'launcher.json'), (@{
         descriptorPath = $descriptor; desktopVersion = '26.1120.6357.0'; nativeSha256 = $pin.sha256; nativeVersion = $pin.version

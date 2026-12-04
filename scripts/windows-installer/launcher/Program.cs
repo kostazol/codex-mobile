@@ -26,6 +26,8 @@ internal static partial class Program
     {
         if (args is ["--check-update-idle", var installedLauncher])
             return await CheckUpdateIdleAsync(installedLauncher);
+        if (args is ["--check-update-idle", var launcher, "--packaged-app-server-sha256", var sha256])
+            return await CheckUpdateIdleAsync(launcher, packagedAppServerSha256: sha256);
         if (args is ["--check-app-server-update-idle", var nativeLauncher])
             return await CheckUpdateIdleAsync(nativeLauncher, nativeUpdate: true);
         var preflightOnly = args is ["--preflight"];

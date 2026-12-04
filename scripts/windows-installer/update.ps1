@@ -34,7 +34,7 @@ function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings,
 
 function Get-UpdateHash([string]$Path) { Assert-SafeFile $Path; return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
-function Open-UpdateLauncherLease {
+function Open-UpdateLauncherLease([switch]$AppServerUpdate) {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     try { $sid = $identity.User.Value }
     finally { $identity.Dispose() }
@@ -43,6 +43,7 @@ function Open-UpdateLauncherLease {
     $lease = [Threading.Mutex]::new($false, "Local\CodexMobile.SharedDesktop.$sid", [ref]$created)
     if (-not $created) {
         $lease.Dispose()
+        if ($AppServerUpdate) { throw 'Close Codex Desktop and wait for its shared launcher to exit before updating App Server.' }
         throw 'The shared Desktop launcher is open. Exit it when its work has finished, then retry Setup.'
     }
     return $lease
@@ -168,12 +169,16 @@ function Assert-UpdateSettled([int]$BackendId) {
     }
 }
 
-function Assert-UpdateIdle([switch]$AppServerUpdate) {
+function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$PackagedAppServerSha256) {
     $inspector = Join-Path $PayloadDirectory 'shared-launcher\SharedDesktopLauncher.exe'
     $launcherConfig = Join-Path $launcherFolder 'launcher.json'
     $action = if ($AppServerUpdate) { '--check-app-server-update-idle' } else { '--check-update-idle' }
-    $process = Start-Process -FilePath $inspector -WindowStyle Hidden -Wait -PassThru -ArgumentList (
-        '{0} "{1}"' -f $action, $launcherConfig)
+    $arguments = '{0} "{1}"' -f $action, $launcherConfig
+    if ($PackagedAppServerSha256) {
+        if ($AppServerUpdate -or $PackagedAppServerSha256 -cnotmatch '\A[a-f0-9]{64}\z') { throw 'The packaged App Server pin is invalid.' }
+        $arguments += " --packaged-app-server-sha256 $PackagedAppServerSha256"
+    }
+    $process = Start-Process -FilePath $inspector -WindowStyle Hidden -Wait -PassThru -ArgumentList $arguments
     try {
         if ($process.ExitCode -ne 0) {
             throw 'The current App Server has active work or could not establish that it is idle. Bridge was not stopped.'
@@ -198,6 +203,23 @@ function Get-UpdateDaemon($Qualification) {
         return $daemon
     }
     catch { $daemon.Dispose(); throw }
+}
+
+function Test-SelectedAppServerRequalification($Qualification, $InstalledPin, $PackagedPin) {
+    return $PackagedPin -and $Qualification.nativeVersion -ceq $PackagedPin.version -and
+        $Qualification.nativeSha256 -ceq $PackagedPin.sha256 -and [version]$InstalledPin.version -lt [version]$PackagedPin.version
+}
+
+function Confirm-SelectedAppServerRequalification($Pin, $Qualification, $OriginalDaemon) {
+    $selected = Assert-CurrentAppServerSelection $Pin
+    $daemon = Get-UpdateDaemon $Qualification
+    try {
+        if ($OriginalDaemon.HasExited -or $daemon.Id -ne $OriginalDaemon.Id -or $daemon.StartTime -ne $OriginalDaemon.StartTime) {
+            throw 'The running App Server changed during Bridge update.'
+        }
+        Confirm-ManagedAppServerRunning $codexHome $selected
+    }
+    finally { $daemon.Dispose() }
 }
 
 function Assert-UpdateProcessSet([int[]]$Expected) {
@@ -230,7 +252,7 @@ function Assert-UpdateControllersAbsent {
     }
 }
 
-function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
+function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend, [string]$PackagedAppServerSha256) {
     Assert-OwnedBridge $Status
     $observed = (Invoke-BridgeCli @('status')).status
     if ($observed.hostInstance -cne $Status.hostInstance -or $observed.backend.processId -ne $Status.backend.processId) {
@@ -246,7 +268,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
         if ($Status.backend.processId) {
             $backend = Get-UpdateProcess $Status.backend.processId (Join-Path $runtime 'CodexMobile.Server.exe')
             Assert-UpdateSettled $backend.Id
-            Assert-UpdateIdle
+            Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256
             Assert-UpdateKnownControllers $observed $currentStartup
             if ($daemon.HasExited -or $backend.HasExited) { throw 'The verified Bridge or App Server exited before the update drain.' }
             Invoke-BridgeCli @('--expected-host', $Status.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'stop') | Out-Null
@@ -397,13 +419,15 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
     $cli = Join-Path $appPlan.old 'CodexMobileBridge.Cli.exe'
     Assert-SafeFile $cli
     Assert-UpdateControllersAbsent
-    $previousPin = Read-InstalledAppServerPin $installPath $descriptor $launcherConfig
+    $previousPin = Read-InstalledAppServerPin (Split-Path -Parent $appPlan.old) $descriptor $launcherConfig
     $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable -NativePin $NativePin -PreviousNativePin $previousPin
+    $reconcile = Test-SelectedAppServerRequalification $qualification $previousPin $NativePin
     $daemon = Get-UpdateDaemon $qualification
     $launcherLease = $null
     try {
-        if ($record.schema -eq 3) { $launcherLease = Open-UpdateLauncherLease }
+        if ($record.schema -eq 3 -or $reconcile) { $launcherLease = Open-UpdateLauncherLease }
         if ($daemon.HasExited) { throw 'The managed App Server exited before interrupted update recovery.' }
+        if ($reconcile) { Confirm-SelectedAppServerRequalification $NativePin $qualification $daemon }
         foreach ($plan in $plans) {
             if ($plan.candidateAtLive) { [IO.Directory]::Move($plan.live, $plan.next) }
             if (-not $plan.previousAtLive) { [IO.Directory]::Move($plan.old, $plan.live) }
@@ -413,6 +437,7 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
         }
         $cli = $installedCli
         Start-UpdatedBridge @{ startup = $record.startup } $record.oldHost | Out-Null
+        if ($reconcile) { Confirm-SelectedAppServerRequalification $NativePin $qualification $daemon }
         if ($daemon.HasExited -or (Get-UpdateTextDigest (Read-UpdatePairing $state)) -cne $record.pairingDigest -or
             (Get-UpdateHash $settingsPath) -cne $record.settingsHash -or (Get-UpdateHash $descriptor) -cne $record.descriptorHash -or
             [string](Read-UpdateStartupShortcutHash) -cne [string]$record.startupShortcutHash) {
@@ -427,10 +452,12 @@ function Restore-InterruptedBridgeUpdate($NativePin) {
     }
 }
 
-function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $PSScriptRoot, $NativePin) {
+function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $PSScriptRoot, $NativePin, [Threading.Mutex]$ExistingLauncherLease) {
     $previousPin = Read-InstalledAppServerPin $installPath $descriptor
     $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable -NativePin $NativePin -PreviousNativePin $previousPin
-    Assert-InstalledRepairCompatibility $Installed.settings $qualification
+    $reconcile = Test-SelectedAppServerRequalification $qualification $previousPin $NativePin
+    $installedSha = if ($reconcile) { $previousPin.sha256 } else { $qualification.nativeSha256 }
+    Assert-InstalledRepairCompatibility $Installed.settings @{ nativeSha256 = $installedSha }
     Assert-WindowsRuntimePrerequisites -PayloadDirectory $PayloadDirectory
     if (-not $Installed.nativePairing) { throw 'Update requires a standard Bridge installation with the native pairing shortcut.' }
     $Port = $Installed.settings.port
@@ -456,10 +483,12 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             (Get-UpdateInventory $launcherFolder -Launcher -IgnoreLauncherConfiguration) -cne (Get-UpdateInventory $candidateLauncher -Launcher)) {
             throw 'This release identifier already belongs to different Bridge package bytes.'
         }
-        $ready = Read-UpdateBackend 'readiness' $status.backend.processId
-        if ($ready.source -cne 'ready' -or $ready.storage -cne 'ready') { throw 'The installed release could not confirm readiness.' }
-        Write-Host "Bridge $($nextRelease.name) is already installed."
-        return
+        if (-not $reconcile) {
+            $ready = Read-UpdateBackend 'readiness' $status.backend.processId
+            if ($ready.source -cne 'ready' -or $ready.storage -cne 'ready') { throw 'The installed release could not confirm readiness.' }
+            Write-Host "Bridge $($nextRelease.name) is already installed."
+            return
+        }
     }
     Assert-UpdateKnownControllers $status $startup
     $settingsHash = Get-UpdateHash $settingsPath
@@ -479,8 +508,12 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     $daemon = Get-UpdateDaemon $qualification
     $launcherLease = $null
     try {
-        $launcherLease = Open-UpdateLauncherLease
-        Assert-UpdateIdle
+        if (-not $ExistingLauncherLease) { $launcherLease = Open-UpdateLauncherLease }
+        $qualifiedSha = if ($reconcile) {
+            Confirm-SelectedAppServerRequalification $NativePin $qualification $daemon
+            $NativePin.sha256
+        }
+        Assert-UpdateIdle -PackagedAppServerSha256 $qualifiedSha
         Assert-SafePath $history
         [void][IO.Directory]::CreateDirectory($next)
         [void][IO.Directory]::CreateDirectory($prior)
@@ -501,8 +534,15 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         [IO.File]::Copy($launcherConfig, $stagedLauncherConfig)
         if ((Get-UpdateHash $stagedLauncherConfig) -cne $launcherConfigHash) { throw 'The installed launcher configuration could not be preserved.' }
         $stagedQualification = Read-UpdateJson $stagedLauncherConfig 32768
-        if ([version]$qualification.desktopVersion -gt [version]$stagedQualification.desktopVersion) {
+        $advanceDesktop = [version]$qualification.desktopVersion -gt [version]$stagedQualification.desktopVersion
+        if ($advanceDesktop) {
             $stagedQualification.desktopVersion = $qualification.desktopVersion
+        }
+        if ($reconcile) {
+            $stagedQualification.nativeSha256 = $NativePin.sha256
+            $stagedQualification | Add-Member -NotePropertyName nativeVersion -NotePropertyValue $NativePin.version -Force
+        }
+        if ($advanceDesktop -or $reconcile) {
             [IO.File]::WriteAllText($stagedLauncherConfig, ($stagedQualification | ConvertTo-Json -Depth 100) + "`r`n")
         }
         $nextAppInventory = Get-UpdateInventory (Join-Path $next 'app')
@@ -517,7 +557,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         }
         Write-Host 'Draining the installed Bridge and preserving its state.'
         $controllerStopAttempted = $true
-        Stop-UpdateControllers $status $startup
+        Stop-UpdateControllers $status $startup -PackagedAppServerSha256 $qualifiedSha
         $backup = Backup-UpdateState
         if ((Read-UpdatePairing (Join-Path $backup 'data')) -cne $pairing -or (Read-UpdatePairing $state) -cne $pairing -or
             (Get-UpdateInventory $app) -cne $oldAppInventory -or (Get-UpdateInventory $runtime) -cne $oldRuntimeInventory -or
@@ -541,6 +581,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         Write-Host "Starting Bridge $($nextRelease.name)."
         $bootAttempted = $true
         Start-UpdatedBridge $startup $status.hostInstance ([ref]$candidateHost) | Out-Null
+        if ($reconcile) { Confirm-SelectedAppServerRequalification $NativePin $qualification $daemon }
         if ((Get-UpdateInventory $app) -cne $nextAppInventory -or (Get-UpdateInventory $runtime) -cne $nextRuntimeInventory -or
             (Get-UpdateInventory $launcherFolder -Launcher) -cne $nextLauncherInventory -or
             (Read-UpdatePairing $state) -cne $pairing -or (Get-UpdateHash $settingsPath) -cne $settingsHash -or
@@ -724,13 +765,16 @@ function Invoke-SetupAppServerUpdate {
     $installedPin = if ($existingAtStart) { Read-InstalledAppServerPin $installPath $descriptor } else { $null }
     $plan = Get-SetupAppServerUpdatePlan $codexHome $Pin $installedPin
     if ($plan.action -ceq 'unchanged') {
+        $reconcile = $existingAtStart -and ($installedPin.sha256 -cne $Pin.sha256 -or $installedPin.version -cne $Pin.version)
         if ($existingAtStart) {
-            if ($installedPin.sha256 -cne $Pin.sha256 -or $installedPin.version -cne $Pin.version) {
+            if ($reconcile -and (-not $UpdateBridge -or [version]$installedPin.version -ge [version]$Pin.version)) {
                 throw 'The selected App Server does not match the installed launcher qualification. Reconcile the running profile before updating.'
             }
-            Confirm-ManagedAppServerRunning $codexHome $plan.previous
+            if (-not $reconcile) { Confirm-ManagedAppServerRunning $codexHome $plan.previous }
         }
-        if ($UpdateBridge) { Invoke-InstalledBridgeUpdate (Read-InstalledSetup) -PayloadDirectory $PayloadDirectory -NativePin $Pin }
+        if ($UpdateBridge) {
+            Invoke-InstalledBridgeUpdate (Read-InstalledSetup) -PayloadDirectory $PayloadDirectory -NativePin $Pin
+        }
         Write-Host "App Server $($Pin.version) is already selected. Its package and update policy were kept."
         return
     }
@@ -743,13 +787,8 @@ function Invoke-SetupAppServerUpdate {
 
     $registration = Get-SharedDesktopRegistration
     if ($registration.stockStartupEnabled) { throw 'Disable the stock Codex Desktop startup entry before an App Server update.' }
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    try { $sid = $identity.User.Value }
-    finally { $identity.Dispose() }
-    $launcherFree = $false
-    $desktopLease = [Threading.Mutex]::new($false, "Local\CodexMobile.SharedDesktop.$sid", [ref]$launcherFree)
+    $desktopLease = Open-UpdateLauncherLease -AppServerUpdate
     try {
-        if (-not $launcherFree) { throw 'Close Codex Desktop and wait for its shared launcher to exit before updating App Server.' }
         $history = Join-Path $base ('app-server-update-' + [guid]::NewGuid().ToString('N'))
         Assert-SafePath $history
         [void][IO.Directory]::CreateDirectory($history)
@@ -789,7 +828,7 @@ function Invoke-SetupAppServerUpdate {
         Confirm-ManagedAppServerRunning $codexHome $plan.previous
         Save-QualifiedAppServerInstaller $installer
         if ($UpdateBridge) {
-            Invoke-InstalledBridgeUpdate $installed -PayloadDirectory $PayloadDirectory -NativePin $Pin
+            Invoke-InstalledBridgeUpdate $installed -PayloadDirectory $PayloadDirectory -NativePin $Pin -ExistingLauncherLease $desktopLease
             Write-Host 'Bridge reached verified readiness. Continuing with the requested App Server update.'
             $status = (Invoke-BridgeCli @('status')).status
             Assert-OwnedBridge $status

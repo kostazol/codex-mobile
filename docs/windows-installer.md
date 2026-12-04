@@ -58,11 +58,12 @@ aliases** under the same Windows account.
   Server preflight succeed, with a compatibility warning.
   See [built-in browser availability](desktop-compatibility.md#built-in-browser-with-shared-desktop)
   when using a shared launch.
-- The tested managed App Server for this release is **0.173.0 x64**.
+- The tested managed App Server for this release is **0.174.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
-  and checks its exact version and SHA-256. A previously qualified installation
-  can keep the exact legacy 0.172.0 build during a Bridge-only update.
+  and checks its exact version and SHA-256. A Bridge-only update also accepts
+  the installation's previous qualified binary or the supported legacy 0.172.0
+  build.
   [Release compatibility manifest](../config/app-server-compatibility.json)
 
 For a Windows profile intentionally using the custom `codex-lb` provider
@@ -153,6 +154,10 @@ the Setup asset against the release manifest and GitHub's asset metadata before
 opening it. Setup preserves the existing settings, pairing and Windows startup
 state and retains the previous Bridge binaries for rollback. A Bridge-only
 update leaves the independent App Server running on its existing package.
+When the selected and running App Server already matches the newer binary
+qualified by Setup, the Bridge-only update records that exact qualification in
+the staged launcher. Setup retains the previous qualification with its rollback
+package.
 Setup verifies the bundled x64 .NET runtime when the installed server is an
 earlier self-contained build. The replacement package still checks its shared
 .NET Desktop and ASP.NET Core runtime dependencies.

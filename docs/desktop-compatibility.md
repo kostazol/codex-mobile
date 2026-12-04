@@ -329,6 +329,15 @@ for keeping read and write/consumption checks separate.
 
 ## Current verification record
 
+Windows Desktop `26.1123.13983.0` and managed App Server `0.174.0` passed the
+shared chat controls on 4 December 2026. Bridge `0.11.91-preview.4` carried
+Desktop and Mobile input, two queued turns in order with exact replay,
+question response, selected-only Send Now and exact-turn Stop. An isolated
+Bridge build carrying the Computer Use fix received a live browser permission,
+displayed both choices and sent Decline to the original request. The test
+confirmed native resolution. The diagnostic chats were archived and their
+temporary pairings were revoked.
+
 Windows Desktop `26.1123.13983.0`, managed App Server `0.173.0` and
 installed Bridge `0.11.91-preview.4` passed the live shared chat checks on
 4 December 2026. A quiet diagnostic verified exact Desktop and Mobile HTTPS

@@ -3,7 +3,10 @@ using System.Text.Json;
 
 internal static partial class Program
 {
-    private static async Task<int> CheckUpdateIdleAsync(string installedLauncher, bool nativeUpdate = false)
+    private sealed record PackagedAppServerPin(int Schema, string Version, string Sha256);
+
+    private static async Task<int> CheckUpdateIdleAsync(string installedLauncher, bool nativeUpdate = false,
+        string? packagedAppServerSha256 = null)
     {
         try
         {
@@ -17,7 +20,19 @@ internal static partial class Program
                 desktop = await FindDesktopAsync();
                 Require(!DesktopRunning(desktop.InstallLocation), "Close Codex Desktop before updating App Server.");
             }
-            var profile = ReadBridge(Read<Qualification>(expected), _ => { }, requireBridgeOwner: !nativeUpdate);
+            var qualification = Read<Qualification>(expected);
+            if (packagedAppServerSha256 is not null)
+            {
+                var pinPath = Path.GetFullPath(Path.Combine(InstallDirectory, "..", "app", "app-server-compatibility.json"));
+                Require(new FileInfo(pinPath).Length is > 0 and <= 2048, "The packaged App Server pin is invalid.");
+                var pin = Read<PackagedAppServerPin>(pinPath);
+                Require(pin.Schema == 1 && Version.TryParse(pin.Version, out var version) && version.Build >= 0 && version.Revision < 0 &&
+                    pin.Sha256 == packagedAppServerSha256 && pin.Sha256.Length == 64 &&
+                    pin.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
+                    "The packaged App Server pin is invalid.");
+                qualification = qualification with { NativeSha256 = pin.Sha256 };
+            }
+            var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: !nativeUpdate);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
             using var connection = new HttpMessageInvoker(handler, disposeHandler: false);

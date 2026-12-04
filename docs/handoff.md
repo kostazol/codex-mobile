@@ -12,10 +12,15 @@ through the installed shared launcher. See the [Bridge window guide](windows-tra
 ## Release transition
 
 The Windows installer qualifies Desktop `26.1123.13983.0` for shared chat
-operations with managed App Server `0.173.0`. Existing Bridge updates advance
-the tested version in the staged launcher. The previous qualification stays in
-the rollback package. See the [live verification record](desktop-compatibility.md#current-verification-record)
+operations with managed App Server `0.174.0`. A Bridge update can adopt the
+exact newer managed App Server that is already selected and running. Setup
+advances the staged launcher qualification and keeps the previous qualification
+in the rollback package. See the [live verification record](desktop-compatibility.md#current-verification-record)
 and the [shared browser result](desktop-compatibility.md#built-in-browser-with-shared-desktop).
+
+Computer Use confirmations with a described application and an omitted tool
+name have one-time Allow and Decline choices on the existing Android client
+after Bridge is updated.
 
 The shared launcher starts the registered Desktop and posts a short Windows
 notification when its version differs from the tested baseline. The launcher

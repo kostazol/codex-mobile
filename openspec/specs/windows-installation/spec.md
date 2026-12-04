@@ -40,6 +40,16 @@ state, paired devices, settings and Windows sign-in policy.
   keeping the descriptor, App Server pin, and other settings
 - **AND** the previous launcher retains its original qualification for rollback.
 
+#### Scenario: Qualify an App Server update that already occurred
+
+- **WHEN** the selected and running managed App Server matches the exact newer
+  version and digest qualified by a Bridge-only Setup
+- **THEN** Setup verifies the normal update boundary and stages the newer
+  qualification with the Bridge and launcher package. The managed App Server
+  process and package selection remain in place.
+- **AND** a failure restores the original launcher qualification and Bridge
+  package against current state.
+
 #### Scenario: Show App Server compatibility without interrupting work
 
 - **WHEN** Bridge learns the selected managed App Server package and the version
