@@ -46,6 +46,8 @@ state, paired devices, settings and Windows sign-in policy.
   those processes and handles have exited
 - **AND** Setup shows progress and the outcome in one window. A remaining
   active or unverifiable owner is reported with the component and the reason.
+- **AND** Setup reads the shutdown helper's exit code on Windows PowerShell
+  5.1. A successful helper can complete without emitting a diagnostic.
 
 #### Scenario: Preserve the independent App Server during a Bridge-only update
 

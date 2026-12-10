@@ -1,5 +1,13 @@
 # Local operation
 
+## Windows Setup shutdown readback
+
+Setup holds the shutdown helper's process handle until it reads the exit code.
+On Windows PowerShell 5.1 a detached process object could lose that code after
+the helper had already completed, causing Setup to report a failed closure.
+The regression runs a real GUI helper from Setup's PowerShell path and checks
+successful completion, a reasoned refusal and a silent failure.
+
 ## Bridge in the Windows Start menu
 
 Windows Setup installs **Codex Mobile Bridge** for the current user's Start

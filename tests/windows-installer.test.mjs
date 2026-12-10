@@ -9,6 +9,7 @@ import { dotnetEnvironment, pinnedDotnet } from '../scripts/dotnet-sdk.mjs';
 const cases = {
   setup: 'tests/windows-installer-setup.test.ps1',
   'setup-ui': 'scripts/windows-installer/tests/setup-ui.test.ps1',
+  'shutdown-inspection': 'scripts/windows-installer/tests/shutdown-inspection.test.ps1',
   prerequisites: 'tests/windows-installer-prerequisites.test.ps1',
   pair: 'tests/windows-installer-pair.test.ps1',
   update: 'scripts/windows-installer/tests/update-contract.test.ps1',

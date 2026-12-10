@@ -1,19 +1,24 @@
 function Invoke-SetupShutdownInspection([string]$PayloadDirectory, [string]$Arguments) {
-    $diagnostic = [IO.Path]::GetTempFileName()
+    $inspector = Join-Path $PayloadDirectory 'shared-launcher\SharedDesktopLauncher.exe'
+    $start = [Diagnostics.ProcessStartInfo]::new($inspector, $Arguments)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardError = $true
+    # Keep the handle from launch. Windows PowerShell can return a detached
+    # Start-Process object with an empty ExitCode after a bounded wait.
+    $process = [Diagnostics.Process]::Start($start)
+    if (-not $process) { throw 'Setup could not start the shared Desktop launcher check.' }
     try {
-        $inspector = Join-Path $PayloadDirectory 'shared-launcher\SharedDesktopLauncher.exe'
-        $process = Start-Process -FilePath $inspector -WindowStyle Hidden -PassThru -ArgumentList $Arguments -RedirectStandardError $diagnostic
-        try {
-            if (-not $process.WaitForExit(90000)) {
-                if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
-                throw 'Windows did not finish checking or closing the update processes.'
-            }
-            $message = [IO.File]::ReadAllText($diagnostic).Trim()
-            return @{ succeeded = $process.ExitCode -eq 0; message = $message }
+        $diagnostic = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(90000)) {
+            if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+            throw 'Windows did not finish checking or closing the update processes.'
         }
-        finally { $process.Dispose() }
+        $exitCode = $process.ExitCode
+        $message = if ($diagnostic.Wait(5000)) { $diagnostic.Result.Trim() } else { '' }
+        return @{ succeeded = $exitCode -eq 0; exitCode = $exitCode; message = $message }
     }
-    finally { [IO.File]::Delete($diagnostic) }
+    finally { $process.Dispose() }
 }
 
 function Test-SetupAppServerStopped([string]$PayloadDirectory = $PSScriptRoot) {
@@ -57,7 +62,7 @@ function Close-SetupUpdateBlockers {
     $result = Invoke-SetupShutdownInspection $PayloadDirectory $arguments
     if (-not $result.succeeded) {
         if ($result.message) { throw $result.message }
-        throw 'Setup could not verify or close the ChatGPT Desktop and shared launcher processes required by this update.'
+        throw "The shared Desktop launcher check exited with code $($result.exitCode) while verifying or closing the update processes."
     }
 }
 

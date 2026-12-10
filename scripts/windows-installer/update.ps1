@@ -230,7 +230,7 @@ function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$PackagedAppServerS
     $inspection = Invoke-SetupShutdownInspection $PayloadDirectory $arguments
     if (-not $inspection.succeeded) {
         if ($inspection.message) { throw $inspection.message }
-        throw 'Setup could not verify that the affected App Server work had finished.'
+        throw "The App Server work check exited with code $($inspection.exitCode) before Setup confirmed that affected work had finished."
     }
 }
 
