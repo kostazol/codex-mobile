@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -10,9 +9,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
-    <Compile Include="CompatibilityNotification.cs" />
     <Compile Include="Gateway.cs" />
     <Compile Include="AliasChecks.cs" />
     <Compile Include="UpdateActivity.cs" />
+    <Compile Include="DesktopSwitch.cs" />
+    <Compile Include="DesktopRestartManager.cs" />
   </ItemGroup>
 </Project>

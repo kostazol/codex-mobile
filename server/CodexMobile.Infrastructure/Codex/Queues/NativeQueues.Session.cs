@@ -129,7 +129,7 @@ public sealed partial class NativeQueues
         if (owners is not null && await owners.ExternalReleasedTurnAsync(id, scope, metadata, ct).ConfigureAwait(false) is { } releasedTurn)
             return await StartReleasedDesktopSession(id, releasedTurn, input, attachments, scope, authority, ct).ConfigureAwait(false);
 
-        try { await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false); }
+        try { await sessions.PrepareMessageAsync(id, scope, authority, ct).ConfigureAwait(false); }
         catch (ApiFault refusal) when (refusal.Code == "session_in_use" && owners is not null)
         {
             // A native resume explicitly refused by an existing writer has

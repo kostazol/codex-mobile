@@ -30,9 +30,26 @@ address separately from the loopback listener.
 In a Windows Setup profile configured for shared mode, **Start ChatGPT Desktop**
 in the Bridge window and its tray menu use the same installed launcher as the
 **Codex Desktop - Shared App Server** shortcut. The launcher checks the managed
-App Server before it opens Desktop. To switch an open Desktop session to shared
-mode, finish its work and exit through Desktop's menu first. A missing shared
-launcher is reported in Bridge.
+App Server before it opens Desktop. A missing shared launcher is reported in
+Bridge.
+
+To switch an ordinary ChatGPT Desktop to shared mode, open Bridge's
+**Connection** section and select **Restart in shared mode…**. The Bridge tray
+menu also offers this action. It can identify a background Desktop without a
+visible window. Once the launcher verifies the App Server, confirm that work
+in Desktop has finished. The launcher requests a graceful Windows exit and
+opens Desktop in shared mode after the original processes have exited. If
+Windows cannot close the verified process gracefully, the launcher reports
+its PID and leaves it open. It also checks the previous managed launch when
+the shared launcher has exited unexpectedly.
+
+A Desktop update can close the shared process and reopen Desktop with its own
+App Server. When Bridge observes a newer ordinary Desktop after the previous
+shared launch, its notification opens **Connection**. Finish the current work
+before using **Restart in shared mode…**. Neither the observation nor clicking
+the notification closes Desktop.
+The Connection panel reports Desktop mode separately from Bridge readiness.
+A background release check leaves the restart controls available.
 
 **Update Bridge** is available on installations that were set up using a
 versioned release. It looks up the current private GitHub release using the

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 using CodexMobile.Bridge;
 
 internal static partial class Program
@@ -62,16 +63,6 @@ internal static partial class Program
             var sourceSettings = Path.Combine(fixture.FullName, "preview.json");
             var sourceApp = Path.Combine(fixture.FullName, "preview");
             var launcher = new CodexLauncher();
-            async Task ExpectManagedRefusal(Func<Task<bool>> launch)
-            {
-                try { await launch(); }
-                catch (SharedDesktopLauncherUnavailableException)
-                {
-                    Check(CodexMobile.Bridge.Process.Starts == 0, "A broken managed launch fell back to ordinary Desktop.");
-                    return;
-                }
-                throw new Exception("A broken managed launch did not report the installation problem.");
-            }
 
             CodexMobile.Bridge.Process.Reset();
             await ExpectManagedRefusal(() => launcher.StartFromBridgeAsync(installed, installedSettings, fixture.FullName, installedApp));
@@ -105,6 +96,145 @@ internal static partial class Program
             launcherDirectory.Delete();
             fixture.Delete();
         }
+    }
+
+    private static async Task SharedModeRestartRegression()
+    {
+        const string desktopExecutable = @"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
+        var fixture = Directory.CreateTempSubdirectory("codex-bridge-shared-restart-");
+        var launcherDirectory = fixture.CreateSubdirectory("shared-launcher");
+        var launcherPath = Path.Combine(launcherDirectory.FullName, "SharedDesktopLauncher.exe");
+        var configPath = Path.Combine(launcherDirectory.FullName, "launcher.json");
+        try
+        {
+            var installed = Settings with { Preview = false, ProfileId = "windows-install", NativeObservationMode = "shared" };
+            var installedSettings = Path.Combine(fixture.FullName, "bridge.settings.json");
+            var installedApp = Path.Combine(fixture.FullName, "app");
+            var running = new CodexMobile.Bridge.Process(8, desktopExecutable);
+            CodexMobile.Bridge.Process.Reset(running);
+            var launcher = new CodexLauncher();
+
+            await ExpectManagedRefusal(() => launcher.RestartInSharedModeAsync(installed, installedSettings, fixture.FullName, installedApp));
+            File.WriteAllText(launcherPath, "Fixture executable. The process shim does not run it.");
+            await ExpectManagedRefusal(() => launcher.RestartInSharedModeAsync(installed, installedSettings, fixture.FullName, installedApp));
+            File.WriteAllText(configPath, "{}");
+            await ExpectManagedRefusal(() => launcher.RestartInSharedModeAsync(installed with { Preview = true }, installedSettings, fixture.FullName, installedApp));
+            await ExpectManagedRefusal(() => launcher.RestartInSharedModeAsync(installed with { NativeObservationMode = "desktop" }, installedSettings, fixture.FullName, installedApp));
+            await ExpectManagedRefusal(() => launcher.RestartInSharedModeAsync(Settings, Path.Combine(fixture.FullName, "preview.json"), fixture.FullName, installedApp));
+
+            Check(await launcher.RestartInSharedModeAsync(installed, installedSettings, fixture.FullName, installedApp)
+                && CodexMobile.Bridge.Process.Starts == 1, "The explicit restart did not reach the installed launcher while Desktop was running.");
+            var start = CodexMobile.Bridge.Process.LastStart;
+            Check(start is not null && start.FileName == launcherPath && start.WorkingDirectory == launcherDirectory.FullName
+                && !start.UseShellExecute && start.ArgumentList.SequenceEqual(["--switch-to-shared"]),
+                "Restart did not pass the explicit switch action to the same installed launcher.");
+            Check(!running.Disposed, "Bridge inspected the running Desktop instead of leaving restart authority to the launcher.");
+        }
+        finally
+        {
+            File.Delete(launcherPath);
+            File.Delete(configPath);
+            launcherDirectory.Delete();
+            fixture.Delete();
+        }
+    }
+
+    private static async Task ExpectManagedRefusal(Func<Task<bool>> launch)
+    {
+        try { await launch(); }
+        catch (SharedDesktopLauncherUnavailableException)
+        {
+            Check(CodexMobile.Bridge.Process.Starts == 0, "A broken managed launch fell back to ordinary Desktop.");
+            return;
+        }
+        throw new Exception("A broken managed launch did not report the installation problem.");
+    }
+
+    private static Task SharedDesktopUpdateRegression()
+    {
+        const string previousVersion = "26.1123.13983.0";
+        const string updatedVersion = "26.1201.5006.0";
+        static string Image(string version) => $@"C:\Program Files\WindowsApps\OpenAI.Codex_{version}_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
+        var fixture = Directory.CreateTempSubdirectory("codex-bridge-shared-update-");
+        var launcher = fixture.CreateSubdirectory("shared-launcher");
+        var status = Path.Combine(launcher.FullName, "status.json");
+        var owner = Path.Combine(fixture.FullName, "desktop-owner.json");
+        var start = DateTimeOffset.Parse("2026-12-06T03:00:00Z");
+        var exited = start.AddHours(1);
+        var previous = new CodexProcessIdentity(8, Image(previousVersion), 24, start.UtcDateTime);
+        var updated = new CodexProcessIdentity(8, Image(updatedVersion), 25, exited.AddSeconds(1).UtcDateTime);
+        void WriteStatus(string phase, int pid = 24) => File.WriteAllText(status, JsonSerializer.Serialize(new
+        {
+            time = exited,
+            status = new { phase, desktopPid = pid, desktopVersion = previousVersion }
+        }));
+        void WriteOwner(int session = 8) => File.WriteAllText(owner, JsonSerializer.Serialize(new
+        {
+            time = start,
+            status = new { desktopPid = 24, startedAtUtc = start, sessionId = session }
+        }));
+        IReadOnlyList<CodexProcessIdentity> sharedLaunchers = [];
+        var liveLauncher = new CodexProcessIdentity(8, Path.Combine(launcher.FullName, "SharedDesktopLauncher.exe"),
+            23, start.AddSeconds(-1).UtcDateTime);
+        DesktopConnectionState Observe(params CodexProcessIdentity[] processes) =>
+            new SharedDesktopUpdateMonitor(new Discovery(processes, sharedLaunchers), fixture.FullName).ReadState();
+        try
+        {
+            Check(Observe(updated) == new DesktopConnectionState(DesktopMode.Unverified, Running: true),
+                "A disabled Start button with no launcher receipt was mistaken for proof of shared mode.");
+            WriteOwner();
+            WriteStatus("desktop-exited");
+            var updatedState = new DesktopConnectionState(DesktopMode.Ordinary, Version.Parse(updatedVersion), Updated: true, Running: true);
+            Check(Observe(updated, updated with { ProcessId = 26 }) == updatedState,
+                "A newer ordinary Desktop after the verified shared exit did not produce the upgrade warning.");
+            Check(Observe(updated with { ProcessId = 24 }) == updatedState, "Reused PID hid a newer Desktop incarnation.");
+            Check(Observe() == default && Observe(updated with { Executable = Image(previousVersion) }) ==
+                new DesktopConnectionState(DesktopMode.Ordinary, Version.Parse(previousVersion), Running: true),
+                "An exited or intentionally relaunched same-version Desktop produced the upgrade warning.");
+            Check(Observe(previous, updated).Mode == DesktopMode.Unverified, "A still-running previous Desktop was reported as replaced.");
+            Check(Observe(updated with { SessionId = 9 }).Mode == DesktopMode.Unverified &&
+                Observe(updated with { ProcessId = 0 }).Mode == DesktopMode.Unverified &&
+                Observe(updated with { StartedAtUtc = start.AddSeconds(-1).UtcDateTime }).Mode == DesktopMode.Unverified,
+                "The warning used a foreign, unknown or older process identity.");
+            Check(Observe(updated with { Executable = updated.Executable.Replace("2p2nqsd0c76g0", "foreign-family") }) == default &&
+                Observe(updated with { Executable = updated.Executable.Replace("WindowsApps", "Unrelated") }) == default,
+                "The warning used a foreign package or unpackaged executable.");
+            WriteOwner(9);
+            Check(Observe(updated).Mode == DesktopMode.Unverified, "A previous shared launch in a different Windows session produced a warning.");
+            WriteOwner();
+            WriteStatus("desktop-exited", 99);
+            Check(Observe(updated).Mode == DesktopMode.Unverified, "Mismatching shared launcher and owner receipts produced a warning.");
+            foreach (var phase in new[] { "preflight-passed", "connected", "connection-not-confirmed" })
+            {
+                WriteStatus(phase);
+                Check(Observe(updated).Mode == DesktopMode.Unverified, "An ongoing shared launch was mistaken for a Store restart.");
+            }
+            WriteStatus("connected");
+            Check(Observe(previous).Mode == DesktopMode.Unverified, "A crashed launcher left a false shared-mode status.");
+            sharedLaunchers = [liveLauncher with { SessionId = 9 }];
+            Check(Observe(previous).Mode == DesktopMode.Unverified, "A launcher in another Windows session was accepted.");
+            sharedLaunchers = [liveLauncher with { Executable = Path.Combine(fixture.FullName, "SharedDesktopLauncher.exe") }];
+            Check(Observe(previous).Mode == DesktopMode.Unverified, "A stray launcher was accepted as the installed gateway.");
+            sharedLaunchers = [liveLauncher with { StartedAtUtc = exited.UtcDateTime }];
+            Check(Observe(previous).Mode == DesktopMode.Unverified, "A newer launcher was associated with an older Desktop owner.");
+            sharedLaunchers = [liveLauncher, liveLauncher with { ProcessId = 27 }];
+            Check(Observe(previous).Mode == DesktopMode.Unverified, "Ambiguous live launchers confirmed shared mode.");
+            sharedLaunchers = [liveLauncher];
+            Check(Observe(previous) == new DesktopConnectionState(DesktopMode.Shared, Version.Parse(previousVersion), Running: true),
+                "The present exact shared Desktop owner was not recognized.");
+            Check(Observe(previous with { StartedAtUtc = exited.UtcDateTime }).Mode == DesktopMode.Unverified,
+                "A stale launcher receipt falsely marked a reused PID as shared.");
+            File.WriteAllText(status, "{broken");
+            Check(Observe(updated).Mode == DesktopMode.Unverified, "Invalid launcher evidence produced a warning.");
+        }
+        finally
+        {
+            File.Delete(owner);
+            File.Delete(status);
+            launcher.Delete();
+            fixture.Delete();
+        }
+        return Task.CompletedTask;
     }
 
     private static Task CodexQueueWakeRegression()
@@ -177,10 +307,11 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
-    private sealed class Discovery(IReadOnlyList<CodexProcessIdentity> identities) : ICodexProcessDiscovery
+    private sealed class Discovery(IReadOnlyList<CodexProcessIdentity> identities, IReadOnlyList<CodexProcessIdentity>? launchers = null) : ICodexProcessDiscovery
     {
         public int CurrentSessionId => 8;
         public IReadOnlyList<CodexProcessIdentity> ReadProcesses() => identities;
+        public IReadOnlyList<CodexProcessIdentity> ReadSharedLaunchers() => launchers ?? [];
     }
 }
 
@@ -196,6 +327,8 @@ namespace CodexMobile.Bridge
         internal bool UnreadableExecutable { get; init; }
         internal bool UnreadableSession { get; init; }
         internal bool Disposed { get; private set; }
+        public int Id => 42;
+        public DateTime StartTime => DateTime.UnixEpoch;
         public int SessionId => UnreadableSession ? throw new InvalidOperationException("Exited test process.") : sessionId;
         public Module MainModule => UnreadableExecutable ? throw new Win32Exception("Unreadable test process.") : new(executable);
         public static Process GetCurrentProcess() => new(8, "test-host");

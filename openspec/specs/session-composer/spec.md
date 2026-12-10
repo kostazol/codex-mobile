@@ -396,6 +396,9 @@ SHALL target the exact outstanding question and retain durable replay protection
   supported MCP tool confirmation with a described empty form
 - **THEN** Mobile offers one-time permission and refusal. Selection sends the
   corresponding native response to that request once under the answer journal.
+- **AND** Mobile offers approval for the current session when the exact request
+  advertises the session scope. Only that explicit choice sends the session
+  decision to Codex, which owns its scope and lifetime.
 - **AND** a stale or replaced request cannot receive the response. A native
   request closure alone leaves the result uncertain and cannot trigger a replay.
   Persistent grants and verification forms remain with Codex Desktop.
@@ -441,6 +444,13 @@ The BFF MUST preserve uncertain operation records and MUST NOT silently redispat
 - **WHEN** the server returns a confirmed error before accepting a message
 - **THEN** Android receives an actionable rejection and retains the draft, rather
   than forcing repeated delivery-review confirmations for that known rejection.
+
+#### Scenario: Another App Server holds the writer during shared message submission
+- **WHEN** the shared App Server refuses initial `thread/resume` because the
+  chat already has an active writer
+- **THEN** ordinary send and queue submission return HTTP 422 `session_in_use`
+  with recovery guidance, keep the draft, and issue no native message mutation
+- **AND** the durable receipt settles an exact replay with the same refusal.
 
 #### Scenario: The broker has no queue handler
 - **WHEN** the current connection returns the exact closed broker

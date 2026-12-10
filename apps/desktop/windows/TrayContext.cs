@@ -8,6 +8,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly StatusWindow window;
     private readonly BackendSupervisor supervisor;
     private readonly ToolStripMenuItem codexStart;
+    private readonly System.Windows.Forms.Timer? desktopUpdateTimer;
+    private Version? lastWarnedDesktopVersion;
+    private DesktopConnectionState desktopConnection;
     private bool exiting;
 
     public TrayContext(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, bool show)
@@ -23,16 +26,48 @@ internal sealed class TrayContext : ApplicationContext
         });
         codexStart = new ToolStripMenuItem(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), null, async (_, _) => await window.StartCodexAsync());
         menu.Items.Add(codexStart);
-        menu.Items.Add(UiText.Text("Restart bridge", "Перезапустить подключение"), null, async (_, _) => await window.RestartAsync());
+        ToolStripMenuItem? codexSwitch = null;
+        if (window.HasSharedModeRestart)
+        {
+            codexSwitch = new ToolStripMenuItem(UiText.RestartInSharedMode, null, async (_, _) => await window.SwitchCodexAsync());
+            menu.Items.Add(codexSwitch);
+        }
+        menu.Items.Add(UiText.RestartBridge, null, async (_, _) => await window.RestartAsync());
         menu.Items.Add(UiText.Text("Copy local address", "Скопировать локальный адрес"), null, (_, _) => window.CopyLocalAddress());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(UiText.Text("Quit", "Выйти"), null, async (_, _) => await ExitAsync());
         icon = new NotifyIcon { Icon = appIcon, Visible = true, Text = "Codex Mobile Bridge" + (settings.Preview ? " · Preview" : ""), ContextMenuStrip = menu };
         icon.DoubleClick += (_, _) => Show();
-        menu.Opening += (_, _) => codexStart.Enabled = window.CanStartCodex;
+        if (window.HasSharedModeRestart)
+        {
+            var monitor = launcher.WatchForUnsharedUpdate();
+            desktopUpdateTimer = new System.Windows.Forms.Timer { Interval = 10000 };
+            desktopUpdateTimer.Tick += (_, _) => ObserveDesktopUpdate(monitor);
+            icon.BalloonTipClicked += (_, _) =>
+            {
+                if (!exiting) { window.ShowConnection(); Show(); }
+            };
+            desktopUpdateTimer.Start();
+        }
+        menu.Opening += (_, _) =>
+        {
+            codexStart.Enabled = window.CanStartCodex;
+            if (codexSwitch is not null) codexSwitch.Enabled = window.CanSwitchCodex;
+        };
         _ = window.Handle; // Hidden login launch still needs a UI dispatch target.
         supervisor.Changed += Update;
         if (show) Show();
+    }
+    private void ObserveDesktopUpdate(SharedDesktopUpdateMonitor monitor)
+    {
+        if (exiting) return;
+        var state = monitor.ReadState();
+        if (state == desktopConnection) return;
+        desktopConnection = state;
+        window.ShowDesktopConnection(state);
+        if (!state.Updated || state.Version is not { } version || lastWarnedDesktopVersion == version) return;
+        lastWarnedDesktopVersion = version;
+        icon.ShowBalloonTip(10000, "Codex Mobile Bridge", UiText.SharedDesktopUpdate(version), ToolTipIcon.Warning);
     }
     private void Show() { window.Show(); window.WindowState = FormWindowState.Normal; window.Activate(); }
     public void RequestQuit()
@@ -44,7 +79,13 @@ internal sealed class TrayContext : ApplicationContext
     private void Update(BridgeSnapshot value)
     {
         if (window.IsDisposed || exiting) return;
-        window.BeginInvoke(() => { if (!exiting) { icon.Text = ("Codex Mobile · " + UiText.Phase(value.Phase))[..Math.Min(63, ("Codex Mobile · " + UiText.Phase(value.Phase)).Length)]; window.UpdateSnapshot(value); } });
+        window.BeginInvoke(() =>
+        {
+            if (exiting) return;
+            var label = "Codex Mobile · " + UiText.Phase(value.Phase, window.HasSharedModeRestart);
+            icon.Text = label[..Math.Min(63, label.Length)];
+            window.UpdateSnapshot(value);
+        });
     }
     private async Task ExitAsync()
     {
@@ -54,5 +95,5 @@ internal sealed class TrayContext : ApplicationContext
         finally { icon.Visible = false; window.AllowClose = true; window.Close(); ExitThread(); }
     }
     protected override void Dispose(bool disposing)
-    { if (disposing) { supervisor.Changed -= Update; icon.Dispose(); window.Dispose(); } base.Dispose(disposing); }
+    { if (disposing) { supervisor.Changed -= Update; desktopUpdateTimer?.Dispose(); icon.Dispose(); window.Dispose(); } base.Dispose(disposing); }
 }

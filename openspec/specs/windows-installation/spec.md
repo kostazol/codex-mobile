@@ -164,16 +164,52 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
 - **AND** if the launcher is unavailable, Bridge reports the installation error
   without opening Desktop.
 
-#### Scenario: Start an untested Windows Desktop version
+#### Scenario: Switch an ordinary Desktop to shared mode from Bridge
+
+- **WHEN** the installed shared Bridge operator selects **Restart in shared
+  mode** from Connection or the Bridge tray, and the registered Desktop is
+  running in ordinary mode, even in the background without a visible window
+- **THEN** the installed shared launcher verifies its App Server and asks the
+  operator to confirm that work in Desktop has finished
+- **AND** on confirmation it requests graceful Windows shutdown of the exact
+  Desktop process owned by the current user and session
+- **AND** it waits for the ordinary package processes to exit before following
+  the normal shared launch and connection checks.
+
+#### Scenario: An updated Desktop starts outside the shared launcher
+
+- **GIVEN** the installed Bridge has evidence that the previous shared Desktop
+  exited
+- **WHEN** a process from a newer Codex Desktop package starts in the same
+  Windows session outside that launcher
+- **THEN** Bridge offers a Windows notification that opens its Connection panel
+  for the existing shared restart action
+- **AND** Desktop continues running until the operator explicitly switches it.
+
+#### Scenario: Keep Desktop open when a shared switch is refused
+
+- **WHEN** Desktop already holds the shared launcher lease, its process
+  ownership cannot be verified, shared preflight fails, or the operator cancels
+- **THEN** the launcher preserves the existing process and reports the reason
+- **AND** installed shared launches record their process identity outside the
+  replaceable launcher package so an update or rollback preserves it
+- **AND** if Windows refuses graceful shutdown or Desktop stays running, the
+  launcher reports that the switch did not finish and preserves the running
+  process.
+
+#### Scenario: Connect an untested Windows Desktop version in shared mode
 
 - **WHEN** the installed registered Codex Desktop version differs from the
-  tested baseline and the shared App Server preflight succeeds
-- **THEN** Setup and the launcher report a compatibility warning
-- **AND** Setup keeps the tested baseline
-- **AND** the launcher starts Desktop and shows a temporary Windows
-  notification that needs no acknowledgment
-- **AND** the launcher records the warning in its status even if Windows
-  suppresses notifications.
+  tested baseline and Desktop connects through the shared launcher gateway
+- **THEN** the launcher reports the connection and retains the version
+  mismatch in its diagnostic status without showing a notification about it
+- **AND** Setup keeps the tested baseline.
+
+#### Scenario: The shared connection is not confirmed after Desktop starts
+
+- **WHEN** the shared launcher starts Desktop and the connection check times out
+- **THEN** the launcher stores the unconfirmed connection status and warns that
+  Desktop could not be confirmed as connected, regardless of its version.
 
 #### Scenario: Opt in to the local codex-lb profile without a ChatGPT account
 

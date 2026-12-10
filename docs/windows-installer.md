@@ -36,16 +36,19 @@ requests elevation separately.
 
 The installed launcher's `--preflight` command checks the local Bridge and
 the managed App Server. A passed preflight confirms that route. Launching
-Desktop itself is a separate Windows step. When the installed Desktop differs
-from the tested baseline and shared App Server preflight succeeds, the launcher
-starts Desktop and reports the version in a temporary Windows notification.
-The notification needs no acknowledgment. The latest `status.json` beside
-the launcher records the warning even when Windows suppresses notifications.
-For a failing launch, retain its failure stage and system error codes. A
-`connected` receipt confirms that Desktop connected
-through the launcher's local gateway. If `desktop-alias-registration` fails,
+Desktop itself is a separate Windows step. A `connected` receipt confirms that
+Desktop connected through the launcher's local gateway. A difference from the
+tested Desktop version is recorded in `status.json` beside the launcher.
+The launcher warns when the connection check times out. For a failing launch,
+retain its failure stage and system error codes. If `desktop-alias-registration` fails,
 check **Windows Settings > Apps > Advanced app settings > App execution
 aliases** under the same Windows account.
+
+If the Desktop updater reopens the app outside the shared launcher, Bridge can
+still be healthy while the ordinary Desktop owns a chat's writer. Bridge can
+notify you of the changed launch. When the current work finishes, use
+**Bridge > Connection > Restart in shared mode…**. Verify the new launch says
+`connected` and run the [live send and queue checks](desktop-compatibility.md#ordered-acceptance-after-a-relevant-update).
 
 ## Install prerequisites separately
 
@@ -55,10 +58,10 @@ aliases** under the same Windows account.
 - Install **Codex Desktop** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
   The shared launcher uses **26.1123.13983.0** as its tested Desktop baseline.
   Other installed versions can launch once the registered app alias and App
-  Server preflight succeed, with a compatibility warning.
+  Server preflight succeed.
   See [built-in browser availability](desktop-compatibility.md#built-in-browser-with-shared-desktop)
   when using a shared launch.
-- The tested managed App Server for this release is **0.174.0 x64**.
+- The tested managed App Server for this release is **0.175.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
   and checks its exact version and SHA-256. A Bridge-only update also accepts

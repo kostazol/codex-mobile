@@ -6,7 +6,6 @@ function Get-SharedDesktopRegistration {
         throw 'Install Codex Desktop from Microsoft Store at https://apps.microsoft.com/detail/9PLM9XGG6VKS and sign in as the Windows user running this installer.'
     }
     $package = $packages[0]
-    $version = $package.Version.ToString()
     $testedVersion = '26.1123.13983.0'
 
     $manifest = Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
@@ -16,10 +15,6 @@ function Get-SharedDesktopRegistration {
     }
     $desktopExecutable = Join-Path $package.InstallLocation 'app\ChatGPT.exe'
     if (-not [IO.File]::Exists($desktopExecutable)) { throw 'The registered Codex Desktop executable is missing.' }
-    if ($version -cne $testedVersion) {
-        Write-Warning "Codex Desktop $version has not been tested with the shared App Server. Tested version: $testedVersion."
-    }
-
     $task = $app.SelectSingleNode(".//*[local-name()='Extension' and @Category='windows.startupTask']/*[local-name()='StartupTask' and @TaskId='App']")
     $stockStartupEnabled = $false
     if ($null -ne $task) {

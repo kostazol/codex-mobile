@@ -9,6 +9,11 @@ function Save-FixtureFile([string]$File, [string]$Contents) {
     [IO.File]::WriteAllText($File, $Contents)
 }
 
+function Assert-FixtureLauncherEvidence([string]$File, [string]$Hash, [datetime]$Written) {
+    Require ((Get-UpdateHash $File) -ceq $Hash -and [IO.File]::GetLastWriteTimeUtc($File) -eq $Written) `
+        "Launcher evidence $(Split-Path -Leaf $File) did not retain its bytes and timestamp."
+}
+
 function Get-SharedDesktopQualification {
     $current = if ($reconciliation) { $newPin } else { $oldPin }
     return @{ desktopVersion = $fixtureQualifiedVersion; nativeVersion = $current.version; nativeSha256 = $current.sha256 }
@@ -106,7 +111,7 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 [void][IO.Directory]::CreateDirectory($area)
 
 try {
-    foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'busy', 'rollback', 'downgrade', 'pairing-window', 'launcher-active',
+    foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'busy', 'rollback', 'downgrade', 'pairing-window', 'launcher-active', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
         'recovery-launcher-moved', 'recovery-launcher-candidate', 'recovery-launcher-reconciled',
@@ -154,7 +159,17 @@ try {
         if ($scenario -ceq 'recovery-launcher-reconciled') { $fixtureLauncher.Remove('nativeVersion') }
         Save-FixtureFile $launcherConfig ($fixtureLauncher | ConvertTo-Json -Compress)
         $priorLauncherHash = Get-UpdateHash $launcherConfig
-        Save-FixtureFile (Join-Path $launcherFolder 'status.json') 'fixture launcher status'
+        $legacyStatus = Join-Path $launcherFolder 'status.json'
+        $desktopOwner = Join-Path $installPath 'desktop-owner.json'
+        $statusContents = if ($scenario -ceq 'launcher-status-oversized') { 'x' * 32769 }
+            else { '{"time":"2026-12-03T00:05:00Z","status":{"phase":"connected","desktopPid":14001}}' }
+        Save-FixtureFile $legacyStatus $statusContents
+        Save-FixtureFile $desktopOwner '{"time":"2026-12-03T00:05:00Z","status":{"desktopPid":14001,"startedAtUtc":"2026-12-03T00:04:00Z","sessionId":1}}'
+        $evidenceWritten = [datetime]::SpecifyKind([datetime]'2026-12-03T00:05:00', [DateTimeKind]::Utc)
+        [IO.File]::SetLastWriteTimeUtc($legacyStatus, $evidenceWritten)
+        [IO.File]::SetLastWriteTimeUtc($desktopOwner, $evidenceWritten)
+        $statusHash = Get-UpdateHash $legacyStatus
+        $ownerHash = Get-UpdateHash $desktopOwner
         Save-FixtureFile $phone '{"serverId":"test-server","accountEpoch":"test-epoch","devices":[{"id":"test-device","refreshHash":"fixture-hash","revoked":false}]}'
         Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.exe') 'fixture new app'
         Save-FixtureFile (Join-Path $payload 'app\CodexMobileBridge.Cli.exe') 'fixture new CLI'
@@ -239,12 +254,14 @@ try {
             if ($scenario -in 'recovery-launcher-candidate', 'recovery-launcher-reconciled') {
                 [IO.Directory]::Move((Join-Path $next 'shared-launcher'), $launcherFolder)
                 Save-FixtureFile (Join-Path $launcherFolder 'preflight-status.json') 'fixture preflight after interruption'
+                Save-FixtureFile $legacyStatus '{"time":"2026-12-03T00:06:00Z","status":{"phase":"connected","desktopPid":14002}}'
             }
             if ($scenario -ne 'recovery-active-owner') { $mock.controller = $null }
             if ($scenario -eq 'recovery-inventory-drift') { Save-FixtureFile (Join-Path $prior 'runtime\CodexMobile.Server.exe') 'fixture different runtime' }
             $failure = $null
             try { $recovered = Restore-InterruptedBridgeUpdate $newPin }
             catch { $failure = $_.Exception.Message }
+            Assert-FixtureLauncherEvidence $desktopOwner $ownerHash $evidenceWritten
             if ($scenario -in 'recovery-active-owner', 'recovery-inventory-drift') {
                 Require ($failure -and $mock.boot -eq 0 -and $mock.stop -eq 0) 'Recovery mutated an unmatched or active fixture.'
                 if ($scenario -eq 'recovery-inventory-drift') {
@@ -257,6 +274,7 @@ try {
                 Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'Recovery did not restore both old components.'
                 Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'Recovery did not preserve the old launcher.'
                 Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Recovery changed the previous Desktop qualification or launcher configuration.'
+                Assert-FixtureLauncherEvidence $legacyStatus $statusHash $evidenceWritten
                 Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) 'Recovery changed the device or saved settings.'
                 if ($reconciliation) { Require ($mock.nativeChecks -eq 2) 'Recovery did not verify the already selected App Server before and after restoring the old Bridge.' }
                 Require (-not (Restore-InterruptedBridgeUpdate)) 'Recovery replayed a completed transition.'
@@ -268,6 +286,9 @@ try {
         try { Invoke-InstalledBridgeUpdate $installed $payload -NativePin $newPin }
         catch { $failure = $_.Exception.Message }
         Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) "Preservation failed in $scenario."
+        Assert-FixtureLauncherEvidence $legacyStatus $statusHash $evidenceWritten
+        Assert-FixtureLauncherEvidence $desktopOwner $ownerHash $evidenceWritten
+        Require (-not (Test-Path -LiteralPath (Join-Path $launcherFolder 'desktop-owner.json'))) 'The stable owner receipt moved into the launcher package.'
         if ($scenario -like 'applied*') {
             Require (-not $failure -and $mock.stop -eq 1 -and $mock.boot -eq 1) "Apply did not complete: $failure"
             $packageLabel = if ($sameRelease) { 'old' } else { 'new' }
@@ -290,6 +311,7 @@ try {
             Require ($receipt.Count -eq 1) 'The verified update did not persist its completion receipt.'
             $rollbackConfig = Join-Path $receipt[0].DirectoryName 'previous\shared-launcher\launcher.json'
             Require ((Get-UpdateHash $rollbackConfig) -ceq $priorLauncherHash) 'The update did not retain the exact launcher configuration for rollback.'
+            Assert-FixtureLauncherEvidence (Join-Path (Split-Path -Parent $rollbackConfig) 'status.json') $statusHash $evidenceWritten
         } else {
             Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'The previous package changed after refusal or rollback.'
             Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'The previous launcher changed after refusal or rollback.'
@@ -302,6 +324,7 @@ try {
                     'reconcile-running-mismatch' { 'Fixture running App Server did not match.' }
                     'reconcile-selection-changed' { 'The managed App Server selection changed or did not match the requested release.' }
                     'launcher-active' { 'Fixture launcher owns the active gateway.' }
+                    'launcher-status-oversized' { 'The installed launcher status is too large to preserve.' }
                     'pairing-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
                     default { 'This Setup is older than the installed Bridge.' }
                 }

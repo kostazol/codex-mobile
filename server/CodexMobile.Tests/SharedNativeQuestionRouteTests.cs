@@ -21,6 +21,9 @@ public sealed class SharedNativeQuestionRouteTests
     private const string Prompt = "Which synthetic choice?";
     private const string RequestId = "upstream-42";
     private const long ApprovalRequestId = 9007199254740993;
+    private const string AllowForSession = "Allow for this session";
+    private const string SessionAndAlways = """["session","always"]""";
+    private const string ComputerUsePrompt = "MCP: cua_repl\nAllow access to Example Browser?\nComputer Use\nRisk: low\nApp: Example Browser";
 
     [Fact(Timeout = 30000)]
     public async Task OnlyAnAuthenticatedExactObservePostAttachesAnActiveNativeQuestion()
@@ -96,19 +99,34 @@ public sealed class SharedNativeQuestionRouteTests
 
     [Theory(Timeout = 30000)]
     [InlineData("Allow once", "accept")]
+    [InlineData(AllowForSession, "accept")]
     [InlineData("Decline", "decline")]
     public Task SharedMcpChoiceRepliesToTheExactLiveRequestWithoutClaimingItsOutcome(string choice, string action) =>
-        SharedMcpChoiceRepliesToExactRequest(ApprovalRequest(), "fixture/prompt_choice", choice, action, TestContext.Current.CancellationToken);
+        SharedMcpChoiceRepliesToExactRequest(ApprovalRequest(), "fixture/prompt_choice", choice, action, true,
+            TestContext.Current.CancellationToken);
 
     [Theory(Timeout = 30000)]
     [InlineData("Allow once", "accept")]
+    [InlineData(AllowForSession, "accept")]
     [InlineData("Decline", "decline")]
     public Task SharedComputerUseApprovalWithoutToolNameShowsItsScopeAndAcceptsOnlyAnExplicitChoice(string choice, string action) =>
-        SharedMcpChoiceRepliesToExactRequest(ComputerUseApprovalRequest(),
-            "MCP: cua_repl\nAllow access to Example Browser?\nComputer Use\nRisk: low\nApp: Example Browser", choice, action,
+        SharedMcpChoiceRepliesToExactRequest(ComputerUseApprovalRequest(), ComputerUsePrompt, choice, action, true,
             TestContext.Current.CancellationToken);
 
-    private static async Task SharedMcpChoiceRepliesToExactRequest(string frame, string expectedPrompt, string choice, string action, CancellationToken ct)
+    [Theory(Timeout = 30000)]
+    [InlineData("\"session\"", true)]
+    [InlineData("""["session"]""", true)]
+    [InlineData(null, false)]
+    [InlineData("\"always\"", false)]
+    [InlineData("""["session","unknown"]""", false)]
+    [InlineData("""["session","session"]""", false)]
+    [InlineData("""{"persist":"session"}""", false)]
+    public Task SharedComputerUseOffersSessionApprovalOnlyWhenExplicitlyAdvertised(string? persistence, bool offersSession) =>
+        SharedMcpChoiceRepliesToExactRequest(ComputerUseApprovalRequest(persistence: persistence), ComputerUsePrompt,
+            offersSession ? AllowForSession : "Allow once", "accept", offersSession, TestContext.Current.CancellationToken);
+
+    private static async Task SharedMcpChoiceRepliesToExactRequest(string frame, string expectedPrompt, string choice, string action,
+        bool offersSession, CancellationToken ct)
     {
         using var profile = new TestDirectory();
         await using var peer = new PendingQuestionPeer(profile.Root)
@@ -137,10 +155,16 @@ public sealed class SharedNativeQuestionRouteTests
         Assert.True(question.GetProperty("choicesOnly").GetBoolean());
         Assert.Contains(expectedPrompt, question.GetProperty("question").GetString());
         Assert.DoesNotContain(ApprovalRequestId.ToString(System.Globalization.CultureInfo.InvariantCulture), question.GetRawText(), StringComparison.Ordinal);
-        Assert.Equal(new[] { "Allow once", "Decline" }, question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
+        string[] choices = offersSession ? ["Allow once", AllowForSession, "Decline"] : ["Allow once", "Decline"];
+        Assert.Equal(choices, question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
         var answer = new AnswerRequest(Guid.NewGuid().ToString(), question.GetProperty("id").GetString()!, ActiveTurn, choice);
-        using var persistent = await client.PostAsJsonAsync(AnswerRoute, answer with { OperationId = Guid.NewGuid().ToString(), Answer = "Allow always" }, ct);
-        Assert.Equal(HttpStatusCode.BadRequest, persistent.StatusCode);
+        string[] unofferedChoices = offersSession ? ["Allow always"] : ["Allow always", AllowForSession];
+        foreach (var unoffered in unofferedChoices)
+        {
+            using var refused = await client.PostAsJsonAsync(AnswerRoute,
+                answer with { OperationId = Guid.NewGuid().ToString(), Answer = unoffered }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
         Assert.False(peer.Stream.Replies.Reader.TryRead(out _));
 
         var posting = client.PostAsJsonAsync(AnswerRoute, answer, ct);
@@ -149,9 +173,19 @@ public sealed class SharedNativeQuestionRouteTests
         Assert.False(reply.TryGetProperty("method", out _));
         var result = reply.GetProperty("result");
         Assert.Equal(action, result.GetProperty("action").GetString());
-        Assert.False(result.TryGetProperty("_meta", out _));
-        if (action == "accept") Assert.Empty(result.GetProperty("content").EnumerateObject());
-        else Assert.False(result.TryGetProperty("content", out _));
+        if (choice == AllowForSession)
+        {
+            var persistence = Assert.Single(result.GetProperty("_meta").EnumerateObject());
+            Assert.Equal("persist", persistence.Name);
+            Assert.Equal("session", persistence.Value.GetString());
+            Assert.False(result.TryGetProperty("content", out _));
+        }
+        else
+        {
+            Assert.False(result.TryGetProperty("_meta", out _));
+            if (action == "accept") Assert.Empty(result.GetProperty("content").EnumerateObject());
+            else Assert.False(result.TryGetProperty("content", out _));
+        }
 
         peer.ResolveRequest(ApprovalRequestId);
         await peer.DrainNativeRead(ct);
@@ -434,16 +468,17 @@ public sealed class SharedNativeQuestionRouteTests
         }, ApiJson.Wire);
 
     // The local computer-use consent has no tool_name. Replace its app identity with a synthetic one.
-    private static string ComputerUseApprovalRequest(string server = "cua_repl", string connector = "Computer Use", bool sensitive = false)
+    private static string ComputerUseApprovalRequest(string server = "cua_repl", string connector = "Computer Use", bool sensitive = false,
+        string? persistence = SessionAndAlways)
     {
         var metadata = new Dictionary<string, object>
         {
             ["codex_approval_kind"] = "mcp_tool_call",
             ["connector_name"] = connector,
             ["tool_params_display"] = new[] { new { name = "App", value = "Example Browser" } },
-            ["riskLevel"] = "low",
-            ["persist"] = new[] { "session", "always" }
+            ["riskLevel"] = "low"
         };
+        if (persistence is not null) metadata["persist"] = JsonSerializer.Deserialize<JsonElement>(persistence);
         if (sensitive) metadata["codex_sensitive_action"] = true;
         return JsonSerializer.Serialize(new
         {

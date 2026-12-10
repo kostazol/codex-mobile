@@ -10,7 +10,6 @@ public sealed record DesktopProject(string Id, string Kind, string? HostId)
 {
     public string? Name { get; init; }
 }
-
 public sealed record DesktopProjectSnapshot(DesktopProject[] Projects, IReadOnlyDictionary<string, string> Assignments);
 public sealed record DesktopProjectAssignment(string? ProjectId);
 
@@ -36,6 +35,8 @@ public interface IDesktopThreadActivityTool
     Task<string[]> ActiveThreadIdsAsync(string threadId, string turnId, CancellationToken ct) => Task.FromResult(Array.Empty<string>());
     Task<IReadOnlyDictionary<string, string>> ProjectAssignmentsAsync(string threadId, string turnId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+    Task<DesktopProjectAssignment?> ReadProjectAssignmentAsync(string threadId, string turnId, CancellationToken ct) =>
+        Task.FromResult<DesktopProjectAssignment?>(null);
     Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct) =>
         Task.FromException<DesktopProjectSnapshot>(new ApiFault(503, "desktop_projects_unavailable", "Desktop project history is unavailable.", true));
 }
@@ -316,6 +317,7 @@ public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) :
             if (payload.Length > MaximumFrameBytes) throw Unavailable();
             var frame = new byte[payload.Length + 4]; BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length); payload.CopyTo(frame, 4);
             if (admit is not null) await admit().ConfigureAwait(false);
+            if (transport is DesktopProjectToolsTransport desktop) desktop.VerifyConnection(stream);
             timeout.Token.ThrowIfCancellationRequested(); dispatched = true;
             await stream.WriteAsync(frame, timeout.Token).ConfigureAwait(false);
             var header = new byte[4]; await stream.ReadExactlyAsync(header, timeout.Token).ConfigureAwait(false);
@@ -325,29 +327,12 @@ public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) :
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 }); var reply = document.RootElement;
             if (Text(Field(reply, "id")) != id || Text(Field(reply, "jsonrpc")) != "2.0" || Field(reply, "error").ValueKind != JsonValueKind.Undefined ||
                 Field(reply, "result").ValueKind != JsonValueKind.Object) throw Unavailable();
+            if (transport is DesktopProjectToolsTransport pinned) pinned.VerifyConnection(stream);
             return Field(reply, "result").Clone();
         }
         catch (Exception) when (admit is not null && dispatched) { throw Unknown(); }
         catch (ApiFault failure) when (!dispatched && failure.Code is "source_changed" or "server_closing" or "device_revoked" or "access_expired") { throw; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { throw Unavailable(); }
-    }
-}
-
-/// <summary>Current-user Desktop endpoint discovery. Never starts or changes Desktop.</summary>
-public sealed class DesktopProjectToolsTransport(string codexHome) : IDesktopIpcTransportFactory
-{
-    public Task<Stream> ConnectAsync(CancellationToken ct)
-    {
-        if (!OperatingSystem.IsWindows()) throw new ApiFault(503, "desktop_projects_unavailable", "Desktop project synchronization is waiting for a supported local endpoint.", true);
-        string[] names;
-        try
-        {
-            names = Directory.EnumerateFiles(@"\\.\pipe\", "codex-app-tools-*")
-                .Select(Path.GetFileName).Where(name => name is not null && Guid.TryParseExact(name["codex-app-tools-".Length..], "D", out _)).Take(2).ToArray()!;
-        }
-        catch { throw new ApiFault(503, "desktop_projects_unavailable", "Open Codex Desktop to synchronize this chat's project.", true); }
-        if (names.Length != 1) throw new ApiFault(503, "desktop_projects_unavailable", "A single local Codex Desktop endpoint is required for project synchronization.", true);
-        return new DesktopIpcTransportFactory(codexHome, names[0]).ConnectAsync(ct);
     }
 }

@@ -36,7 +36,7 @@ internal abstract record NativePendingConsent(
 }
 
 internal sealed record NativePendingConfirmation(
-    long Generation, JsonElement RequestId, string ThreadId, string TurnId, string Prompt, string PayloadHash)
+    long Generation, JsonElement RequestId, string ThreadId, string TurnId, string Prompt, string PayloadHash, bool AllowsSession = false)
     : NativePendingConsent(Generation, RequestId, ThreadId, TurnId, Prompt, PayloadHash);
 
 public sealed partial class NativeRpc
@@ -95,8 +95,16 @@ public sealed partial class NativeRpc
     }
 
     internal Task ReplyConfirmationAsync(NativePendingConfirmation request, bool accept,
-        Action verify, CancellationToken cancellationToken) => ReplyPendingQuestionAsync(request,
-            accept ? new { action = "accept", content = new { } } : (object)new { action = "decline" }, verify, cancellationToken);
+        Action verify, CancellationToken cancellationToken, bool rememberForSession = false)
+    {
+        if (rememberForSession && (!accept || !request.AllowsSession))
+            throw new ApiFault(400, "invalid_answer", "Choose an offered option for this confirmation.");
+
+        object result = rememberForSession
+            ? new { action = "accept", _meta = new { persist = "session" } }
+            : accept ? new { action = "accept", content = new { } } : new { action = "decline" };
+        return ReplyPendingQuestionAsync(request, result, verify, cancellationToken);
+    }
 
     private async Task ReplyPendingQuestionAsync(NativePendingQuestion request, object result,
         Action verify, CancellationToken cancellationToken)
@@ -193,8 +201,9 @@ public sealed partial class NativeRpc
                 candidate = method switch
                 {
                     UserInputMethod => ReadUserInput(generation, id, input, threadId, turnId),
-                    ConfirmationMethod when QuestionProjection.SharedConfirmation(input) is { } prompt =>
-                        new NativePendingConfirmation(generation, id.Clone(), threadId, turnId, prompt, Hash(input.GetRawText())),
+                    ConfirmationMethod when QuestionProjection.SharedConfirmation(input) is { } confirmation =>
+                        new NativePendingConfirmation(generation, id.Clone(), threadId, turnId, confirmation.Prompt,
+                            Hash(input.GetRawText()), confirmation.AllowsSession),
                     FilePermissionMethod => NativePendingFilePermission.Read(generation, id, threadId, turnId, input),
                     CommandApprovalMethod => NativePendingCommandApproval.Read(generation, id, threadId, turnId, input),
                     _ => null

@@ -39,6 +39,22 @@
       ]
     },
     {
+      "id": "server.windows-shared-desktop-switch",
+      "behavior": "The installed shared Bridge exposes an explicit restart in shared mode in Connection and its tray. The installed launcher checks App Server readiness, verifies the exact current-user ordinary Desktop owner, asks the operator to confirm that work has finished, and requests graceful shutdown even if Desktop has no visible window. The shared launcher lease and ambiguous or changed process ownership prevent a close. Shared launch waits for the ordinary package processes to exit.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "desktop-host.test.mjs",
+          "test": "Windows Bridge identifies ChatGPT Desktop and ships a branded configurable-port window"
+        },
+        {
+          "layer": "node",
+          "suite": "desktop-host.test.mjs",
+          "test": "the portable tray supervisor preserves isolation recovery ownership and cancellation"
+        }
+      ]
+    },
+    {
       "id": "server.windows-tray-host",
       "behavior": "A per-user tray owns only its isolated foreground BFF. Source outages reconnect without restarting it, process crashes retry with bounded backoff, stale observations cannot cross generations and host pipe loss drains the BFF. Background bootstrap survives the automation caller's kill-on-close job. Explicit Windows logon startup uses an exact owned current-user Startup shortcut and one native per-session supervisor, with bounded host-crash recovery, the actual interactive session and successful explicit quit. Preview cannot register startup and foreign startup commands cannot be changed.",
       "checks": [

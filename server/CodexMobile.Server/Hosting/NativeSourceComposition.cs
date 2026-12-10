@@ -72,11 +72,14 @@ public static class NativeSourceComposition
             var context = new NativeSourceContext(rpc, observations, accountResources);
             var projectState = new ProjectStateReader(settings.CodexHome);
             var appTools = new DesktopProjectTools(new DesktopProjectToolsTransport(settings.CodexHome));
+            var projectTools = sharedMode
+                ? new DesktopProjectTools(new DesktopProjectToolsTransport(settings.CodexHome, requireSharedDesktopOwner: true))
+                : appTools;
             var owners = desktop is null ? null : new NativeDesktopReadOwner(context, observations, desktop, appTools);
             var wake = desktop is null ? null : provider.GetService<CodexMobile.Core.Hosting.IDesktopApplicationHost>() as IDesktopQueueWake;
             var background = provider.GetService<CodexMobile.Core.Storage.BackgroundFailures>();
             var catalog = new NativeCatalog(context, observations, clock, projectState, owners,
-                desktop is not null || sharedMode ? appTools : null);
+                desktop is not null || sharedMode ? projectTools : null);
             var uploads = provider.GetService<AttachmentStore>(); var auth = provider.GetService<DeviceAuthorization>(); var server = provider.GetService<ServerSettings>();
             var roots = server is not null ? new MediaRoots(Path.Combine(server.StateDirectory, "uploads"), settings.CodexHome) : null;
             var attachments = roots is not null && uploads is not null && auth is not null ? new NativeHistoryAttachments(context, roots, uploads, auth, clock) : null;
@@ -90,7 +93,8 @@ public static class NativeSourceComposition
                 activity.Invalidate(id); questions.Invalidate(id);
                 try { catalog.Invalidate(epoch); } catch (ApiFault error) when (error.Code == "source_changed") { }
             }
-            var choices = new NativeComposerCatalog(context, clock); var sessions = new NativeSessionConnection(context, rpc, observations, desktop is null ? null : clock);
+            var choices = new NativeComposerCatalog(context, clock);
+            var sessions = new NativeSessionConnection(context, rpc, observations, desktop is null ? null : clock, sharedDesktop: sharedMode);
             var ownerCommands = desktop is null ? null : new DesktopOwnerCommands(ipc!, id => sessions.HoldOwnerMutation(id));
             var commands = desktop is null ? null : new NativeDesktopCommandOwner(owners!, desktop, ownerCommands!);
             var retry = commands is null ? null : new NativeTurnRetry(context, commands, Invalidate);
@@ -105,7 +109,7 @@ public static class NativeSourceComposition
                 desktopOwners: commands, desktopArchive: appTools, desktopActivity: desktop is not null || sharedMode ? appTools : null,
                 useSharedDesktop: sharedMode ? () => true : null);
             var memberships = new DesktopProjectMemberships(context, projectState, provider.GetRequiredService<IPrivateDocuments>(),
-                appTools, clock,
+                projectTools, clock,
                 () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("cache"), runWorker: false,
                 availability: sharedMode ? null : new DesktopThreadAvailability(context, sessions, archive, archiveIpc));
             NativeQueues? queue = null;

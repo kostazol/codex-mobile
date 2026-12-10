@@ -279,17 +279,24 @@ public sealed partial class NativeProjectIndex
 
     internal async Task RequireCreationProjectAsync(NativeReadScope scope, ProjectCreationContext project, string id, JsonElement thread, CancellationToken ct)
     {
+        var catalog = await LoadAsync(scope, ct).ConfigureAwait(false);
+        var source = catalog.Membership ?? throw Unavailable();
+        var native = CatalogCodec.Field(thread, "projectId");
         if (!project.DesktopCatalogSelection)
         {
-            var decorated = await DecorateAsync(scope, [new(id, "", 0, "unknown", false, null)], [thread], ct).ConfigureAwait(false);
-            if (decorated[0].ProjectId != project.Project.Id) throw CreationProjectChanged();
-            return;
+            var nativeId = CatalogCodec.Text(native);
+            if (ProjectId(source, id, nativeId, NoDesktopAssignments) == project.Project.Id) return;
+            if (catalog.HasPersistedAssignments && !catalog.IdentityConflict && NeedsDesktopAssignment(source, id, nativeId) &&
+                native.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null && NativeCatalog.Interactive(thread))
+            {
+                var history = await DesktopHistoryAsync(scope, [id], ct).ConfigureAwait(false);
+                if (ResolveProjectAlias(source, history?.Assignments.GetValueOrDefault(id)) == project.NativeProjectId) return;
+            }
+            throw CreationProjectChanged();
         }
 
-        var catalog = await LoadAsync(scope, ct).ConfigureAwait(false);
-        if (catalog.HasPersistedAssignments || catalog.Membership is not { } source ||
+        if (catalog.HasPersistedAssignments ||
             ResolveProjectAlias(source, project.Project.Id) != project.NativeProjectId || source.Projectless.Contains(id)) throw CreationProjectChanged();
-        var native = CatalogCodec.Field(thread, "projectId");
         if (native.ValueKind == JsonValueKind.String && ResolveProjectAlias(source, CatalogCodec.Text(native)) == project.NativeProjectId) return;
         if (native.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null && NativeCatalog.Interactive(thread))
         {
@@ -303,9 +310,15 @@ public sealed partial class NativeProjectIndex
     private static ApiFault CreationProjectChanged() => new(409, "project_changed", "This chat is no longer in the selected project. Refresh before creating a chat.");
     internal async Task RequireProjectlessAsync(NativeReadScope scope, string id, JsonElement thread, CancellationToken ct)
     {
-        Invalidate(scope); var source = await LoadMembershipAsync(scope, ct).ConfigureAwait(false);
-        if (!source.Projectless.Contains(id) && (source.Assigned.Contains(id) || CatalogCodec.Field(thread, "projectId").ValueKind != JsonValueKind.Null))
-            throw new ApiFault(409, "project_changed", "This chat is no longer explicitly without a project. Refresh before creating a chat.");
+        Invalidate(scope);
+        var source = await LoadMembershipAsync(scope, ct).ConfigureAwait(false);
+        if (source.Projectless.Contains(id)) return;
+        if (source.Assigned.Contains(id) || CatalogCodec.Field(thread, "projectId").ValueKind != JsonValueKind.Null) throw ProjectlessChanged();
+        if (projectAssignments is null) return;
+        var assignment = await DesktopAssignmentAsync(scope, id, ct).ConfigureAwait(false) ??
+            throw new ApiFault(409, "project_membership_unverified", "The source chat's Desktop project membership could not be verified. No chat was created. Refresh and try again.");
+        if (assignment.ProjectId is not null) throw ProjectlessChanged();
     }
+    private static ApiFault ProjectlessChanged() => new(409, "project_changed", "This chat is no longer explicitly without a project. Refresh before creating a chat.");
     private static ApiFault RootsUnavailable() => new(503, "project_roots_unavailable", "This project has no supported local folders. No chat was created.");
 }

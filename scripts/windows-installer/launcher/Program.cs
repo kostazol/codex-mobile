@@ -11,14 +11,16 @@ using System.Xml.Linq;
 internal static partial class Program
 {
     private const string PackageFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+    private const string WindowTitle = "Codex Desktop — общий App Server";
     private static readonly string InstallDirectory = AppContext.BaseDirectory;
     private static readonly string StatusPath = Path.Combine(InstallDirectory, "status.json");
     private static readonly string PreflightStatusPath = Path.Combine(InstallDirectory, "preflight-status.json");
+    private static readonly string DesktopOwnerPath = Path.Combine(ManagedWindowsRoot, "desktop-owner.json");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed record Qualification(string DescriptorPath, string DesktopVersion, string NativeSha256);
     private sealed record AppPackage(string PackageFamilyName, string Version, string InstallLocation);
-    private sealed record BridgeProfile(int Pid, int Port, string Home, string NativeExecutable, string Socket);
+    private sealed record BridgeProfile(int Pid, int Port, string Home, string NativeExecutable, string Socket, DateTime? StartedAtUtc = null);
     private sealed class LauncherRefusal(string message, Exception? cause = null) : InvalidOperationException(message, cause);
 
     [STAThread]
@@ -32,7 +34,8 @@ internal static partial class Program
             return await CheckUpdateIdleAsync(nativeLauncher, nativeUpdate: true);
         var preflightOnly = args is ["--preflight"];
         var logon = args is ["--logon"];
-        if (!preflightOnly && !logon && args.Length != 0) return 2;
+        var switchToShared = args is ["--switch-to-shared"];
+        if (!preflightOnly && !logon && !switchToShared && args.Length != 0) return 2;
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User?.Value ?? Environment.UserName;
         // The named object's lifetime is the lease and can span awaits.
@@ -41,8 +44,9 @@ internal static partial class Program
         if (!exclusive)
         {
             if (logon) return 0;
-            Show("Codex в общем режиме уже запускается или открыт.");
-            return 3;
+            Show(switchToShared ? "Codex уже открыт в общем режиме или идёт запуск либо обновление." :
+                "Codex в общем режиме уже запускается или открыт.");
+            return switchToShared ? 0 : 3;
         }
 
         var statusPath = preflightOnly ? PreflightStatusPath : StatusPath;
@@ -50,6 +54,7 @@ internal static partial class Program
         try
         {
             var qualification = Read<Qualification>(Path.Combine(InstallDirectory, "launcher.json"));
+            if (switchToShared) RequireInstalledDesktopSwitch(qualification);
             stage = "desktop-package";
             var package = await FindDesktopAsync();
             var compatibilityWarning = package.Version == qualification.DesktopVersion ? null :
@@ -65,8 +70,16 @@ internal static partial class Program
                 TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning });
                 return 0;
             }
-            if (!preflightOnly && alreadyRunning)
-                throw new LauncherRefusal("Закрой уже открытый Codex Desktop через Выход, когда работа закончится, и снова нажми этот ярлык.");
+            if (!preflightOnly && !switchToShared && alreadyRunning)
+                throw new LauncherRefusal("Codex Desktop уже открыт. Когда работа закончится, открой Codex Mobile Bridge → Подключение → «Перезапустить в общем режиме…» или заверши Desktop через «Выход» и снова нажми этот ярлык.");
+            DesktopOwner? ordinaryDesktop = null;
+            if (switchToShared && alreadyRunning)
+            {
+                stage = "desktop-switch-authority";
+                ordinaryDesktop = ObserveOrdinaryDesktop(package,
+                    identity.User ?? throw new LauncherRefusal("Не удалось подтвердить текущего пользователя Windows."));
+                RequireOrdinaryDesktop(ordinaryDesktop);
+            }
 
             using var httpHandler = new SocketsHttpHandler { UseProxy = false };
             using var http = new HttpClient(httpHandler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(4) };
@@ -85,6 +98,35 @@ internal static partial class Program
             // A locked status file must not prevent a verified Desktop launch.
             TryWriteStatus(statusPath, preflight);
 
+            if (ordinaryDesktop is not null)
+            {
+                stage = "desktop-switch-confirmation";
+                if (!ConfirmDesktopSwitch())
+                {
+                    TryWriteStatus(statusPath, new { phase = "switch-cancelled", stage, desktopVersion = package.Version, desktopPid = ordinaryDesktop.Id });
+                    return 0;
+                }
+                stage = "desktop-switch-preflight";
+                await VerifyBridgeAsync(http, bridge);
+                await PreflightAsync(gateway, bridge, wsHandler);
+                Require(await FindDesktopAsync() == package, "Установленный Codex Desktop изменился. Повтори проверку перед переключением.");
+                RequireRegisteredAppExecLink(activationAlias);
+                RequireUnchangedBridge(qualification, bridge);
+                var latest = ObserveOrdinaryDesktop(package, identity.User!);
+                Require(latest == ordinaryDesktop, "Владелец Codex Desktop изменился. Повтори запуск в общем режиме.");
+                stage = "desktop-switch-exit";
+                try { DesktopRestartManager.Shutdown(latest.Id, latest.StartedAtUtc, latest.SessionId); }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+                {
+                    throw new LauncherRefusal($"Windows не подтвердила штатный выход Codex Desktop (PID {latest.Id}). Если доступен пункт «Выход», заверши приложение через него и повтори запуск в общем режиме.", error);
+                }
+                await WaitForDesktopExitAsync(package);
+                stage = "desktop-switch-readback";
+                await VerifyBridgeAsync(http, bridge);
+                await PreflightAsync(gateway, bridge, wsHandler);
+                RequireUnchangedBridge(qualification, bridge);
+            }
+
             stage = "desktop-existing-process";
             if (DesktopRunning(package.InstallLocation))
             {
@@ -100,9 +142,12 @@ internal static partial class Program
             foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)).ToArray())
                 start.Environment.Remove(key);
             start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
+            var recordOwner = IsInstalledLauncher(qualification);
+            using var launchProcess = Process.GetCurrentProcess();
+            if (recordOwner)
+                TryWriteStatus(DesktopOwnerPath, new { launcherPid = launchProcess.Id, launcherStartedAtUtc = launchProcess.StartTime.ToUniversalTime(), sessionId = launchProcess.SessionId });
             using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
-            if (compatibilityWarning is not null)
-                CompatibilityNotification.Post(compatibilityWarning);
+            if (recordOwner) RecordSharedDesktopOwner(process, launchProcess.SessionId);
             stage = "desktop-connect";
             var windowExit = process.WaitForExitAsync();
             using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -132,7 +177,8 @@ internal static partial class Program
             var exceptionType = cause.GetType().Name;
             var hResult = $"0x{cause.HResult:X8}";
             int? nativeErrorCode = cause is Win32Exception windowsError ? windowsError.NativeErrorCode : null;
-            TryWriteStatus(statusPath, new { phase = "refused", stage, exceptionType, hResult, nativeErrorCode, error = notice });
+            if (stage != "desktop-switch-authority")
+                TryWriteStatus(statusPath, new { phase = "refused", stage, exceptionType, hResult, nativeErrorCode, error = notice });
             if (!preflightOnly && !logon)
             {
                 var windowsCode = nativeErrorCode is null ? "" : $", Win32 {nativeErrorCode}";
@@ -266,7 +312,7 @@ internal static partial class Program
         using var bridge = Process.GetProcessById(pid);
         var expectedServer = Path.Combine(config.GetProperty("runtimeDirectory").GetString()!, "CodexMobile.Server.exe");
         Require(bridge.MainModule?.FileName is { } image && PathEquals(image, expectedServer), "Не удалось подтвердить владельца порта PC Bridge.");
-        return new BridgeProfile(pid, port, home, native, socket);
+        return new BridgeProfile(pid, port, home, native, socket, bridge.StartTime.ToUniversalTime());
     }
 
     private static async Task VerifyBridgeAsync(HttpClient http, BridgeProfile bridge)
@@ -287,13 +333,14 @@ internal static partial class Program
     private static async Task PreflightAsync(Gateway gateway, BridgeProfile bridge, HttpMessageInvoker connection)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var previousConnections = gateway.AcceptedConnections;
         using (var wrongPeer = new ClientWebSocket())
         {
             var wrongPath = new Uri(gateway.Url, "/" + new string('0', 64));
             wrongPeer.Options.CollectHttpResponseDetails = true;
             try { await wrongPeer.ConnectAsync(wrongPath, connection, timeout.Token); }
             catch (WebSocketException) when (wrongPeer.HttpStatusCode == HttpStatusCode.NotFound) { }
-            Require(wrongPeer.HttpStatusCode == HttpStatusCode.NotFound && gateway.AcceptedConnections == 0, "Wrong gateway capability was accepted.");
+            Require(wrongPeer.HttpStatusCode == HttpStatusCode.NotFound && gateway.AcceptedConnections == previousConnections, "Wrong gateway capability was accepted.");
         }
 
         using var peer = new ClientWebSocket();
@@ -355,7 +402,7 @@ internal static partial class Program
         finally { File.Delete(file); }
     }
 
-    private static void Show(string message) => MessageBoxW(IntPtr.Zero, message, CompatibilityNotification.Title, 0x30);
+    private static void Show(string message) => MessageBoxW(IntPtr.Zero, message, WindowTitle, 0x30);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);

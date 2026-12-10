@@ -19,6 +19,7 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     private readonly NativeRpc rpc;
     private readonly IThreadObservations observations;
     private readonly NativeSessionHandoff? handoff;
+    private readonly bool sharedDesktop;
     private readonly object gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Id, long Generation), Access> admissions = new();
@@ -89,11 +90,12 @@ public sealed class NativeSessionConnection : IAsyncDisposable
             return new(this, key, access, admission);
         }
     }
-    public NativeSessionConnection(NativeSourceContext context, NativeRpc rpc, IThreadObservations observations, TimeProvider? handoffClock = null)
+    public NativeSessionConnection(NativeSourceContext context, NativeRpc rpc, IThreadObservations observations, TimeProvider? handoffClock = null, bool sharedDesktop = false)
     {
         this.context = context;
         this.rpc = rpc;
         this.observations = observations;
+        this.sharedDesktop = sharedDesktop;
         if (handoffClock is not null) handoff = new(context, rpc, handoffClock);
         rpc.Notification += Changed;
     }
@@ -171,7 +173,10 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         var copy = (JsonObject)NativeJson.Own(settings)!; copy["serviceTier"] = Text(Field(settings, "serviceTier")) == "default" ? null : NativeJson.Own(Field(settings, "serviceTier"));
         lock (gate) if (!closed && entries.TryGetValue(id, out var current) && ReferenceEquals(current, previous)) entries[id] = new(previous.Scope, copy, settings.TryGetProperty("effort", out _), settings.TryGetProperty("serviceTier", out _));
     }
-    internal async Task PrepareAsync(string id, NativeReadScope scope, CommandContext authority, CancellationToken ct)
+    internal Task PrepareMessageAsync(string id, NativeReadScope scope, CommandContext authority, CancellationToken ct) =>
+        PrepareAsync(id, scope, authority, ct, reportMessageWriterConflict: sharedDesktop);
+
+    internal async Task PrepareAsync(string id, NativeReadScope scope, CommandContext authority, CancellationToken ct, bool reportMessageWriterConflict = false)
     {
         await context.RequireAsync(scope, ct).ConfigureAwait(false);
         SubagentProjection.RequireWritable(await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false));
@@ -180,6 +185,12 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         try
         {
             result = await context.CommandAsync(scope, NativeCommand.ResumeThread, new { threadId = id, excludeTurns = true }, authority.RequireDispatch, ct).ConfigureAwait(false);
+        }
+        catch (ApiFault failure) when (reportMessageWriterConflict && failure.Code == "session_in_use")
+        {
+            // This resume was refused before any message payload or settings were sent.
+            throw new ApiFault(422, failure.Code,
+                "Another App Server owns this chat. If ChatGPT Desktop is open in ordinary mode, use Restart in shared mode in Codex Mobile Bridge. Your message was not sent and your draft was kept.", inner: failure);
         }
         catch (ApiFault failure) when (failure.Code == "command_outcome_unknown")
         {

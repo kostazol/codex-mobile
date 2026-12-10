@@ -20,7 +20,8 @@ public static class LazyGroupProjection
     {
         var hash = Hash(new object[] { epoch, id, turnId, key, Revision(contents ?? "pending") }); return new(hash, "group") { Group = new(hash, key, kind, count, partial, categories) };
     }
-    public static HistoryIndexEntry Build(string epoch, string id, HistoryTurn turn, string fingerprint, TimelineEvent[] source, bool partial, long now)
+    public static HistoryIndexEntry Build(string epoch, string id, HistoryTurn turn, string fingerprint, TimelineEvent[] source, bool partial, long now,
+        IReadOnlyDictionary<string, TimelineSourceEventKind>? sourceEventKinds = null)
     {
         var live = turn.Status != "completed"; var events = source.Where(value => !live || value.Kind != "activity" || value.Activity?.Kind != "reasoning").ToArray(); var groups = new Dictionary<string, TimelineEvent[]>(StringComparer.Ordinal);
         TimelineEvent[] Actions(TimelineEvent[] rows)
@@ -42,15 +43,34 @@ public static class LazyGroupProjection
             }
             return result.ToArray();
         }
-        var final = events.Length - 1; var hasFinal = !live && final >= 0 && events[final].Kind == "message" && events[final].Message?.Role == "assistant";
-        var foldable = hasFinal ? events.Select((value, index) => index < final && !Persistent(value) ? index : -1).Where(index => index >= 0).ToArray() : [];
-        TimelineEvent[] root;
-        if (foldable.Length == 0) root = Actions(events);
-        else
+        var explicitFinal = !live && sourceEventKinds is not null
+            ? Array.FindLastIndex(events, value => sourceEventKinds.GetValueOrDefault(value.Id) == TimelineSourceEventKind.FinalAnswer)
+            : -1;
+        var final = explicitFinal;
+        // Older sources may omit phase. Preserve their terminal-assistant behavior.
+        if (!live && final < 0 && events.LastOrDefault() is { Kind: "message", Message.Role: "assistant" } last && sourceEventKinds?.ContainsKey(last.Id) != true)
+            final = events.Length - 1;
+
+        TimelineEvent[]? root = null;
+        if (final >= 0)
         {
-            var start = foldable[0]; var members = events[start..final]; var group = Group(epoch, id, turn.Id, "previous:" + turn.Id + ":" + events[final].Id, "work", foldable.Length, [], partial, members);
-            groups[group.Id] = Actions(members); root = [..events[..start], group, ..members.Where(Persistent).Select(value => value with { FoldedBy = group.Id }), events[final]];
+            bool TerminalSubagent(TimelineEvent value) => sourceEventKinds?.GetValueOrDefault(value.Id) == TimelineSourceEventKind.TerminalSubagent;
+            var start = Array.FindIndex(events, 0, final, value => !Persistent(value));
+            var trailing = events[(final + 1)..];
+            var lateWork = explicitFinal >= 0 ? trailing.Where(TerminalSubagent).ToArray() : [];
+            if (start >= 0 || lateWork.Length > 0)
+            {
+                if (start < 0) start = final;
+                var preceding = events[start..final];
+                TimelineEvent[] members = [..preceding, ..lateWork];
+                var count = preceding.Count(value => !Persistent(value)) + lateWork.Length;
+                var group = Group(epoch, id, turn.Id, "previous:" + turn.Id + ":" + events[final].Id, "work", count, [], partial, members);
+                groups[group.Id] = Actions(members);
+                if (lateWork.Length > 0) trailing = trailing.Where(value => !TerminalSubagent(value)).ToArray();
+                root = [..events[..start], group, ..preceding.Where(Persistent).Select(value => value with { FoldedBy = group.Id }), events[final], ..Actions(trailing)];
+            }
         }
+        root ??= Actions(events);
         return new(epoch, id, turn.Id, fingerprint, now, root, groups, Bytes(new { root, groups = groups.Select(pair => new object[] { pair.Key, pair.Value }).ToArray() }), partial);
     }
     public static TimelinePage Response(HistoryIndexEntry entry, TimelineEvent[] nodes, string? cursor = null, string? groupId = null)

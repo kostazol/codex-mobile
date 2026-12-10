@@ -14,7 +14,7 @@ public sealed partial class NativeMessages
 {
     private async Task<CommandAction> SendSession(string id, MessageRequest input, ResolvedUpload[] attachments, ComposerCatalog choices, NativeReadScope scope, CommandContext authority, bool idleOnly, CancellationToken ct)
     {
-        await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false);
+        await sessions.PrepareMessageAsync(id, scope, authority, ct).ConfigureAwait(false);
         return await SendPreparedSession(id, input, attachments, choices, scope, authority, idleOnly, ct).ConfigureAwait(false);
     }
 

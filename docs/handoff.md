@@ -1,5 +1,72 @@
 # Local operation
 
+## Managed App Server 0.175.0 on Windows x64, 2026-12-10
+
+Windows Setup `0.11.91-preview.10` qualifies the official managed Windows x64
+`codex.exe` from App Server `0.175.0`. The running daemon and the selected
+package matched the exact OpenAI release digest. An isolated App Server run
+verified scoped MCP approval, including a one-time control and a separate chat.
+Run `node scripts/mobile.mjs deliver status` for the release receipt.
+
+## Shared MCP session approval, 2026-12-08
+
+Bridge supplies `Allow for this session` for an exact, supported MCP tool
+confirmation that advertises session permission. The response sends the explicit
+session choice to the same native request. Codex retains the approval for its
+native scope and session. The existing Android client displays the option from
+the question page.
+
+Run `node scripts/mobile.mjs validation status` in the release checkout for
+available validation evidence. Use the guarded Windows Setup for installation.
+
+## Shared Desktop launch notifications
+
+The shared launcher records a Desktop version mismatch in its launch status.
+A verified connection completes without a version notification. The launcher
+still reports a failed manual launch or a connection timeout, and Bridge
+warns when it detects an updated Desktop running outside the shared launcher.
+Run `node scripts/mobile.mjs validation status` in this checkout for validation.
+Setup applies the update after Desktop exits and releases the shared launcher
+lease. See [the Windows update instructions](windows-installer.md#install-a-bridge-update).
+
+## Desktop ordinary relaunch after update, 2026-12-06
+
+Desktop `26.1201.5006.0` reopened through its updater after the previous
+shared launch exited. Its bundled App Server `0.174.0-alpha.17` held the
+writer while the Bridge remained connected to the separate managed `0.174.0`.
+The Bridge recorded three `session_in_use` queue refusals. A quiet Mobile API
+send to a managed-only chat produced one native input and one completed reply.
+The updated Desktop passed the shared launcher's preflight while ordinary
+Desktop was still running.
+
+The correction reports the verified Desktop mode in Bridge, surfaces a
+nonblocking notice of an ordinary post-update launch and keeps the existing
+confirmed switch action. An explicit writer refusal before message dispatch
+preserves the draft. Earlier operation review states remain in place. See the
+[Desktop update check](desktop-compatibility.md#desktop-reopens-after-its-own-update)
+and `node scripts/mobile.mjs validation status` in this checkout.
+
+## Project chat creation with two Desktop instances
+
+The managed shared Bridge uses the shared Desktop's verified app-tools endpoint
+for project reads and assignment synchronization. A project visible only in that
+Desktop's history also supplies the project for a new chat opened from the
+existing chat's menu. A stale projectless request cannot override that assignment.
+The aggregate deadline allows eight seconds for the bounded Desktop history
+scan across both Desktop instances.
+Run `node scripts/mobile.mjs validation status` in this checkout for the impact
+validation evidence.
+
+## Completed history with late subagent activity
+
+Bridge `0.11.91-preview.7` exposed preceding work and a late subagent status as
+root rows when the status arrived after the final answer. Authenticated readback
+reproduced both symptoms on the reported completed turn. The server now uses the
+explicit final-answer phase to place the disclosure and includes late terminal
+subagent activity in its expandable body. The Android app uses the existing
+history contract. Run `node scripts/mobile.mjs validation status` in this
+checkout for validation evidence.
+
 This tree defaults to the public GitHub release channel and neutral Push
 configuration. It includes a verified snapshot of the pinned compatibility test
 source for clean clones. Configure private deployments in the local operator
@@ -7,7 +74,11 @@ workspace and bind build artifacts to that configuration. See the
 [tool registry](tooling.md) and [validation](test-validation.md).
 
 The Bridge window and tray menu in a shared Windows Setup profile open Desktop
-through the installed shared launcher. See the [Bridge window guide](windows-tray.md).
+through the installed shared launcher. **Restart in shared mode…** switches an
+ordinary background Desktop after the operator confirms that its work has
+finished. The Windows launcher suite tests graceful exit of an isolated hidden
+app, refusal and exact process matching. Run `node --test tests/windows-installer.test.mjs`
+on Windows after changing this path. See the [Bridge window guide](windows-tray.md).
 
 ## Release transition
 

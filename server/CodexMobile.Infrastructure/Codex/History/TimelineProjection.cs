@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -42,8 +43,15 @@ public static class TimelineProjection
         if (rows.Length > 30 || 2L + rows.Sum(row => (long)NativeReadJson.Bytes(row)) + Math.Max(0, rows.Length - 1) > 4 * 1024 * 1024) throw Budget("Turn events exceeded their source budget.");
         ValidateTurnScope(turnId, rows);
         var events = new List<TimelineEvent>(); var seen = new HashSet<string>(StringComparer.Ordinal); var truncated = false;
-        void Add(TimelineEvent value)
-        { if (seen.Contains(value.Id)) return; if (events.Count >= 60) { truncated = true; return; } seen.Add(value.Id); events.Add(value); }
+        var sourceEventKinds = ImmutableDictionary.CreateBuilder<string, TimelineSourceEventKind>(StringComparer.Ordinal);
+        void Add(TimelineEvent value, TimelineSourceEventKind? sourceKind = null)
+        {
+            if (seen.Contains(value.Id)) return;
+            if (events.Count >= 60) { truncated = true; return; }
+            seen.Add(value.Id);
+            events.Add(value);
+            if (sourceKind.HasValue) sourceEventKinds.Add(value.Id, sourceKind.Value);
+        }
         for (var position = 0; position < rows.Length; position++)
         {
             var entry = rows[position];
@@ -54,7 +62,14 @@ public static class TimelineProjection
                 var serverId = Text(Field(item, "serverUserMessageId")); var id = type == "steeringUserMessage" && LiveActivityProjection.SourceId(serverId) ? serverId! : itemId!;
                 var message = MessageProjection.Project(item, id, context);
                 truncated |= message.Truncated || message.AttachmentsTruncated == true;
-                Add(new(id, "message") { Message = message });
+                var phase = type == "agentMessage" ? Text(Field(item, "phase")) : null;
+                TimelineSourceEventKind? sourceKind = phase switch
+                {
+                    "final_answer" => TimelineSourceEventKind.FinalAnswer,
+                    "commentary" or "partial_answer" => TimelineSourceEventKind.NonFinalAssistantMessage,
+                    _ => null
+                };
+                Add(new(id, "message") { Message = message }, sourceKind);
                 continue;
             }
             if (type is "subAgentActivity" or "collabAgentToolCall")
@@ -68,8 +83,9 @@ public static class TimelineProjection
                         var title = TaskLabel(type == "subAgentActivity" ? Field(item, "agentPath") : default) ?? (agent?.AgentPath is { } path ? TaskLabel(JsonSerializer.SerializeToElement(path, ApiJson.Wire)) : null) ?? agent?.Title;
                         if (string.IsNullOrEmpty(title)) title = "Agent";
                         var id = source.Events.Count == 1 ? itemId! : itemId + ":" + childId;
-                        if (agent is not null) Add(new(id, "subagent") { Participant = new(value.EventId, value.Event, agent with { Title = title }) });
-                        else Add(new(id, "activity") { Activity = new(id, "tool", Clip(title + " · " + char.ToUpperInvariant(value.Event[0]) + value.Event[1..], 200), "Child chat link unavailable.", value.Event == "completed" ? "completed" : value.Event == "interrupted" ? "failed" : "unknown", false) });
+                        TimelineSourceEventKind? sourceKind = value.Event is "completed" or "interrupted" ? TimelineSourceEventKind.TerminalSubagent : null;
+                        if (agent is not null) Add(new(id, "subagent") { Participant = new(value.EventId, value.Event, agent with { Title = title }) }, sourceKind);
+                        else Add(new(id, "activity") { Activity = new(id, "tool", Clip(title + " · " + char.ToUpperInvariant(value.Event[0]) + value.Event[1..], 200), "Child chat link unavailable.", value.Event == "completed" ? "completed" : value.Event == "interrupted" ? "failed" : "unknown", false) }, sourceKind);
                     }
                     continue;
                 }
@@ -93,7 +109,7 @@ public static class TimelineProjection
             if (!reduced) break; truncated = true;
         }
         if (Bytes() > HistoryReadLimits.ResponseBytes) throw Budget("Turn events exceeded their response budget; no message was shortened.");
-        return new(1, threadId, turnId, events.ToArray(), next, truncated, Revision(Data()), now);
+        return new(1, threadId, turnId, events.ToArray(), next, truncated, Revision(Data()), now) { SourceEventKinds = sourceEventKinds.ToImmutable() };
     }
     public static void ValidateTurnScope(string turnId, JsonElement[] rows)
     {

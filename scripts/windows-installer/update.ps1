@@ -34,6 +34,27 @@ function Get-UpdateInventory([string]$Directory, [switch]$IgnoreRuntimeSettings,
 
 function Get-UpdateHash([string]$Path) { Assert-SafeFile $Path; return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
+function Copy-UpdateLauncherStatus([string]$Source, [string]$Destination) {
+    Assert-SafePath $Source
+    Assert-SafePath $Destination
+    if (Get-ChildItem -LiteralPath $Destination -Filter 'status.json' -Force) {
+        throw 'The Bridge package contains a mutable launcher status.'
+    }
+    $entry = Get-ChildItem -LiteralPath $Source -Filter 'status.json' -Force
+    if (-not $entry) { return }
+    Assert-SafeFile $entry.FullName
+    if ($entry.Length -gt 32768) { throw 'The installed launcher status is too large to preserve.' }
+    $hash = Get-UpdateHash $entry.FullName
+    $written = $entry.LastWriteTimeUtc
+    $target = Join-Path $Destination 'status.json'
+    # A legacy shared-owner receipt uses the last-write time to reject PID reuse.
+    [IO.File]::Copy($entry.FullName, $target)
+    [IO.File]::SetLastWriteTimeUtc($target, $written)
+    if ((Get-UpdateHash $target) -cne $hash -or [IO.File]::GetLastWriteTimeUtc($target) -ne $written) {
+        throw 'The installed launcher status could not be preserved.'
+    }
+}
+
 function Open-UpdateLauncherLease([switch]$AppServerUpdate) {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     try { $sid = $identity.User.Value }
@@ -533,6 +554,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         $stagedLauncherConfig = Join-Path $next 'shared-launcher\launcher.json'
         [IO.File]::Copy($launcherConfig, $stagedLauncherConfig)
         if ((Get-UpdateHash $stagedLauncherConfig) -cne $launcherConfigHash) { throw 'The installed launcher configuration could not be preserved.' }
+        Copy-UpdateLauncherStatus $launcherFolder (Split-Path -Parent $stagedLauncherConfig)
         $stagedQualification = Read-UpdateJson $stagedLauncherConfig 32768
         $advanceDesktop = [version]$qualification.desktopVersion -gt [version]$stagedQualification.desktopVersion
         if ($advanceDesktop) {

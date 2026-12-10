@@ -55,6 +55,12 @@ internal static partial class Program
             Console.WriteLine("PASS managed App Server status distinguishes tested, untested and unknown versions");
             return;
         }
+        if (args.Length == 1 && args[0] == "--shared-desktop-update")
+        {
+            await SharedDesktopUpdateRegression();
+            Console.WriteLine("PASS a newer ordinary Desktop after a shared exit prompts for the shared restart");
+            return;
+        }
         if (args.Length == 2 && args[0] == "--device-management-runtime" && OperatingSystem.IsWindows())
         {
             await RuntimeDeviceManagement(args[1]);
@@ -106,6 +112,8 @@ internal static partial class Program
             ("authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host", ReleaseDownloadProtocol),
             ("managed App Server status distinguishes tested, untested and unknown versions", AppServerStatusRegression),
             ("Desktop discovery scopes exact executable identity to the current Windows session", CodexDiscoveryRegression),
+            ("explicit shared restart uses the installed launcher while Desktop is running", SharedModeRestartRegression),
+            ("a newer ordinary Desktop after a shared exit prompts for the shared restart", SharedDesktopUpdateRegression),
             ("Desktop queue wake activates only the audited registered protocol with an exact UUID", CodexQueueWakeRegression),
             ("Desktop native queue wake requires the audited owner and never activates a URI", CodexNativeQueueWakeRegression),
             ("startup registration and exact live supervision remain independent", SupervisionStatusRegression),

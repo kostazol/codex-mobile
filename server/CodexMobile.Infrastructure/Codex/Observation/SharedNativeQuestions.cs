@@ -11,6 +11,7 @@ namespace CodexMobile.Infrastructure.Codex.Observation;
 public sealed partial class SharedNativeQuestions(NativeSourceContext context, NativeRpc rpc, NativeStoredContext stored)
 {
     internal const string IdPrefix = "native-user-input:";
+    private const string SessionApprovalChoice = "Allow for this session";
 
 
     internal static bool WaitingForPrompt(JsonElement thread) => WaitingForInput(thread) || WaitingForApproval(thread);
@@ -114,19 +115,19 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
         var pending = rpc.PendingConsents(scope.Generation, threadId).FirstOrDefault(candidate =>
             candidate.TurnId == answer.TurnId && ConsentId(candidate, scope) == answer.QuestionId);
         if (pending is null) throw Changed();
-        var allow = AllowChoice(pending);
-        if (answer.Answer != allow && answer.Answer != "Decline")
+        if (!ConsentChoices(pending).Contains(answer.Answer, StringComparer.Ordinal))
             throw new ApiFault(400, "invalid_answer", "Choose an offered option for this confirmation.");
 
         await context.RequireAsync(scope, ct).ConfigureAwait(false);
         await authority.Admit().ConfigureAwait(false);
         void Verify() { context.Check(scope); authority.RequireDispatch(); }
-        var accept = answer.Answer == allow;
+        var accept = answer.Answer != "Decline";
         await (pending switch
         {
             NativePendingFilePermission file => rpc.ReplyFilePermissionAsync(file, accept, Verify, ct),
             NativePendingCommandApproval command => rpc.ReplyCommandApprovalAsync(command, accept, Verify, ct),
-            NativePendingConfirmation confirmation => rpc.ReplyConfirmationAsync(confirmation, accept, Verify, ct),
+            NativePendingConfirmation confirmation => rpc.ReplyConfirmationAsync(confirmation, accept, Verify, ct,
+                rememberForSession: answer.Answer == SessionApprovalChoice),
             _ => throw Changed()
         }).ConfigureAwait(false);
 
@@ -148,8 +149,12 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
         return thread;
     }
 
-    private static string AllowChoice(NativePendingConsent request) =>
-        request is NativePendingFilePermission ? "Allow for this turn" : "Allow once";
+    private static string[] ConsentChoices(NativePendingConsent request) => request switch
+    {
+        NativePendingFilePermission => ["Allow for this turn", "Decline"],
+        NativePendingConfirmation { AllowsSession: true } => ["Allow once", SessionApprovalChoice, "Decline"],
+        _ => ["Allow once", "Decline"]
+    };
 
     private static string ConsentId(NativePendingConsent request, NativeReadScope scope) =>
         (request switch
@@ -162,7 +167,7 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
             requestId = request.RequestId.GetRawText(), request.PayloadHash });
 
     private static PendingQuestion ProjectConsent(NativePendingConsent request, NativeReadScope scope) =>
-        new(ConsentId(request, scope), request.TurnId, request.Prompt, [AllowChoice(request), "Decline"], null) { ChoicesOnly = true };
+        new(ConsentId(request, scope), request.TurnId, request.Prompt, ConsentChoices(request), null) { ChoicesOnly = true };
 
     private static (PendingQuestion? Prompt, string? Key) Project(NativePendingUserInput request, NativeReadScope scope)
     {

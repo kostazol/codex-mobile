@@ -209,6 +209,16 @@ chats separately from its compact recent-chat switcher.
 - **AND** a shared App Server configuration retains this read-only metadata
   source while selecting native turn observations and commands.
 
+#### Scenario: An ordinary Desktop is open alongside the shared Desktop
+- **WHEN** more than one local Desktop exposes an app-tools endpoint and the
+  Bridge can verify the shared launcher's current Desktop owner
+- **THEN** project history and assignment synchronization use the endpoint
+  whose live server process matches that owner.
+- **AND** the mobile catalog displays the verified assignment and a new chat
+  from the existing chat's menu inherits the same project.
+- **AND** an unavailable or ambiguous owner cannot authorize a project write
+  or a projectless creation from a chat whose membership is unknown.
+
 #### Scenario: Find a project not yet loaded on the phone
 - **WHEN** the user types part of a project's name in Projects
 - **THEN** the server searches the complete bounded catalog case-insensitively

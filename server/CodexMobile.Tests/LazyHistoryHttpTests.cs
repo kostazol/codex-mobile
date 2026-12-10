@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using CodexMobile.Contracts;
 using CodexMobile.Core.Authorization;
 using CodexMobile.Core.History;
@@ -71,6 +72,125 @@ public sealed class LazyHistoryHttpTests
         var details = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct); Assert.Equal("failed", details.Events.Single().Activity!.Status); Assert.Contains("private-command", details.Events.Single().Activity!.Title + details.Events.Single().Activity!.Text);
         Assert.All(peer.Requests, request => Assert.Contains(request.GetProperty("method").GetString(), new[] { "initialize", "initialized", "account/read", "thread/turns/list", "thread/items/list" }));
     }
+    [Theory(Timeout = 30000)]
+    [InlineData("completed", true)]
+    [InlineData("interrupted", false)]
+    public async Task CompletedHistoryFoldsPrecedingWorkWhenSubagentFinishesAfterFinalAnswer(string lifecycle, bool hasPrecedingWork)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var user = new { id = "user", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } };
+        var answer = new { id = "final", type = "agentMessage", phase = "final_answer", text = "Final answer" };
+        var late = new { id = "late", type = "subAgentActivity", agentThreadId = "child", kind = lifecycle };
+        object[] earlier = hasPrecedingWork
+            ? [new { id = "comment", type = "agentMessage", phase = "commentary", text = "Working" },
+                new { id = "command", type = "commandExecution", command = "echo synthetic", status = "completed" }, user]
+            : [user];
+        var source = NativeHistoryWithChild(peer, "completed", [user, answer], [late, answer], earlier);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+
+        var page = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct);
+        var root = Assert.Single(page.Turns).Outline!.Events;
+        Assert.Equal(new[] { "message", "group", "message" }, root.Select(value => value.Kind));
+        Assert.Equal("user", root[0].Id);
+        Assert.Equal("final", root[2].Id);
+        Assert.Equal("Final answer", root[2].Message!.Text);
+        var group = root[1].Group!;
+        Assert.Equal("work", group.Kind);
+        Assert.Equal("previous:turn:final", group.Key);
+        Assert.Equal(hasPrecedingWork ? 3 : 1, group.Count);
+
+        var body = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct);
+        Assert.Equal(group.Id, body.GroupId);
+        Assert.Equal(hasPrecedingWork ? new[] { "command", "comment", "late" } : new[] { "late" }, body.Events.Select(value => value.Id));
+        var participant = body.Events[^1].Participant!;
+        Assert.Equal(lifecycle, participant.Event);
+        Assert.Equal("late", participant.EventId);
+        Assert.Equal("child", participant.Agent.Id);
+        Assert.Equal("chat", participant.Agent.ParentThreadId);
+        Assert.True(participant.Agent.ReadOnly);
+
+        var outline = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/events?view=desktop", ct);
+        Assert.Equal(root.Select(value => value.Id), outline.Events.Select(value => value.Id));
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("completed")]
+    [InlineData("inProgress")]
+    public async Task HistoryKeepsOtherLateEventsAndLeavesActiveWorkUnfolded(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var completed = status == "completed";
+        var user = new { id = "user", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } };
+        var firstMessage = new { id = "first-message", type = "agentMessage", phase = completed ? "final_answer" : "commentary", text = "First message" };
+        var laterMessage = new { id = "later-message", type = "agentMessage", phase = "commentary", text = "Later message" };
+        var lateCompletion = new { id = "child-completion", type = "subAgentActivity", agentThreadId = "child", kind = "completed" };
+        var childUpdate = new { id = "child-update", type = "subAgentActivity", agentThreadId = "child", kind = "interacted" };
+        var lateCommand = new { id = "later-command", type = "commandExecution", command = "echo later", status = "completed" };
+        var source = NativeHistoryWithChild(peer, status, [user, firstMessage, laterMessage],
+            [childUpdate, laterMessage, lateCommand, lateCompletion, firstMessage],
+            [new { id = "command", type = "commandExecution", command = "echo earlier", status = "completed" }, user]);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+
+        var page = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct);
+        var root = Assert.Single(page.Turns).Outline!.Events;
+        string[] expectedVisible = completed
+            ? ["user", "first-message", "later-command", "later-message", "child-update"]
+            : ["user", "first-message", "child-completion", "later-message", "child-update"];
+        Assert.Equal(expectedVisible, root.Where(value => value.Group is null).Select(value => value.Id));
+        Assert.Equal("Later message", root.Single(value => value.Id == "later-message").Message!.Text);
+        Assert.Equal("updated", root.Single(value => value.Id == "child-update").Participant!.Event);
+        if (completed)
+        {
+            var group = Assert.Single(root, value => value.Group?.Kind == "work").Group!;
+            Assert.Equal("previous:turn:first-message", group.Key);
+            var body = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct);
+            Assert.Equal(new[] { "command", "child-completion" }, body.Events.Select(value => value.Id));
+        }
+        else
+        {
+            Assert.DoesNotContain(root, value => value.Group?.Kind == "work");
+            Assert.Contains(root, value => value.Group is { Kind: "actions", Key: "work:turn:later-command" });
+        }
+    }
+
+    private static NativeCodexSource NativeHistoryWithChild(NativeSourcePeer peer, string status, object[] messages, object[] newest, object[] earlier)
+    {
+        static object[] Rows(object[] items) => items.Select(item => (object)new { turnId = "turn", item }).ToArray();
+
+        peer.ThreadForId = id => JsonSerializer.SerializeToElement(new
+        {
+            id, name = "Synthetic review", updatedAt = 1767225600,
+            source = new { subAgent = new { thread_spawn = new { parent_thread_id = "chat", agent_path = "/root/review" } } }
+        });
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, new { data = new[] { new { id = "turn", status, items = messages } } });
+                    break;
+                case "thread/items/list":
+                    if (request.GetProperty("params").TryGetProperty("cursor", out var cursor))
+                    {
+                        Assert.Equal("earlier", cursor.GetString());
+                        stream.Reply(request, new { data = Rows(earlier) });
+                    }
+                    else stream.Reply(request, new { nextCursor = "earlier", data = Rows(newest) });
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected native method.");
+            }
+        };
+        return new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            timeline: new NativeTimeline(peer.Context, peer.Observations, peer.Clock), history: new NativeHistory(peer.Context, peer.Clock));
+    }
+
     [Fact(Timeout = 30000)]
     public async Task HostKeepsLeaseUntilLazyBackgroundReadsDrain()
     {

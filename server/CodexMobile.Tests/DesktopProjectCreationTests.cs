@@ -40,8 +40,21 @@ public sealed class DesktopProjectCreationTests
         var ct = TestContext.Current.CancellationToken;
         using var cases = await ChatLifecycleTests.Cases(ct);
         var row = Ordinary(cases);
-        var desktop = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string> { ["chat"] = matches ? "p1" : "p2" });
-        await using var peer = new LifecyclePeer(row, projectAssignments: desktop);
+        var state = new CatalogState(row.GetProperty("root").GetString()!)
+        {
+            Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            {
+                ["local-projects"] = new { },
+                ["thread-project-assignments"] = new { unrelated = new { projectKind = "local", projectId = "p1" } }
+            })
+        };
+        var nativeProjects = new[]
+        {
+            JsonSerializer.SerializeToElement(new { id = "p1", name = "Synthetic project", metadata = new Dictionary<string, string> { ["codex.localProjectId"] = "desktop-project" } }),
+            JsonSerializer.SerializeToElement(new { id = "p2", name = "Other project", metadata = new Dictionary<string, string> { ["codex.localProjectId"] = "other-project" } })
+        };
+        var desktop = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string> { ["chat"] = matches ? "desktop-project" : "other-project" });
+        await using var peer = new LifecyclePeer(row, projectAssignments: desktop, projectState: state, nativeProjects: nativeProjects);
         peer.Metadata["projectId"] = null;
         peer.Metadata["source"] = "appServer";
         var input = row.GetProperty("input").Deserialize<CreateThreadRequest>(ApiJson.Wire)! with { FromThreadId = "chat" };
@@ -58,6 +71,7 @@ public sealed class DesktopProjectCreationTests
             Assert.Equal("project_changed", error.Code);
             Assert.Empty(peer.Writes);
         }
+        Assert.Equal(("chat", "turn"), Assert.Single(desktop.Callers));
     }
 
     [Theory(Timeout = 30000)]

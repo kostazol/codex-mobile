@@ -28,7 +28,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     private readonly Dictionary<string, Snapshot> snapshots = new(StringComparer.Ordinal);
     private sealed record Key(long SourceVersion, long Generation);
     private sealed record NativeProjects(List<Project> Projects, Dictionary<string, string> Names, Dictionary<string, string> Aliases, bool IdentityConflict);
-    private sealed record Catalog(Project[] Projects, CatalogMembership? Membership, bool HasPersistedAssignments, string Revision, long At);
+    private sealed record Catalog(Project[] Projects, CatalogMembership? Membership, bool HasPersistedAssignments, bool IdentityConflict, string Revision, long At);
     private sealed record CatalogMembership(Dictionary<string, string> Names, Dictionary<string, string> LegacyIds, Dictionary<string, string> Assignments, HashSet<string> Assigned, HashSet<string> Projectless, string Revision);
     private sealed record Metadata(CatalogThread[] Rows, string[] DesktopSeeds, long At);
     private sealed record DesktopMembership(DesktopProjectSnapshot? History, long At);
@@ -102,7 +102,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
                 catch (ApiFault error) when (!hasPersistedAssignments && error.Code == "projects_unavailable") { }
             }
             var revision = hasPersistedAssignments ? membership!.Revision : CatalogCodec.Revision(new { projects, membershipAvailable = false });
-            var value = new Catalog(projects.ToArray(), membership, hasPersistedAssignments, revision, clock.GetTimestamp()); context.Check(scope);
+            var value = new Catalog(projects.ToArray(), membership, hasPersistedAssignments, identityConflict, revision, clock.GetTimestamp()); context.Check(scope);
             lock (gate) { if (!Current(key)) throw ApiFault.SourceChanged(); catalog = value; }
             return value;
         }
@@ -216,17 +216,36 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         return value.History;
     }
 
+    private async Task<DesktopProjectAssignment?> DesktopAssignmentAsync(NativeReadScope scope, string id, CancellationToken ct)
+    {
+        var key = Prepare(scope);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        DesktopProjectAssignment? assignment = null;
+        try
+        {
+            var turn = await NativeThreadReads.LatestCatalogTurnAsync(context, scope, id, deadline.Token).ConfigureAwait(false);
+            if (turn is not null)
+                assignment = await projectAssignments!.ReadProjectAssignmentAsync(id, turn, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested) { }
+        catch (ApiFault error) when (DesktopMembershipUnavailable(error)) { }
+        context.Check(scope);
+        lock (gate) if (!Current(key)) throw ApiFault.SourceChanged();
+        return assignment;
+    }
+
     private async Task<DesktopMembership> ReadDesktopHistoryAsync(NativeReadScope scope, Key key, string[] seeds)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        // The snapshot includes every Desktop page and rechecks the verified owner on each request.
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
             DesktopProjectSnapshot? history;
             try { history = await LookupDesktopHistoryAsync(scope, seeds, deadline.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !lifetime.IsCancellationRequested) { history = null; }
-            catch (ApiFault error) when (error.Code is "desktop_projects_unavailable" or "desktop_project_history_incomplete" or "desktop_unavailable" or
-                "codex_unavailable" or "source_busy" or "codex_read_failed") { history = null; }
+            catch (ApiFault error) when (DesktopMembershipUnavailable(error)) { history = null; }
             context.Check(scope);
             var value = new DesktopMembership(history, clock.GetTimestamp());
             lock (gate)
@@ -237,6 +256,8 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         }
         finally { lock (gate) if (Current(key)) desktopMembershipPending = null; }
     }
+    private static bool DesktopMembershipUnavailable(ApiFault error) => error.Code is "desktop_projects_unavailable" or
+        "desktop_project_history_incomplete" or "desktop_unavailable" or "codex_unavailable" or "source_busy" or "codex_read_failed";
     private async Task<DesktopProjectSnapshot?> LookupDesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct)
     {
         foreach (var id in seeds)

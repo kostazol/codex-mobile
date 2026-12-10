@@ -140,15 +140,20 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
     {
         Interlocked.Increment(ref metricBuilds);
         var started = clock.GetTimestamp(); var cursors = new HashSet<string>(StringComparer.Ordinal); var seen = new HashSet<string>(StringComparer.Ordinal); var pages = new List<TimelineEvent[]>(); var size = 0; var partial = false; var complete = false; string? cursor = null;
+        var sourceEventKinds = new Dictionary<string, TimelineSourceEventKind>(StringComparer.Ordinal);
         for (var pageIndex = 0; pageIndex < 256 && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(8); pageIndex++)
         {
             Check(scope); var page = await timeline.EventsAsync(id, turn.Id, scope.Epoch, cursor, lifetime.Token).ConfigureAwait(false); Interlocked.Increment(ref metricSourcePages); Check(scope);
             if (page.ThreadId != id || page.TurnId != turn.Id || page.Events.Length > 60 || Bytes(page) > HistoryReadLimits.ResponseBytes || page.Events.Any(value => value.Kind == "group")) throw LazyGroupProjection.Unavailable();
-            size += Bytes(page); if (size > 8 * 1024 * 1024) throw LazyGroupProjection.Unavailable(); pages.Add(page.Events.Where(value => seen.Add(value.Id)).ToArray()); partial |= page.Truncated;
+            size += Bytes(page); if (size > 8 * 1024 * 1024) throw LazyGroupProjection.Unavailable();
+            var events = page.Events.Where(value => seen.Add(value.Id)).ToArray();
+            foreach (var value in events)
+                if (page.SourceEventKinds.TryGetValue(value.Id, out var sourceKind)) sourceEventKinds.Add(value.Id, sourceKind);
+            pages.Add(events); partial |= page.Truncated;
             if (page.OlderCursor is null) { complete = true; break; } if (!cursors.Add(page.OlderCursor)) throw LazyGroupProjection.Unavailable(); cursor = page.OlderCursor;
         }
         if (!complete) throw LazyGroupProjection.Unavailable(); pages.Reverse();
-        return LazyGroupProjection.Build(scope.Epoch, id, turn, fingerprint, Clone(pages.SelectMany(page => page).ToArray()), partial, clock.GetUtcNow().ToUnixTimeMilliseconds());
+        return LazyGroupProjection.Build(scope.Epoch, id, turn, fingerprint, Clone(pages.SelectMany(page => page).ToArray()), partial, clock.GetUtcNow().ToUnixTimeMilliseconds(), sourceEventKinds);
     }
     public ValueTask DisposeAsync() { lock (gate) { closed = true; return new(disposal ??= Task.Run(Drain)); } }
     private async Task Drain()

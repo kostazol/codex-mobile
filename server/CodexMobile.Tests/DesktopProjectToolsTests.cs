@@ -11,10 +11,140 @@ namespace CodexMobile.Tests;
 
 public sealed class DesktopProjectToolsTests
 {
+    private sealed class EndpointFixture(SharedDesktopProjectOwner? owner, params int[] processIds) : IDesktopProjectEndpointSource
+    {
+        private readonly string[] names = processIds.Select(_ => "codex-app-tools-" + Guid.NewGuid().ToString("D")).ToArray();
+        public SharedDesktopProjectOwner? Owner { get; set; } = owner;
+        public bool OwnerUnavailable { get; init; }
+        public List<FixtureDesktopStream> Connections { get; } = [];
+
+        public SharedDesktopProjectOwner? ReadSharedOwner() => OwnerUnavailable ? throw DesktopProjectToolsTransport.Unavailable() : Owner;
+        public string[] Discover() => names;
+        public Task<Stream> ConnectAsync(string name, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Assert.Equal(names[Connections.Count], name);
+            var stream = new FixtureDesktopStream();
+            Connections.Add(stream);
+            return Task.FromResult<Stream>(stream);
+        }
+
+        public int ServerProcessId(Stream stream) => processIds[Connections.IndexOf((FixtureDesktopStream)stream)];
+    }
+
+    private static SharedDesktopProjectOwner SharedOwner() => new(42, new DateTime(2026, 12, 5, 1, 0, 0, DateTimeKind.Utc), 1);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedTransportSelectsVerifiedDesktopFromTwoEndpoints(bool sharedFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = SharedOwner();
+        var fixture = sharedFirst ? new EndpointFixture(owner, owner.ProcessId, 20) : new EndpointFixture(owner, 20, owner.ProcessId);
+        var tools = new DesktopProjectTools(new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true));
+
+        var read = tools.ProjectsAsync("thread", "turn", ct);
+        Assert.Equal(2, fixture.Connections.Count);
+        var selected = fixture.Connections[sharedFirst ? 0 : 1];
+        var other = fixture.Connections[sharedFirst ? 1 : 0];
+        Assert.True(other.Closed);
+        Assert.Empty(other.Methods);
+        var request = await selected.Next("tools/call", ct);
+        Reply(selected, request, Content(new
+        {
+            schemaVersion = 2,
+            projects = new[] { new { projectId = "project", label = "Project", projectKind = "local", hostId = "local" } }
+        }));
+        Assert.Equal("project", Assert.Single(await read).Id);
+    }
+
+    [Theory]
+    [InlineData(20, 21)]
+    [InlineData(42, 42)]
+    public async Task SharedTransportRefusesWrongPeerOrTwoEndpointsForTheSameOwner(int firstPid, int secondPid)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fixture = new EndpointFixture(SharedOwner(), firstPid, secondPid);
+        var tools = new DesktopProjectTools(new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true));
+        var admissions = 0;
+
+        var failure = await Assert.ThrowsAsync<ApiFault>(() => Assign(tools, () => { admissions++; return Task.CompletedTask; }, ct));
+        Assert.Equal("desktop_projects_unavailable", failure.Code);
+        Assert.Equal(0, admissions);
+        Assert.Equal(2, fixture.Connections.Count);
+        Assert.All(fixture.Connections, stream => { Assert.True(stream.Closed); Assert.Empty(stream.Methods); });
+    }
+
+    [Fact]
+    public async Task SharedTransportRejectsStaleOwnerBeforeUsingAnySingletonEndpoint()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fixture = new EndpointFixture(null, 20) { OwnerUnavailable = true };
+        var transport = new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true);
+
+        Assert.Equal("desktop_projects_unavailable", (await Assert.ThrowsAsync<ApiFault>(() => transport.ConnectAsync(ct))).Code);
+        Assert.Empty(fixture.Connections);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransportKeepsSingletonForAnOrdinaryOrIndependentSharedProfile(bool shared)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fixture = new EndpointFixture(null, 20);
+        var transport = new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: shared);
+
+        await using var connection = await transport.ConnectAsync(ct);
+        Assert.Same(Assert.Single(fixture.Connections), connection);
+        transport.VerifyConnection(connection);
+    }
+
+    [Fact]
+    public async Task SharedTransportRechecksSamePidCreationIdentityAfterWriteAdmission()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = SharedOwner();
+        var fixture = new EndpointFixture(owner, owner.ProcessId);
+        var tools = new DesktopProjectTools(new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true));
+        var failure = await Assert.ThrowsAsync<ApiFault>(() => Assign(tools, () =>
+        {
+            fixture.Owner = owner with { StartedAtUtc = owner.StartedAtUtc.AddSeconds(1) };
+            return Task.CompletedTask;
+        }, ct));
+
+        Assert.Equal("desktop_projects_unavailable", failure.Code);
+        var refused = Assert.Single(fixture.Connections);
+        Assert.True(refused.Closed);
+        Assert.Empty(refused.Methods);
+    }
+
+    [Fact]
+    public async Task SharedTransportFencesWriteReceiptWhenTheDesktopOwnerChangesAfterDispatch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = SharedOwner();
+        var fixture = new EndpointFixture(owner, owner.ProcessId);
+        var tools = new DesktopProjectTools(new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true));
+
+        var write = Assign(tools, () => Task.CompletedTask, ct);
+        var stream = Assert.Single(fixture.Connections);
+        var request = await stream.Next("tools/call", ct);
+        fixture.Owner = owner with { SessionId = 2 };
+        Reply(stream, request, Content(new { source = "codex", hostId = "local", threadId = "thread", projectId = "project" }));
+
+        Assert.Equal("desktop_project_outcome_unknown", (await Assert.ThrowsAsync<ApiFault>(() => write)).Code);
+        Assert.Single(stream.Methods);
+        Assert.True(stream.Closed);
+    }
+
     private static void Reply(FixtureDesktopStream stream, System.Text.Json.Nodes.JsonObject request, object result, string? id = null)
         => stream.Feed(JsonSerializer.Serialize(new { id = id ?? request["id"]!.GetValue<string>(), jsonrpc = "2.0", result }, ApiJson.Wire));
     private static object Content(object value) => new { success = true, contentItems = new[] { new { type = "inputText", text = JsonSerializer.Serialize(value, ApiJson.Wire) } } };
     private static JsonObject ListedThread(string id = "thread") => new() { ["id"] = id, ["kind"] = "codex", ["hostId"] = "local", ["projectId"] = "project" };
+    private static Task Assign(DesktopProjectTools tools, Func<Task> admit, CancellationToken ct) =>
+        tools.AssignAsync("thread", "project", "turn", Guid.NewGuid().ToString(), admit, ct);
     private static Task Archive(DesktopProjectTools tools, Func<Task> admit, CancellationToken ct) =>
         Assert.IsAssignableFrom<IDesktopArchiveTools>(tools).ArchiveAsync("thread", "turn", Guid.NewGuid().ToString(), admit, ct);
 

@@ -6,12 +6,13 @@ using CodexMobile.Host;
 
 namespace CodexMobile.Bridge;
 
-public sealed record CodexProcessIdentity(int SessionId, string Executable);
+public sealed record CodexProcessIdentity(int SessionId, string Executable, int ProcessId = 0, DateTime StartedAtUtc = default);
 
 public interface ICodexProcessDiscovery
 {
     int CurrentSessionId { get; }
     IReadOnlyList<CodexProcessIdentity> ReadProcesses();
+    IReadOnlyList<CodexProcessIdentity> ReadSharedLaunchers();
 }
 
 internal sealed class SharedDesktopLauncherUnavailableException(Exception? cause = null)
@@ -22,10 +23,13 @@ public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
 {
     public int CurrentSessionId { get { using var current = Process.GetCurrentProcess(); return current.SessionId; } }
 
-    public IReadOnlyList<CodexProcessIdentity> ReadProcesses()
+    public IReadOnlyList<CodexProcessIdentity> ReadProcesses() => ReadProcesses("ChatGPT");
+    public IReadOnlyList<CodexProcessIdentity> ReadSharedLaunchers() => ReadProcesses("SharedDesktopLauncher");
+
+    private IReadOnlyList<CodexProcessIdentity> ReadProcesses(string processName)
     {
         var session = CurrentSessionId;
-        var processes = Process.GetProcessesByName("ChatGPT");
+        var processes = Process.GetProcessesByName(processName);
         var result = new List<CodexProcessIdentity>();
         try
         {
@@ -35,7 +39,7 @@ public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
                 {
                     if (process.SessionId != session) continue;
                     var file = process.MainModule?.FileName;
-                    if (file is not null) result.Add(new(session, file));
+                    if (file is not null) result.Add(ReadIdentity(process, session, file));
                 }
                 catch (System.ComponentModel.Win32Exception) { }
                 catch (InvalidOperationException) { }
@@ -43,6 +47,16 @@ public sealed class WindowsCodexProcessDiscovery : ICodexProcessDiscovery
         }
         finally { foreach (var process in processes) process.Dispose(); }
         return result;
+    }
+
+    private static CodexProcessIdentity ReadIdentity(Process process, int session, string executable)
+    {
+        try { return new(session, executable, process.Id, process.StartTime.ToUniversalTime()); }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        {
+            // Existing launch controls still recognize the image when the start time is unavailable.
+            return new(session, executable);
+        }
     }
 }
 
@@ -94,13 +108,22 @@ public sealed class CodexLauncher : IBridgeApplication
 
     private static string InstalledRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
 
+    internal SharedDesktopUpdateMonitor WatchForUnsharedUpdate() => new(discovery, InstalledRoot);
+
     private static (bool App, bool Settings) MatchInstalledLayout(string settingsFile, string root, string appDirectory) =>
         (Path.TrimEndingDirectorySeparator(appDirectory).Equals(Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase),
          Path.GetFullPath(settingsFile).Equals(Path.Combine(root, "bridge.settings.json"), StringComparison.OrdinalIgnoreCase));
 
+    private static bool SupportsSharedLauncher(HostSettings settings) =>
+        !settings.Preview && settings.ProfileId == InstalledProfile && settings.NativeObservationMode == "shared" &&
+        settings.NativeEnabled && settings.StartDaemon;
+
     internal static bool IsInstalledBridge(HostSettings settings, string settingsFile) =>
         !settings.Preview && settings.ProfileId == InstalledProfile &&
         MatchInstalledLayout(settingsFile, InstalledRoot, AppContext.BaseDirectory) == (true, true);
+
+    internal static bool CanRestartInSharedMode(HostSettings settings, string settingsFile) =>
+        SupportsSharedLauncher(settings) && MatchInstalledLayout(settingsFile, InstalledRoot, AppContext.BaseDirectory) == (true, true);
 
     internal Task<bool> StartFromBridgeAsync(HostSettings settings, string settingsFile) =>
         StartFromBridgeAsync(settings, settingsFile, InstalledRoot, AppContext.BaseDirectory);
@@ -111,10 +134,23 @@ public sealed class CodexLauncher : IBridgeApplication
         var installedProfile = settings.ProfileId == InstalledProfile;
         if (!installedProfile && !installedApp && !installedSettings) return StartAsync();
         if (IsRunning()) return Task.FromResult(false);
-        if (!installedProfile || !installedApp || !installedSettings || settings.Preview ||
-            settings.NativeObservationMode != "shared" || !settings.NativeEnabled || !settings.StartDaemon)
+        if (!installedApp || !installedSettings || !SupportsSharedLauncher(settings))
             throw new SharedDesktopLauncherUnavailableException();
+        return OpenSharedLauncher(root);
+    }
 
+    internal Task<bool> RestartInSharedModeAsync(HostSettings settings, string settingsFile) =>
+        RestartInSharedModeAsync(settings, settingsFile, InstalledRoot, AppContext.BaseDirectory);
+
+    internal Task<bool> RestartInSharedModeAsync(HostSettings settings, string settingsFile, string root, string appDirectory)
+    {
+        if (!SupportsSharedLauncher(settings) || MatchInstalledLayout(settingsFile, root, appDirectory) != (true, true))
+            throw new SharedDesktopLauncherUnavailableException();
+        return OpenSharedLauncher(root, "--switch-to-shared");
+    }
+
+    private static Task<bool> OpenSharedLauncher(string root, string? action = null)
+    {
         // Use the same managed launcher and working directory as the desktop shortcut.
         var launcherDirectory = Path.Combine(root, "shared-launcher");
         var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
@@ -123,11 +159,13 @@ public sealed class CodexLauncher : IBridgeApplication
             if ((File.GetAttributes(launcherDirectory) & FileAttributes.ReparsePoint) != 0 ||
                 !IsPlainFile(launcher) || !IsPlainFile(Path.Combine(launcherDirectory, "launcher.json")))
                 throw new IOException("The managed launcher uses an invalid file or directory.");
-            using var process = Process.Start(new ProcessStartInfo(launcher)
+            var start = new ProcessStartInfo(launcher)
             {
                 UseShellExecute = false,
                 WorkingDirectory = launcherDirectory,
-            }) ?? throw new InvalidOperationException("Windows did not start the managed launcher.");
+            };
+            if (action is not null) start.ArgumentList.Add(action);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Windows did not start the managed launcher.");
             return Task.FromResult(true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)

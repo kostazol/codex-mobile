@@ -39,6 +39,21 @@ After possible command admission, preserve unknown delivery and its explicit
 review fence even if a separate compatibility issue is also visible. A warning
 never replays a message, changes ownership or clears the draft.
 
+### Desktop reopens after its own update
+
+Compare the running Desktop's version, launch receipt and executor with the
+last shared connection. The Desktop updater can reopen Desktop outside the
+shared launcher. In that case the shared daemon remains healthy, but an
+ordinary Desktop can hold the writer for individual chats. An exact native
+writer refusal before message dispatch preserves the draft and reports how to
+switch Desktop back to shared mode. Bridge also reports a newer ordinary
+Desktop when it has evidence of the preceding shared exit.
+
+Wait for Desktop work to finish before using **Restart in shared mode…** in
+Bridge. The launcher's `--preflight` can verify the route while Desktop runs.
+After the switch, require the new Desktop's `connected` receipt and verify
+send and queue consumption with a quiet chat under the procedure below.
+
 ### Separate local Desktop executor
 
 Windows package `26.1117.3838.0` runs its own local stdio app server. An unloaded
@@ -124,7 +139,8 @@ the active turn and wait flag without the blocking question's native request
 identity. An explicit Mobile observation POST joins the loaded chat through
 `thread/resume` and can receive the live request. After an attach, the answer
 targets the typed native request ID. A supported MCP confirmation can dispatch
-one-time permission or refusal, but the resolution broadcast is identical
+one-time permission, explicitly advertised session permission, or refusal.
+The resolution broadcast is identical
 when a concurrent Desktop response wins. Check the durable `uncertain` receipt
 and that an identical operation cannot send again. The filesystem and command
 approval routes also require an exact live request and an explicit choice.
@@ -137,10 +153,12 @@ no verified request ID for background Push.
 
 When qualifying a Desktop or Computer Use update, select an owned test browser
 window with Computer Use from a quiet Desktop diagnostic chat. Verify that Bridge
-observation surfaces the application scope and both one-time choices, then
+observation surfaces the application scope and its advertised choices, then
 decline through the paired test client and verify that the exact native request
 closes. `SharedNativeQuestionRouteTests` keeps the recorded empty-form shape
-with an omitted tool name in the normal `server-source` validation gate.
+with an omitted tool name in the normal `server-source` validation gate. The
+route tests verify that session approval sends only the native session scope
+and that missing or malformed capability metadata leaves the short choice list.
 
 The pinned schema has no capacity retry with an expected failed/latest turn and
 no archive with an expected idle state. In a two-client isolated test,

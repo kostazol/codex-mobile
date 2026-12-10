@@ -17,6 +17,9 @@ internal sealed class StatusWindow : Form
     private readonly TextBox phoneAddress = new() { Dock = DockStyle.Fill, ReadOnly = true };
     private readonly TextBox localAddress = new() { ReadOnly = true, Width = 185 };
     private readonly Button startCodex = new() { AutoSize = true };
+    private readonly Button switchCodex = new() { AutoSize = true };
+    private readonly Label desktopMode = new() { AutoSize = true, Margin = new Padding(3, 5, 3, 8) };
+    private readonly Label connectionActionNote = new() { AutoSize = true, Visible = false, Margin = new Padding(3, 2, 3, 8) };
     private readonly Button restart = new() { AutoSize = true };
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Width = 90 };
     private readonly Button applyPort = new() { AutoSize = true };
@@ -38,6 +41,7 @@ internal sealed class StatusWindow : Form
     private ManagedAppServerStatus appServer = ManagedAppServerStatus.Unknown;
     private Task<ManagedAppServerStatus>? appServerRead;
     private bool automaticReleaseCheckStarted;
+    private bool checkingUpdates;
     private bool updating;
     private bool changingPort;
     private bool restarting;
@@ -53,6 +57,7 @@ internal sealed class StatusWindow : Form
         this.launcher = launcher;
         this.settingsFile = settingsFile;
         var supportedInstall = CodexLauncher.IsInstalledBridge(settings, settingsFile);
+        HasSharedModeRestart = CodexLauncher.CanRestartInSharedMode(settings, settingsFile);
         installedVersion = supportedInstall ? ReadInstalledVersion() : null;
         showManagedVersions = supportedInstall && settings.NativeEnabled;
         installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;
@@ -91,6 +96,7 @@ internal sealed class StatusWindow : Form
         ActiveControl = tabs;
 
         UpdatePhoneAddress();
+        ShowDesktopConnection(default);
         UpdateSnapshot(supervisor.Snapshot);
         UpdateVersionLabels();
         VisibleChanged += async (_, _) =>
@@ -194,6 +200,7 @@ internal sealed class StatusWindow : Form
                 "При смене локального порта обновите правила прокси, роутера или брандмауэра, которые перенаправляют на него трафик.")
         };
         scroll.SizeChanged += (_, _) => portHelp.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
+        scroll.SizeChanged += (_, _) => desktopMode.MaximumSize = connectionActionNote.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
         options.Controls.Add(portHelp);
 
         if (settings.Preview)
@@ -218,11 +225,15 @@ internal sealed class StatusWindow : Form
         var actions = ButtonRow();
         startCodex.Text = UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop");
         startCodex.Click += async (_, _) => await StartCodexAsync();
-        restart.Text = UiText.Text("Restart bridge", "Перезапустить подключение");
+        switchCodex.Text = UiText.RestartInSharedMode;
+        switchCodex.Visible = HasSharedModeRestart;
+        switchCodex.Click += async (_, _) => await SwitchCodexAsync();
+        restart.Text = UiText.RestartBridge;
         restart.Click += async (_, _) => await RestartAsync();
         actions.Margin = new Padding(0, 12, 0, 0);
-        actions.Controls.AddRange([startCodex, restart]);
+        actions.Controls.AddRange([startCodex, switchCodex, restart]);
         options.Controls.Add(actions);
+        if (HasSharedModeRestart) options.Controls.AddRange([desktopMode, connectionActionNote]);
 
         if (showManagedVersions || hasUpdateChannel)
         {
@@ -250,10 +261,29 @@ internal sealed class StatusWindow : Form
     }
 
     public void ShowConnection() => tabs.SelectedTab = connectionTab;
+    public void ShowDesktopConnection(DesktopConnectionState state)
+    {
+        desktopMode.Text = UiText.DesktopConnection(state);
+        desktopMode.ForeColor = state.Mode == DesktopMode.Ordinary ? Color.DarkGoldenrod : SystemColors.ControlText;
+        UpdateActions();
+    }
 
     public bool HasVersionPanel => showManagedVersions || hasUpdateChannel;
 
-    public bool CanStartCodex => !stopping && !startingCodex && !updating && !launcher.IsRunning();
+    public bool HasSharedModeRestart { get; }
+    private bool CanUseConnectionActions => !stopping && !startingCodex && !updating && !restarting && !changingPort;
+    private bool CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;
+    private string ConnectionActionNote()
+    {
+        if (stopping) return UiText.Text("Bridge is stopping.", "Bridge останавливается.");
+        if (updating) return UiText.Text("Bridge is preparing or installing an update.", "Bridge готовит или устанавливает обновление.");
+        if (restarting) return UiText.Text("Bridge is restarting.", "Bridge перезапускается.");
+        if (changingPort) return UiText.Text("Bridge is changing the local port.", "Bridge меняет локальный порт.");
+        if (startingCodex) return UiText.Text("Bridge is opening Desktop.", "Bridge запускает Desktop.");
+        return string.Empty;
+    }
+    public bool CanStartCodex => CanUseConnectionActions && !launcher.IsRunning();
+    public bool CanSwitchCodex => HasSharedModeRestart && CanUseConnectionActions;
 
     private void ShowAddPhone()
     {
@@ -280,7 +310,7 @@ internal sealed class StatusWindow : Form
     public void UpdateSnapshot(BridgeSnapshot value)
     {
         if (stopping) return;
-        status.Text = UiText.Phase(value.Phase);
+        status.Text = UiText.Phase(value.Phase, HasSharedModeRestart);
         badge.BackColor = value.Phase == BridgePhase.Ready ? Color.SeaGreen : value.Phase is BridgePhase.Error or BridgePhase.Conflict ? Color.IndianRed : Color.Goldenrod;
         localAddress.Text = supervisor.Settings.Address;
         phones.Observe(value);
@@ -299,19 +329,27 @@ internal sealed class StatusWindow : Form
 
     public async Task RestartAsync()
     {
-        if (stopping || restarting || changingPort || updating) return;
+        if (!CanUseConnectionActions) return;
         restarting = true;
         UpdateActions();
         try { await supervisor.RestartAsync(); }
         finally { restarting = false; if (!IsDisposed) UpdateActions(); }
     }
 
-    public async Task StartCodexAsync()
+    public Task StartCodexAsync() => LaunchCodexAsync(switchToShared: false);
+
+    public Task SwitchCodexAsync() => LaunchCodexAsync(switchToShared: true);
+
+    private async Task LaunchCodexAsync(bool switchToShared)
     {
-        if (stopping || startingCodex || updating) return;
+        if (!CanUseConnectionActions || switchToShared && !HasSharedModeRestart) return;
         startingCodex = true;
         UpdateActions();
-        try { await launcher.StartFromBridgeAsync(supervisor.Settings, settingsFile); }
+        try
+        {
+            if (switchToShared) await launcher.RestartInSharedModeAsync(supervisor.Settings, settingsFile);
+            else await launcher.StartFromBridgeAsync(supervisor.Settings, settingsFile);
+        }
         catch (SharedDesktopLauncherUnavailableException)
         {
             MessageBox.Show(this, UiText.Text("The shared Desktop launcher could not start. Run Setup to repair the Bridge installation.",
@@ -323,7 +361,7 @@ internal sealed class StatusWindow : Form
 
     private async Task ChangePortAsync()
     {
-        if (changingPort || restarting || stopping || updating) return;
+        if (!CanUseConnectionActions) return;
         changingPort = true;
         UpdateActions();
         try { await supervisor.ChangePortAsync(decimal.ToInt32(port.Value), settingsFile); }
@@ -349,9 +387,14 @@ internal sealed class StatusWindow : Form
     private void UpdateActions()
     {
         startCodex.Enabled = CanStartCodex;
-        var available = !stopping && !restarting && !changingPort && !updating;
-        restart.Enabled = applyPort.Enabled = port.Enabled = available;
-        checkUpdates.Enabled = hasUpdateChannel && available && !startingCodex;
+        switchCodex.Enabled = CanSwitchCodex;
+        restart.Enabled = applyPort.Enabled = port.Enabled = CanUseConnectionActions;
+        if (HasSharedModeRestart)
+        {
+            connectionActionNote.Text = ConnectionActionNote();
+            connectionActionNote.Visible = !CanUseConnectionActions;
+        }
+        checkUpdates.Enabled = hasUpdateChannel && CanUseUpdateActions;
 
         var release = candidate;
         installBridge.Visible = release is not null && CanInstall(release, UpdateChoice.Bridge);
@@ -427,26 +470,29 @@ internal sealed class StatusWindow : Form
     {
         if (!checkUpdates.Enabled) return;
         candidate = null;
-        updating = true;
+        checkingUpdates = true;
         UpdateActions();
-        using var client = BridgeReleaseClient.CreateDefault();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        deadline.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
+            using var client = BridgeReleaseClient.CreateDefault();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            deadline.CancelAfter(TimeSpan.FromMinutes(3));
             checkUpdates.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
             var release = await client.FindLatestAsync(deadline.Token);
-            if (IsDisposed || stopping) return;
+            if (IsDisposed || !CanUseConnectionActions) return;
             await RefreshAppServerAsync();
-            if (IsDisposed || stopping) return;
+            if (IsDisposed || !CanUseConnectionActions) return;
             candidate = release;
-            if (reportResult && (release is null || !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))))
+            if (reportResult && Visible && (release is null || !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))))
             {
                 MessageBox.Show(this, UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления."), Text);
             }
         }
-        catch (Exception error) when (IsUpdateFailure(error)) { if (reportResult) ReportUpdateFailure(error); }
-        finally { FinishUpdate(); }
+        catch (Exception error) when (IsUpdateFailure(error))
+        {
+            if (reportResult && !IsDisposed && Visible && CanUseConnectionActions) ReportUpdateFailure(error);
+        }
+        finally { checkingUpdates = false; RestoreUpdateActions(); }
     }
 
     private async Task InstallUpdateAsync(UpdateChoice choice)
@@ -511,7 +557,7 @@ internal sealed class StatusWindow : Form
                 "Не удалось завершить обновление. Завершите активную работу, закройте Codex Desktop и повторите попытку."), Text);
         }
         catch (Exception error) when (IsUpdateFailure(error)) { ReportUpdateFailure(error); }
-        finally { FinishUpdate(); }
+        finally { updating = false; RestoreUpdateActions(); }
     }
 
     private static bool IsUpdateFailure(Exception error) =>
@@ -528,9 +574,8 @@ internal sealed class StatusWindow : Form
         MessageBox.Show(this, message, Text);
     }
 
-    private void FinishUpdate()
+    private void RestoreUpdateActions()
     {
-        updating = false;
         if (!IsDisposed)
         {
             checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");

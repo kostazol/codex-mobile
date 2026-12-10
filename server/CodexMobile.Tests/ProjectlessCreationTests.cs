@@ -42,10 +42,10 @@ internal sealed class ProjectlessNativePeer : IAsyncDisposable
     internal JsonObject From { get; } = new() { ["id"] = "old-projectless", ["name"] = "Earlier", ["projectId"] = null, ["updatedAt"] = 1000, ["status"] = new JsonObject { ["type"] = "idle" } };
     internal JsonObject Target { get; } = new() { ["id"] = "new-projectless", ["name"] = "", ["projectId"] = null, ["updatedAt"] = 1001, ["status"] = new JsonObject { ["type"] = "idle" } };
     internal bool LoseAcknowledgement, DropPersistedProject, InvalidDefaultDirectory;
-    internal ProjectlessNativePeer()
+    internal ProjectlessNativePeer(IDesktopThreadActivityTool? desktop = null)
     {
         Native.ThreadForId = id => JsonSerializer.SerializeToElement(id == "old-projectless" ? From : Target);
-        Catalog = new(Native.Context, Native.Observations, Native.Clock, State); Sessions = new(Native.Context, Native.Rpc, Native.Observations);
+        Catalog = new(Native.Context, Native.Observations, Native.Clock, State, projectAssignments: desktop); Sessions = new(Native.Context, Native.Rpc, Native.Observations);
         // A broken project-membership journal cannot block a creation that has
         // no project intent to synchronize to Desktop.
         Chats = new(Native.Context, Native.Observations, Catalog, Sessions, Native.Clock,
@@ -57,6 +57,7 @@ internal sealed class ProjectlessNativePeer : IAsyncDisposable
             {
                 case "project/list": stream.Reply(request, new { data = new[] { new { id = "p1", name = "Project" } }, nextCursor = (string?)null }); break;
                 case "thread/list": stream.Reply(request, new { data = new[] { JsonSerializer.SerializeToElement(Target) }, nextCursor = (string?)null }); break;
+                case "thread/turns/list": stream.Reply(request, new { data = new[] { new { id = "turn" } } }); break;
                 case "thread/start":
                     if (LoseAcknowledgement) { stream.Disconnect(); break; }
                     stream.Reply(request, new { thread = JsonSerializer.SerializeToElement(Target), cwd = InvalidDefaultDirectory ? Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()) : Path.GetTempPath(), model = "synthetic" }); break;
@@ -109,9 +110,48 @@ public sealed class ProjectlessCreationTests
     [Fact]
     public async Task ExplicitDesktopProjectlessChoiceOverridesOlderNativeProjectMembership()
     {
-        await using var peer = new ProjectlessNativePeer(); peer.From["projectId"] = "p1";
+        var desktop = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string>()) { Unavailable = true };
+        await using var peer = new ProjectlessNativePeer(desktop); peer.From["projectId"] = "p1";
         peer.State.Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["local-projects"] = new { }, ["thread-project-assignments"] = new { }, ["projectless-thread-ids"] = new[] { "old-projectless" } });
         Assert.Null((await peer.Create("old-projectless")).ProjectId);
+        Assert.Empty(desktop.AssignmentCallers);
+    }
+
+    [Theory]
+    [InlineData("named", "project_changed")]
+    [InlineData("unavailable", "project_membership_unverified")]
+    [InlineData("absent", "project_membership_unverified")]
+    [InlineData("projectless", null)]
+    public async Task NativeNullOriginWithoutASavedAssignmentRequiresExactDesktopEvidence(string membership, string? refusal)
+    {
+        const string origin = "old-projectless";
+        var assignments = new Dictionary<string, string> { ["unrelated"] = "p1" };
+        if (membership == "named") assignments[origin] = "desktop-only-project";
+        var desktop = new NativeCatalogTests.DesktopProjectHistory(assignments)
+        {
+            Unavailable = membership == "unavailable",
+            Projectless = membership == "projectless" ? [origin] : []
+        };
+        await using var peer = new ProjectlessNativePeer(desktop);
+        peer.State.Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["local-projects"] = new { },
+            ["thread-project-assignments"] = new { unrelated = new { projectKind = "local", projectId = "p1" } }
+        });
+
+        if (refusal is null)
+        {
+            Assert.Null((await peer.Create(origin)).ProjectId);
+            Assert.Single(peer.Native.Requests, row => row.GetProperty("method").GetString() == "thread/start");
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<ApiFault>(() => peer.Create(origin));
+            Assert.Equal(409, failure.Status);
+            Assert.Equal(refusal, failure.Code);
+            Assert.DoesNotContain(peer.Native.Requests, row => row.GetProperty("method").GetString() == "thread/start");
+        }
+        Assert.Equal((origin, "turn"), Assert.Single(desktop.AssignmentCallers));
     }
 
     [Theory]

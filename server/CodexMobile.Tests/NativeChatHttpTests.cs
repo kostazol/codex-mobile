@@ -12,6 +12,84 @@ namespace CodexMobile.Tests;
 public sealed class NativeChatHttpTests
 {
     [Theory(Timeout = 60000)]
+    [InlineData("now", true)]
+    [InlineData("queue", true)]
+    [InlineData("now", false)]
+    [InlineData("queue", false)]
+    public async Task ForeignWriterRefusesAChatMessageBeforePayloadDispatch(string delivery, bool shared)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var fixtures = await NativeQueueCommandTests.Cases(ct);
+        var row = fixtures.RootElement.EnumerateArray().First(value => value.GetProperty("route").GetString() == "session" &&
+            value.GetProperty("operation").GetString() == "enqueue" && value.GetProperty("config").GetProperty("name").GetString() == "active");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: shared);
+        var respond = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/resume")
+                stream.Error(request, -32600, "thread private-native-id already has an active writer");
+            else
+                respond(stream, request);
+        };
+        var source = new NativeCodexSource(peer.Native.Context, peer.Status, peer.Native.Clock, uploads: true, messages: peer.Messages, queues: peer.Queues);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var message = new MessageRequest(Guid.NewGuid().ToString(), "Keep this draft", null, null, [], [], Delivery: delivery);
+        const string path = "/v1/threads/chat/messages";
+
+        using var response = await client.PostAsJsonAsync(path, message, ApiJson.Wire, ct);
+        Assert.Equal(shared ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.Conflict, response.StatusCode);
+        var refusal = (await response.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!;
+        Assert.Equal("session_in_use", refusal.Error);
+        Assert.DoesNotContain("private-native-id", refusal.Message, StringComparison.Ordinal);
+        if (shared) Assert.Contains("Restart in shared mode", refusal.Message, StringComparison.Ordinal);
+
+        using var replay = await client.PostAsJsonAsync(path, message, ApiJson.Wire, ct);
+        Assert.Equal(response.StatusCode, replay.StatusCode);
+        Assert.Equal(refusal, await replay.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct));
+        var resume = Assert.Single(peer.Native.Requests, request => request.GetProperty("method").GetString() == "thread/resume");
+        Assert.False(resume.GetProperty("params").TryGetProperty("input", out _));
+        Assert.Empty(peer.Writes);
+    }
+
+    [Theory(Timeout = 60000)]
+    [InlineData("now", "turn/steer")]
+    [InlineData("queue", "thread/queue/add")]
+    public async Task SharedChatMessageStillFencesAnUnconfirmedPayloadDispatch(string delivery, string method)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var fixtures = await NativeQueueCommandTests.Cases(ct);
+        var row = fixtures.RootElement.EnumerateArray().First(value => value.GetProperty("route").GetString() == "session" &&
+            value.GetProperty("operation").GetString() == "enqueue" && value.GetProperty("config").GetProperty("name").GetString() == "active");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: true);
+        var respond = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == method)
+                stream.Reply(request, new { });
+            else
+                respond(stream, request);
+        };
+        var source = new NativeCodexSource(peer.Native.Context, peer.Status, peer.Native.Clock, uploads: true, messages: peer.Messages, queues: peer.Queues);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var message = new MessageRequest(Guid.NewGuid().ToString(), "Check this delivery", null, null, [], [], Delivery: delivery);
+        const string path = "/v1/threads/chat/messages";
+
+        using var response = await client.PostAsJsonAsync(path, message, ApiJson.Wire, ct);
+        response.EnsureSuccessStatusCode();
+        var result = (await response.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct))!;
+        Assert.Equal(CommandState.Uncertain, result.Status);
+
+        using var replay = await client.PostAsJsonAsync(path, message, ApiJson.Wire, ct);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(result, await replay.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct));
+        Assert.Single(peer.Native.Requests, request => request.GetProperty("method").GetString() == method);
+    }
+
+    [Theory(Timeout = 60000)]
     [InlineData("session", "send")]
     [InlineData("desktop", "send")]
     [InlineData("session", "queue")]

@@ -24,7 +24,7 @@
   },
   "overrides": {
     "@fission-ai/openspec": {
-      "cross-spawn": "7.1.0"
+      "cross-spawn": "7.1.1"
     },
     "miniflare@5.20261023.3-beta": {
       "ws": "$ws"

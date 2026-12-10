@@ -44,6 +44,13 @@ compatibility verdict. Android uses typed metadata for an explicit localized
 warning, separate from generic retry/unknown-delivery feedback. See
 [checks and reporting](../docs/desktop-compatibility.md).
 
+A shared App Server `thread/resume` refusal that identifies an existing active
+writer during ordinary message submission returns HTTP 422 `session_in_use`.
+The draft remains editable and the exact operation retains its known refusal.
+The response explains that another App Server owns the chat and how to reopen
+an ordinary Desktop in shared mode. Later failures after possible message
+admission retain their existing delivery semantics.
+
 The PC's private Desktop status observer admits the audited
 `thread-stream-state-changed` versions 11 and 13. Both use the same bounded
 snapshot/patch projection and owner, generation, sequence and revision guards.
@@ -289,6 +296,15 @@ remain uncertain without redispatch. Existing read routes never create a chat.
 Confirmed native `projectId: null` remains eligible for the projectless catalog
 after restart when no explicit Desktop assignment overrides it. See
 [projectless creation](../docs/reference/projectless-chat-creation-20261113.md).
+
+In the managed shared profile, the Bridge reads project history and synchronizes
+project assignments through the app-tools endpoint owned by the verified shared
+Desktop. Another running Desktop can expose its own endpoint. When creation
+includes a source chat, its verified Desktop assignment can resolve an omitted
+native project ID. The Bridge refuses a projectless request from that source
+if Desktop assigns it to a project or its membership cannot be verified. An
+unverified source with an explicit native null yields HTTP 409
+`project_membership_unverified` before any native creation.
 
 Project synchronization keeps the original creation operation in its private
 durable intent. A proven no-effect Desktop lookup refusal permits a new attempt
@@ -715,6 +731,12 @@ identities remain unchanged. Nested disclosures never imply additional reads or
 execution. Unsupported activity categories remain standalone rather than guessed
 from command strings. See the Desktop history reference in docs/reference.
 
+For completed turns, the explicit native final answer determines where the work
+disclosure appears. Terminal subagent events arriving after that answer are
+included in the same disclosure, with their original IDs and any verified
+child links. Other later events remain in the root timeline. Sources without
+an explicit phase retain their existing terminal-assistant grouping rule.
+
 Thread titles and update timestamps come from source metadata. Following a chat,
 sending or refreshing its queue/activity must not replace them with placeholders.
 An unobserved chat is initialized by a bounded metadata read; subscription-only
@@ -1086,10 +1108,12 @@ notification or missing receipt cannot establish which client answered.
 
 The same explicit observation supports a live, described, empty-form MCP tool
 confirmation for the shared server's exact active approval turn. Mobile offers
-`Allow once` and `Decline`. The reply uses the original typed native request ID
-and the chosen MCP action. URL, verification, field-bearing and unrelated
-approval requests are outside this Mobile command. Connector-supplied metadata
-cannot authorize a persistent choice. The shared server's closure notification
+`Allow once` and `Decline`. It offers `Allow for this session` when the exact
+request advertises `session` as a supported scope. The reply uses the original
+typed native request ID. The session choice sends `action: "accept"` with
+`_meta.persist: "session"`. Codex owns the scope and lifetime of the approval.
+URL, verification and field-bearing forms remain with their native owner.
+The shared server's closure notification
 does not identify the winning selection, so a dispatched choice remains
 `uncertain` in the answer journal and an exact retry returns that record.
 Computer Use (`cua_repl`) can omit `_meta.tool_name` from its described empty

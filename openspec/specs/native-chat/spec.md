@@ -50,6 +50,13 @@ when available and offer navigation only to a verified child session.
 - **THEN** those events remain distinct from the tool group, and incomplete
   source counts remain marked partial.
 
+#### Scenario: A subagent finishes after the final answer
+- **WHEN** a completed turn contains an explicit final answer and a subsequent
+  terminal subagent event for that turn
+- **THEN** the subagent event appears inside the work disclosure above the
+  final answer and retains its exact event identity and any verified child link.
+  Other trailing events retain their original positions relative to the answer.
+
 #### Scenario: Read a completed turn with follow-up inputs
 - **WHEN** a completed turn contains several user messages
 - **THEN** every user message stays visible when work is collapsed. Opening

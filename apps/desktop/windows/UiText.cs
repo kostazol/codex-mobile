@@ -7,10 +7,27 @@ internal static class UiText
 {
     private static bool Russian => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
     public static string Text(string english, string russian) => Russian ? russian : english;
-    public static string Phase(BridgePhase phase) => phase switch
+    public static string RestartInSharedMode => Text("Restart in shared mode…", "Перезапустить в общем режиме…");
+    public static string RestartBridge => Text("Restart Bridge", "Перезапустить Bridge");
+    public static string DesktopConnection(DesktopConnectionState state) => state.Mode switch
     {
+        DesktopMode.Shared => Text($"Codex Desktop {state.Version} opened in shared mode.", $"Codex Desktop {state.Version} открыт в общем режиме."),
+        DesktopMode.Ordinary when state.Updated => SharedDesktopUpdate(state.Version!),
+        DesktopMode.Ordinary => Text($"Codex Desktop {state.Version} is running in ordinary mode. To use it from Mobile, finish Desktop work and choose Restart in shared mode.",
+            $"Codex Desktop {state.Version} открыт в обычном режиме. Для работы с телефона завершите работу в Desktop и выберите «Перезапустить в общем режиме»."),
+        _ when state.Running => Text("Desktop shared mode is unverified. The Start button is unavailable while Desktop is open in either mode.",
+            "Общий режим Desktop не подтверждён. Кнопка запуска недоступна, пока Desktop открыт в любом режиме."),
+        _ => Text("Desktop shared mode is unverified.", "Общий режим Desktop не подтверждён.")
+    };
+    public static string SharedDesktopUpdate(Version version) => Text(
+        $"Codex Desktop {version} reopened outside shared mode. Finish work in Desktop, then choose Restart in shared mode in Bridge to restore Mobile sending.",
+        $"Codex Desktop {version} открылся вне общего режима. Завершите работу в Desktop и выберите в Bridge «Перезапустить в общем режиме», чтобы восстановить отправку с телефона.");
+    public static string Phase(BridgePhase phase, bool sharedProfile) => phase switch
+    {
+        BridgePhase.Ready when sharedProfile => Text("Bridge connected to App Server", "Bridge подключён к App Server"),
         BridgePhase.Ready => Text("Connected to ChatGPT Desktop", "Подключено к ChatGPT Desktop"),
         BridgePhase.Starting => Text("Starting bridge…", "Запуск подключения…"),
+        BridgePhase.WaitingForCodex when sharedProfile => Text("Waiting for shared App Server", "Ожидание общего App Server"),
         BridgePhase.WaitingForCodex => Text("Waiting for ChatGPT Desktop", "Ожидание ChatGPT Desktop"),
         BridgePhase.Recovering => Text("Recovering bridge…", "Восстановление подключения…"),
         BridgePhase.Conflict => Text("Another bridge owns this port or state", "Порт или данные заняты другим сервером"),

@@ -462,16 +462,13 @@ function Test-DesktopVersionQualification {
         $nativePin = @{ version = '0.173.0'; sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant() }
         $testedVersion = '26.1123.13983.0'
         foreach ($version in $testedVersion, '26.1203.1.0', '26.1001.1.0') {
-            $result = Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable $executable -NativePin $nativePin 3>&1
-            $warnings = @($result | Where-Object { $_ -is [Management.Automation.WarningRecord] })
-            $qualification = $result | Where-Object { $_ -isnot [Management.Automation.WarningRecord] }
+            $result = @(Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable $executable -NativePin $nativePin 3>&1)
+            if ($result.Count -ne 1 -or $result[0] -is [Management.Automation.WarningRecord]) {
+                throw "Setup reported a warning while qualifying Desktop $version."
+            }
+            $qualification = $result[0]
             if ($qualification.desktopVersion -cne $testedVersion -or $qualification.desktopExecutable -ne $executable) {
                 throw 'Setup did not preserve the tested Desktop baseline and registered executable.'
-            }
-            if ($version -ceq $testedVersion) {
-                if ($warnings.Count -ne 0) { throw 'Setup warned about the tested Desktop version.' }
-            } elseif ($warnings.Count -ne 1 -or $warnings[0].Message -notlike "*$version*has not been tested*") {
-                throw 'Setup did not warn once about the untested Desktop version.'
             }
         }
         $manifestExecutable = 'app/other.exe'

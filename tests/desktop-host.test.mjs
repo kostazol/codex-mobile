@@ -23,10 +23,19 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.ok(!(tray + window).includes('SystemIcons.Application'));
   assert.match(tray, /new StatusWindow\(/);
   assert.match(window, /Start ChatGPT Desktop/);
+  assert.match(window, /switchCodex\.Visible = HasSharedModeRestart;/);
+  assert.match(window, /switchCodex\.Click[^\n]+SwitchCodexAsync\(\)/);
+  assert.match(tray, /if \(window\.HasSharedModeRestart\)/);
+  assert.match(tray, /new ToolStripMenuItem\(UiText\.RestartInSharedMode[^\n]+SwitchCodexAsync\(\)/);
   assert.match(window, /NumericUpDown/);
   assert.match(window, /await supervisor.ChangePortAsync\(/);
   assert.match(window, /Clipboard.SetText\(supervisor.Settings.Address\)/);
   assert.match(window, /checkUpdates\.Click[^\n]+CheckForUpdatesAsync\(\)/);
+  assert.match(window, /CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;/);
+  assert.doesNotMatch(window, /CanUseConnectionActions =>[^\n]+checkingUpdates/);
+  const releaseCheck = window.split('private async Task CheckForUpdatesAsync')[1].split('private async Task InstallUpdateAsync')[0];
+  assert.match(releaseCheck, /checkingUpdates = true;/);
+  assert.doesNotMatch(releaseCheck, /updating = true;/);
   assert.match(window, /installBridge\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Bridge\)/);
   assert.match(window, /installAppServer\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.AppServer\)/);
   assert.match(window, /installBoth\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Both\)/);
@@ -55,6 +64,8 @@ test('the portable tray supervisor preserves isolation recovery ownership and ca
     'port changes persist the exact profile and current control address',
     'occupied and invalid ports preserve the running backend and settings',
     'failed port starts and concurrent configuration edits roll back safely',
-    'concurrent port changes serialize and stale probes retain their generation'])
+    'concurrent port changes serialize and stale probes retain their generation',
+    'explicit shared restart uses the installed launcher while Desktop is running',
+    'a newer ordinary Desktop after a shared exit prompts for the shared restart'])
     assert.ok(result.stdout.split(/\r?\n/).includes('PASS ' + name), 'A required host journey did not execute: ' + name);
 });

@@ -61,7 +61,8 @@ internal sealed class NativeQueueCommandPeer : INativeQueueOwner, INativeStopOwn
         Settings = new() { ["resumeState"] = "resumed", ["model"] = "model-a", ["reasoningEffort"] = "low" };
         if (!Flag("noMode")) Settings["collaborationModeObservation"] = Node(Row.GetProperty("mode"));
         if (!Flag("noTier")) Settings["serviceTier"] = "priority";
-        var choices = new NativeComposerCatalog(Native.Context, Native.Clock); var sessions = new NativeSessionConnection(Native.Context, Native.Rpc, Status);
+        var choices = new NativeComposerCatalog(Native.Context, Native.Clock);
+        var sessions = new NativeSessionConnection(Native.Context, Native.Rpc, Status, sharedDesktop: preferLoadedSession);
         Messages = new(Native.Context, Status, choices, sessions, Desktop ? this : null, time: Native.Clock, preferLoadedSession: preferLoadedSession);
         var auth = authorization ?? new DeviceAuthorization(new MemoryDocuments(), Native.Clock);
         var retention = new NativeHistoryAttachments(Native.Context, media ?? new("C:\\synthetic\\uploads", "C:\\synthetic"), uploads ?? Retained, auth, Native.Clock);

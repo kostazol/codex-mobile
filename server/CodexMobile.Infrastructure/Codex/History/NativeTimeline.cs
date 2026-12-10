@@ -39,7 +39,8 @@ public sealed class NativeTimeline(NativeSourceContext context, IThreadObservati
         page ??= await task!.WaitAsync(ct).ConfigureAwait(false); await context.RequireAsync(scope, ct).ConfigureAwait(false);
         lock (gate) if (!Current(scope)) throw ApiFault.SourceChanged();
         // Callers may mutate nested message arrays; never lend the cached graph.
-        return JsonSerializer.Deserialize<TimelinePage>(JsonSerializer.SerializeToUtf8Bytes(page, ApiJson.Wire), ApiJson.Wire)!;
+        var copy = JsonSerializer.Deserialize<TimelinePage>(JsonSerializer.SerializeToUtf8Bytes(page, ApiJson.Wire), ApiJson.Wire)!;
+        return copy with { SourceEventKinds = page.SourceEventKinds };
     }
     private async Task<TimelinePage> ReadAsync(string id, string turnId, string? cursor, string key, NativeReadScope scope)
     {

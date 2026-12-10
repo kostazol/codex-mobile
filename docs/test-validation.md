@@ -23,6 +23,7 @@ The existing Windows C# and Android cases cover these boundaries:
 | The Android switcher receives a project | `NavigationActivityScenarioTest.projectsQuickSwitchAndActualActivityAreSeparateReachableViews` asserts both visible project labels and search by project name. |
 | Windows historical workspace link | `HistoricalAttachmentApiTests.WorkspaceMarkdownApkLinkReturnsEveryByteOverAuthenticatedHttp` exercises `C:/…` and `/C:/…`, metadata and exact streamed bytes. `WindowsSlashPrefixedDriveLinkCannotOpenProtectedOrOutsideFiles` covers the protected, outside, alternate-stream and network path refusals. The slash-prefixed and Windows denial cases execute on Windows. The Ubuntu CI run proves portable behavior. |
 | Android saves an authorized file | `MessageMediaDownloadScenarioTest` exercises cancellation, the system picker and exact saved bytes with a supplied openable attachment descriptor. |
+| Windows Bridge switches an ordinary Desktop to shared mode | `desktop-host.test.mjs` verifies the installed launcher dispatch. The Windows-only case `Windows launcher gracefully switches only the exact hidden Desktop owner` in `windows-installer.test.mjs` uses isolated Windows processes to verify shutdown without a visible window, exact owner matching and refusal. |
 
 Installed readback supplies independent evidence for the real Desktop project
 catalog and Windows path resolution through the public Bridge. Compare results

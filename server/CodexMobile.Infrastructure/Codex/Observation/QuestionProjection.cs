@@ -58,11 +58,11 @@ public static class QuestionProjection
         if (Text(Field(request, "method")) != "mcpServer/elicitation/request" || Text(Field(input, "threadId")) != id || turn is null || !Identifier(turn)) return null;
         var text = ConfirmationDescription(input);
         if (text is null) return null;
-        string[] choices = AllowsAlways(Field(Field(input, "_meta"), "persist")) ? ["Allow once", "Allow always", "Decline"] : ["Allow once", "Decline"];
+        string[] choices = AllowsPersistence(Field(Field(input, "_meta"), "persist"), "always") ? ["Allow once", "Allow always", "Decline"] : ["Allow once", "Decline"];
         return new("mcp-confirmation:" + Revision(new { epoch, owner, threadId = id, request }), turn, text, choices, null);
     }
 
-    internal static string? SharedConfirmation(JsonElement input)
+    internal static (string Prompt, bool AllowsSession)? SharedConfirmation(JsonElement input)
     {
         var meta = Field(input, "_meta");
         static bool Name(string? value) => value is { Length: > 0 and <= 128 } &&
@@ -86,7 +86,12 @@ public static class QuestionProjection
         if (description is null) return null;
         var source = tool is null ? server : $"{server}/{tool}";
         var prompt = $"MCP: {source}\n{description}";
-        return Encoding.UTF8.GetByteCount(prompt) <= 2048 ? prompt : null;
+        if (Encoding.UTF8.GetByteCount(prompt) > 2048) return null;
+        var allowsSession = meta.ValueKind == JsonValueKind.Object &&
+            input.EnumerateObject().Count(field => field.NameEquals("_meta")) == 1 &&
+            meta.EnumerateObject().Count(field => field.NameEquals("persist")) == 1 &&
+            AllowsPersistence(Field(meta, "persist"), "session");
+        return (prompt, allowsSession);
     }
 
     private static string? ConfirmationDescription(JsonElement input)
@@ -107,11 +112,12 @@ public static class QuestionProjection
         var text = string.Join("\n", lines);
         return Encoding.UTF8.GetByteCount(text) <= 2048 ? text : null;
     }
-    private static bool AllowsAlways(JsonElement persistence)
+    private static bool AllowsPersistence(JsonElement persistence, string scope)
     {
-        if (persistence.ValueKind == JsonValueKind.String) return Text(persistence) == "always";
+        if (persistence.ValueKind == JsonValueKind.String) return Text(persistence) == scope;
         if (persistence.ValueKind != JsonValueKind.Array || persistence.GetArrayLength() is < 1 or > 2) return false;
         var scopes = persistence.EnumerateArray().Select(Text).ToArray();
-        return scopes.All(scope => scope is "session" or "always") && scopes.Distinct(StringComparer.Ordinal).Count() == scopes.Length && scopes.Contains("always", StringComparer.Ordinal);
+        return scopes.All(value => value is "session" or "always") && scopes.Distinct(StringComparer.Ordinal).Count() == scopes.Length &&
+            scopes.Contains(scope, StringComparer.Ordinal);
     }
 }

@@ -122,9 +122,18 @@ public sealed class NativeCatalogTests
     internal sealed class DesktopProjectHistory(IReadOnlyDictionary<string, string> assignments) : IDesktopThreadActivityTool
     {
         public ConcurrentQueue<(string Thread, string Turn)> Callers { get; } = new();
+        public ConcurrentQueue<(string Thread, string Turn)> AssignmentCallers { get; } = new();
         public bool Unavailable { get; init; }
         public DesktopProject[] Projects { get; init; } = [];
+        public string[] Projectless { get; init; } = [];
         public Task<string?> PhaseAsync(string threadId, string turnId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DesktopProjectAssignment?> ReadProjectAssignmentAsync(string threadId, string turnId, CancellationToken ct)
+        {
+            AssignmentCallers.Enqueue((threadId, turnId));
+            if (Unavailable) throw new ApiFault(503, "desktop_projects_unavailable", "Synthetic Desktop project history failure.");
+            if (assignments.TryGetValue(threadId, out var project)) return Task.FromResult<DesktopProjectAssignment?>(new(project));
+            return Task.FromResult<DesktopProjectAssignment?>(Projectless.Contains(threadId) ? new(null) : null);
+        }
         public Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct)
         {
             Callers.Enqueue((threadId, turnId));
