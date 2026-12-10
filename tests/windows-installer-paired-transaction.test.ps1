@@ -15,7 +15,8 @@ function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$SelectedAppServerS
 function Assert-OwnedBridge($Status) { Assert-UpdateKnownControllers $Status $null }
 function Assert-UpdateControllersAbsent { Require (-not $fixtureState.controller) 'A Bridge process is still running.' }
 function Assert-AppServerOwnerAbsent { Require (-not $fixtureState.running) 'An App Server is still running.' }
-function Get-UpdateDaemon($Qualification) {
+function Get-UpdateDaemon($Qualification, [switch]$AllowStopped) {
+    if ($AllowStopped -and -not $fixtureState.running) { return $null }
     Require ($fixtureState.running -and $fixtureState.selection.sha256 -ceq $Qualification.nativeSha256) 'Wrong daemon requested.'
     $item = [pscustomobject]@{ HasExited = $false }
     $item | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
@@ -71,7 +72,8 @@ $local = Join-Path $repo '.local'
 $area = Join-Path $local ('fixture-paired-transaction-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($area)
 try {
-    foreach ($scenario in 'applied', 'post-start-readback-failure', 'applied-untested', 'post-start-readback-failure-untested') {
+    foreach ($scenario in 'applied', 'post-start-readback-failure', 'applied-untested', 'post-start-readback-failure-untested',
+        'applied-offline', 'post-start-readback-failure-offline') {
         $fixture = Join-Path $area $scenario
         $History = Join-Path $fixture 'history'
         $state = Join-Path $fixture 'bff'
@@ -94,7 +96,8 @@ try {
         }
         $startup = @{ startup = @{ enabled = $false } }
         $failureExpected = $scenario.StartsWith('post-start-readback-failure')
-        $fixtureState = @{ selection = $previous; running = $true; controller = 'updated-bridge'; boots = 0;
+        $offline = $scenario.EndsWith('-offline')
+        $fixtureState = @{ selection = $previous; running = -not $offline; controller = $(if (-not $offline) { 'updated-bridge' }); boots = 0;
             stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected }
         Write-NewJson $launcher $originalConfig
         Write-NewJson $settingsPath @{ schema = 2 }
@@ -104,8 +107,9 @@ try {
         $previousLauncher = Get-UpdateHash $launcher
         $outcome = $null
         try {
+            $controller = if ($fixtureState.controller) { @{ hostInstance = $fixtureState.controller } }
             Invoke-InstalledAppServerUpdate @{ previous = $previous; pin = $target; previousUntested = $fromUntested } $qualification `
-                @{ hostInstance = $fixtureState.controller } $startup (Join-Path $fixture 'installer.ps1') $History
+                $controller $startup (Join-Path $fixture 'installer.ps1') $History
         }
         catch { $outcome = $_.Exception.Message }
         Require ($fixtureState.running -and $fixtureState.controller) 'Bridge and App Server are not ready after the transaction.'
@@ -113,7 +117,8 @@ try {
         Require ((Read-UpdatePairing $state) -ceq 'fixture-pairing') 'Permanent pairing changed.'
         if ($failureExpected) {
             Require ($outcome -like '*Fixture final App Server readback failed*') "Unexpected result: $outcome"
-            Require (($fixtureState.stopped -join ',') -ceq 'updated-bridge,fixture-boot-1') 'Rollback did not drain the exact replacement.'
+            $expectedStops = if ($offline) { 'fixture-boot-1' } else { 'updated-bridge,fixture-boot-1' }
+            Require (($fixtureState.stopped -join ',') -ceq $expectedStops) 'Rollback did not drain the exact replacement.'
             Require ($fixtureState.selection.version -ceq $previous.version -and $fixtureState.boots -eq 2) 'The previous App Server did not restart.'
             Require ((Get-UpdateHash $launcher) -ceq $previousLauncher) 'The previous launcher did not restore.'
             Require ((Test-Path (Join-Path $History 'restored.json')) -and -not (Test-Path (Join-Path $History 'completed.json'))) 'Rollback was reported as success.'

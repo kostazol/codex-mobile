@@ -26,6 +26,11 @@ internal static partial class Program
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--close-update-blockers", var configuration, var mode, var daemonState, var pinKind, var pin])
+            return await CloseUpdateBlockersAsync(configuration, mode, daemonState, pinKind, pin);
+        if (args is ["--verify-app-server-stopped", var stoppedConfiguration] &&
+            IsInstalledLauncherConfiguration(stoppedConfiguration))
+            return await CheckAppServerStoppedAsync();
         if (args is ["--check-update-idle", var installedLauncher])
             return await CheckUpdateIdleAsync(installedLauncher);
         if (args is ["--check-update-idle", var launcher, "--packaged-app-server-sha256", var sha256])

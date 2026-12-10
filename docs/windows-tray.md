@@ -60,7 +60,8 @@ launch still uses the regular connection checks.
 **Update Bridge** is available on installations that were set up using a
 versioned release. It looks up the current private GitHub release using the
 Windows user's existing GitHub sign-in, verifies the downloaded Setup, and
-hands installation to the same guarded Windows update procedure.
+opens Setup for confirmation and progress. Setup closes the required
+components once it has verified the affected work can finish safely.
 [Installation and update steps](windows-installer.md#install-a-bridge-update)
 
 The window's Port field accepts1024–65535 and Apply port performs the switch.

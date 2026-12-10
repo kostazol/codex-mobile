@@ -81,10 +81,9 @@ unavailable in this mode. To enable it on an existing installation, apply
 the matching local codex-lb runtime update. Setup repair keeps the installed
 runtime and mode.
 
-For a Windows user without a managed App Server, close Codex and Bridge and
-run `CodexMobileSetup.exe -UpdateAppServer` from that account. Setup uses the
-verified, pinned OpenAI daemon-only installer. Once the prerequisite is
-installed, run Setup again to install Bridge and the shared launcher.
+For a Windows user without a managed App Server, open Setup and confirm
+**Install Bridge and App Server**. Setup uses the verified, pinned OpenAI
+daemon-only installer, then installs Bridge and the shared launcher.
 
 ## HTTPS for the phone
 
@@ -113,15 +112,13 @@ uses the existing relay and can be enabled on the phone after pairing.
 ## Repair or change the phone address after setup
 
 Rerun the current **CodexMobileSetup.exe** from the same Windows account.
-Setup displays the saved HTTPS address. Choose **1. Repair shortcuts/startup**
-or press Enter to repair the existing installation. Setup checks the installed
+Choose **Repair** to repair the existing installation. Setup checks the installed
 profile, shared launcher registration and Bridge CLI, then uses that CLI to
 verify supervised startup. A newer Setup build can repair an earlier compatible
 installation using its existing binaries. Repair preserves the saved address,
 Bridge state and paired devices.
 
-Choose **2. Change phone HTTPS address** and enter the new origin. Leave the
-address blank to cancel.
+Choose the address change action to enter a new phone HTTPS origin.
 The address change updates `%LOCALAPPDATA%\CodexMobile\Windows\launch.json`,
 which the pairing dialog reads when it opens. It works while Bridge is
 waiting for Codex and preserves the Bridge process, settings, startup
@@ -157,8 +154,17 @@ Public channels support anonymous reads. For a private channel, sign in through
 Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
 the Setup asset against the release manifest and GitHub's asset metadata before
 opening it. Setup preserves the existing settings, pairing and Windows startup
-state and retains the previous Bridge binaries for rollback. A Bridge-only
-update leaves the independent App Server running on its existing package.
+state and retains the previous Bridge binaries for rollback. The same Setup
+works when Bridge or the managed App Server is already stopped.
+
+After you confirm the selected operation, Setup checks for affected work and
+closes the components it needs to replace. It shows progress and the result
+in the same window. A Bridge-only update leaves the independent App Server
+running on its existing package. If the installed shared launcher is serving
+Desktop, Setup closes that verified Desktop session before replacing it.
+If App Server was stopped, a Bridge-only update can finish with Bridge
+waiting for App Server. A combined update verifies readiness after replacing
+both packages.
 When the selected and running App Server already matches the newer binary
 qualified by Setup, the Bridge-only update records that exact qualification in
 the staged launcher. Setup retains the previous qualification with its rollback
@@ -181,9 +187,10 @@ A published Windows release can include an App Server pin with its exact
 version and Windows x64 executable SHA-256. Bridge offers the paired update
 when a newer Bridge release verifies a newer pin. It offers App Server alone
 when the pin matches the installed Bridge. Applying a different pin requires
-an explicitly confirmed Setup invocation and a verified idle boundary. Close
-Desktop and finish active work before applying it. Setup can keep an already
-selected pin and reports when it cannot establish ownership or a rollback path.
+an explicitly confirmed Setup invocation and a verified idle boundary.
+Finish Desktop work before confirming that Setup may close it. Setup can keep
+an already selected pin and reports when it cannot establish ownership or a
+rollback path.
 
 The managed package is downloaded through an exact, pinned version of OpenAI's
 daemon-only installer. Codex Desktop uses the registered Microsoft Store
@@ -192,8 +199,8 @@ shared App Server package.
 
 If Setup closes during replacement, run the same Setup again and select
 **Update Bridge**. Setup can restore the recorded previous package when it
-verifies the files and confirms the Bridge is stopped. After recovery is
-confirmed, run Setup again to request the update.
+verifies the files and confirms the Bridge is stopped. It reconciles the
+recorded update before continuing with the selected operation.
 
 ## Command-line setup
 

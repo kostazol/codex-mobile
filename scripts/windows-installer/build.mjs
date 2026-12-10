@@ -12,7 +12,7 @@ import { readDeliveryConfig } from '../delivery-config.mjs';
 
 const sources = path.dirname(fileURLToPath(import.meta.url));
 const runtime = 'win-x64';
-const requiredScripts = ['install.ps1', 'desktop.ps1', 'firewall.ps1', 'prerequisites.ps1', 'update.ps1'];
+const requiredScripts = ['install.ps1', 'desktop.ps1', 'firewall.ps1', 'prerequisites.ps1', 'shutdown.ps1', 'update.ps1'];
 const outputRoot = path.join(root, 'artifacts/windows-installer');
 const executableName = bridgeSetupName;
 const applications = [
@@ -90,8 +90,9 @@ export async function buildWindowsInstaller({ version } = {}) {
     const tar = path.join(windows, 'System32/tar.exe');
     run(tar, ['-acf', zip, '-C', payload, ...await readdir(payload)]);
     const executable = path.join(output, executableName);
-    run(compiler, ['/nologo', '/target:exe', '/platform:x64', '/optimize+', '/warnaserror+', `/out:${executable}`,
+    run(compiler, ['/nologo', '/target:exe', '/platform:x64', '/optimize+', '/warnaserror+', '/codepage:65001', `/out:${executable}`,
       `/reference:${path.join(framework, 'System.IO.Compression.dll')}`, `/reference:${path.join(framework, 'System.IO.Compression.FileSystem.dll')}`,
+      `/reference:${path.join(framework, 'System.Drawing.dll')}`, `/reference:${path.join(framework, 'System.Windows.Forms.dll')}`,
       `/win32manifest:${path.join(sources, 'bootstrap/app.manifest')}`,
       `/win32icon:${path.join(root, 'apps/desktop/windows/Assets/codex-mobile.ico')}`,
       `/resource:${zip},CodexMobileSetup.Payload.zip`, path.join(sources, 'bootstrap/Program.cs')]);

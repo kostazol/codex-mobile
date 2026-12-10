@@ -1,5 +1,14 @@
 # Local operation
 
+## Windows Setup update recovery
+
+The Setup window shows the chosen operation, its closure confirmation,
+progress and the result. The same package can update a stopped Bridge or
+managed App Server. Setup verifies process ownership, closes the required
+components and reconciles interrupted updates before replacing the package.
+Run `node scripts/mobile.mjs validation status` in the candidate checkout for
+the current evidence.
+
 ## Managed App Server compatibility warnings
 
 Bridge warns in the Windows tray and the Connection tab when it observes an

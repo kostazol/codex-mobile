@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text.Json;
 
 internal static class Program
 {
@@ -17,6 +19,7 @@ internal static class Program
             var selectionOnly = args is ["--app-server-selection"];
             Check(args.Length == 0 || selectionOnly, "Unexpected fixture command.");
             CheckManagedAppServerSelection();
+            CheckStoppedAppServer();
             if (selectionOnly)
             {
                 Console.WriteLine("Managed App Server selection, warning and strict checks passed.");
@@ -41,6 +44,45 @@ internal static class Program
         {
             Console.Error.WriteLine(error);
             return 1;
+        }
+    }
+
+    private static void CheckStoppedAppServer()
+    {
+        var fixture = Directory.CreateTempSubdirectory("ca-");
+        var record = Path.Combine(fixture.FullName, "pid");
+        var socket = Path.Combine(fixture.FullName, "sock");
+        bool IsStopped() => ManagedAppServerOwner.IsStoppedAsync(record, socket).GetAwaiter().GetResult();
+        try
+        {
+            Check(IsStopped(), "A stopped App Server with no owner records was refused.");
+            using var self = Process.GetCurrentProcess();
+            var created = self.StartTime.ToFileTimeUtc();
+            File.WriteAllText(record, JsonSerializer.Serialize(new { pid = self.Id, processStartTime = created.ToString() }));
+            Check(!IsStopped(), "A live process matched by PID and creation time was treated as stopped.");
+            File.WriteAllText(record, JsonSerializer.Serialize(new { pid = self.Id, processStartTime = (created - 1).ToString() }));
+            Check(IsStopped(), "A stale record for a reused PID prevented update.");
+
+            using (var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+            {
+                listener.Bind(new UnixDomainSocketEndPoint(socket));
+                listener.Listen(2);
+                Check(!IsStopped(), "A live socket with stale PID evidence was treated as stopped.");
+                File.Delete(record);
+                Check(!IsStopped(), "A live socket without a PID record was treated as stopped.");
+            }
+            Check(IsStopped(), "A closed socket prevented update.");
+
+            File.WriteAllText(record, "not a process record");
+            try { _ = IsStopped(); }
+            catch (JsonException) { return; }
+            throw new InvalidOperationException("A malformed PID record was treated as stopped.");
+        }
+        finally
+        {
+            File.Delete(record);
+            File.Delete(socket);
+            fixture.Delete();
         }
     }
 

@@ -51,7 +51,10 @@ function Get-Process {
 
 function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
     Require ($Command[0] -eq 'status') 'Unexpected installed command in isolated update.'
-    if ($mock.controller) { return @{ status = @{ hostPid = 13001; hostInstance = $mock.controller; backend = @{ phase = 'ready'; processId = 13002 } } } }
+    if ($mock.controller) {
+        $phase = if ($mock.waiting) { 'waitingForCodex' } else { 'ready' }
+        return @{ status = @{ hostPid = 13001; hostInstance = $mock.controller; backend = @{ phase = $phase; processId = 13002 } } }
+    }
     if (-not $AllowUnavailable) { throw 'Fixture owner unavailable.' }
 }
 
@@ -59,7 +62,26 @@ function Read-UpdateStartup {
     return @{ startup = @{ enabled = $false; mode = 'disabled'; autoRecovery = $false }; supervision = @{ state = 'notRunning' } }
 }
 
-function Get-UpdateDaemon($Qualification, $PriorPin) {
+function Read-UpdateBackend([string]$Route, [int]$BackendId) {
+    Require ($Route -ceq 'storage' -and $BackendId -eq 13002) 'A different fixture backend was inspected.'
+    $unknown = if ($mock.waiting) { 3 } else { 0 }
+    return @{ storage = @{
+        journals = @{
+            operations = @{ available = $true; counts = @{ hotUnknownRecords = $unknown } }
+            branches = @{ available = $true; counts = @{ hotUnknownRecords = $unknown } }
+        }
+        queueClaims = @{ available = $true; counts = @{ originals = 1 } }
+        uploads = @{ available = $true; counts = @{ incompleteTransfers = 1 } }
+    } }
+}
+
+function Test-SetupAppServerStopped { return $mock.daemonStopped }
+
+function Get-UpdateDaemon($Qualification, $PriorPin, [switch]$AllowStopped) {
+    if ($mock.daemonStopped) {
+        Require $AllowStopped 'The offline fixture demanded a running managed App Server.'
+        return $null
+    }
     if ($untested) {
         Require ($Qualification.nativeSha256 -ceq $untested.sha256) 'Bridge only checked the tested pin when identifying the running App Server.'
         Require ($PriorPin.sha256 -ceq $oldPin.sha256) 'Bridge did not account for the previously tested daemon remaining in use.'
@@ -81,6 +103,21 @@ function Open-UpdateLauncherLease {
     return $result
 }
 
+function Close-SetupPairingWindows {
+    if ($mock.extraWindow -and $scenario -ceq 'pairing-window') {
+        $mock.extraWindow = $false
+        $mock.pairingWindowClosed = $true
+    }
+}
+
+function Close-SetupUpdateBlockers([switch]$AppServerStopped) {
+    Require ($AppServerStopped.IsPresent -eq $mock.daemonStopped) 'Setup reported the wrong managed daemon state before closing a launcher.'
+    if ($mock.launcherActive -and $scenario -ceq 'launcher-active') {
+        $mock.launcherActive = $false
+        $mock.launcherClosed = $true
+    }
+}
+
 function Assert-UpdateIdle([string]$PackagedAppServerSha256) {
     Require ([bool]$PackagedAppServerSha256 -eq $reconciliation) 'The idle check used the wrong App Server qualification.'
     if ($reconciliation) { Require ($PackagedAppServerSha256 -ceq $newPin.sha256) 'The idle preflight did not bind the exact packaged pin.' }
@@ -90,9 +127,9 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256) {
     if ($mock.busy) { throw 'Fixture native owner is active.' }
 }
 
-function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend, [string]$PackagedAppServerSha256) {
+function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend, [switch]$AppServerStopped, [string]$PackagedAppServerSha256) {
     Require ($Status.hostInstance -ceq $mock.controller) 'Stopping a different fixture controller.'
-    if (-not $EmptyBackend) { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
+    if (-not $EmptyBackend -and -not $AppServerStopped) { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
     elseif ($reconciliation) {
         $stagedPin = Read-UpdateJson $launcherConfig 32768
         Require (-not $PackagedAppServerSha256 -and $stagedPin.nativeSha256 -ceq $newPin.sha256) 'Rollback did not use the installed qualified candidate for its idle check.'
@@ -108,12 +145,15 @@ function Backup-UpdateState {
     return $directory
 }
 
-function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost) {
+function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost, [switch]$AllowWaitingForAppServer) {
     $mock.boot++
     $mock.controller = 'fixture-boot-' + $mock.boot
     if ($StartedHost) { $StartedHost.Value = $mock.controller }
     if ($mock.fail -and $mock.boot -eq 1) { throw 'Fixture candidate readiness failed.' }
-    return @{ hostInstance = $mock.controller }
+    if ($mock.waiting) { Require $AllowWaitingForAppServer 'A Bridge-only update required a ready App Server after verifying it was stopped.' }
+    else { $mock.daemonStopped = $false }
+    $phase = if ($mock.waiting) { 'waitingForCodex' } else { 'ready' }
+    return @{ hostInstance = $mock.controller; backend = @{ phase = $phase } }
 }
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -121,10 +161,13 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 [void][IO.Directory]::CreateDirectory($area)
 
 try {
-    foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split', 'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'launcher-active', 'launcher-status-oversized',
+    foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
+        'applied-offline', 'applied-waiting-source', 'applied-deferred-start',
+        'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
         'recovery-launcher-moved', 'recovery-launcher-candidate', 'recovery-launcher-reconciled', 'recovery-launcher-untested',
+        'recovery-launcher-offline', 'recovery-launcher-deferred',
         'recovery-active-owner', 'recovery-inventory-drift') {
         $fixture = Join-Path $area $scenario
         $installPath = Join-Path $fixture 'Windows'
@@ -206,8 +249,11 @@ try {
         if ($scenario -eq 'downgrade') { Save-FixtureFile (Join-Path $installPath 'app\bridge-release.version') '0.12.0' }
         $saved = @($oldConfig, $settingsPath, $descriptor, $phone)
         $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
-        $mock = @{ controller = 'fixture-original'; stop = 0; boot = 0; busy = $scenario -in 'busy', 'reconcile-busy'; fail = $scenario -in 'rollback', 'reconcile-rollback'
-            extraWindow = $scenario -eq 'pairing-window'; launcherActive = $scenario -eq 'launcher-active'; launcherLease = $false
+        $offline = $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
+        $deferred = $scenario -in 'applied-deferred-start', 'recovery-launcher-deferred'
+        $mock = @{ controller = $(if (-not $offline) { 'fixture-original' }); stop = 0; boot = 0; busy = $scenario -in 'busy', 'reconcile-busy'; fail = $scenario -in 'rollback', 'reconcile-rollback'
+            extraWindow = $scenario -in 'pairing-window', 'unknown-bridge-window'; launcherActive = $scenario -in 'launcher-active', 'unknown-launcher'; launcherLease = $false
+            daemonStopped = $offline -or $scenario -eq 'applied-waiting-source'; waiting = $scenario -eq 'applied-waiting-source'
             runningMismatch = $scenario -eq 'reconcile-running-mismatch'; nativeChecks = 0; daemonChecks = 0
             selected = $(if ($untested) { $untested } elseif ($scenario -eq 'reconcile-selection-changed') { $oldPin } else { $newPin }) }
         $installed = @{ nativePairing = $true; settings = @{
@@ -248,7 +294,9 @@ try {
                     $candidateQualification | Add-Member -NotePropertyName nativeVersion -NotePropertyValue $newPin.version -Force
                 }
                 Save-FixtureFile (Join-Path $next 'shared-launcher\launcher.json') ($candidateQualification | ConvertTo-Json -Compress)
-                $transition.schema = 3
+                $transition.schema = if ($offline) { 4 } else { 3 }
+                if ($offline) { $transition.oldHost = $null }
+                $transition.deferredStart = $deferred
                 $transition.launcher = @{
                     previous = Get-UpdateTextDigest (Get-UpdateInventory $launcherFolder -Launcher)
                     candidate = Get-UpdateTextDigest (Get-UpdateInventory (Join-Path $next 'shared-launcher') -Launcher)
@@ -283,7 +331,7 @@ try {
                     Require ([IO.File]::ReadAllText($oldApp) -ceq 'fixture new app') 'Recovery replaced a running candidate.'
                 }
             } else {
-                Require ($recovered -and -not $failure -and $mock.boot -eq 1 -and $mock.stop -eq 0) "Interrupted package did not recover: $failure"
+                Require ($recovered -and -not $failure -and $mock.boot -eq [int](-not $deferred) -and $mock.stop -eq 0) "Interrupted package did not recover: $failure"
                 Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'Recovery did not restore both old components.'
                 Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'Recovery did not preserve the old launcher.'
                 Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Recovery changed the previous Desktop qualification or launcher configuration.'
@@ -297,14 +345,19 @@ try {
             continue
         }
         $failure = $null
-        try { Invoke-InstalledBridgeUpdate $installed $payload -NativePin $newPin -RequireAppServerRequalification:($scenario -ceq 'explicit-reconcile-split') }
+        try {
+            Invoke-InstalledBridgeUpdate $installed $payload -NativePin $newPin `
+                -RequireAppServerRequalification:($scenario -ceq 'explicit-reconcile-split') -DeferStart:$deferred
+        }
         catch { $failure = $_.Exception.Message }
         Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) "Preservation failed in $scenario."
         Assert-FixtureLauncherEvidence $legacyStatus $statusHash $evidenceWritten
         Assert-FixtureLauncherEvidence $desktopOwner $ownerHash $evidenceWritten
         Require (-not (Test-Path -LiteralPath (Join-Path $launcherFolder 'desktop-owner.json'))) 'The stable owner receipt moved into the launcher package.'
-        if ($scenario -like 'applied*') {
-            Require (-not $failure -and $mock.stop -eq 1 -and $mock.boot -eq 1) "Apply did not complete: $failure"
+        if ($scenario -like 'applied*' -or $scenario -in 'pairing-window', 'launcher-active') {
+            Require (-not $failure -and $mock.stop -eq [int](-not $offline) -and $mock.boot -eq [int](-not $deferred)) "Apply did not complete: $failure"
+            if ($scenario -ceq 'pairing-window') { Require $mock.pairingWindowClosed 'The owned Add phone window was not closed.' }
+            if ($scenario -ceq 'launcher-active') { Require $mock.launcherClosed 'The owned shared launcher was not closed.' }
             $packageLabel = if ($sameRelease) { 'old' } else { 'new' }
             Require (([IO.File]::ReadAllText($oldApp) -ceq "fixture $packageLabel app") -and
                 ([IO.File]::ReadAllText($oldServer) -ceq "fixture $packageLabel runtime")) 'The new package did not install the verified Bridge components.'
@@ -324,6 +377,8 @@ try {
             }
             $receipt = @(Get-ChildItem -LiteralPath $installPath -Filter 'completed.json' -Recurse)
             Require ($receipt.Count -eq 1) 'The verified update did not persist its completion receipt.'
+            $completion = Read-UpdateJson $receipt[0].FullName 32768
+            Require ($completion.ready -eq (-not $deferred -and -not $mock.waiting) -and $completion.deferredStart -eq $deferred) 'Wrong readiness in the page replacement receipt.'
             $rollbackConfig = Join-Path $receipt[0].DirectoryName 'previous\shared-launcher\launcher.json'
             Require ((Get-UpdateHash $rollbackConfig) -ceq $priorLauncherHash) 'The update did not retain the exact launcher configuration for rollback.'
             Assert-FixtureLauncherEvidence (Join-Path (Split-Path -Parent $rollbackConfig) 'status.json') $statusHash $evidenceWritten
@@ -339,9 +394,9 @@ try {
                     'reconcile-running-mismatch' { 'Fixture running App Server did not match.' }
                     'reconcile-selection-changed' { 'The managed App Server selection changed or did not match the requested release.' }
                     'explicit-reconcile-split' { 'Fixture requires an exact running and selected match.' }
-                    'launcher-active' { 'Fixture launcher owns the active gateway.' }
+                    'unknown-launcher' { 'Fixture launcher owns the active gateway.' }
                     'launcher-status-oversized' { 'The installed launcher status is too large to preserve.' }
-                    'pairing-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
+                    'unknown-bridge-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
                     default { 'This Setup is older than the installed Bridge.' }
                 }
                 Require ($failure -ceq $message -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation."

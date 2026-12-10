@@ -40,6 +40,10 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /installAppServer\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.AppServer\)/);
   assert.match(window, /installBoth\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Both\)/);
   assert.match(window, /await client\.DownloadAsync\(release, executable, deadline\.Token\);/);
+  const setupHandoff = window.split('private async Task InstallUpdateAsync')[1].split('private static bool IsUpdateFailure')[0];
+  assert.match(setupHandoff, /ArgumentList\.Add\("-ShowUpdateUi"\)/);
+  assert.match(setupHandoff, /ArgumentList\.Add\("-ExpectedAppServerSha256"\)/);
+  assert.doesNotMatch(setupHandoff, /MessageBoxButtons\.YesNo|ArgumentList\.Add\("-NonInteractive"\)/);
 });
 
 test('the portable tray supervisor preserves isolation recovery ownership and cancellation', { timeout: 60000 }, async () => {

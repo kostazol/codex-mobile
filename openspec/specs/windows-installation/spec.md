@@ -15,12 +15,37 @@ state, paired devices, settings and Windows sign-in policy.
 
 #### Scenario: Update from the configured release channel
 
-- **WHEN** the owner selects Update Bridge and confirms a newer published release
+- **WHEN** the owner selects a newer published release from Bridge
 - **THEN** Bridge reads a public channel anonymously or uses the owner's existing
   GitHub sign-in for a private channel. It verifies the configured repository,
   release manifest, asset identity, length and SHA-256 before launching Setup
-- **AND** Setup qualifies the current installation and affected execution boundary,
-  drains the owned Bridge, retains the previous binaries and verifies the new owner
+- **AND** Setup shows the selected operation and the components it may close.
+  The owner confirms once in Setup. Setup qualifies the installation and
+  affected execution boundary, drains the owned Bridge if running, retains
+  the previous binaries, and verifies the new owner.
+
+#### Scenario: Update a stopped or partially stopped installation
+
+- **WHEN** the owner opens Setup and confirms an update with Bridge or the
+  managed App Server already stopped
+- **THEN** Setup verifies the installed profile, state and absence of an owner
+  for the stopped component. It continues the selected operation without
+  requiring the owner to start it first
+- **AND** Setup reconciles any interrupted transaction with the retained
+  package and state evidence before replacing files.
+- **AND** Setup checks readiness after both packages have been replaced in a
+  combined update. A Bridge-only update verifies the installed Bridge and
+  its storage. Setup reports when it is still waiting for the App Server.
+
+#### Scenario: Close components required for a confirmed update
+
+- **WHEN** a process from the installed profile or the registered Desktop
+  application holds a resource required by the confirmed operation
+- **THEN** Setup identifies the exact owner and waits for affected work to
+  settle before requesting a graceful exit. It continues automatically when
+  those processes and handles have exited
+- **AND** Setup shows progress and the outcome in one window. A remaining
+  active or unverifiable owner is reported with the component and the reason.
 
 #### Scenario: Preserve the independent App Server during a Bridge-only update
 
@@ -29,8 +54,8 @@ state, paired devices, settings and Windows sign-in policy.
 - **THEN** Setup replaces the Bridge package and leaves the App Server process
   and selected native package in place.
 - **AND** Setup updates the shared Desktop launcher, preserves its settings,
-  and retains the previous launcher with the rollback package. A launcher
-  that is still serving a Desktop connection keeps the update pending.
+  and retains the previous launcher with the rollback package. It closes the
+  verified shared Desktop connection if that launcher holds the package.
 
 #### Scenario: Advance the shared Desktop qualification in a Bridge update
 
@@ -106,10 +131,11 @@ state, paired devices, settings and Windows sign-in policy.
 ### Requirement: Per-user shared Desktop and Bridge setup
 
 Setup SHALL install the framework-dependent Bridge and server for the
-signed-in Windows user. It SHALL require previously installed .NET runtimes,
-the registered Codex Desktop package and the qualified managed App Server. It SHALL create
-a working shared Desktop shortcut and register both components at Windows
-sign-in. Bridge startup SHALL use the existing current-user supervisor.
+signed-in Windows user. It SHALL require previously installed .NET runtimes
+and the registered Codex Desktop package. Setup SHALL use the qualified
+managed App Server already selected or install its exact packaged pin. It
+SHALL create a working shared Desktop shortcut and register both components
+at Windows sign-in. Bridge startup SHALL use the existing current-user supervisor.
 
 #### Scenario: First installation on another PC
 
@@ -130,8 +156,8 @@ sign-in. Bridge startup SHALL use the existing current-user supervisor.
 
 #### Scenario: A prerequisite is missing
 
-- **WHEN** the required .NET runtime, Codex Desktop or managed App Server
-  is missing or incompatible
+- **WHEN** the required .NET runtime or Codex Desktop is missing or
+  incompatible, or Setup cannot qualify or install the managed App Server
 - **THEN** Setup reports the prerequisite for the user to install separately
   and stops before installation and logon registration.
 

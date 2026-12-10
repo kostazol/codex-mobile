@@ -12,7 +12,9 @@
     <Compile Include="Gateway.cs" />
     <Compile Include="AliasChecks.cs" />
     <Compile Include="UpdateActivity.cs" />
+    <Compile Include="UpdateShutdown.cs" />
     <Compile Include="ManagedAppServerPackage.cs" />
+    <Compile Include="ManagedAppServerOwner.cs" />
     <Compile Include="WindowsFileReparsePoint.cs" />
     <Compile Include="DesktopSwitch.cs" />
     <Compile Include="DesktopRestartManager.cs" />

@@ -147,7 +147,7 @@ function Write-NewJson([string]$Path, $Value) {
 function Assert-SetupPayload {
     foreach ($relative in 'app\CodexMobileBridge.exe', 'app\CodexMobileBridge.Cli.exe',
         'runtime\CodexMobile.Server.exe', 'shared-launcher\SharedDesktopLauncher.exe',
-        'desktop.ps1', 'firewall.ps1', 'prerequisites.ps1', 'update.ps1', 'push-public.json') {
+        'desktop.ps1', 'firewall.ps1', 'prerequisites.ps1', 'shutdown.ps1', 'update.ps1', 'push-public.json') {
         Assert-SafeFile (Join-Path $PSScriptRoot $relative)
     }
     if (-not (Test-NativePairingSupport $PSScriptRoot)) { throw 'Setup is missing its Add phone feature marker.' }
@@ -397,7 +397,7 @@ function Invoke-SetupBridgeUpdate {
     . (Join-Path $PSScriptRoot 'update.ps1')
     $pin = Read-SetupAppServerPin $PSScriptRoot -Optional
     Assert-NoInterruptedAppServerUpdate $base
-    if (Restore-InterruptedBridgeUpdate $pin) { throw 'The previous Bridge was recovered. Run Setup again to request an update.' }
+    if (Restore-InterruptedBridgeUpdate $pin) { Write-Host 'Recovered the previous Bridge. Continuing with the requested update.' }
     Invoke-InstalledBridgeUpdate (Read-InstalledSetup) -NativePin $pin
 }
 

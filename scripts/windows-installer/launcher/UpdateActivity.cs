@@ -54,71 +54,98 @@ internal static partial class Program
                 desktop = await FindDesktopAsync();
                 Require(!DesktopRunning(desktop.InstallLocation), "Close Codex Desktop before updating App Server.");
             }
-            var qualification = Read<Qualification>(InstalledLauncherConfiguration);
-            if (packagedAppServerSha256 is not null)
-            {
-                var pin = ReadPackagedAppServerPin(Path.Combine(InstallDirectory, ".."));
-                Require(pin.Sha256 == packagedAppServerSha256 &&
-                    pin.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
-                    "The packaged App Server pin is invalid.");
-                qualification = qualification with { NativeSha256 = pin.Sha256, NativeVersion = pin.Version };
-            }
-            var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: !nativeUpdate,
-                requireTestedPackage: (nativeUpdate && selectedAppServerSha256 is null) || packagedAppServerSha256 is not null);
-            if (selectedAppServerSha256 is not null)
-                Require(profile.NativePackage.Sha256 == selectedAppServerSha256, "The selected App Server digest changed.");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
-            using var connection = new HttpMessageInvoker(handler, disposeHandler: false);
-            await using var gateway = Gateway.Start(profile.NativePackage.Executable, profile.Home, profile.Socket);
-            using var peer = new ClientWebSocket();
-            await peer.ConnectAsync(gateway.Url, connection, timeout.Token);
-            using var initialized = await RpcAsync(peer, 1, "initialize", new
-            {
-                clientInfo = new { name = "codex_app_server_daemon", version = "1.0" },
-                capabilities = new { experimentalApi = true }
-            }, timeout.Token);
-            Require(PathEquals(initialized.RootElement.GetProperty("codexHome").GetString()!, profile.Home),
-                "The native app server profile changed.");
-            await peer.SendAsync("{\"method\":\"initialized\"}"u8.ToArray().AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
-            var sequence = 1;
-
-            async Task<string[]> ReadLoadedAsync()
-            {
-                using var result = await RpcAsync(peer, ++sequence, "thread/loaded/list", new { limit = 128 }, timeout.Token);
-                var page = result.RootElement;
-                Require(page.GetProperty("nextCursor").ValueKind == JsonValueKind.Null, "The loaded thread inventory is incomplete.");
-                var ids = page.GetProperty("data").EnumerateArray().Select(id => id.GetString()!).ToArray();
-                Require(ids.Length <= 128 && ids.All(id => Guid.TryParseExact(id, "D", out _)) && ids.Distinct().Count() == ids.Length,
-                    "The loaded thread inventory is invalid.");
-                return ids.Order(StringComparer.Ordinal).ToArray();
-            }
-
-            var before = await ReadLoadedAsync();
-            foreach (var id in before)
-            {
-                using var result = await RpcAsync(peer, ++sequence, "thread/read", new { threadId = id, includeTurns = false }, timeout.Token);
-                Require(IsIdleUpdateThread(result.RootElement.GetProperty("thread"), id), "A loaded native thread is active or unverified.");
-                if (nativeUpdate)
-                {
-                    using var queue = await RpcAsync(peer, ++sequence, "thread/queue/list", new { threadId = id, limit = 1 }, timeout.Token);
-                    Require(IsEmptyUpdateQueue(queue.RootElement), "A loaded native thread has queued or unverified work.");
-                    using var goal = await RpcAsync(peer, ++sequence, "thread/goal/get", new { threadId = id }, timeout.Token);
-                    Require(IsInactiveUpdateGoal(goal.RootElement, id), "A loaded native thread has an active or unverified goal.");
-                }
-            }
-            var after = await ReadLoadedAsync();
-            Require(before.SequenceEqual(after), "The loaded thread inventory changed.");
+            await RequireUpdateNativeIdleAsync(nativeUpdate, packagedAppServerSha256, selectedAppServerSha256);
             if (desktop is not null) Require(!DesktopRunning(desktop.InstallLocation), "Codex Desktop opened during the update check.");
-            peer.Abort();
             return 0;
         }
-        catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException or JsonException or
-            KeyNotFoundException or OperationCanceledException or WebSocketException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (IsUpdateProbeFailure(error))
         {
+            Console.Error.WriteLine(UpdateFailureMessage(error));
             return 1;
         }
     }
+
+    private static Qualification ReadInstalledUpdateQualification()
+    {
+        var qualification = Read<Qualification>(InstalledLauncherConfiguration);
+        Require(PathEquals(qualification.DescriptorPath, Path.Combine(ManagedWindowsRoot, "launch.json")),
+            "The installed Bridge descriptor changed.");
+        return qualification;
+    }
+
+    private static async Task RequireUpdateNativeIdleAsync(bool nativeUpdate, string? packagedAppServerSha256,
+        string? selectedAppServerSha256)
+    {
+        var qualification = ReadInstalledUpdateQualification();
+        if (packagedAppServerSha256 is not null)
+        {
+            var pin = ReadPackagedAppServerPin(Path.Combine(InstallDirectory, ".."));
+            Require(pin.Sha256 == packagedAppServerSha256 &&
+                pin.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
+                "The packaged App Server pin is invalid.");
+            qualification = qualification with { NativeSha256 = pin.Sha256, NativeVersion = pin.Version };
+        }
+        var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: false,
+            requireTestedPackage: (nativeUpdate && selectedAppServerSha256 is null) || packagedAppServerSha256 is not null);
+        if (selectedAppServerSha256 is not null)
+            Require(profile.NativePackage.Sha256 == selectedAppServerSha256, "The selected App Server digest changed.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+        using var connection = new HttpMessageInvoker(handler, disposeHandler: false);
+        await using var gateway = Gateway.Start(profile.NativePackage.Executable, profile.Home, profile.Socket);
+        using var peer = new ClientWebSocket();
+        await peer.ConnectAsync(gateway.Url, connection, timeout.Token);
+        using var initialized = await RpcAsync(peer, 1, "initialize", new
+        {
+            clientInfo = new { name = "codex_app_server_daemon", version = "1.0" },
+            capabilities = new { experimentalApi = true }
+        }, timeout.Token);
+        Require(PathEquals(initialized.RootElement.GetProperty("codexHome").GetString()!, profile.Home),
+            "The native app server profile changed.");
+        await peer.SendAsync("{\"method\":\"initialized\"}"u8.ToArray().AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+        var sequence = 1;
+
+        async Task<string[]> ReadLoadedAsync()
+        {
+            using var result = await RpcAsync(peer, ++sequence, "thread/loaded/list", new { limit = 128 }, timeout.Token);
+            var page = result.RootElement;
+            Require(page.GetProperty("nextCursor").ValueKind == JsonValueKind.Null, "The loaded thread inventory is incomplete.");
+            var ids = page.GetProperty("data").EnumerateArray().Select(id => id.GetString()!).ToArray();
+            Require(ids.Length <= 128 && ids.All(id => Guid.TryParseExact(id, "D", out _)) && ids.Distinct().Count() == ids.Length,
+                "The loaded thread inventory is invalid.");
+            return ids.Order(StringComparer.Ordinal).ToArray();
+        }
+
+        var before = await ReadLoadedAsync();
+        foreach (var id in before)
+        {
+            using var result = await RpcAsync(peer, ++sequence, "thread/read", new { threadId = id, includeTurns = false }, timeout.Token);
+            Require(IsIdleUpdateThread(result.RootElement.GetProperty("thread"), id), "A loaded native thread is active or unverified.");
+            if (nativeUpdate)
+            {
+                using var queue = await RpcAsync(peer, ++sequence, "thread/queue/list", new { threadId = id, limit = 1 }, timeout.Token);
+                Require(IsEmptyUpdateQueue(queue.RootElement), "A loaded native thread has queued or unverified work.");
+                using var goal = await RpcAsync(peer, ++sequence, "thread/goal/get", new { threadId = id }, timeout.Token);
+                Require(IsInactiveUpdateGoal(goal.RootElement, id), "A loaded native thread has an active or unverified goal.");
+            }
+        }
+        var after = await ReadLoadedAsync();
+        Require(before.SequenceEqual(after), "The loaded thread inventory changed.");
+        peer.Abort();
+    }
+
+    private static bool IsUpdateProbeFailure(Exception error) => error is IOException or InvalidDataException or ArgumentException or InvalidOperationException or
+        JsonException or KeyNotFoundException or OperationCanceledException or WebSocketException or
+        System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Net.Sockets.SocketException;
+
+    private static string UpdateFailureMessage(Exception error) => error switch
+    {
+        LauncherRefusal => error.Message,
+        InvalidDataException => error.Message,
+        OperationCanceledException => "The application did not respond before the installer timeout.",
+        System.ComponentModel.Win32Exception native => $"Windows did not confirm shutdown (Win32 {native.NativeErrorCode}).",
+        _ => "Setup could not verify the application owner or its current work."
+    };
 
     private static bool IsIdleUpdateThread(JsonElement thread, string id)
     {

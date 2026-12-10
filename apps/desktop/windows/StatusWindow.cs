@@ -517,18 +517,6 @@ internal sealed class StatusWindow : Form
                 MessageBox.Show(this, UiText.Text("App Server version changed or could not be verified. Check for updates again.", "Версия App Server изменилась или не подтверждена. Проверьте обновления ещё раз."), Text);
                 return;
             }
-            var native = release.AppServer?.Version;
-            var confirmation = choice switch
-            {
-                UpdateChoice.AppServer => UiText.Text($"Install tested App Server {native}?", $"Установить проверенную версию App Server {native}?"),
-                UpdateChoice.Both => UiText.Text($"Install Bridge {release.Version} and tested App Server {native}?", $"Установить Bridge {release.Version} и проверенную версию App Server {native}?"),
-                _ => UiText.Text($"Install Bridge {release.Version} from GitHub?", $"Установить Bridge {release.Version} из GitHub?")
-            };
-            if (choice != UpdateChoice.Bridge) confirmation += "\n\n" + UiText.Text(
-                "Finish active work and close Codex Desktop before continuing. Setup checks whether it can update safely.",
-                "Завершите активную работу и закройте Codex Desktop. Установщик проверит, можно ли безопасно обновиться.");
-            if (MessageBox.Show(this, confirmation, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-
             checkUpdates.Text = UiText.Text("Downloading…", "Скачиваем…");
             var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "CodexMobile", "Updates", Guid.NewGuid().ToString("N"));
@@ -541,12 +529,12 @@ internal sealed class StatusWindow : Form
             if (IsDisposed || stopping) return;
 
             var setup = new ProcessStartInfo(executable) { WorkingDirectory = storage, UseShellExecute = true };
+            setup.ArgumentList.Add("-ShowUpdateUi");
             if (choice != UpdateChoice.AppServer) setup.ArgumentList.Add("-Update");
             if (choice != UpdateChoice.Bridge)
             {
                 var target = release.AppServer!;
                 setup.ArgumentList.Add("-UpdateAppServer");
-                setup.ArgumentList.Add("-NonInteractive");
                 setup.ArgumentList.Add("-ExpectedAppServerVersion");
                 setup.ArgumentList.Add(target.Version);
                 setup.ArgumentList.Add("-ExpectedAppServerSha256");
@@ -557,9 +545,6 @@ internal sealed class StatusWindow : Form
             await installer.WaitForExitAsync(lifetime.Token);
             if (IsDisposed || stopping) return;
             await RefreshAppServerAsync();
-            if (installer.ExitCode != 0 && !IsDisposed && !stopping) MessageBox.Show(this, UiText.Text(
-                "Setup could not complete the update. Finish active work, close Codex Desktop, and try again.",
-                "Не удалось завершить обновление. Завершите активную работу, закройте Codex Desktop и повторите попытку."), Text);
         }
         catch (Exception error) when (IsUpdateFailure(error)) { ReportUpdateFailure(error); }
         finally { updating = false; RestoreUpdateActions(); }

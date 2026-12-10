@@ -39,6 +39,11 @@ internal static partial class Program
     private static void RequireOrdinaryDesktop(DesktopOwner owner)
     {
         const string message = "Этот Codex Desktop ранее был запущен через общий режим. Заверши его через «Выход» перед новым запуском.";
+        Require(!IsSharedDesktop(owner, InstallDirectory), message);
+    }
+
+    private static bool IsSharedDesktop(DesktopOwner owner, string launcherDirectory)
+    {
         using var shared = ReadDesktopEvidence(DesktopOwnerPath);
         if (shared is not null)
         {
@@ -46,17 +51,21 @@ internal static partial class Program
             if (data.GetProperty("sessionId").GetInt32() == owner.SessionId)
             {
                 if (data.TryGetProperty("desktopPid", out var pid))
-                    Require(pid.GetInt32() != owner.Id || data.GetProperty("startedAtUtc").GetDateTime().ToUniversalTime() != owner.StartedAtUtc, message);
+                {
+                    if (pid.GetInt32() == owner.Id && data.GetProperty("startedAtUtc").GetDateTime().ToUniversalTime() == owner.StartedAtUtc)
+                        return true;
+                }
                 else if (data.GetProperty("launcherPid").GetInt32() == owner.ParentId &&
                     data.GetProperty("launcherStartedAtUtc").GetDateTime().ToUniversalTime() <= owner.StartedAtUtc)
                 {
                     var delay = owner.StartedAtUtc - shared.RootElement.GetProperty("time").GetDateTimeOffset().UtcDateTime;
-                    Require(delay < TimeSpan.Zero || delay > TimeSpan.FromSeconds(15), message);
+                    if (delay >= TimeSpan.Zero && delay <= TimeSpan.FromSeconds(15)) return true;
                 }
             }
         }
 
-        using var legacy = ReadDesktopEvidence(StatusPath);
+        var statusPath = Path.Combine(launcherDirectory, "status.json");
+        using var legacy = ReadDesktopEvidence(statusPath);
         if (legacy is not null)
         {
             var data = legacy.RootElement.GetProperty("status");
@@ -64,7 +73,7 @@ internal static partial class Program
                 data.TryGetProperty("desktopPid", out var pid) && pid.GetInt32() == owner.Id)
             {
                 var recordedAt = legacy.RootElement.GetProperty("time").GetDateTimeOffset().UtcDateTime;
-                Require(recordedAt < owner.StartedAtUtc || File.GetLastWriteTimeUtc(StatusPath) < owner.StartedAtUtc, message);
+                if (recordedAt >= owner.StartedAtUtc && File.GetLastWriteTimeUtc(statusPath) >= owner.StartedAtUtc) return true;
             }
         }
 
@@ -75,11 +84,12 @@ internal static partial class Program
             if (parent is not null && parent.SessionId == owner.SessionId && parent.StartTime.ToUniversalTime() <= owner.StartedAtUtc)
             {
                 var image = parent.MainModule?.FileName;
-                Require(image is not null && !PathEquals(image, Path.Combine(InstallDirectory, "SharedDesktopLauncher.exe")), message);
+                return image is null || PathEquals(image, Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe"));
             }
         }
         catch (InvalidOperationException) when (launchers.All(process => process.Id != owner.ParentId || process.HasExited)) { }
         finally { foreach (var launcher in launchers) launcher.Dispose(); }
+        return false;
     }
 
     private static JsonDocument? ReadDesktopEvidence(string path)
@@ -93,7 +103,11 @@ internal static partial class Program
         catch (FileNotFoundException) { return null; }
     }
 
-    private static DesktopOwner ObserveOrdinaryDesktop(AppPackage package, SecurityIdentifier expectedUser)
+    private static DesktopOwner ObserveOrdinaryDesktop(AppPackage package, SecurityIdentifier expectedUser) =>
+        ObserveDesktopOwner(package, expectedUser)
+        ?? throw new LauncherRefusal("Не удалось выделить один процесс обычного Codex Desktop.");
+
+    private static DesktopOwner? ObserveDesktopOwner(AppPackage package, SecurityIdentifier expectedUser)
     {
         var executable = Path.Combine(package.InstallLocation, "app", "ChatGPT.exe");
         var familyPrefix = Path.Combine(Path.GetDirectoryName(package.InstallLocation)!, "OpenAI.Codex_");
@@ -128,8 +142,8 @@ internal static partial class Program
 
         var owners = rows.Values.Where(row => !rows.TryGetValue(row.ParentId, out var parent) || parent.StartedAtUtc > row.StartedAtUtc)
             .Take(2).ToArray();
-        Require(owners.Length == 1, "Не удалось выделить один процесс обычного Codex Desktop. Закрой приложение через «Выход» и повтори запуск.");
-        return owners[0];
+        Require(owners.Length <= 1, "Не удалось выделить один процесс Codex Desktop в текущем сеансе.");
+        return owners.SingleOrDefault();
     }
 
     private static bool ConfirmDesktopSwitch()
@@ -143,7 +157,8 @@ internal static partial class Program
             WindowTitle, yesNoQuestion | defaultNo | setForeground) == 6;
     }
 
-    private static async Task WaitForDesktopExitAsync(AppPackage package)
+    private static async Task WaitForDesktopExitAsync(AppPackage package,
+        string failureMessage = "Codex Desktop остался открыт. Заверши его через «Выход» и повтори запуск в общем режиме.")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
@@ -152,7 +167,7 @@ internal static partial class Program
         }
         catch (OperationCanceledException error)
         {
-            throw new LauncherRefusal("Codex Desktop остался открыт. Заверши его через «Выход» и повтори запуск в общем режиме.", error);
+            throw new LauncherRefusal(failureMessage, error);
         }
     }
 
