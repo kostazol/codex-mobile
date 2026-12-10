@@ -6,6 +6,11 @@ Windows Setup `0.11.91-preview.10` qualifies the official managed Windows x64
 `codex.exe` from App Server `0.175.0`. The running daemon and the selected
 package matched the exact OpenAI release digest. An isolated App Server run
 verified scoped MCP approval, including a one-time control and a separate chat.
+The installed Bridge sent a diagnostic turn over the authenticated public API,
+consumed two queued follow-ups in order, and retained exact-operation replay
+without duplicate input. The historical workspace download matched its source
+length and digest. Project folders rely on the verified shared Desktop owner.
+Builds use .NET SDK `10.0.405` and the `10.0.16` security servicing release.
 Run `node scripts/mobile.mjs deliver status` for the release receipt.
 
 ## Shared MCP session approval, 2026-12-08

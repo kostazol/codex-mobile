@@ -62,6 +62,9 @@ removed to make fixture selection pass.
    admitted source, exact frozen APK/checksum, configured channel and signing identity;
    downloads and verifies draft assets before publishing. Neither step starts a
    build, functional suite or benchmark. Expired security requires a separate check.
+   An explicit request for `bridge` or `bridge,server` publishes the Windows
+   installer assets. An APK selected by validation remains in the admission
+   record. Include the `apk` target to publish both.
 5. Completed compatible PC server changes also require automatic activation of
    the admitted server under the owner's standing authorization. Follow the
    [restart/update algorithm](pc-server-lifecycle.md), establish the affected

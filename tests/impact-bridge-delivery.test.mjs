@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
 } from '../scripts/delivery-bridge.mjs';
-import { publishDelivery } from '../scripts/delivery.mjs';
+import { prepareDelivery, publishDelivery } from '../scripts/delivery.mjs';
 import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
 import { beginDeliveryRequest, bindDeliveryCandidate, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
+import { distributionPaths } from '../scripts/distribution.mjs';
 import { impactDirectory, safeImpactDirectory } from '../scripts/impact-proof.mjs';
 import { hash } from '../scripts/impact-util.mjs';
 
@@ -105,7 +106,7 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   const request = await beginDeliveryRequest(root, { targets });
   await bindDeliveryCandidate(root, { source, sourceSha256, apkSha256: includeApk ? distribution.sha256 : null, ...(bridge ? { bridgeSha256: bridge.sha256 } : {}) });
   const plan = { requestId: request.id, source, tag, repository, private: privateChannel, admission: { file: admissionPath, sha256: hash(admissionBytes) },
-    asset: { name, file, sha256: distribution.sha256 }, ...(bridge ? { bridge } : {}) };
+    distribution: includeApk ? distribution : null, asset: includeApk ? { name, file, sha256: distribution.sha256 } : null, ...(bridge ? { bridge } : {}) };
   const validate = async () => includeApk ? distribution : null;
   return { root, plan, validate };
 }
@@ -197,6 +198,51 @@ test('Bridge-only publication completes the release target and retains the prior
   assert.equal(result.apkSha256, '0'.repeat(64));
   assert.equal(result.versionCode, 98);
   assert.ok(Number.isInteger(result.timing.deliveryCommandMs));
+});
+
+test('a Bridge request retains an admitted APK as validation evidence without publishing it', async t => {
+  for (const targets of [['bridge'], ['bridge', 'server']]) {
+    await t.test(targets.join(', '), async t => {
+      const { root, directory, receiptPath } = await setupFixture(t);
+      const apk = Buffer.from('APK used only for validation');
+      const distribution = { versionName: '0.11.99', versionCode: 98, sha256: hash(apk), ownerPushConfigured: false };
+      const apkPath = path.join(root, distributionPaths.apk);
+      await mkdir(path.dirname(apkPath), { recursive: true });
+      await writeFile(apkPath, apk);
+      await mkdir(path.join(root, 'config'));
+      await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: true }));
+      await writeFile(path.join(directory, 'published-baseline.json'), JSON.stringify({ apkSha256: '0'.repeat(64), versionCode: 98 }));
+      const admission = { sourceSha256, distribution, proofs: [{ stage: 'apk-build' }] };
+      const validated = [];
+      const validate = async (_, accepted) => {
+        validated.push(accepted);
+        assert.deepEqual(await readFile(apkPath), apk);
+        return accepted.distribution;
+      };
+      const request = await beginDeliveryRequest(root, { targets });
+      const git = syntheticGit();
+      const plan = await prepareDelivery(root, { tag, bridgeSetup: receiptPath }, {
+        admit: async () => admission, validate, repositoryGit: git.invoke
+      });
+      assert.equal(plan.requestId, request.id);
+      assert.equal(plan.distribution, null);
+      assert.equal(plan.asset, null);
+      assert.deepEqual(JSON.parse(await readFile(path.join(root, plan.admission.file), 'utf8')), admission);
+      assert.equal((await readDeliveryRequest(root, request.id)).candidate.apkSha256, null);
+      await assert.rejects(() => lstat(path.join(directory, 'delivery', distribution.sha256)), { code: 'ENOENT' });
+
+      const remote = syntheticRelease();
+      const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+      await assert.rejects(() => publishDelivery(root, { ...plan, distribution }, options), /differs from the requested publication/);
+      assert.deepEqual(remote.calls, []);
+      const result = await publishDelivery(root, plan, options);
+      assert.deepEqual(validated, [admission, admission, admission]);
+      assert.deepEqual([...remote.assets.keys()], [bridgeSetupName, bridgeSetupName + '.sha256', bridgeReleaseManifest]);
+      assert.deepEqual(result.timing.pendingTargets, targets.filter(target => target !== 'bridge'));
+      assert.equal(result.apkSha256, '0'.repeat(64));
+      assert.equal(result.versionCode, 98);
+    });
+  }
 });
 
 test('public publication requires the exact configured GitHub identity and visibility', async t => {

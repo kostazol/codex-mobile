@@ -153,6 +153,13 @@ explicitly requested controlled benchmark checks pending for local completion.
   checksum. The `bridge` delivery target records verified GitHub publication and
   the `server` target requires its own installed activation readback.
 
+#### Scenario: Retain an APK used only for Bridge validation
+
+- **WHEN** an explicit delivery request includes `bridge` and omits `apk`
+- **THEN** preparation and publication verify any APK required by admission as
+  validation evidence. The release freezes and publishes only the Windows
+  installer assets and retains the previous APK publication baseline.
+
 #### Scenario: Respect publication hold
 
 - **WHEN** the owner has deferred publication

@@ -16,6 +16,9 @@ function requirePublicApk(config,distribution) {
  if(!config.private&&distribution)ensure(distribution.ownerPushConfigured===false,
   'Public APK release requires proof of a neutral bundled Push configuration');
 }
+function distributionForPublication(distribution,request) {
+ return request?.targets.includes('bridge')&&!request.targets.includes('apk')?null:distribution;
+}
 export function assertDeliveryOrigin(origin,repository) {
  if(origin==='git@github.com:'+repository+'.git'||origin==='git@github.com:'+repository)return;
  let url;try{url=new URL(origin);}catch{throw Error('Unexpected source remote');}
@@ -42,23 +45,26 @@ export async function validateDeliveryCandidate(root,admission,{inspect=inspectD
   await security(acceptedSecurity);return actual;
  }await security(acceptedSecurity);return null;
 }
-export async function prepareDelivery(root,{tag,bridgeSetup}={}) {
- const admission=await admitImpactValidation(root),distribution=await validateDeliveryCandidate(root,admission);
+export async function prepareDelivery(root,{tag,bridgeSetup}={},
+ {admit=admitImpactValidation,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
+ const admission=await admit(root),admittedDistribution=await validate(root,admission);
  const config=await readDeliveryConfig(root,{requireRepository:true});
- requirePublicApk(config,distribution);
  const active=await readDeliveryRequest(root);
- ensure(!active?.targets.includes('bridge')||active.readyAt||bridgeSetup,'Provide the Windows installer build receipt with --bridge-setup');
+ const pending=active?.readyAt?null:active;
+ const distribution=distributionForPublication(admittedDistribution,pending);
+ requirePublicApk(config,distribution);
+ ensure(!pending?.targets.includes('bridge')||bridgeSetup,'Provide the Windows installer build receipt with --bridge-setup');
  if(distribution)tag??='v'+distribution.versionName+'-preview.1';
  if(distribution||bridgeSetup)ensure(/^v[0-9A-Za-z.-]+$/.test(tag??''),'Invalid or missing release tag');
  else ensure(!tag,'Source-only delivery does not create a release tag');
  const directory=await safeImpactDirectory(root),admissionBytes=stable(admission),admissionSha256=hash(admissionBytes);
- const source=git(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
+ const source=repositoryGit(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
  const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,{source,sourceSha256,tag,repository:config.repository,private:config.private}):null;
  const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
  await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
  let asset=null;if(distribution){const file='codex-mobile-'+distribution.versionName+'.apk',destination=path.join(directory,'delivery',distribution.sha256);await assertReleasePath(destination,[path.join(root,'.local/bff')]);await mkdir(destination,{recursive:true});await copyFile(path.join(root,distributionPaths.apk),path.join(destination,file));await writeFile(path.join(destination,file+'.sha256'),distribution.sha256+'  '+file+'\n');asset={file:path.relative(root,path.join(destination,file)).replaceAll('\\','/'),name:file,sha256:distribution.sha256};}
  const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,...(bridge?{bridgeSha256:bridge.sha256}:{})},
-  {targets:bridge?[...(distribution?['apk']:[]),'bridge']:undefined});
+  {requestId:pending?.id,targets:bridge?[...(distribution?['apk']:[]),'bridge']:undefined});
  const plan={requestId:request.id,schema:1,kind:'delivery-plan',repository:config.repository,private:config.private,source,sourceSha256,admission:{file:admissionFile,sha256:admissionSha256},distribution,asset,...(bridge?{bridge}:{}),tag:tag??null};
  await writeFile(path.join(directory,'delivery-plan.json'),stable(plan));return plan;
 }
@@ -75,15 +81,19 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  await recordDeliveryEvent(root,{type:'publish-started'},plan.requestId);
  const directory=await safeImpactDirectory(root),raw=await readFile(path.join(root,plan.admission.file));
  ensure(hash(raw)===plan.admission.sha256,'Delivery admission changed');const admission=JSON.parse(raw);
- const distribution=await validate(root,admission);
+ const admittedDistribution=await validate(root,admission);
  ensure(!repositoryGit(root,['status','--porcelain']).trim()&&repositoryGit(root,['rev-parse','HEAD']).trim()===plan.source,'Commit and freeze the accepted source before publication');
  const config=await readDeliveryConfig(root,{requireRepository:true});ensure(plan.private===config.private&&plan.repository===config.repository,'Delivery channel changed');
- requirePublicApk(config,distribution);
  const request=plan.requestId?await readDeliveryRequest(root,plan.requestId):null;
+ const distribution=distributionForPublication(admittedDistribution,request);
+ requirePublicApk(config,distribution);
+ ensure(distribution?plan.distribution?.sha256===distribution.sha256:!plan.distribution&&!plan.asset,
+  'Delivery plan APK differs from the requested publication');
  if(plan.bridge||request?.targets.includes('bridge')){
   const candidate=request?.candidate;
   ensure(plan.bridge&&candidate?.source===plan.source&&candidate.sourceSha256===admission.sourceSha256
-   &&candidate.bridgeSha256===plan.bridge.sha256,'Bridge publication differs from its frozen request');
+   &&candidate.bridgeSha256===plan.bridge.sha256&&candidate.apkSha256===(distribution?.sha256??null),
+   'Bridge publication differs from its frozen request');
  }
  const repository=JSON.parse(remote(root,['repo','view',plan.repository,'--json','nameWithOwner,visibility,url']));
  ensure(repository.nameWithOwner?.toLowerCase()===plan.repository.toLowerCase()&&

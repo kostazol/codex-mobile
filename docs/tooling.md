@@ -52,7 +52,7 @@ controlled benchmark checks remain local when selected.
 | JDK 17/21, Android SDK, API 36, build tools, ADB and API 35 emulator packages | [Android toolchain lock](../scripts/toolchain.lock.json) |
 | Gradle 8.13 and its verified wrapper | [wrapper properties](../apps/android/gradle/wrapper/gradle-wrapper.properties) and [toolchain lock](../scripts/toolchain.lock.json) |
 | Android and instrumentation dependencies | [Gradle verification metadata](../apps/android/gradle/verification-metadata.xml) |
-| .NET SDK 10.0.404 and runtime 10.0.15 | [SDK selection](../global.json), [SDK/archive and runtime lock](../scripts/desktop-tools.lock.json), [NuGet sources](../NuGet.Config) and project package locks |
+| .NET SDK 10.0.405 and runtime 10.0.16 | [SDK selection](../global.json), [SDK/archive and runtime lock](../scripts/desktop-tools.lock.json), [NuGet sources](../NuGet.Config) and project package locks |
 | Gitleaks, Opengrep and pinned security rules | [security tool lock](../scripts/security-tools.lock.json) and [exception policy](../security/exception-policy.json) |
 | Real Codex source | Existing audited installation and the selected C# host settings. See the [versioned native protocol audit](reference/codex-protocol-0167-20261106.md) |
 | Git and optional GitHub CLI | Existing user installations. Keep GitHub credentials in their existing store |
