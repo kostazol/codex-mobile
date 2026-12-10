@@ -4,15 +4,49 @@ using System.Text.Json;
 internal static partial class Program
 {
     private sealed record PackagedAppServerPin(int Schema, string Version, string Sha256);
+    private static string InstalledLauncherConfiguration => Path.Combine(ManagedWindowsRoot, "shared-launcher", "launcher.json");
+
+    private static bool IsInstalledLauncherConfiguration(string path)
+    {
+        try { return Path.IsPathFullyQualified(path) && PathEquals(path, InstalledLauncherConfiguration); }
+        catch (ArgumentException) { return false; }
+    }
+
+    private static PackagedAppServerPin ReadPackagedAppServerPin(string root)
+    {
+        var path = Path.Combine(root, "app", "app-server-compatibility.json");
+        Require(new FileInfo(path).Length is > 0 and <= 2048, "The packaged App Server pin is invalid.");
+        var pin = Read<PackagedAppServerPin>(path);
+        Require(pin.Schema == 1 && ManagedAppServerPackage.ParseVersion(pin.Version) is not null &&
+            ManagedAppServerPackage.ValidSha256(pin.Sha256), "The packaged App Server pin is invalid.");
+        return pin;
+    }
+
+    private static Version? ReadTestedAppServerVersion(Qualification qualification)
+    {
+        if (qualification.NativeVersion is not null)
+            return ManagedAppServerPackage.ParseVersion(qualification.NativeVersion) ??
+                throw new InvalidDataException("The tested App Server version is invalid.");
+        if (ManagedAppServerPackage.LegacyTestedVersion(qualification.NativeSha256) is { } legacy) return legacy;
+        try
+        {
+            var packaged = ReadPackagedAppServerPin(Path.GetDirectoryName(qualification.DescriptorPath)!);
+            return ManagedAppServerPackage.SameDigest(packaged.Sha256, qualification.NativeSha256) ?
+                ManagedAppServerPackage.ParseVersion(packaged.Version) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or LauncherRefusal)
+        {
+            // Older launcher configurations may contain only an exact digest.
+            return null;
+        }
+    }
 
     private static async Task<int> CheckUpdateIdleAsync(string installedLauncher, bool nativeUpdate = false,
-        string? packagedAppServerSha256 = null)
+        string? packagedAppServerSha256 = null, string? selectedAppServerSha256 = null)
     {
         try
         {
-            var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CodexMobile", "Windows", "shared-launcher", "launcher.json");
-            Require(Path.IsPathFullyQualified(installedLauncher) && PathEquals(installedLauncher, expected),
+            Require(IsInstalledLauncherConfiguration(installedLauncher),
                 "The update requires the current user's installed launcher.");
             AppPackage? desktop = null;
             if (nativeUpdate)
@@ -20,23 +54,23 @@ internal static partial class Program
                 desktop = await FindDesktopAsync();
                 Require(!DesktopRunning(desktop.InstallLocation), "Close Codex Desktop before updating App Server.");
             }
-            var qualification = Read<Qualification>(expected);
+            var qualification = Read<Qualification>(InstalledLauncherConfiguration);
             if (packagedAppServerSha256 is not null)
             {
-                var pinPath = Path.GetFullPath(Path.Combine(InstallDirectory, "..", "app", "app-server-compatibility.json"));
-                Require(new FileInfo(pinPath).Length is > 0 and <= 2048, "The packaged App Server pin is invalid.");
-                var pin = Read<PackagedAppServerPin>(pinPath);
-                Require(pin.Schema == 1 && Version.TryParse(pin.Version, out var version) && version.Build >= 0 && version.Revision < 0 &&
-                    pin.Sha256 == packagedAppServerSha256 && pin.Sha256.Length == 64 &&
+                var pin = ReadPackagedAppServerPin(Path.Combine(InstallDirectory, ".."));
+                Require(pin.Sha256 == packagedAppServerSha256 &&
                     pin.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
                     "The packaged App Server pin is invalid.");
-                qualification = qualification with { NativeSha256 = pin.Sha256 };
+                qualification = qualification with { NativeSha256 = pin.Sha256, NativeVersion = pin.Version };
             }
-            var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: !nativeUpdate);
+            var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: !nativeUpdate,
+                requireTestedPackage: (nativeUpdate && selectedAppServerSha256 is null) || packagedAppServerSha256 is not null);
+            if (selectedAppServerSha256 is not null)
+                Require(profile.NativePackage.Sha256 == selectedAppServerSha256, "The selected App Server digest changed.");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
             using var connection = new HttpMessageInvoker(handler, disposeHandler: false);
-            await using var gateway = Gateway.Start(profile.NativeExecutable, profile.Home, profile.Socket);
+            await using var gateway = Gateway.Start(profile.NativePackage.Executable, profile.Home, profile.Socket);
             using var peer = new ClientWebSocket();
             await peer.ConnectAsync(gateway.Url, connection, timeout.Token);
             using var initialized = await RpcAsync(peer, 1, "initialize", new

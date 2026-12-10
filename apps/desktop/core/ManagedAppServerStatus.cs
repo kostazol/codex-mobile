@@ -11,9 +11,13 @@ public sealed partial record ManagedAppServerStatus(string? InstalledVersion, st
     private const string ExecutableName = "codex.exe";
     public static ManagedAppServerStatus Unknown { get; } = new(null, null);
 
-    public bool HasUntestedVersion(string testedVersion) =>
-        (InstalledVersion is not null && InstalledVersion != testedVersion) ||
-        (RunningVersion is not null && RunningVersion != testedVersion);
+    public string? UntestedVersion(string testedVersion)
+    {
+        if (CompareToTested(InstalledVersion, testedVersion) is > 0) return InstalledVersion;
+        if (CompareToTested(RunningVersion, testedVersion) is > 0) return RunningVersion;
+        if (InstalledVersion != testedVersion && InstalledVersion is not null) return InstalledVersion;
+        return RunningVersion != testedVersion ? RunningVersion : null;
+    }
 
     internal bool CanUpdateTo(string testedVersion) =>
         CompareToTested(InstalledVersion, testedVersion) is < 0 &&

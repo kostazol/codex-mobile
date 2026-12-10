@@ -13,6 +13,34 @@ function Refuses([scriptblock]$Work, [string]$Expected) {
     throw "Expected refusal: $Expected"
 }
 
+function Test-ManagedDaemonSplit([string]$CodexHome, $Qualification) {
+    $previousBinary = Join-Path $CodexHome 'packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $previousBinary))
+    [IO.File]::WriteAllText($previousBinary, 'fixture still-running tested binary')
+    $priorPin = @{ version = '0.173.0'; sha256 = (Get-UpdateHash $previousBinary).ToLowerInvariant() }
+    $created = [datetime]::SpecifyKind([datetime]'2026-12-10', [DateTimeKind]::Utc)
+    $ownerDirectory = Join-Path $CodexHome 'app-server-daemon'
+    [void][IO.Directory]::CreateDirectory($ownerDirectory)
+    $record = Join-Path $ownerDirectory 'daemon.pid'
+    Write-NewJson $record @{ pid = 123456; processStartTime = $created.ToFileTimeUtc().ToString() }
+    function Get-Process {
+        param([int]$Id, $ErrorAction)
+        if ($Id -eq $PID) { return @{ SessionId = 1 } }
+        Require ($Id -eq 123456) 'Setup read a different daemon PID.'
+        $process = [pscustomobject]@{ Id = $Id; Path = $previousBinary; SessionId = 1; StartTime = $created; Handle = 1 }
+        $process | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+        return $process
+    }
+    try {
+        $running = Get-UpdateDaemon $Qualification $priorPin
+        try { Require ($running.Path -ieq $previousBinary) 'Bridge did not recognize the still-running tested App Server.' }
+        finally { $running.Dispose() }
+        Refuses { Get-UpdateDaemon $Qualification } 'running managed App Server could not be verified'
+        Refuses { Get-UpdateDaemon $Qualification @{ version = '0.174.0'; sha256 = $priorPin.sha256 } } 'running managed App Server could not be verified'
+    }
+    finally { [IO.File]::Delete($record) }
+}
+
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path
 $area = Join-Path $repo ('.local\fixture-app-server-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory((Join-Path $area 'app'))
@@ -43,13 +71,39 @@ try {
 
     $homeDir = Join-Path $area 'home'
     $package = Join-Path $homeDir 'packages\app-server-daemon'
-    $release = Join-Path $package 'releases\0.173.0-x86_64-pc-windows-msvc'
+    $release = Join-Path $package 'releases\0.175.0-x86_64-pc-windows-msvc'
     [void][IO.Directory]::CreateDirectory((Join-Path $release 'bin'))
     $binary = Join-Path $release 'bin\codex.exe'
     [IO.File]::WriteAllText($binary, 'native ownership fixture')
     [void](New-Item -Path (Join-Path $package 'current') -ItemType Junction -Target $release)
     $selection = Read-ManagedAppServerSelection $homeDir
-    Require ($selection.version -ceq '0.173.0' -and $selection.binary -ieq $binary -and $selection.sha256 -ceq (Get-UpdateHash $binary).ToLowerInvariant()) 'Junction selection did not bind the exact release and bytes.'
+    Require ($selection.version -ceq '0.175.0' -and $selection.binary -ieq $binary -and $selection.sha256 -ceq (Get-UpdateHash $binary).ToLowerInvariant()) 'Junction selection did not bind the exact release and bytes.'
+    function Get-SharedDesktopRegistration {
+        return @{ testedDesktopVersion = '26.1120.6357.0'; desktopExecutable = 'fixture.exe'; stockStartupEnabled = $false }
+    }
+    $currentBinary = Join-Path $package 'current\bin\codex.exe'
+    $qualificationArgs = @{ DescriptorPath = $descriptor; NativeExecutable = $currentBinary; CodexProfileDirectory = $homeDir }
+    $observed = @(Get-SharedDesktopQualification @qualificationArgs -NativePin $pin -PreviousNativePin $installedPin 3>&1)
+    Require ($observed.Count -eq 2 -and $observed[0] -is [Management.Automation.WarningRecord] -and
+        $observed[0].Message -like '*0.175.0 has not been tested*') 'The newer managed App Server did not produce the compatibility warning.'
+    Require ($observed[1].nativeVersion -ceq $selection.version -and $observed[1].nativeSha256 -ceq $selection.sha256 -and
+        $observed[1].untestedSelection.binary -ieq $binary) 'The warning path did not retain the actual managed App Server identity.'
+    Require ($observed[1].testedNativePin.sha256 -ceq $installedPin.sha256) 'Repair qualified an App Server without release evidence.'
+    Test-ManagedDaemonSplit $homeDir $observed[1]
+    $fresh = Get-SharedDesktopQualification @qualificationArgs -NativePin $pin 3>$null
+    Require ($fresh.testedNativePin.sha256 -ceq $pin.sha256) 'Fresh Setup did not retain its bundled tested pin.'
+    $known = @(Get-SharedDesktopQualification @qualificationArgs -NativePin $selection 3>&1)
+    Require ($known.Count -eq 1 -and $known[0].testedNativePin.sha256 -ceq $selection.sha256 -and
+        -not $known[0].untestedSelection) 'An exact packaged pin stopped qualifying silently.'
+    $sameVersionWrongHash = @{ version = $selection.version; sha256 = 'c' * 64 }
+    Refuses { Get-SharedDesktopQualification @qualificationArgs -NativePin $sameVersionWrongHash -PreviousNativePin $installedPin } 'differs'
+    Refuses { Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $currentBinary -NativePin $pin } 'differs'
+    Refuses { Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin } 'will not downgrade'
+    $laterPin = @{ schema = 1; version = '0.176.0'; sha256 = 'f' * 64 }
+    Refuses { Get-SetupAppServerUpdatePlan $homeDir $laterPin $null -AllowUntestedCurrent } 'verify the previous'
+    $fromUntested = Get-SetupAppServerUpdatePlan $homeDir $laterPin $installedPin -AllowUntestedCurrent
+    Require ($fromUntested.action -ceq 'advance' -and $fromUntested.previousUntested -and
+        $fromUntested.previous.sha256 -ceq $selection.sha256) 'A later pinned update lost the verified prior package identity.'
     function Read-ManagedAppServerSelection { return $fixtureSelection }
     $fixtureSelection = $previous
     $plan = Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin
@@ -92,10 +146,11 @@ try {
     }
     Refuses { Invoke-SetupAppServerUpdate -Pin $pin } 'launcher qualification'
     function Read-InstalledSetup { return $fixtureInstalled }
-    function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory, $NativePin, [Threading.Mutex]$ExistingLauncherLease) {
+    function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory, $NativePin,
+        [Threading.Mutex]$ExistingLauncherLease, [switch]$RequireAppServerRequalification) {
         Require ($Installed -eq $fixtureInstalled -and $NativePin -eq $pin) 'The exact packaged pin was not passed to the guarded Bridge transaction.'
         if ($fixtureSelection -eq $pin) {
-            Require (-not $ExistingLauncherLease) 'The already selected release should acquire its own Bridge update lease.'
+            Require (-not $ExistingLauncherLease -and $RequireAppServerRequalification) 'The already selected release should require exact requalification under its own Bridge update lease.'
             $script:fixtureReconciliationInvoked = $true
         } else {
             Require ([object]::ReferenceEquals($ExistingLauncherLease, $script:fixtureLauncherLease) -and

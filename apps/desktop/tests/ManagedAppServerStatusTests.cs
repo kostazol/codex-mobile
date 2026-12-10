@@ -21,21 +21,28 @@ internal static partial class Program
 
         var currentRelease = Read("running", current, tested, tested);
         Check(currentRelease == new ManagedAppServerStatus(tested, tested) &&
-            !currentRelease.HasUntestedVersion(tested) && !currentRelease.CanUpdateTo(tested), "Exact tested versions changed status.");
+            currentRelease.UntestedVersion(tested) is null && !currentRelease.CanUpdateTo(tested), "Exact tested versions changed status.");
 
         var older = Read("running", executable, "0.172.0", "0.173.0-alpha.1");
-        Check(older.HasUntestedVersion(tested) && older.CanUpdateTo(tested), "An older version or same-core prerelease did not offer the tested upgrade.");
+        Check(older.UntestedVersion(tested) == "0.172.0" && older.CanUpdateTo(tested),
+            "An older version or same-core prerelease did not offer the tested upgrade.");
 
         var mixed = Read("running", executable, "0.172.0", "0.174.0-alpha.1");
-        Check(mixed.HasUntestedVersion(tested) && !mixed.CanUpdateTo(tested), "A newer running daemon allowed a downgrade.");
+        Check(mixed.UntestedVersion(tested) == "0.174.0-alpha.1" && !mixed.CanUpdateTo(tested),
+            "The newer running daemon was not reported or allowed a downgrade.");
+
+        var selectedNewer = Read("running", current, "0.174.0", tested);
+        var runningNewer = Read("running", current, tested, "0.174.0");
+        Check(selectedNewer.UntestedVersion(tested) == "0.174.0" && runningNewer.UntestedVersion(tested) == "0.174.0",
+            "The warning did not name the newer selected or running App Server.");
 
         var unreachable = Read("unreachable", current, "0.172.0", "0.174.0");
         Check(unreachable.InstalledVersion == "0.172.0" && unreachable.RunningVersion is null &&
-            unreachable.HasUntestedVersion(tested), "An unconfirmed daemon or unrelated CLI version leaked into status.");
+            unreachable.UntestedVersion(tested) == "0.172.0", "An unconfirmed daemon or unrelated CLI version leaked into status.");
 
         var foreign = Read("running", Path.Combine(Root, "foreign", "codex.exe"), "0.172.0", "0.174.0");
         Check(foreign == ManagedAppServerStatus.Unknown && !foreign.CanUpdateTo(tested) &&
-            !foreign.HasUntestedVersion(tested), "A different or unknown selection was treated as verified.");
+            foreign.UntestedVersion(tested) is null, "A different or unknown selection was treated as verified.");
 
         Check(ManagedAppServerStatus.ParseCliVersion("codex-cli 0.172.0\r\n") == "0.172.0" &&
             ManagedAppServerStatus.ParseCliVersion("other-cli 0.172.0") is null &&
@@ -56,6 +63,8 @@ internal static partial class Program
             "Matching version text alone authorized an App Server-only update.");
         Check(currentRelease.AvailableUpdates(candidate, installedBridge, verifiedPin) == (true, false, false) &&
             mixed.AvailableUpdates(candidate, installedBridge, verifiedPin) == (true, false, false) &&
+            selectedNewer.AvailableUpdates(candidate, installedBridge, verifiedPin) == (true, false, false) &&
+            runningNewer.AvailableUpdates(candidate, installedBridge, verifiedPin) == (true, false, false) &&
             foreign.AvailableUpdates(candidate, installedBridge, verifiedPin) == (true, false, false),
             "An already selected, newer running, or unknown App Server exposed an install action.");
         Check(older.AvailableUpdates(candidate with { AppServer = null }, installedBridge, verifiedPin) == (true, false, false),

@@ -35,7 +35,8 @@ function Get-SharedDesktopQualification {
         [Parameter(Mandatory)][string]$DescriptorPath,
         [Parameter(Mandatory)][string]$NativeExecutable,
         $NativePin,
-        $PreviousNativePin
+        $PreviousNativePin,
+        [string]$CodexProfileDirectory
     )
     $registration = Get-SharedDesktopRegistration
     if (-not [IO.File]::Exists($NativeExecutable)) {
@@ -43,17 +44,36 @@ function Get-SharedDesktopQualification {
     }
     $nativeHash = (Get-FileHash -LiteralPath $NativeExecutable -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
     $legacy = Get-LegacyAppServerPin
-    if ($nativeHash -ceq $legacy.sha256) { $nativeVersion = $legacy.version }
-    elseif ($NativePin -and $nativeHash -ceq $NativePin.sha256) { $nativeVersion = $NativePin.version }
-    elseif ($PreviousNativePin -and $nativeHash -ceq $PreviousNativePin.sha256) { $nativeVersion = $PreviousNativePin.version }
-    else {
-        throw 'The managed App Server executable differs from the releases qualified by this Setup.'
+    $testedPins = @($legacy)
+    if ($NativePin) { $testedPins += $NativePin }
+    if ($PreviousNativePin) { $testedPins += $PreviousNativePin }
+    $testedPin = $testedPins | Where-Object { $_.sha256 -ceq $nativeHash } | Select-Object -First 1
+    $untestedSelection = $null
+    if ($testedPin) {
+        $nativeVersion = $testedPin.version
+    } else {
+        $mismatch = 'The managed App Server executable differs from the releases qualified by this Setup.'
+        if (-not $CodexProfileDirectory -or [IO.Path]::GetFullPath($NativeExecutable) -ine
+            (Join-Path $CodexProfileDirectory 'packages\app-server-daemon\current\bin\codex.exe')) {
+            throw $mismatch
+        }
+        $selected = Read-ManagedAppServerSelection $CodexProfileDirectory
+        $testedPin = if ($PreviousNativePin) { $PreviousNativePin } elseif ($NativePin) { $NativePin } else { $legacy }
+        if (-not $selected -or $selected.sha256 -cne $nativeHash -or
+            -not (Test-NewerManagedAppServer $selected $testedPin $testedPins)) {
+            throw $mismatch
+        }
+        $nativeVersion = $selected.version
+        $untestedSelection = $selected
+        Write-Warning "App Server $nativeVersion has not been tested with this Bridge. The tested version is $($testedPin.version)."
     }
     [pscustomobject]@{
         descriptorPath = [IO.Path]::GetFullPath($DescriptorPath)
         desktopVersion = $registration.testedDesktopVersion
         nativeSha256 = $nativeHash
         nativeVersion = $nativeVersion
+        testedNativePin = $testedPin
+        untestedSelection = $untestedSelection
         desktopExecutable = $registration.desktopExecutable
         stockStartupEnabled = $registration.stockStartupEnabled
     }
@@ -61,6 +81,10 @@ function Get-SharedDesktopQualification {
 
 function Get-LegacyAppServerPin {
     return @{ schema = 1; version = '0.172.0'; sha256 = '3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6' }
+}
+
+function Test-NewerManagedAppServer($Selection, $Baseline, [array]$TestedPins) {
+    return [version]$Selection.version -gt [version]$Baseline.version -and $TestedPins.version -cnotcontains $Selection.version
 }
 
 function Read-InstalledAppServerPin([string]$InstallDirectory, [string]$DescriptorPath,
@@ -127,7 +151,7 @@ function Read-ManagedAppServerSelection([string]$CodexProfileDirectory) {
     }
 }
 
-function Get-SetupAppServerUpdatePlan([string]$CodexProfileDirectory, $Pin, $InstalledPin) {
+function Get-SetupAppServerUpdatePlan([string]$CodexProfileDirectory, $Pin, $InstalledPin, [switch]$AllowUntestedCurrent) {
     if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
         throw 'This Setup qualifies the Windows x64 App Server. Windows ARM64 is not supported by this release.'
     }
@@ -141,10 +165,12 @@ function Get-SetupAppServerUpdatePlan([string]$CodexProfileDirectory, $Pin, $Ins
         return @{ action = 'unchanged'; previous = $previous; pin = $Pin }
     }
     $qualified = if ($InstalledPin) { $InstalledPin } else { Get-LegacyAppServerPin }
-    if ($previous.version -cne $qualified.version -or $previous.sha256 -cne $qualified.sha256) {
+    $previousUntested = $previous.version -cne $qualified.version -or $previous.sha256 -cne $qualified.sha256
+    if ($previousUntested -and (-not $AllowUntestedCurrent -or -not $InstalledPin -or
+        -not (Test-NewerManagedAppServer $previous $qualified @((Get-LegacyAppServerPin), $qualified, $Pin)))) {
         throw 'Setup could not verify the previous App Server release for rollback.'
     }
-    return @{ action = 'advance'; previous = $previous; pin = $Pin }
+    return @{ action = 'advance'; previous = $previous; pin = $Pin; previousUntested = $previousUntested }
 }
 
 function Save-QualifiedAppServerInstaller([string]$File) {

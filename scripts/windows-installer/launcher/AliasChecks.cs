@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Runtime.InteropServices;
 using System.Xml.Linq;
 
 internal static partial class Program
@@ -27,38 +25,8 @@ internal static partial class Program
 
     private static void RequireRegisteredAppExecLink(string alias)
     {
-        var handle = FindFirstFileW(alias, out var data);
-        if (handle == new IntPtr(-1)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        try
-        {
-            Require((data.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.ReparsePoint
-                && data.ReparseTag == AppExecLinkTag,
-                "Псевдоним установленного приложения не зарегистрирован Windows как AppExecLink.");
-        }
-        finally { _ = FindClose(handle); }
+        var (attributes, tag) = WindowsFileReparsePoint.Read(alias);
+        Require((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.ReparsePoint &&
+            tag == AppExecLinkTag, "Псевдоним установленного приложения не зарегистрирован Windows как AppExecLink.");
     }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct FindData
-    {
-        public FileAttributes Attributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
-        public System.Runtime.InteropServices.ComTypes.FILETIME LastAccessTime;
-        public System.Runtime.InteropServices.ComTypes.FILETIME LastWriteTime;
-        public uint SizeHigh;
-        public uint SizeLow;
-        public uint ReparseTag;
-        public uint Reserved;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string FileName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
-        public string AlternateFileName;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern IntPtr FindFirstFileW(string name, out FindData data);
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool FindClose(IntPtr handle);
 }

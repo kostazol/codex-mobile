@@ -56,8 +56,21 @@ state, paired devices, settings and Windows sign-in policy.
   running in the owner's shared daemon
 - **THEN** the Connection screen shows the observed versions and the exact tested
   release pin. An untested selection or running version produces a warning and
-  keeps the existing connection available
+  keeps the existing connection available. Bridge shows a tray notification
+  when it first observes the untested version, including when its window is hidden
 - **AND** an unavailable version observation differs from a confirmed stopped daemon.
+
+#### Scenario: Continue using a newer managed App Server
+
+- **WHEN** a newer managed Windows x64 App Server is selected and its package
+  identity can be verified against the local managed layout
+- **THEN** Bridge startup, restart and normal operations remain available.
+  The shared Desktop launcher can start or restart in shared mode once its
+  ordinary preflight succeeds
+- **AND** Setup can install, repair or update Bridge while preserving the
+  selected package and any independent running daemon. The tested pin records
+  the last verified qualification, and the newer version remains a warning
+  until its exact release is qualified.
 
 #### Scenario: Offer an App Server update for a verified Bridge release
 

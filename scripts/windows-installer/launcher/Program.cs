@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -18,9 +17,10 @@ internal static partial class Program
     private static readonly string DesktopOwnerPath = Path.Combine(ManagedWindowsRoot, "desktop-owner.json");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record Qualification(string DescriptorPath, string DesktopVersion, string NativeSha256);
+    private sealed record Qualification(string DescriptorPath, string DesktopVersion, string NativeSha256, string? NativeVersion = null);
     private sealed record AppPackage(string PackageFamilyName, string Version, string InstallLocation);
-    private sealed record BridgeProfile(int Pid, int Port, string Home, string NativeExecutable, string Socket, DateTime? StartedAtUtc = null);
+    private sealed record BridgeProfile(int Pid, int Port, string Home, ManagedAppServerPackage NativePackage, string Socket,
+        Version? TestedNativeVersion, bool NativeVersionUntested, DateTime? StartedAtUtc = null);
     private sealed class LauncherRefusal(string message, Exception? cause = null) : InvalidOperationException(message, cause);
 
     [STAThread]
@@ -32,7 +32,11 @@ internal static partial class Program
             return await CheckUpdateIdleAsync(launcher, packagedAppServerSha256: sha256);
         if (args is ["--check-app-server-update-idle", var nativeLauncher])
             return await CheckUpdateIdleAsync(nativeLauncher, nativeUpdate: true);
-        var preflightOnly = args is ["--preflight"];
+        if (args is ["--check-app-server-update-idle", var selectedLauncher, "--selected-app-server-sha256", var selectedSha256])
+            return await CheckUpdateIdleAsync(selectedLauncher, nativeUpdate: true, selectedAppServerSha256: selectedSha256);
+        var installedPreflight = args is ["--preflight", _] ? args[1] : null;
+        if (installedPreflight is not null && !IsInstalledLauncherConfiguration(installedPreflight)) return 2;
+        var preflightOnly = args is ["--preflight"] || installedPreflight is not null;
         var logon = args is ["--logon"];
         var switchToShared = args is ["--switch-to-shared"];
         if (!preflightOnly && !logon && !switchToShared && args.Length != 0) return 2;
@@ -49,11 +53,16 @@ internal static partial class Program
             return switchToShared ? 0 : 3;
         }
 
-        var statusPath = preflightOnly ? PreflightStatusPath : StatusPath;
+        var statusPath = installedPreflight is not null ? Path.Combine(Path.GetDirectoryName(InstalledLauncherConfiguration)!, "preflight-status.json") :
+            preflightOnly ? PreflightStatusPath : StatusPath;
         var stage = "launcher-configuration";
         try
         {
-            var qualification = Read<Qualification>(Path.Combine(InstallDirectory, "launcher.json"));
+            var qualification = Read<Qualification>(installedPreflight is not null ? InstalledLauncherConfiguration :
+                Path.Combine(InstallDirectory, "launcher.json"));
+            if (installedPreflight is not null)
+                Require(PathEquals(qualification.DescriptorPath, Path.Combine(ManagedWindowsRoot, "launch.json")),
+                    "Предварительная проверка требует настройки установленного PC Bridge.");
             if (switchToShared) RequireInstalledDesktopSwitch(qualification);
             stage = "desktop-package";
             var package = await FindDesktopAsync();
@@ -86,9 +95,14 @@ internal static partial class Program
             using var wsHandler = new HttpMessageInvoker(httpHandler, disposeHandler: false);
             var (bridge, readyGateway) = await PrepareAsync(qualification, logon, http, wsHandler, value => stage = value);
             await using var gateway = readyGateway;
+            var nativeVersion = bridge.NativePackage.Version.ToString();
+            var testedNativeVersion = bridge.TestedNativeVersion?.ToString();
+            var nativeCompatibilityWarning = bridge.NativeVersionUntested ?
+                $"Эта версия App Server ({nativeVersion}) ещё не тестировалась с PC Bridge. Проверенная версия — {testedNativeVersion}." : null;
 
             stage = "preflight-status";
-            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
+            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, compatibilityWarning,
+                nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
             if (preflightOnly)
             {
                 WriteStatus(statusPath, preflight);
@@ -103,7 +117,8 @@ internal static partial class Program
                 stage = "desktop-switch-confirmation";
                 if (!ConfirmDesktopSwitch())
                 {
-                    TryWriteStatus(statusPath, new { phase = "switch-cancelled", stage, desktopVersion = package.Version, desktopPid = ordinaryDesktop.Id });
+                    TryWriteStatus(statusPath, new { phase = "switch-cancelled", stage, desktopVersion = package.Version, compatibilityWarning,
+                        nativeVersion, testedNativeVersion, nativeCompatibilityWarning, desktopPid = ordinaryDesktop.Id });
                     return 0;
                 }
                 stage = "desktop-switch-preflight";
@@ -131,13 +146,16 @@ internal static partial class Program
             if (DesktopRunning(package.InstallLocation))
             {
                 if (!logon) throw new LauncherRefusal("Codex Desktop уже открылся. Для общего режима сначала закрой его через Выход.");
-                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning });
+                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning,
+                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning });
                 stage = "gateway-dispose";
                 return 0;
             }
             var previousConnections = gateway.AcceptedConnections;
             stage = "desktop-create-process-alias";
             RequireRegisteredAppExecLink(activationAlias);
+            gateway.UseProxyExecutableResolver(bridge.NativePackage.CreateProxyExecutableResolver(bridge.Home,
+                bridge.TestedNativeVersion, qualification.NativeSha256));
             var start = new ProcessStartInfo(activationAlias) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(activationAlias)! };
             foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)).ToArray())
                 start.Environment.Remove(key);
@@ -156,16 +174,19 @@ internal static partial class Program
                 while (!windowExit.IsCompleted && (gateway.AcceptedConnections <= previousConnections || gateway.ActiveConnections == 0))
                     await Task.Delay(150, readiness.Token);
                 Require(!windowExit.IsCompleted, "Codex Desktop завершился до подключения к общему App Server.");
-                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
+                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, compatibilityWarning,
+                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
             }
             catch (OperationCanceledException)
             {
-                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
+                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, compatibilityWarning,
+                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
                 Show("Подключение Desktop к общему App Server не подтвердилось. Можно закрыть Desktop через Выход и открыть его обычным ярлыком.");
             }
             stage = "desktop-wait-exit";
             await windowExit;
-            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, compatibilityWarning, bridge.Pid, desktopPid = process.Id });
+            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, compatibilityWarning,
+                nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
             stage = "gateway-dispose";
             return 0;
         }
@@ -200,7 +221,7 @@ internal static partial class Program
                 reportStage("bridge-health");
                 await VerifyBridgeAsync(http, bridge);
                 reportStage("gateway-listen");
-                var gateway = Gateway.Start(bridge.NativeExecutable, bridge.Home, bridge.Socket);
+                var gateway = Gateway.Start(bridge.NativePackage.Executable, bridge.Home, bridge.Socket);
                 try
                 {
                     reportStage("gateway-preflight");
@@ -275,7 +296,8 @@ internal static partial class Program
         return false;
     }
 
-    private static BridgeProfile ReadBridge(Qualification qualification, Action<string> reportStage, bool requireBridgeOwner = true)
+    private static BridgeProfile ReadBridge(Qualification qualification, Action<string> reportStage, bool requireBridgeOwner = true,
+        bool requireTestedPackage = false)
     {
         reportStage("bridge-configuration");
         Require(Path.IsPathFullyQualified(qualification.DescriptorPath), "Не указан путь к настройкам установленного Bridge.");
@@ -295,14 +317,24 @@ internal static partial class Program
         var native = config.GetProperty("codexExecutable").GetString()!;
         Require(PathEquals(native, Path.Combine(home, "packages", "app-server-daemon", "current", "bin", "codex.exe")),
             "Установленный Bridge указывает на другой экземпляр Codex CLI.");
-        using var bytes = File.OpenRead(native);
-        Require(Convert.ToHexString(SHA256.HashData(bytes)).Equals(qualification.NativeSha256, StringComparison.OrdinalIgnoreCase),
-            "Текущая версия App Server ещё не проверена для общего Desktop. Открой Desktop обычным ярлыком.");
+        Version? testedNativeVersion;
+        ManagedAppServerPackage nativePackage;
+        bool nativeVersionUntested;
+        try
+        {
+            testedNativeVersion = ReadTestedAppServerVersion(qualification);
+            nativePackage = ManagedAppServerPackage.Read(home);
+            nativeVersionUntested = nativePackage.IsUntested(testedNativeVersion, qualification.NativeSha256, requireTestedPackage);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception)
+        {
+            throw new LauncherRefusal("Не удалось подтвердить выбранный пакет App Server. Проверь установленный PC Bridge.", error);
+        }
         reportStage("app-server-socket");
         var socket = Path.Combine(home, "app-server-control", "app-server-control.sock");
         Require(Directory.Exists(Path.GetDirectoryName(socket)) && Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(socket)!, Path.GetFileName(socket)).Any(),
             "Не найден сокет управляемого App Server. Убедись, что PC Bridge запущен.");
-        if (!requireBridgeOwner) return new BridgeProfile(0, port, home, native, socket);
+        if (!requireBridgeOwner) return new BridgeProfile(0, port, home, nativePackage, socket, testedNativeVersion, nativeVersionUntested);
         reportStage("bridge-owner");
         var state = config.GetProperty("stateDirectory").GetString()!;
         Require(PathEquals(state, installation.GetProperty("stateDirectory").GetString()!), "Не распознано хранилище установленного Bridge.");
@@ -312,7 +344,7 @@ internal static partial class Program
         using var bridge = Process.GetProcessById(pid);
         var expectedServer = Path.Combine(config.GetProperty("runtimeDirectory").GetString()!, "CodexMobile.Server.exe");
         Require(bridge.MainModule?.FileName is { } image && PathEquals(image, expectedServer), "Не удалось подтвердить владельца порта PC Bridge.");
-        return new BridgeProfile(pid, port, home, native, socket, bridge.StartTime.ToUniversalTime());
+        return new BridgeProfile(pid, port, home, nativePackage, socket, testedNativeVersion, nativeVersionUntested, bridge.StartTime.ToUniversalTime());
     }
 
     private static async Task VerifyBridgeAsync(HttpClient http, BridgeProfile bridge)

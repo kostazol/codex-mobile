@@ -51,6 +51,8 @@ internal sealed class StatusWindow : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
+    public event Action<string>? UntestedAppServerObserved;
+
     public StatusWindow(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, Func<Task> exit)
     {
         this.supervisor = supervisor;
@@ -98,17 +100,13 @@ internal sealed class StatusWindow : Form
         UpdatePhoneAddress();
         ShowDesktopConnection(default);
         UpdateSnapshot(supervisor.Snapshot);
-        UpdateVersionLabels();
+        UpdateVersionLabels(untestedVersion: null);
         VisibleChanged += async (_, _) =>
         {
-            if (!Visible) { versionTimer.Stop(); return; }
+            if (!Visible) return;
             UpdatePhoneAddress();
             if (stopping) return;
-            if (showManagedVersions)
-            {
-                versionTimer.Start();
-                await RefreshAppServerAsync();
-            }
+            await RefreshAppServerAsync();
             if (Visible && !IsDisposed && !automaticReleaseCheckStarted && checkUpdates.Enabled)
             {
                 automaticReleaseCheckStarted = true;
@@ -121,6 +119,13 @@ internal sealed class StatusWindow : Form
         {
             if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         };
+    }
+
+    public void StartVersionMonitoring()
+    {
+        if (installedCompatibility is null) return;
+        versionTimer.Start();
+        BeginInvoke((Action)(async () => await RefreshAppServerAsync()));
     }
 
     private void ReleaseVersionResources(object? sender, EventArgs args)
@@ -421,7 +426,7 @@ internal sealed class StatusWindow : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private void UpdateVersionLabels()
+    private void UpdateVersionLabels(string? untestedVersion)
     {
         var unknown = UiText.Text("unknown", "неизвестна");
         var bridge = installedVersion ?? unknown;
@@ -432,10 +437,8 @@ internal sealed class StatusWindow : Form
             ? UiText.Text($"Bridge: {bridge}\nTested App Server: {tested}\nInstalled App Server: {installed}\nRunning App Server: {running}",
                 $"Bridge: {bridge}\nПроверенная версия App Server: {tested}\nУстановленная версия App Server: {installed}\nЗапущенная версия App Server: {running}")
             : $"Bridge: {bridge}";
-        appServerWarning.Visible = installedCompatibility is not null && appServer.HasUntestedVersion(installedCompatibility.Version);
-        appServerWarning.Text = UiText.Text(
-            "An observed App Server version differs from the tested version. Bridge keeps running with its current settings.",
-            "Обнаруженная версия App Server отличается от проверенной. Bridge продолжает работу с текущими настройками.");
+        appServerWarning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
+        appServerWarning.Visible = untestedVersion is not null;
     }
 
     private async Task RefreshAppServerAsync()
@@ -447,8 +450,10 @@ internal sealed class StatusWindow : Form
             var observed = await read;
             if (stopping || IsDisposed) return;
             appServer = observed;
-            UpdateVersionLabels();
+            var untestedVersion = installedCompatibility is { } tested ? observed.UntestedVersion(tested.Version) : null;
+            UpdateVersionLabels(untestedVersion);
             UpdateActions();
+            if (untestedVersion is not null) UntestedAppServerObserved?.Invoke(untestedVersion);
         }
         catch (OperationCanceledException) when (stopping || IsDisposed) { }
         finally { if (ReferenceEquals(appServerRead, read)) appServerRead = null; }

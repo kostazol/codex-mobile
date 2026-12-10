@@ -522,7 +522,9 @@ function Install-WindowsBridge {
     if (-not $existingAtStart) { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot }
     . (Join-Path $PSScriptRoot 'desktop.ps1')
     $previousPin = if ($existingAtStart) { Read-InstalledAppServerPin $installPath $descriptor } else { $null }
-    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable -NativePin (Read-SetupAppServerPin $PSScriptRoot -Optional) -PreviousNativePin $previousPin
+    $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable `
+        -NativePin (Read-SetupAppServerPin $PSScriptRoot -Optional) -PreviousNativePin $previousPin -CodexProfileDirectory $codexHome
+    $selectionAhead = $previousPin -and [version]$qualification.nativeVersion -gt [version]$previousPin.version
     if ($qualification.stockStartupEnabled) {
         throw 'Turn off the stock ChatGPT/Codex entry in Windows Settings > Apps > Startup, then rerun Setup. The shared Codex shortcut has its own logon entry.'
     }
@@ -556,7 +558,8 @@ function Install-WindowsBridge {
             $installed = Read-InstalledSetup
             $saved = $installed.launch
             $settings = $installed.settings
-            Assert-InstalledRepairCompatibility $settings $qualification
+            $installedSha = if ($selectionAhead) { $previousPin.sha256 } else { $qualification.testedNativePin.sha256 }
+            Assert-InstalledRepairCompatibility $settings @{ nativeSha256 = $installedSha }
             if (($Origin -and $phoneOrigin -ne $saved.origin) -or ($portWasSpecified -and $Port -ne $settings.port) -or
                 ($listener -and -not (Test-MatchingListener $listener $settings.mobileListener))) {
                 throw 'Setup repairs the original profile. Use its pairing shortcut and Bridge settings for an existing installation.'
@@ -603,7 +606,7 @@ function Install-WindowsBridge {
             }
             Write-NewJson (Join-Path $stage 'shared-launcher\launcher.json') @{
                 descriptorPath = $qualification.descriptorPath; desktopVersion = $qualification.desktopVersion
-                nativeSha256 = $qualification.nativeSha256; nativeVersion = $qualification.nativeVersion
+                nativeSha256 = $qualification.testedNativePin.sha256; nativeVersion = $qualification.testedNativePin.version
             }
             [IO.Directory]::Move($stage, $installPath)
         }
@@ -622,7 +625,13 @@ function Install-WindowsBridge {
             }
             $status = Wait-Bridge
             if ($status.backend.phase -eq 'ready') {
-                $probe = Start-Process -FilePath (Join-Path $launcherFolder 'SharedDesktopLauncher.exe') -ArgumentList '--preflight' -WindowStyle Hidden -Wait -PassThru
+                $probeLauncher = Join-Path $launcherFolder 'SharedDesktopLauncher.exe'
+                $probeArguments = '--preflight'
+                if ($existing -and $selectionAhead) {
+                    $probeLauncher = Join-Path $PSScriptRoot 'shared-launcher\SharedDesktopLauncher.exe'
+                    $probeArguments = '--preflight "{0}"' -f (Join-Path $launcherFolder 'launcher.json')
+                }
+                $probe = Start-Process -FilePath $probeLauncher -ArgumentList $probeArguments -WindowStyle Hidden -Wait -PassThru
                 try {
                     if ($probe.ExitCode -ne 0) { throw 'The shared Desktop launcher could not verify the managed App Server. See shared-launcher\preflight-status.json.' }
                 }

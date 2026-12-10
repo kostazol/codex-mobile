@@ -34,6 +34,7 @@ internal sealed class Gateway : IAsyncDisposable
     private readonly Task acceptLoop;
     private readonly object disposeLock = new();
     private Task? disposal;
+    private Func<string>? resolveProxyExecutable;
     private Exception? sessionFailure;
     private long nextSession;
     private int acceptedConnections;
@@ -79,6 +80,8 @@ internal sealed class Gateway : IAsyncDisposable
             throw;
         }
     }
+
+    public void UseProxyExecutableResolver(Func<string> resolve) => Volatile.Write(ref resolveProxyExecutable, resolve);
 
     private async Task AcceptAsync()
     {
@@ -159,6 +162,8 @@ internal sealed class Gateway : IAsyncDisposable
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
+            catch (InvalidDataException) { }
+            catch (UnauthorizedAccessException) { }
             catch (SocketException) { }
             catch (Win32Exception) { }
             catch (ObjectDisposedException) { }
@@ -224,7 +229,7 @@ internal sealed class Gateway : IAsyncDisposable
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = codexExe,
+            FileName = Volatile.Read(ref resolveProxyExecutable)?.Invoke() ?? codexExe,
             WorkingDirectory = codexHome,
             UseShellExecute = false,
             CreateNoWindow = true,

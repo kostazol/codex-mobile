@@ -64,9 +64,11 @@ notify you of the changed launch. When the current work finishes, use
 - The tested managed App Server for this release is **0.175.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
-  and checks its exact version and SHA-256. A Bridge-only update also accepts
-  the installation's previous qualified binary or the supported legacy 0.172.0
-  build.
+  and checks the tested binary against its exact SHA-256. Setup can use a newer
+  Windows x64 release from the same managed package after verifying the selected
+  binary and reports that its version is untested. A Bridge-only update also
+  accepts the installation's previous qualified binary or the supported legacy
+  0.172.0 build.
   [Release compatibility manifest](../config/app-server-compatibility.json)
 
 For a Windows profile intentionally using the custom `codex-lb` provider
@@ -170,7 +172,10 @@ earlier self-contained build. The replacement package still checks its shared
 The **Connection** tab shows the installed Bridge, its tested App Server pin,
 the package selected on disk and the version that the shared daemon reports.
 Bridge displays a warning when a reported version differs from the tested pin.
-Checking these versions leaves the current connection available.
+It also shows a tray notification for a newly observed untested version. Bridge
+startup, restart and normal use remain available with a newer managed release.
+The shared Desktop launcher continues through its usual preflight. Setup keeps
+the qualified version and SHA-256 until the newer binary matches a tested pin.
 
 A published Windows release can include an App Server pin with its exact
 version and Windows x64 executable SHA-256. Bridge offers the paired update

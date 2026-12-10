@@ -51,6 +51,12 @@ the notification closes Desktop.
 The Connection panel reports Desktop mode separately from Bridge readiness.
 A background release check leaves the restart controls available.
 
+Bridge checks the managed App Server version in the background. When it sees
+an untested version, it names that version in a Windows notification and in
+**Connection**. Opening the notification takes you to the version details.
+Bridge startup, restart and normal use remain available, and shared Desktop
+launch still uses the regular connection checks.
+
 **Update Bridge** is available on installations that were set up using a
 versioned release. It looks up the current private GitHub release using the
 Windows user's existing GitHub sign-in, verifies the downloaded Setup, and

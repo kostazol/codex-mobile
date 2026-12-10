@@ -7,8 +7,10 @@ function Require($Condition, [string]$Message) { if (-not $Condition) { throw $M
 function Assert-UpdateKnownControllers($Status, $Startup) {
     Require ($Status.hostInstance -ceq $fixtureState.controller) 'Bridge owner changed.'
 }
-function Assert-UpdateIdle([switch]$AppServerUpdate) {
+function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$SelectedAppServerSha256) {
     Require $AppServerUpdate 'Expected the App Server idle boundary.'
+    $expectedSha = if ($fromUntested -and $fixtureState.selection.version -ceq $previous.version) { $previous.sha256 } else { '' }
+    Require ([string]$SelectedAppServerSha256 -ceq [string]$expectedSha) "Wrong native idle digest in $scenario for $($fixtureState.selection.version). Expected '$expectedSha', got '$SelectedAppServerSha256'."
 }
 function Assert-OwnedBridge($Status) { Assert-UpdateKnownControllers $Status $null }
 function Assert-UpdateControllersAbsent { Require (-not $fixtureState.controller) 'A Bridge process is still running.' }
@@ -34,7 +36,8 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
     $fixtureState.stopped.Add($Status.hostInstance)
     $fixtureState.controller = $null
 }
-function Stop-QualifiedAppServer($Expected, $Daemon, [string]$Receipt) {
+function Stop-QualifiedAppServer($Expected, $Daemon, [string]$Receipt, [string]$SelectedAppServerSha256) {
+    Assert-UpdateIdle -AppServerUpdate -SelectedAppServerSha256 $SelectedAppServerSha256
     Confirm-ManagedAppServerRunning $codexHome $Expected
     $fixtureState.running = $false
 }
@@ -68,7 +71,7 @@ $local = Join-Path $repo '.local'
 $area = Join-Path $local ('fixture-paired-transaction-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($area)
 try {
-    foreach ($scenario in 'applied', 'post-start-readback-failure') {
+    foreach ($scenario in 'applied', 'post-start-readback-failure', 'applied-untested', 'post-start-readback-failure-untested') {
         $fixture = Join-Path $area $scenario
         $History = Join-Path $fixture 'history'
         $state = Join-Path $fixture 'bff'
@@ -82,11 +85,18 @@ try {
         $previous = @{ schema = 1; version = '0.173.0'; sha256 = 'a' * 64; release = '0.173.0-x86_64-pc-windows-msvc' }
         $target = @{ schema = 1; version = '0.174.0'; sha256 = 'b' * 64; release = '0.174.0-x86_64-pc-windows-msvc' }
         $qualification = @{ descriptorPath = $descriptor; desktopVersion = '26.1120.6357.0'; nativeSha256 = $previous.sha256; nativeVersion = $previous.version }
+        $fromUntested = $scenario.EndsWith('-untested')
+        $originalConfig = $qualification.Clone()
+        if ($fromUntested) {
+            $legacyPin = Get-LegacyAppServerPin
+            $originalConfig.nativeSha256 = $legacyPin.sha256
+            $originalConfig.nativeVersion = $legacyPin.version
+        }
         $startup = @{ startup = @{ enabled = $false } }
-        $failureExpected = $scenario -ceq 'post-start-readback-failure'
+        $failureExpected = $scenario.StartsWith('post-start-readback-failure')
         $fixtureState = @{ selection = $previous; running = $true; controller = 'updated-bridge'; boots = 0;
             stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected }
-        Write-NewJson $launcher $qualification
+        Write-NewJson $launcher $originalConfig
         Write-NewJson $settingsPath @{ schema = 2 }
         Write-NewJson $descriptor @{ schema = 1 }
         [IO.File]::WriteAllText((Join-Path $state 'devices.json'), 'fixture-pairing')
@@ -94,7 +104,7 @@ try {
         $previousLauncher = Get-UpdateHash $launcher
         $outcome = $null
         try {
-            Invoke-InstalledAppServerUpdate @{ previous = $previous; pin = $target } $qualification `
+            Invoke-InstalledAppServerUpdate @{ previous = $previous; pin = $target; previousUntested = $fromUntested } $qualification `
                 @{ hostInstance = $fixtureState.controller } $startup (Join-Path $fixture 'installer.ps1') $History
         }
         catch { $outcome = $_.Exception.Message }

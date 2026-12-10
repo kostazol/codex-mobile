@@ -14,7 +14,14 @@ internal static class Program
                 return 0;
             }
 
-            Check(args.Length == 0, "Unexpected fixture command.");
+            var selectionOnly = args is ["--app-server-selection"];
+            Check(args.Length == 0 || selectionOnly, "Unexpected fixture command.");
+            CheckManagedAppServerSelection();
+            if (selectionOnly)
+            {
+                Console.WriteLine("Managed App Server selection, warning and strict checks passed.");
+                return 0;
+            }
             using var target = Fixture.Start(veto: false);
             using var neighbor = Fixture.Start(veto: true);
             Reject(() => DesktopRestartManager.Shutdown(target.Id, target.Started.AddSeconds(-1), target.Session));
@@ -35,6 +42,84 @@ internal static class Program
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+    private static void CheckManagedAppServerSelection()
+    {
+        var fixture = Directory.CreateTempSubdirectory("codex-launcher-native-");
+        var root = Path.Combine(fixture.FullName, "packages", "app-server-daemon");
+        var current = Path.Combine(root, "current");
+        var release = Directory.CreateDirectory(Path.Combine(root, "releases", "0.176.0-x86_64-pc-windows-msvc"));
+        var next = Directory.CreateDirectory(Path.Combine(root, "releases", "0.177.0-x86_64-pc-windows-msvc"));
+        var foreign = Directory.CreateDirectory(Path.Combine(fixture.FullName, "0.178.0-x86_64-pc-windows-msvc"));
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(release.FullName, "bin")).FullName, "codex.exe");
+        var nextFile = Path.Combine(Directory.CreateDirectory(Path.Combine(next.FullName, "bin")).FullName, "codex.exe");
+        var tested = new Version(0, 175, 0);
+        var testedDigest = new string('a', 64);
+        try
+        {
+            File.WriteAllText(file, "fixture executable bytes");
+            CreateJunction(current, release.FullName);
+            var actual = ManagedAppServerPackage.Read(fixture.FullName);
+            Check(actual.Executable == file && actual.Version == new Version(0, 176, 0),
+                "The launcher did not resolve the concrete managed release.");
+            Check(actual.IsUntested(tested, testedDigest, requireTestedPackage: false),
+                "A newer managed App Server did not produce a warning-only result.");
+            Check(!actual.IsUntested(actual.Version, actual.Sha256, requireTestedPackage: true),
+                "An exact tested App Server was treated as untested.");
+            Check(!actual.IsUntested(testedVersion: null, actual.Sha256, requireTestedPackage: false),
+                "A legacy exact digest was rejected.");
+            RefusePackage(() => actual.IsUntested(tested, testedDigest, requireTestedPackage: true));
+            RefusePackage(() => actual.IsUntested(actual.Version, testedDigest, requireTestedPackage: false));
+            RefusePackage(() => actual.IsUntested(tested, actual.Sha256, requireTestedPackage: false));
+            RefusePackage(() => actual.IsUntested(new Version(0, 177, 0), testedDigest, requireTestedPackage: false));
+            Check(ManagedAppServerPackage.ParseVersion("0.0176.0") is null &&
+                ManagedAppServerPackage.ParseVersion("0.176.0-beta.1") is null,
+                "A noncanonical release version was accepted.");
+            var reconnect = actual.CreateProxyExecutableResolver(fixture.FullName, tested, testedDigest);
+            Check(reconnect() == file, "Reconnect changed the current managed release.");
+            File.WriteAllText(nextFile, "fixture executable bytes for next release");
+            Directory.Delete(current);
+            CreateJunction(current, next.FullName);
+            Check(reconnect() == nextFile, "Reconnect did not follow the updated managed selection.");
+            Directory.Delete(current);
+            CreateJunction(current, foreign.FullName);
+            RefusePackage(() => ManagedAppServerPackage.Read(fixture.FullName));
+            RefusePackage(() => reconnect());
+        }
+        finally
+        {
+            if (Directory.Exists(current)) Directory.Delete(current);
+            File.Delete(file);
+            File.Delete(nextFile);
+            Directory.Delete(Path.GetDirectoryName(file)!);
+            Directory.Delete(Path.GetDirectoryName(nextFile)!);
+            release.Delete();
+            next.Delete();
+            Directory.Delete(Path.GetDirectoryName(release.FullName)!);
+            Directory.Delete(root);
+            Directory.Delete(Path.GetDirectoryName(root)!);
+            foreign.Delete();
+            fixture.Delete();
+        }
+    }
+
+    private static void RefusePackage(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("An invalid or untested App Server was accepted in a strict check.");
+    }
+
+    private static void CreateJunction(string path, string target)
+    {
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "/d /c mklink /J \"%CODEX_LAUNCHER_TEST_JUNCTION%\" \"%CODEX_LAUNCHER_TEST_TARGET%\"")
+        { UseShellExecute = false, CreateNoWindow = true };
+        start.Environment["CODEX_LAUNCHER_TEST_JUNCTION"] = path;
+        start.Environment["CODEX_LAUNCHER_TEST_TARGET"] = target;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot create the fixture junction.");
+        Check(process.WaitForExit(5000) && process.ExitCode == 0, "The fixture junction was not created.");
     }
 
     private static void Reject(Action action)

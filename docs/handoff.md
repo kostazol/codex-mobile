@@ -1,5 +1,14 @@
 # Local operation
 
+## Managed App Server compatibility warnings
+
+Bridge warns in the Windows tray and the Connection tab when it observes an
+untested managed App Server version. The shared Desktop launcher and Setup
+can use a newer verified local managed package. A Bridge-only change preserves
+independent App Server processes and the last tested qualification.
+Run `node scripts/mobile.mjs validation status` in the candidate checkout for
+the current evidence.
+
 ## Managed App Server 0.175.0 on Windows x64, 2026-12-10
 
 Windows Setup `0.11.91-preview.10` qualifies the official managed Windows x64
