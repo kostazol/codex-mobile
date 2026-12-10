@@ -98,11 +98,10 @@ function Assert-StartupAllowed([string]$StateDirectory) {
     try { $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($StateDirectory.ToUpperInvariant()))).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
-    foreach ($name in "CodexMobileBridge-$scope.lnk", 'Codex Desktop - Shared App Server.lnk') {
-        $entry = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue)
-        if ($entry -and $entry.$name -is [byte[]] -and $entry.$name[0] -in 3, 7) {
-            throw "Windows logon disabled $name. Enable it in Windows Settings > Apps > Startup, then rerun Setup."
-        }
+    $name = "CodexMobileBridge-$scope.lnk"
+    $entry = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue)
+    if ($entry -and $entry.$name -is [byte[]] -and $entry.$name[0] -in 3, 7) {
+        throw "Windows logon disabled $name. Enable it in Windows Settings > Apps > Startup, then rerun Setup."
     }
 }
 
@@ -392,13 +391,20 @@ function Assert-CompatibleStartupReply($Reply) {
     }
 }
 
+function Set-SetupLaunchShortcuts([switch]$CheckOnly) {
+    Install-BridgeStartMenuShortcut -InstallDirectory $installPath -ProgramsFolder $programsFolder `
+        -DesktopFolder $desktopFolder -StartupFolder $startupFolder -CheckOnly:$CheckOnly
+}
+
 function Invoke-SetupBridgeUpdate {
     . (Join-Path $PSScriptRoot 'desktop.ps1')
     . (Join-Path $PSScriptRoot 'update.ps1')
+    Set-SetupLaunchShortcuts -CheckOnly
     $pin = Read-SetupAppServerPin $PSScriptRoot -Optional
     Assert-NoInterruptedAppServerUpdate $base
     if (Restore-InterruptedBridgeUpdate $pin) { Write-Host 'Recovered the previous Bridge. Continuing with the requested update.' }
     Invoke-InstalledBridgeUpdate (Read-InstalledSetup) -NativePin $pin
+    Set-SetupLaunchShortcuts
 }
 
 function Assert-ExpectedAppServerPin($Pin) {
@@ -474,6 +480,7 @@ function Install-WindowsBridge {
     $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
     $desktopFolder = [Environment]::GetFolderPath('DesktopDirectory')
     $startupFolder = [Environment]::GetFolderPath('Startup')
+    $programsFolder = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
     $codexHome = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'
     $nativeExecutable = Join-Path $codexHome 'packages\app-server-daemon\current\bin\codex.exe'
     $base = Join-Path $localAppData 'CodexMobile'
@@ -505,7 +512,9 @@ function Install-WindowsBridge {
             if ((Test-Path -LiteralPath $installPath) -ne $existingAtStart) { throw 'The installed profile changed while Setup was open. Run Setup again.' }
             if ($existingAtStart) { $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory }
             if ($UpdateAppServer) {
+                if ($existingAtStart) { Set-SetupLaunchShortcuts -CheckOnly }
                 Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update
+                if ($existingAtStart) { Set-SetupLaunchShortcuts }
             } else { Invoke-SetupBridgeUpdate }
         }
         finally { $lock.Dispose() }
@@ -525,9 +534,6 @@ function Install-WindowsBridge {
     $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable `
         -NativePin (Read-SetupAppServerPin $PSScriptRoot -Optional) -PreviousNativePin $previousPin -CodexProfileDirectory $codexHome
     $selectionAhead = $previousPin -and [version]$qualification.nativeVersion -gt [version]$previousPin.version
-    if ($qualification.stockStartupEnabled) {
-        throw 'Turn off the stock ChatGPT/Codex entry in Windows Settings > Apps > Startup, then rerun Setup. The shared Codex shortcut has its own logon entry.'
-    }
     if (-not $NonInteractive -and -not (Test-Path -LiteralPath $settingsPath)) {
         if (-not $Origin) { $Origin = Read-Host 'Phone HTTPS origin for this PC (Enter to ask when pairing)' }
         if (-not $MobileAddress -and -not $AllowedPeers) {
@@ -573,7 +579,7 @@ function Install-WindowsBridge {
             $pairingShortcutOptions = @{ NativePairing = $true }
         }
 
-        Install-SharedDesktopShortcuts -LauncherDirectory $launcherFolder -DesktopFolder $desktopFolder -StartupFolder $startupFolder -DesktopExecutable $qualification.desktopExecutable -CheckOnly
+        Set-SetupLaunchShortcuts -CheckOnly
         Set-PairingShortcut -CheckOnly @pairingShortcutOptions
         if (-not $existing) {
             $stage = Join-Path $base ('Windows-stage-' + [guid]::NewGuid().ToString('N'))
@@ -638,7 +644,7 @@ function Install-WindowsBridge {
                 finally { $probe.Dispose() }
             }
             $pairLink = Set-PairingShortcut @pairingShortcutOptions
-            Install-SharedDesktopShortcuts -LauncherDirectory $launcherFolder -DesktopFolder $desktopFolder -StartupFolder $startupFolder -DesktopExecutable $qualification.desktopExecutable | Out-Null
+            Set-SetupLaunchShortcuts
         } catch {
             if ($pairLink) {
                 try { Restore-PairingShortcut $pairLink }
@@ -674,7 +680,7 @@ function Install-WindowsBridge {
             if (Test-LocalCodexLbRuntime $installPath) { Write-Host 'Check that codex-lb is the selected provider for the shared App Server.' }
             else { Write-Host 'Sign in to Codex Desktop to finish connecting the source.' }
         }
-        Write-Host 'Open Codex Desktop - Shared App Server. If stock Codex is open, exit it when your work is finished first.'
+        Write-Host 'Select Start ChatGPT Desktop in Bridge. If Desktop is already open in ordinary mode, use Restart in shared mode in Bridge when your work is finished.'
         Write-Host 'After HTTPS is configured, open Pair Codex Mobile on the desktop to connect your phone.'
     }
     finally { $lock.Dispose() }

@@ -20,6 +20,13 @@ internal static class Program
         try
         {
             settings = HostSettings.Load(args[settingsIndex + 1]);
+            if (args.Contains("--open", StringComparer.Ordinal))
+            {
+                if (!CodexLauncher.IsInstalledBridge(settings, args[settingsIndex + 1]))
+                    throw new InvalidOperationException("The Bridge shortcut requires the installed profile.");
+                WindowsBridgeLauncher.OpenAsync(args[settingsIndex + 1], settings).GetAwaiter().GetResult();
+                return;
+            }
             if (args.Contains("--add-phone", StringComparer.Ordinal))
             {
                 using var pairing = new AddPhoneDialog(settings, args[settingsIndex + 1]);
@@ -45,7 +52,7 @@ internal static class Program
                 using var iconStream = typeof(Program).Assembly.GetManifestResourceStream("CodexMobile.Bridge.Icon")!;
                 using var icon = new Icon(iconStream);
                 using var context = new TrayContext(settings, args[settingsIndex + 1], supervisor, launcher, new LoginStartup(args[settingsIndex + 1], settings), icon, !background && args.Contains("--show"));
-                var control = new BridgeControlServer(settings, supervisor, launcher, context.RequestQuit);
+                var control = new BridgeControlServer(settings, supervisor, launcher, context.RequestQuit, context.ShowAsync);
                 try { control.Ready.GetAwaiter().GetResult(); if (!args.Contains("--controlled", StringComparer.Ordinal)) _ = supervisor.StartAsync(); Application.Run(context); }
                 finally { control.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             }

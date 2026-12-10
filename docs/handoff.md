@@ -1,5 +1,15 @@
 # Local operation
 
+## Bridge in the Windows Start menu
+
+Windows Setup installs **Codex Mobile Bridge** for the current user's Start
+menu. Its shortcut opens Bridge or restores its window from the tray. Start
+ChatGPT Desktop from that window. Setup retires the shared Desktop shortcuts
+it used to create on the Desktop and at sign-in. The Bridge supervisor
+continues to handle its own Windows sign-in startup.
+Run `node scripts/mobile.mjs validation status` in the candidate checkout for
+the current evidence.
+
 ## Windows Setup update recovery
 
 The Setup window shows the chosen operation, its closure confirmation,

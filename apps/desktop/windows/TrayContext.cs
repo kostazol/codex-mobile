@@ -79,6 +79,12 @@ internal sealed class TrayContext : ApplicationContext
         icon.ShowBalloonTip(10000, "Codex Mobile Bridge", UiText.SharedDesktopUpdate(version), ToolTipIcon.Warning);
     }
     private void Show() { window.Show(); window.WindowState = FormWindowState.Normal; window.Activate(); }
+    public Task ShowAsync(CancellationToken ct) => window.InvokeAsync(() =>
+    {
+        if (exiting) throw new InvalidOperationException("Bridge is closing.");
+        window.ShowConnection();
+        Show();
+    }, ct);
     public void RequestQuit()
     {
         if (exiting || window.IsDisposed) return;

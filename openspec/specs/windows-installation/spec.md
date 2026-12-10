@@ -130,18 +130,34 @@ state, paired devices, settings and Windows sign-in policy.
 
 ### Requirement: Per-user shared Desktop and Bridge setup
 
-Setup SHALL install the framework-dependent Bridge and server for the
-signed-in Windows user. It SHALL require previously installed .NET runtimes
-and the registered Codex Desktop package. Setup SHALL use the qualified
-managed App Server already selected or install its exact packaged pin. It
-SHALL create a working shared Desktop shortcut and register both components
-at Windows sign-in. Bridge startup SHALL use the existing current-user supervisor.
+Setup SHALL install Bridge and its server for the signed-in user and register
+**Codex Mobile Bridge** in their Windows Start menu. Bridge startup SHALL use
+the current-user supervisor. The Bridge window and tray SHALL launch Desktop
+in shared mode.
 
 #### Scenario: First installation on another PC
 
-- **WHEN** the user runs Setup with the prerequisites and a free port
+- **WHEN** the user runs Setup with the required .NET runtimes, the registered
+  Codex Desktop package and a free port
 - **THEN** Setup initializes an independent Bridge profile and reads back
-  the exact logon registration and live Bridge supervision.
+  the Start menu shortcut, exact logon registration and live Bridge supervision.
+- **AND** Setup uses the qualified managed App Server or installs its exact pin.
+
+#### Scenario: Open Bridge from the Windows Start menu
+
+- **WHEN** the user selects **Codex Mobile Bridge** from the Windows Start menu
+- **THEN** the shortcut opens the installed Bridge window and brings an
+  already-running Bridge to the foreground. An equipped installation launches
+  through the current-user supervisor when applicable
+- **AND** **Start ChatGPT Desktop** in Bridge opens Desktop in shared mode.
+
+#### Scenario: Replace Setup's previous shared Desktop shortcuts
+
+- **WHEN** Setup installs, repairs or updates Bridge for the owning Windows user
+- **THEN** Setup verifies the Start menu entry and removes its previous shared
+  Desktop shortcuts from the user's Desktop and Startup folders
+- **AND** other shortcuts and Bridge startup policy remain independent. Setup
+  preserves a conflicting shortcut and creates a distinct Start menu entry.
 
 #### Scenario: Keep qualified adopted state at its original path
 
@@ -176,7 +192,8 @@ at Windows sign-in. Bridge startup SHALL use the existing current-user superviso
 
 - **WHEN** Setup encounters an unknown target, a port owned by another process,
   or a conflicting shortcut
-- **THEN** Setup refuses the operation and preserves the other owner's resources.
+- **THEN** Setup preserves the other owner's resources and refuses an operation
+  that requires replacing them.
 
 #### Scenario: Shared Desktop launch fails
 
@@ -198,8 +215,7 @@ at Windows sign-in. Bridge startup SHALL use the existing current-user superviso
 
 - **WHEN** the installed Windows Setup profile uses shared observation mode,
   Desktop is closed, and the owner selects **Start ChatGPT Desktop** in Bridge
-- **THEN** Bridge invokes the same installed launcher as the shared Desktop
-  shortcut
+- **THEN** Bridge invokes its installed shared Desktop launcher
 - **AND** if the launcher is unavailable, Bridge reports the installation error
   without opening Desktop.
 

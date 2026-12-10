@@ -15,18 +15,9 @@ function Get-SharedDesktopRegistration {
     }
     $desktopExecutable = Join-Path $package.InstallLocation 'app\ChatGPT.exe'
     if (-not [IO.File]::Exists($desktopExecutable)) { throw 'The registered Codex Desktop executable is missing.' }
-    $task = $app.SelectSingleNode(".//*[local-name()='Extension' and @Category='windows.startupTask']/*[local-name()='StartupTask' and @TaskId='App']")
-    $stockStartupEnabled = $false
-    if ($null -ne $task) {
-        $key = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\' + $family + '\App'
-        $state = Get-ItemProperty -LiteralPath $key -Name State -ErrorAction SilentlyContinue
-        if ($null -ne $state) { $stockStartupEnabled = $state.State -in 2, 4 }
-        else { $stockStartupEnabled = $task.GetAttribute('Enabled') -ieq 'true' }
-    }
     [pscustomobject]@{
         testedDesktopVersion = $testedVersion
         desktopExecutable = $desktopExecutable
-        stockStartupEnabled = $stockStartupEnabled
     }
 }
 
@@ -75,7 +66,6 @@ function Get-SharedDesktopQualification {
         testedNativePin = $testedPin
         untestedSelection = $untestedSelection
         desktopExecutable = $registration.desktopExecutable
-        stockStartupEnabled = $registration.stockStartupEnabled
     }
 }
 
@@ -270,95 +260,122 @@ function Confirm-ManagedAppServerRunning([string]$CodexProfileDirectory, $Expect
     }
 }
 
-function Test-SharedDesktopShortcut {
-    param($Shell, $Plan, [string]$Path)
-
-    $file = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    if ($null -eq $file) { return $false }
-    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 32768) {
-        throw "Invalid or unrelated shortcut: $Path"
-    }
+function Read-SetupShortcut($Shell, [string]$Path) {
     $readback = $Shell.CreateShortcut($Path)
     try {
-        if ($readback.TargetPath -ine $Plan.Target -or $readback.Arguments -cne $Plan.Arguments -or
-            $readback.WorkingDirectory -ine $Plan.WorkingDirectory) {
-            throw "A different command owns the shortcut: $Path"
+        return @{
+            target = $readback.TargetPath
+            arguments = $readback.Arguments
+            directory = $readback.WorkingDirectory
         }
     }
     finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($readback) }
-    return $true
 }
 
-function Install-SharedDesktopShortcuts {
+function Test-NormalSetupShortcut($File) {
+    return ($null -ne $File -and -not $File.PSIsContainer -and
+        -not ($File.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $File.Length -gt 0 -and $File.Length -le 32768)
+}
+
+function Get-BridgeStartMenuLink($Shell, [string]$Path, [string]$InstallDirectory, [string]$Target, [string]$Arguments, [string]$Settings) {
+    $file = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $file) { return @{ path = $Path; action = 'create' } }
+    if (-not (Test-NormalSetupShortcut $file)) { return @{ path = $Path; action = 'preserve' } }
+    try {
+        $hash = (Get-FileHash -LiteralPath $Path).Hash
+        $existing = Read-SetupShortcut $Shell $Path
+    } catch { return @{ path = $Path; action = 'preserve' } }
+    if ($existing.target -ieq $Target -and $existing.directory -ieq $InstallDirectory -and $existing.arguments -ceq $Arguments) {
+        return @{ path = $Path; action = 'keep'; hash = $hash }
+    }
+
+    $legacyDirectory = Join-Path (Split-Path -Parent $InstallDirectory) 'OpenBridge'
+    $legacyArguments = '--show --settings "{0}"' -f $Settings
+    if (($existing.target -ieq $Target -and $existing.directory -iin '', $InstallDirectory, (Split-Path -Parent $Target) -and
+            $existing.arguments -ceq $legacyArguments) -or
+        ($existing.target -ieq (Join-Path $legacyDirectory 'OpenBridge.exe') -and $existing.directory -ieq $legacyDirectory -and
+            $existing.arguments -ceq '')) {
+        return @{ path = $Path; action = 'upgrade'; hash = $hash }
+    }
+    return @{ path = $Path; action = 'preserve' }
+}
+
+function Remove-OwnedSharedDesktopShortcut($Shell, [string]$Folder, [string]$LauncherDirectory, [string]$Arguments) {
+    $path = Join-Path $Folder 'Codex Desktop - Shared App Server.lnk'
+    try {
+        $file = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if (-not (Test-NormalSetupShortcut $file)) { return }
+        Assert-SafePath $Folder
+        $hash = (Get-FileHash -LiteralPath $path).Hash
+        $existing = Read-SetupShortcut $Shell $path
+        if ($existing.target -ieq (Join-Path $LauncherDirectory 'SharedDesktopLauncher.exe') -and
+            $existing.directory -ieq $LauncherDirectory -and $existing.arguments -ceq $Arguments -and
+            (Get-FileHash -LiteralPath $path).Hash -ceq $hash) {
+            [IO.File]::Delete($path)
+        }
+    } catch { Write-Warning "Setup could not verify or remove the former shared Desktop shortcut at $path. $($_.Exception.Message)" }
+}
+
+function Install-BridgeStartMenuShortcut {
     param(
-        [Parameter(Mandatory)][string]$LauncherDirectory,
+        [Parameter(Mandatory)][string]$InstallDirectory,
+        [Parameter(Mandatory)][string]$ProgramsFolder,
         [Parameter(Mandatory)][string]$DesktopFolder,
         [Parameter(Mandatory)][string]$StartupFolder,
-        [string]$DesktopExecutable,
         [switch]$CheckOnly
     )
 
-    $directory = [IO.Path]::GetFullPath($LauncherDirectory)
-    $target = Join-Path $directory 'SharedDesktopLauncher.exe'
-    if (-not $CheckOnly -and -not [IO.File]::Exists($target)) { throw 'The installed shared Desktop launcher is missing.' }
-    $caption = 'Codex Desktop - Shared App Server.lnk'
-    $plans = @(
-        [pscustomobject]@{
-            Path = Join-Path ([IO.Path]::GetFullPath($DesktopFolder)) $caption
-            Target = $target
-            Arguments = ''
-            WorkingDirectory = $directory
-            Description = 'Run Codex Desktop using the local Codex Mobile App Server'
-        },
-        [pscustomobject]@{
-            Path = Join-Path ([IO.Path]::GetFullPath($StartupFolder)) $caption
-            Target = $target
-            Arguments = '--logon'
-            WorkingDirectory = $directory
-            Description = 'Start Codex Desktop on the local App Server when you sign in'
-        }
-    )
-    if ($plans[0].Path -ieq $plans[1].Path) { throw 'Windows Desktop and Startup folders must be separate.' }
+    $directory = [IO.Path]::GetFullPath($InstallDirectory)
+    $programs = [IO.Path]::GetFullPath($ProgramsFolder)
+    Assert-SafePath $programs
+    $target = Join-Path $directory 'app\CodexMobileBridge.exe'
+    $settings = Join-Path $directory 'bridge.settings.json'
+    $arguments = '--open --show --settings "{0}"' -f $settings
+    if (-not $CheckOnly) {
+        Assert-SafePath (Split-Path -Parent $target)
+        Assert-SafeFile $target
+        Assert-SafeFile $settings
+    }
 
     $shell = New-Object -ComObject WScript.Shell
-    $created = [Collections.Generic.List[object]]::new()
     try {
-        $missing = foreach ($plan in $plans) {
-            if (-not (Test-SharedDesktopShortcut $shell $plan $plan.Path)) { $plan }
+        $plan = Get-BridgeStartMenuLink $shell (Join-Path $programs 'Codex Mobile Bridge.lnk') $directory $target $arguments $settings
+        if ($plan.action -cin 'create', 'preserve') {
+            $fallback = Get-BridgeStartMenuLink $shell (Join-Path $programs 'Codex Mobile Bridge (Setup).lnk') $directory $target $arguments $settings
+            if ($plan.action -ceq 'preserve' -or $fallback.action -cin 'upgrade', 'keep') { $plan = $fallback }
         }
+        if ($plan.action -ceq 'preserve') { throw 'The two Codex Mobile Bridge Start Menu names are occupied by unrelated items.' }
         if ($CheckOnly) { return }
-        foreach ($plan in $missing) {
-            $linkFolder = [IO.Path]::GetDirectoryName($plan.Path)
-            [void][IO.Directory]::CreateDirectory($linkFolder)
-            $temporary = Join-Path $linkFolder ('.CodexMobile-Desktop-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+        if ($plan.action -cne 'keep') {
+            [void][IO.Directory]::CreateDirectory($programs)
+            $temporary = Join-Path $programs ('.CodexMobile-' + [Guid]::NewGuid().ToString('N') + '.lnk')
             try {
                 $link = $shell.CreateShortcut($temporary)
                 try {
-                    $link.TargetPath = $plan.Target
-                    $link.Arguments = $plan.Arguments
-                    $link.WorkingDirectory = $plan.WorkingDirectory
-                    $link.Description = $plan.Description
-                    if ($DesktopExecutable) { $link.IconLocation = "$DesktopExecutable,0" }
+                    $link.TargetPath = $target
+                    $link.Arguments = $arguments
+                    $link.WorkingDirectory = $directory
+                    $link.Description = 'Open Codex Mobile Bridge'
+                    $link.IconLocation = "$target,0"
                     $link.Save()
                 }
                 finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
-                if (-not (Test-SharedDesktopShortcut $shell $plan $temporary)) { throw 'The shortcut could not be staged.' }
-                $hash = (Get-FileHash -LiteralPath $temporary -ErrorAction Stop).Hash
-                [IO.File]::Move($temporary, $plan.Path)
-                $created.Add([pscustomobject]@{ Path = $plan.Path; Hash = $hash })
-                if (-not (Test-SharedDesktopShortcut $shell $plan $plan.Path)) { throw 'The shortcut did not pass readback.' }
+                $staged = Get-BridgeStartMenuLink $shell $temporary $directory $target $arguments $settings
+                if ($staged.action -cne 'keep') { throw 'Setup could not stage the Bridge shortcut.' }
+                if ($plan.action -ceq 'upgrade') {
+                    Assert-SafeFile $plan.path
+                    if ((Get-FileHash -LiteralPath $plan.path).Hash -cne $plan.hash) { throw 'The Bridge shortcut changed during Setup.' }
+                    [IO.File]::Replace($temporary, $plan.path, [NullString]::Value)
+                } else { [IO.File]::Move($temporary, $plan.path) }
             }
             finally { [IO.File]::Delete($temporary) }
         }
-    }
-    catch {
-        foreach ($entry in $created) {
-            if ([IO.File]::Exists($entry.Path) -and (Get-FileHash -LiteralPath $entry.Path).Hash -ceq $entry.Hash) {
-                [IO.File]::Delete($entry.Path)
-            }
-        }
-        throw
+        $verified = Get-BridgeStartMenuLink $shell $plan.path $directory $target $arguments $settings
+        if ($verified.action -cne 'keep') { throw 'The Bridge shortcut did not pass readback.' }
+        $launcher = Join-Path $directory 'shared-launcher'
+        Remove-OwnedSharedDesktopShortcut $shell $DesktopFolder $launcher ''
+        Remove-OwnedSharedDesktopShortcut $shell $StartupFolder $launcher '--logon'
+        Write-Host "Open $([IO.Path]::GetFileNameWithoutExtension($plan.path)) from the Windows Start menu."
     }
     finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
-    [pscustomobject]@{ desktopShortcut = $plans[0].Path; startupShortcut = $plans[1].Path }
 }

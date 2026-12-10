@@ -118,6 +118,7 @@ internal static partial class Program
             ("Desktop native queue wake requires the audited owner and never activates a URI", CodexNativeQueueWakeRegression),
             ("startup registration and exact live supervision remain independent", SupervisionStatusRegression),
             ("local control coalesces replay and rejects changed payload or host", ControlReplay),
+            ("local control opens the exact Bridge window without launching its backend or ChatGPT Desktop", ControlOpenWindow),
             ("local control reports backend startup failures without a false success", ControlStartupFailure),
             ("local control receipts retain their own outcome across a later host command", ControlOutcomeRace),
             ("local control cannot dispatch unknown fields commands or oversized frames", ControlValidation),

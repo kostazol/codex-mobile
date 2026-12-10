@@ -151,7 +151,7 @@ public sealed class CodexLauncher : IBridgeApplication
 
     private static Task<bool> OpenSharedLauncher(string root, string? action = null)
     {
-        // Use the same managed launcher and working directory as the desktop shortcut.
+        // Use the installed launcher and its working directory for shared mode.
         var launcherDirectory = Path.Combine(root, "shared-launcher");
         var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
         try

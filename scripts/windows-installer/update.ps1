@@ -969,8 +969,7 @@ function Invoke-SetupAppServerUpdate {
         }
     }
 
-    $registration = Get-SharedDesktopRegistration
-    if ($registration.stockStartupEnabled) { throw 'Disable the stock Codex Desktop startup entry before an App Server update.' }
+    $null = Get-SharedDesktopRegistration
     $desktopLease = $null
     try {
         $history = Join-Path $base ('app-server-update-' + [guid]::NewGuid().ToString('N'))

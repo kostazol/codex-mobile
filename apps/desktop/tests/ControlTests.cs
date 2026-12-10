@@ -52,6 +52,40 @@ internal static partial class Program
         var launching = Guid.NewGuid().ToString(); await ControlRead(client, "codex-start", owner, launching); await ControlRead(client, "codex-start", owner, launching);
         Check(launch.Starts == 1 && (await ControlRead(client, "codex-status")).Status!.CodexRunning, "Native app start replay was not coalesced.");
     }
+
+    private static async Task ControlOpenWindow()
+    {
+        var settings = ControlSettings(); var factory = new Factory(); var launch = new LaunchApplication();
+        await using var host = new BackendSupervisor(settings, factory, new Probe(), new Steps().Delay);
+        var shows = 0;
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new BridgeControlServer(settings, host, launch, () => { }, ct =>
+        {
+            Interlocked.Increment(ref shows);
+            return shown.Task.WaitAsync(ct);
+        });
+        await server.Ready;
+        var client = new BridgeControlClient(settings.StateDirectory);
+        var owner = (await ControlRead(client)).Status!.HostInstance;
+        Check((await ControlRead(client, "open")).Error == "bridge_changed" &&
+            (await ControlRead(client, "open", Guid.NewGuid().ToString())).Error == "bridge_changed" &&
+            (await ControlRead(client, "open", owner, threadId: Guid.NewGuid().ToString())).Error == "invalid_control_request" &&
+            shows == 0, "Opening Bridge admitted an unauthenticated owner or extra parameters.");
+        var operation = Guid.NewGuid().ToString();
+        var first = ControlRead(client, "open", owner, operation);
+        var retry = ControlRead(client, "open", owner, operation);
+        try
+        {
+            await Until(() => Volatile.Read(ref shows) > 0);
+            Check(!first.IsCompleted, "Opening Bridge acknowledged before the tray showed its window.");
+        }
+        finally { shown.TrySetResult(); }
+        var reply = await first;
+        Check(reply.Error is null && reply.Status?.HostInstance == owner && reply == await retry &&
+            shows == 1 && factory.Starts == 0 && launch.Starts == 0,
+            "Reopening an existing Bridge changed its backend or launched ChatGPT Desktop.");
+    }
+
     private static async Task ControlValidation()
     {
         var settings = ControlSettings(); var factory = new Factory(); var launch = new LaunchApplication();

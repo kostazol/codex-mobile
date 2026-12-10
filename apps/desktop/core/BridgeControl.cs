@@ -17,6 +17,7 @@ public sealed class BridgeControlServer : IAsyncDisposable
     private readonly BackendSupervisor supervisor;
     private readonly IBridgeApplication application;
     private readonly Action quit;
+    private readonly Func<CancellationToken, Task>? show;
     private readonly object gate = new();
     private readonly CancellationTokenSource lifetime = new();
     private readonly SemaphoreSlim capacity = new(4);
@@ -29,8 +30,8 @@ public sealed class BridgeControlServer : IAsyncDisposable
     private bool closed, quitting;
     private int quitNotified;
     public Task Ready => ready.Task;
-    public BridgeControlServer(HostSettings settings, BackendSupervisor supervisor, IBridgeApplication application, Action quit)
-    { settings.Validate(); this.settings = settings; this.supervisor = supervisor; this.application = application; this.quit = quit; accepting = Task.Run(AcceptAsync); }
+    public BridgeControlServer(HostSettings settings, BackendSupervisor supervisor, IBridgeApplication application, Action quit, Func<CancellationToken, Task>? show = null)
+    { settings.Validate(); this.settings = settings; this.supervisor = supervisor; this.application = application; this.quit = quit; this.show = show; accepting = Task.Run(AcceptAsync); }
     private BridgeControlStatus Snapshot(BridgeSnapshot? outcome = null) => new(1, settings.ProfileId, settings.Preview, instance, Environment.ProcessId, supervisor.Settings.Address, outcome ?? supervisor.Snapshot, application.IsRunning());
     private async Task AcceptAsync()
     {
@@ -87,7 +88,7 @@ public sealed class BridgeControlServer : IAsyncDisposable
         {
             Task<BridgeControlReply> Refuse(string error) => Task.FromResult(new BridgeControlReply(request.OperationId, error, null));
             if (closed) return Refuse("bridge_closing");
-            if (!Guid.TryParseExact(request.OperationId, "D", out _) || request.Command is not ("status" or "start" or "stop" or "restart" or "quit" or "codex-status" or "codex-start" or "codex-queue-wake-status" or "codex-queue-wake")) return Refuse("invalid_control_request");
+            if (!Guid.TryParseExact(request.OperationId, "D", out _) || request.Command is not ("status" or "start" or "stop" or "restart" or "quit" or "open" or "codex-status" or "codex-start" or "codex-queue-wake-status" or "codex-queue-wake")) return Refuse("invalid_control_request");
             if (request.Command is "codex-queue-wake-status" or "codex-queue-wake")
             {
                 if (request.ThreadId?.Length != 36 || !Guid.TryParseExact(request.ThreadId, "D", out _)) return Refuse("invalid_control_request");
@@ -117,6 +118,10 @@ public sealed class BridgeControlServer : IAsyncDisposable
             {
                 case "start": case "stop": case "restart": outcome = await supervisor.ControlAsync(request.Command).ConfigureAwait(false); break;
                 case "quit": await supervisor.DisposeAsync().ConfigureAwait(false); break;
+                case "open":
+                    if (show is null) return new(request.OperationId, "bridge_window_unavailable", null);
+                    await show(lifetime.Token).ConfigureAwait(false);
+                    break;
                 case "codex-start": await application.StartAsync().ConfigureAwait(false); break;
                 case "codex-queue-wake-status":
                     if (!application.AvailableQueueWake(request.ThreadId!)) return new(request.OperationId, "desktop_queue_wake_unavailable", null);
@@ -152,6 +157,11 @@ public sealed class BridgeControlClient(string stateDirectory)
     {
         await using var pipe = new NamedPipeClientStream(".", BridgeControlWire.PipeName(stateDirectory), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(ct).ConfigureAwait(false);
+        return await ExchangeAsync(pipe, request, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<BridgeControlReply> ExchangeAsync(Stream pipe, BridgeControlRequest request, CancellationToken ct)
+    {
         await BridgeControlWire.WriteAsync(pipe, request, ct).ConfigureAwait(false);
         var reply = await BridgeControlWire.ReadAsync<BridgeControlReply>(pipe, ct).ConfigureAwait(false);
         if (reply.OperationId != request.OperationId) throw new InvalidDataException("Unexpected control operation.");

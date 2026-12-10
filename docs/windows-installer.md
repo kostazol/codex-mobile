@@ -8,22 +8,19 @@ requests elevation separately.
 1. Install the prerequisites below. For the default account mode, sign in to
    Codex through ChatGPT as this Windows user.
    Setup stops before changing Windows or writing an installation if a
-   prerequisite is missing or incompatible. If the stock ChatGPT/Codex startup
-   entry is enabled, turn it off in **Windows Settings > Apps > Startup** so
-   the shared shortcut starts first.
+   prerequisite is missing or incompatible.
 2. Run Setup. It installs Bridge, its C# server and the shared launcher.
-   Both Desktop and Bridge are registered for your Windows sign-in.
+   **Codex Mobile Bridge** appears in your Windows Start menu. Setup registers
+   Bridge for Windows sign-in through its current-user supervisor.
    The default Bridge port is 8787. Setup installs under
    `%LOCALAPPDATA%\CodexMobile\Windows` and uses a new private Bridge state
    directory. Rerun the current Setup to repair its registration and shortcuts
    or change the phone HTTPS address while keeping its data and pairing.
-3. Open **Codex Desktop - Shared App Server**. If the ordinary Desktop window
-   is already running, finish its work, exit through its menu, and open the
-   shared shortcut. Later Windows sign-ins start the Bridge and the shared
-   launcher, which waits for the managed App Server. Both shortcuts open the
-   same Codex Desktop interface. The shared launcher uses the package's
-   Windows App Execution Alias, `chatgpt-desktop.exe`, and passes its local
-   gateway address to the new Desktop process.
+3. Open **Codex Mobile Bridge** from **Start** and select **Start ChatGPT Desktop**.
+   If Desktop is already open in ordinary mode, use **Restart in shared
+   mode…** from Bridge after work in Desktop has finished. The internal shared
+   launcher uses the package's Windows App Execution Alias,
+   `chatgpt-desktop.exe`, and passes its local gateway address to Desktop.
 4. Connect the PC to a trusted HTTPS address as described below, then open
    **Add phone** in the Bridge window or **Pair Codex Mobile** on the Windows
    desktop. The dialog uses the phone HTTPS address saved by Setup. Generate
@@ -114,9 +111,10 @@ uses the existing relay and can be enabled on the phone after pairing.
 Rerun the current **CodexMobileSetup.exe** from the same Windows account.
 Choose **Repair** to repair the existing installation. Setup checks the installed
 profile, shared launcher registration and Bridge CLI, then uses that CLI to
-verify supervised startup. A newer Setup build can repair an earlier compatible
-installation using its existing binaries. Repair preserves the saved address,
-Bridge state and paired devices.
+verify supervised startup. Setup restores the **Codex Mobile Bridge** entry in
+Start and retires its previous shared Desktop shortcuts. Repair preserves the
+existing binaries, saved address, Bridge state and paired devices. Upgrading
+Bridge adds the ability to reopen its already-running window from that entry.
 
 Choose the address change action to enter a new phone HTTPS origin.
 The address change updates `%LOCALAPPDATA%\CodexMobile\Windows\launch.json`,
@@ -243,6 +241,7 @@ Bridge/server projects and the Windows inbox compiler for the setup bootstrap.
 Its payload contains the framework-dependent Bridge, server and shared
 launcher. Install the runtimes, Codex Desktop and managed App Server separately.
 
-For target-machine acceptance, verify a new Windows sign-in starts both
-components. From the phone's network verify trusted HTTPS, pair, then reopen
-the APK and read a chat from this PC.
+For target-machine acceptance, verify a new Windows sign-in starts Bridge.
+Open it from **Start**, select **Start ChatGPT Desktop**, and verify the shared
+connection. From the phone's network verify trusted HTTPS, pair, then reopen the
+APK and read a chat from this PC.

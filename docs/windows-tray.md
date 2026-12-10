@@ -1,7 +1,8 @@
 # Windows tray hosting
 
-Use the [Windows installer](windows-installer.md) to set up the Bridge and
-shared Codex Desktop shortcut for another Windows PC.
+Use the [Windows installer](windows-installer.md) to set up Bridge on another
+Windows PC. Select **Codex Mobile Bridge** from Windows **Start** to open its
+window, including when Bridge is already running in the tray.
 
 The native window identifies its source as ChatGPT Desktop and keeps the product
 name Codex Mobile Bridge. The executable, title bar and tray use a multi-resolution
@@ -28,10 +29,9 @@ Windows startup controls. The main header displays the saved phone HTTPS
 address separately from the loopback listener.
 
 In a Windows Setup profile configured for shared mode, **Start ChatGPT Desktop**
-in the Bridge window and its tray menu use the same installed launcher as the
-**Codex Desktop - Shared App Server** shortcut. The launcher checks the managed
-App Server before it opens Desktop. A missing shared launcher is reported in
-Bridge.
+in the Bridge window and its tray menu use the installed shared launcher. It
+checks the managed App Server before opening Desktop. A missing shared launcher
+is reported in Bridge.
 
 To switch an ordinary ChatGPT Desktop to shared mode, open Bridge's
 **Connection** section and select **Restart in shared mode…**. The Bridge tray

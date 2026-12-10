@@ -439,6 +439,117 @@ Require-Refusal {
 } 'Repair accepted an unknown supervisor state.'
 
 . (Join-Path $setup 'desktop.ps1')
+
+function Test-BridgeStartMenuShortcuts {
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('CodexMobileShortcutTests-' + [guid]::NewGuid().ToString('N'))
+    $install = Join-Path $root 'Windows Install'
+    $app = Join-Path $install 'app'
+    $launcher = Join-Path $install 'shared-launcher'
+    $helper = Join-Path $root 'OpenBridge'
+    $programs = Join-Path $root 'Programs'
+    $desktop = Join-Path $root 'Desktop'
+    $startup = Join-Path $root 'Startup'
+    $bridge = Join-Path $app 'CodexMobileBridge.exe'
+    $settings = Join-Path $install 'bridge.settings.json'
+    $shared = Join-Path $launcher 'SharedDesktopLauncher.exe'
+    $oldHelper = Join-Path $helper 'OpenBridge.exe'
+    $unrelated = Join-Path $root 'Other.exe'
+    $menu = Join-Path $programs 'Codex Mobile Bridge.lnk'
+    $fallback = Join-Path $programs 'Codex Mobile Bridge (Setup).lnk'
+    $desktopShared = Join-Path $desktop 'Codex Desktop - Shared App Server.lnk'
+    $startupShared = Join-Path $startup 'Codex Desktop - Shared App Server.lnk'
+    $desktopBridge = Join-Path $desktop 'Codex Mobile Bridge.lnk'
+    $pair = Join-Path $desktop 'Pair Codex Mobile.lnk'
+    $supervisor = Join-Path $startup 'CodexMobileBridge-scope.lnk'
+    $launchArgs = '--open --show --settings "{0}"' -f $settings
+    $options = @{ InstallDirectory = $install; ProgramsFolder = $programs; DesktopFolder = $desktop; StartupFolder = $startup }
+    $shell = New-Object -ComObject WScript.Shell
+    function Write-FixtureShortcut([string]$Path, [string]$Target, [string]$Directory, [string]$Arguments) {
+        $link = $shell.CreateShortcut($Path)
+        try {
+            $link.TargetPath = $Target
+            $link.WorkingDirectory = $Directory
+            $link.Arguments = $Arguments
+            $link.Save()
+        }
+        finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+    }
+    function Assert-BridgeLaunchLink([string]$Path) {
+        $link = Read-SetupShortcut $shell $Path
+        if ($link.target -ine $bridge -or $link.directory -ine $install -or $link.arguments -cne $launchArgs) {
+            throw 'The Start Menu shortcut did not launch the current Bridge profile.'
+        }
+    }
+    try {
+        foreach ($directory in $app, $launcher, $helper, $desktop, $startup) {
+            [void][IO.Directory]::CreateDirectory($directory)
+        }
+        foreach ($file in $bridge, $settings, $shared, $oldHelper, $unrelated) {
+            [IO.File]::WriteAllText($file, 'Shortcut fixture')
+        }
+
+        Install-BridgeStartMenuShortcut @options -CheckOnly
+        if ([IO.Directory]::Exists($programs)) { throw 'Preflight changed the Start Menu.' }
+        Install-BridgeStartMenuShortcut @options
+        Assert-BridgeLaunchLink $menu
+        if ([IO.File]::Exists($desktopShared) -or [IO.File]::Exists($startupShared)) { throw 'Fresh Setup created a shared Desktop shortcut.' }
+        $initialHash = (Get-FileHash -LiteralPath $menu).Hash
+        Install-BridgeStartMenuShortcut @options
+        if ((Get-FileHash -LiteralPath $menu).Hash -cne $initialHash) { throw 'Repair rewrote a current shortcut.' }
+
+        Write-FixtureShortcut $menu $oldHelper $helper ''
+        Write-FixtureShortcut $desktopBridge $oldHelper $helper ''
+        Write-FixtureShortcut $desktopShared $shared $launcher ''
+        Write-FixtureShortcut $startupShared $shared $launcher '--logon'
+        Write-FixtureShortcut $pair $bridge $install ('--add-phone --settings "{0}"' -f $settings)
+        Write-FixtureShortcut $supervisor $bridge $install ('--supervise --settings "{0}"' -f $settings)
+        $otherShortcuts = @{}
+        foreach ($path in $desktopBridge, $pair, $supervisor) {
+            $otherShortcuts[$path] = (Get-FileHash -LiteralPath $path).Hash
+        }
+        Install-BridgeStartMenuShortcut @options -CheckOnly
+        if (-not [IO.File]::Exists($desktopShared) -or -not [IO.File]::Exists($startupShared) -or
+            (Read-SetupShortcut $shell $menu).target -ine $oldHelper) { throw 'Preflight migrated a shortcut.' }
+        Install-BridgeStartMenuShortcut @options
+        Assert-BridgeLaunchLink $menu
+        if ([IO.File]::Exists($desktopShared) -or [IO.File]::Exists($startupShared)) { throw 'Setup retained an owned shared Desktop shortcut.' }
+        if (-not [IO.File]::Exists($oldHelper)) { throw 'Setup removed the legacy helper binary.' }
+        foreach ($path in $otherShortcuts.Keys) {
+            if ((Get-FileHash -LiteralPath $path).Hash -cne $otherShortcuts[$path]) { throw "Setup changed an unrelated shortcut at $path." }
+        }
+
+        Write-FixtureShortcut $menu $bridge $app ('--show --settings "{0}"' -f $settings)
+        Install-BridgeStartMenuShortcut @options
+        Assert-BridgeLaunchLink $menu
+
+        Write-FixtureShortcut $menu $unrelated $root ''
+        Write-FixtureShortcut $desktopShared $unrelated $root ''
+        Write-FixtureShortcut $startupShared $shared $launcher '--manual'
+        foreach ($path in $menu, $desktopShared, $startupShared) {
+            $otherShortcuts[$path] = (Get-FileHash -LiteralPath $path).Hash
+        }
+        Install-BridgeStartMenuShortcut @options
+        Assert-BridgeLaunchLink $fallback
+        foreach ($path in $otherShortcuts.Keys) {
+            if ((Get-FileHash -LiteralPath $path).Hash -cne $otherShortcuts[$path]) { throw "Setup changed an unrelated shortcut at $path." }
+        }
+        [IO.File]::Delete($menu)
+        Install-BridgeStartMenuShortcut @options
+        Assert-BridgeLaunchLink $fallback
+        if ([IO.File]::Exists($menu)) { throw 'Repair duplicated the Setup shortcut.' }
+    }
+    finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+        foreach ($path in $menu, $fallback, $desktopShared, $startupShared, $desktopBridge, $pair, $supervisor,
+            $bridge, $settings, $shared, $oldHelper, $unrelated) { [IO.File]::Delete($path) }
+        foreach ($directory in $programs, $startup, $desktop, $app, $launcher, $install, $helper, $root) {
+            if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }
+        }
+    }
+}
+
+Test-BridgeStartMenuShortcuts
+
 function Get-AppxPackage { param($Name, $ErrorAction) }
 Require-Refusal { Get-SharedDesktopRegistration } 'Setup accepted uninstalled Codex Desktop.'
 
@@ -454,7 +565,10 @@ function Test-DesktopVersionQualification {
     }
     function Get-AppxPackageManifest {
         param($Package, $ErrorAction)
-        return [xml]"<Package><Applications><Application Id='App' Executable='$manifestExecutable' /></Applications></Package>"
+        return [xml]"<Package><Applications><Application Id='App' Executable='$manifestExecutable'><Extensions><Extension Category='windows.startupTask'><StartupTask TaskId='App' Enabled='true' /></Extension></Extensions></Application></Applications></Package>"
+    }
+    function Get-ItemProperty {
+        throw 'Setup should not inspect the stock Desktop startup preference.'
     }
     try {
         [void][IO.Directory]::CreateDirectory($executableDirectory)
@@ -483,7 +597,7 @@ function Test-DesktopVersionQualification {
 Test-DesktopVersionQualification
 
 function Get-SharedDesktopRegistration {
-    @{ testedDesktopVersion = '26.1120.6357.0'; desktopExecutable = 'test.exe'; stockStartupEnabled = $false }
+    @{ testedDesktopVersion = '26.1120.6357.0'; desktopExecutable = 'test.exe' }
 }
 Require-Refusal {
     Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable (Join-Path $folder 'missing.exe')
