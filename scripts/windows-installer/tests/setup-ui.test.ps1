@@ -2,15 +2,23 @@ $ErrorActionPreference = 'Stop'
 $bootstrap = Join-Path (Split-Path -Parent $PSScriptRoot) 'bootstrap\Program.cs'
 $framework = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-$area = Join-Path $temp ('CodexMobileSetupUiTests-' + [guid]::NewGuid().ToString('N'))
+$area = Join-Path $temp ('Codex Mobile Setup UI Tests-' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path $area 'payload'
 $zip = Join-Path $area 'payload.zip'
 $exe = Join-Path $area 'CodexMobileSetup.exe'
 [void][IO.Directory]::CreateDirectory($payload)
 try {
     [IO.File]::WriteAllText((Join-Path $payload 'install.ps1'), @'
-param([switch]$ValidateOnly, [switch]$NonInteractive, [switch]$Update, [switch]$UpdateAppServer, [string]$ExpectedAppServerVersion)
+param([switch]$ValidateOnly, [switch]$NonInteractive, [switch]$Update, [switch]$UpdateAppServer,
+    [string]$ExpectedAppServerVersion, [switch]$PrepareAppServer, [string]$PreparedAppServerDirectory,
+    [string]$ExpectedAppServerSha256, [string]$PreparationCancelEvent)
 if ($ValidateOnly) { Write-Host 'Fake payload validated'; exit 0 }
+if ($PrepareAppServer) {
+    if (-not $NonInteractive -or $Update -or $UpdateAppServer) { exit 1 }
+    [IO.File]::WriteAllText((Join-Path $PreparedAppServerDirectory 'readback.txt'),
+        "$ExpectedAppServerVersion $ExpectedAppServerSha256 $PreparationCancelEvent")
+    exit 0
+}
 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'dispatch.txt'), "dispatched`r`n")
 Write-Host "NonInteractive=$NonInteractive Update=$Update UpdateAppServer=$UpdateAppServer Version=$ExpectedAppServerVersion"
 exit 23
@@ -27,6 +35,16 @@ exit 23
     $result = & $exe -NonInteractive -Update -UpdateAppServer -ExpectedAppServerVersion 0.175.0
     $expected = 'NonInteractive=True Update=True UpdateAppServer=True Version=0.175.0'
     if ($LASTEXITCODE -ne 23 -or $result -ne $expected) { throw 'Setup changed CLI arguments or replaced the CLI exit code.' }
+
+    $prepared = Join-Path $area 'AppServer'
+    $pinSha = 'a' * 64
+    $cancelEvent = 'Local\CodexMobile.AppServerPrepare.'+[guid]::NewGuid().ToString('N')
+    [void][IO.Directory]::CreateDirectory($prepared)
+    & $exe -PrepareAppServer -NonInteractive -PreparedAppServerDirectory $prepared -PreparationCancelEvent $cancelEvent `
+        -ExpectedAppServerVersion 0.175.0 -ExpectedAppServerSha256 $pinSha
+    if ($LASTEXITCODE -ne 0 -or [IO.File]::ReadAllText((Join-Path $prepared 'readback.txt')) -ne "0.175.0 $pinSha $cancelEvent") {
+        throw "Setup did not forward headless preparation independently of installation (exit $LASTEXITCODE)."
+    }
 
     Add-Type -ReferencedAssemblies 'System.Windows.Forms.dll', 'System.Drawing.dll' -TypeDefinition @'
 using System;

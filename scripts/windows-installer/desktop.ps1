@@ -190,7 +190,34 @@ function Assert-QualifiedAppServerInstaller([string]$File) {
     }
 }
 
-function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDirectory, [string]$Command, [int]$TimeoutSeconds, [switch]$Installer, [string]$ProcessRecord) {
+function Assert-AppServerPreparationActive([Threading.EventWaitHandle]$CancelEvent) {
+    if ($CancelEvent -and $CancelEvent.WaitOne(0)) {
+        throw [OperationCanceledException]::new('App Server preparation was canceled.')
+    }
+}
+
+function Wait-AppServerPreparation($Process, $Stdout, $Stderr, [int]$TimeoutSeconds, [Threading.EventWaitHandle]$CancelEvent) {
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    while (-not ($Process.HasExited -and $Stdout.IsCompleted -and $Stderr.IsCompleted)) {
+        if ($CancelEvent.WaitOne(200)) {
+            # Only the directly started installer in the private home can be
+            # stopped. Its scratch remains private to this attempt.
+            $failure = [OperationCanceledException]::new('App Server preparation was canceled.')
+            try { if (-not $Process.HasExited) { $Process.Kill() } }
+            catch { $failure = [OperationCanceledException]::new($failure.Message, $_.Exception) }
+            $failure.Data['processPending'] = $true
+            throw $failure
+        }
+        if ($elapsed.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return $false }
+    }
+    return $true
+}
+
+function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDirectory, [string]$Command, [int]$TimeoutSeconds, [switch]$Installer, [string]$ProcessRecord, [switch]$PrepareOnly, [Threading.EventWaitHandle]$CancelEvent) {
+    if ($CancelEvent -and (-not $PrepareOnly -or -not $Installer -or $ProcessRecord)) {
+        throw 'Cancellation is available only for isolated App Server preparation.'
+    }
+    Assert-AppServerPreparationActive $CancelEvent
     $start = [Diagnostics.ProcessStartInfo]::new($Binary)
     $start.Arguments = $Command
     $start.UseShellExecute = $false
@@ -204,8 +231,17 @@ function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDi
     if ($Installer) {
         $start.EnvironmentVariables['CODEX_INSTALL_DAEMON_ONLY'] = '1'
         $start.EnvironmentVariables['CODEX_NON_INTERACTIVE'] = '1'
+        if ($PrepareOnly) {
+            $temp = Join-Path $CodexProfileDirectory 'temp'
+            Assert-SafePath $temp
+            [void][IO.Directory]::CreateDirectory($temp)
+            $start.EnvironmentVariables['TEMP'] = $temp
+            $start.EnvironmentVariables['TMP'] = $temp
+            $start.EnvironmentVariables['CODEX_INSTALL_DEFER_SELECTION'] = '1'
+        }
     }
     if ($ProcessRecord) { Write-NewJson "$ProcessRecord.pending.json" @{ schema = 1; executable = $Binary } }
+    Assert-AppServerPreparationActive $CancelEvent
     try { $process = [Diagnostics.Process]::Start($start) }
     catch {
         if ($ProcessRecord) { Write-NewJson "$ProcessRecord.exit.json" @{ schema = 1; started = $false } }
@@ -223,7 +259,11 @@ function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDi
         }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+        $finished = if ($CancelEvent) {
+            Wait-AppServerPreparation $process $stdout $stderr $TimeoutSeconds $CancelEvent
+        }
+        else { $process.WaitForExit($TimeoutSeconds * 1000) }
+        if (-not $finished) {
             # Do not terminate an official installer or its owned subprocesses while
             # selection might be in progress. The transaction remains pending.
             $failure = [TimeoutException]::new('The App Server command has not yet finished. Reconcile this update before retrying.')
@@ -240,12 +280,13 @@ function Invoke-ManagedAppServerCommand([string]$Binary, [string]$CodexProfileDi
     finally { $process.Dispose() }
 }
 
-function Invoke-QualifiedAppServerInstall([string]$Script, [string]$CodexProfileDirectory, [string]$Version, [string]$ProcessRecord) {
+function Invoke-QualifiedAppServerInstall([string]$Script, [string]$CodexProfileDirectory, [string]$Version, [string]$ProcessRecord, [switch]$PrepareOnly, [Threading.EventWaitHandle]$CancelEvent) {
     Assert-QualifiedAppServerInstaller $Script
     if ($Version -cnotmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') { throw 'An exact App Server release is required.' }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Release {1}' -f $Script, $Version
-    $outcome = Invoke-ManagedAppServerCommand $powershell $CodexProfileDirectory $arguments 900 -Installer -ProcessRecord $ProcessRecord
+    $options = @{ Installer = $true; ProcessRecord = $ProcessRecord; PrepareOnly = $PrepareOnly; CancelEvent = $CancelEvent }
+    $outcome = Invoke-ManagedAppServerCommand $powershell $CodexProfileDirectory $arguments 900 @options
     if ($outcome.code -ne 0) { throw 'The pinned OpenAI daemon-only installer did not complete.' }
 }
 

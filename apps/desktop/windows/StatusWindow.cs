@@ -29,18 +29,27 @@ internal sealed class StatusWindow : Form
     private readonly Button installBridge = new() { AutoSize = true };
     private readonly Button installAppServer = new() { AutoSize = true };
     private readonly Button installBoth = new() { AutoSize = true };
+    private readonly CheckBox downloadUpdates = new() { AutoSize = true };
+    private readonly Label downloadStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(3, 5, 3, 3) };
     private readonly Label appServerVersions = new() { AutoSize = true, Margin = new Padding(3, 5, 3, 3) };
     private readonly Label appServerWarning = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 8), ForeColor = Color.DarkGoldenrod };
     private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
+    private readonly System.Windows.Forms.Timer releaseTimer = new() { Interval = 30 * 60 * 1000 };
     private readonly CancellationTokenSource lifetime = new();
     private readonly string? installedVersion;
     private readonly AppServerCompatibility? installedCompatibility;
     private readonly bool showManagedVersions;
     private readonly bool hasUpdateChannel;
+    private readonly BridgeUpdateCache? updateCache;
     private BridgeReleaseCandidate? candidate;
     private ManagedAppServerStatus appServer = ManagedAppServerStatus.Unknown;
     private Task<ManagedAppServerStatus>? appServerRead;
-    private bool automaticReleaseCheckStarted;
+    private CancellationTokenSource? backgroundDownload;
+    private Task? backgroundPreparation;
+    private string? preparedAppServerDirectory;
+    private bool automaticDownload;
+    private bool updateDownloaded;
+    private bool backgroundDownloadFailed;
     private bool checkingUpdates;
     private bool updating;
     private bool changingPort;
@@ -64,6 +73,11 @@ internal sealed class StatusWindow : Form
         showManagedVersions = supportedInstall && settings.NativeEnabled;
         installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;
         hasUpdateChannel = installedVersion is not null && BridgeReleaseClient.HasInstalledChannel;
+        if (hasUpdateChannel)
+        {
+            updateCache = BridgeUpdateCache.CreateDefault();
+            automaticDownload = BridgeUpdatePreferences.Load(settingsFile);
+        }
         Text = "Codex Mobile Bridge" + (settings.Preview ? " — Preview" : "");
         Icon = appIcon;
         StartPosition = FormStartPosition.CenterScreen;
@@ -107,13 +121,9 @@ internal sealed class StatusWindow : Form
             UpdatePhoneAddress();
             if (stopping) return;
             await RefreshAppServerAsync();
-            if (Visible && !IsDisposed && !automaticReleaseCheckStarted && checkUpdates.Enabled)
-            {
-                automaticReleaseCheckStarted = true;
-                await CheckForUpdatesAsync(reportResult: false);
-            }
         };
         versionTimer.Tick += async (_, _) => await RefreshAppServerAsync();
+        releaseTimer.Tick += async (_, _) => await CheckForUpdatesAsync(reportResult: false);
         Disposed += ReleaseVersionResources;
         FormClosing += (_, e) =>
         {
@@ -123,15 +133,24 @@ internal sealed class StatusWindow : Form
 
     public void StartVersionMonitoring()
     {
-        if (installedCompatibility is null) return;
-        versionTimer.Start();
-        BeginInvoke((Action)(async () => await RefreshAppServerAsync()));
+        if (installedCompatibility is not null)
+        {
+            versionTimer.Start();
+            BeginInvoke((Action)(async () => await RefreshAppServerAsync()));
+        }
+        if (hasUpdateChannel)
+        {
+            releaseTimer.Start();
+            BeginInvoke((Action)(async () => await CheckForUpdatesAsync(reportResult: false)));
+        }
     }
 
     private void ReleaseVersionResources(object? sender, EventArgs args)
     {
         Disposed -= ReleaseVersionResources;
         versionTimer.Dispose();
+        releaseTimer.Dispose();
+        CancelBackgroundDownload();
         lifetime.Cancel();
         lifetime.Dispose();
     }
@@ -252,6 +271,11 @@ internal sealed class StatusWindow : Form
 
             if (hasUpdateChannel)
             {
+                downloadUpdates.Text = UiText.Text("Download updates in the background", "Загружать обновления заранее");
+                downloadUpdates.Checked = automaticDownload;
+                downloadUpdates.CheckedChanged += (_, _) => ChangeAutomaticDownload();
+                options.Controls.Add(downloadUpdates);
+
                 checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");
                 checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync();
                 installBridge.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Bridge);
@@ -260,6 +284,7 @@ internal sealed class StatusWindow : Form
                 var releases = ButtonRow();
                 releases.Controls.AddRange([checkUpdates, installBridge, installAppServer, installBoth]);
                 options.Controls.Add(releases);
+                options.Controls.Add(downloadStatus);
             }
         }
         return scroll;
@@ -326,6 +351,8 @@ internal sealed class StatusWindow : Form
     {
         stopping = true;
         versionTimer.Stop();
+        releaseTimer.Stop();
+        CancelBackgroundDownload();
         lifetime.Cancel();
         status.Text = UiText.Text("Stopping bridge…", "Остановка подключения…");
         phones.SetStopping();
@@ -400,18 +427,37 @@ internal sealed class StatusWindow : Form
             connectionActionNote.Visible = !CanUseConnectionActions;
         }
         checkUpdates.Enabled = hasUpdateChannel && CanUseUpdateActions;
+        downloadUpdates.Enabled = !stopping;
 
         var release = candidate;
         installBridge.Visible = release is not null && CanInstall(release, UpdateChoice.Bridge);
         installAppServer.Visible = release is not null && CanInstall(release, UpdateChoice.AppServer);
         installBoth.Visible = release is not null && CanInstall(release, UpdateChoice.Both);
-        installBridge.Enabled = installAppServer.Enabled = installBoth.Enabled = checkUpdates.Enabled;
+        installBridge.Enabled = installAppServer.Enabled = installBoth.Enabled = hasUpdateChannel && CanUseConnectionActions;
         if (release is not null)
         {
             installBridge.Text = UiText.Text($"Update Bridge to {release.Version}", $"Обновить Bridge до {release.Version}");
             installAppServer.Text = UiText.Text($"Update App Server to {release.AppServer?.Version}", $"Обновить App Server до {release.AppServer?.Version}");
             installBoth.Text = UiText.Text($"Update both to {release.Version} + {release.AppServer?.Version}", $"Обновить оба компонента до {release.Version} + {release.AppServer?.Version}");
         }
+
+        downloadStatus.Text = DownloadStatus();
+        downloadStatus.Visible = !stopping && downloadStatus.Text.Length > 0;
+    }
+
+    private string DownloadStatus()
+    {
+        if (backgroundDownload is not null)
+            return updateDownloaded
+                ? UiText.Text("Downloading App Server…", "Загружается App Server…")
+                : UiText.Text("Downloading Setup…", "Загружается установщик…");
+        if (preparedAppServerDirectory is not null)
+            return UiText.Text("Setup and App Server are downloaded.", "Установщик и App Server загружены.");
+        if (backgroundDownloadFailed && automaticDownload)
+            return updateDownloaded
+                ? UiText.Text("Setup is downloaded. Bridge will retry the App Server download.", "Установщик загружен. Bridge повторит загрузку App Server.")
+                : UiText.Text("Setup download paused. Bridge will retry.", "Загрузка установщика прервалась. Bridge попробует снова.");
+        return updateDownloaded ? UiText.Text("Setup is downloaded.", "Установщик загружен.") : "";
     }
 
     private static string? ReadInstalledVersion()
@@ -453,6 +499,7 @@ internal sealed class StatusWindow : Form
             var untestedVersion = installedCompatibility is { } tested ? observed.UntestedVersion(tested.Version) : null;
             UpdateVersionLabels(untestedVersion);
             UpdateActions();
+            PrepareUpdate();
             if (untestedVersion is not null) UntestedAppServerObserved?.Invoke(untestedVersion);
         }
         catch (OperationCanceledException) when (stopping || IsDisposed) { }
@@ -474,9 +521,9 @@ internal sealed class StatusWindow : Form
     private async Task CheckForUpdatesAsync(bool reportResult = true)
     {
         if (!checkUpdates.Enabled) return;
-        candidate = null;
         checkingUpdates = true;
         UpdateActions();
+        var checkedRelease = false;
         try
         {
             using var client = BridgeReleaseClient.CreateDefault();
@@ -484,10 +531,18 @@ internal sealed class StatusWindow : Form
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
             checkUpdates.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
             var release = await client.FindLatestAsync(deadline.Token);
-            if (IsDisposed || !CanUseConnectionActions) return;
+            if (IsDisposed || stopping || updating) return;
             await RefreshAppServerAsync();
-            if (IsDisposed || !CanUseConnectionActions) return;
+            if (IsDisposed || stopping || updating) return;
+            if (candidate != release)
+            {
+                CancelBackgroundDownload();
+                updateDownloaded = false;
+                preparedAppServerDirectory = null;
+            }
             candidate = release;
+            backgroundDownloadFailed = false;
+            checkedRelease = true;
             if (reportResult && Visible && (release is null || !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))))
             {
                 MessageBox.Show(this, UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления."), Text);
@@ -497,17 +552,94 @@ internal sealed class StatusWindow : Form
         {
             if (reportResult && !IsDisposed && Visible && CanUseConnectionActions) ReportUpdateFailure(error);
         }
-        finally { checkingUpdates = false; RestoreUpdateActions(); }
+        finally
+        {
+            checkingUpdates = false;
+            RestoreUpdateActions();
+            if (checkedRelease) PrepareUpdate();
+        }
+    }
+
+    private void ChangeAutomaticDownload()
+    {
+        var enabled = downloadUpdates.Checked;
+        if (automaticDownload == enabled) return;
+        try { BridgeUpdatePreferences.Save(settingsFile, enabled); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            downloadUpdates.Checked = automaticDownload;
+            MessageBox.Show(this, UiText.Text("Bridge could not save the download preference.", "Bridge не удалось сохранить настройку загрузки."), Text);
+            return;
+        }
+
+        automaticDownload = enabled;
+        backgroundDownloadFailed = false;
+        if (enabled) PrepareUpdate();
+        else CancelBackgroundDownload();
+        UpdateActions();
+    }
+
+    private void PrepareUpdate()
+    {
+        if (!automaticDownload || stopping || IsDisposed || checkingUpdates || updating ||
+            backgroundDownload is not null || backgroundDownloadFailed ||
+            candidate is not { } release || updateCache is null ||
+            !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))) return;
+        if (updateDownloaded && (preparedAppServerDirectory is not null || !HasAppServerUpdate(release))) return;
+        backgroundPreparation = DownloadUpdateInBackgroundAsync(release, updateCache);
+    }
+
+    private bool HasAppServerUpdate(BridgeReleaseCandidate release) =>
+        CanInstall(release, UpdateChoice.AppServer) || CanInstall(release, UpdateChoice.Both);
+
+    private async Task DownloadUpdateInBackgroundAsync(BridgeReleaseCandidate release, BridgeUpdateCache cache)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        backgroundDownload = request;
+        UpdateActions();
+        try
+        {
+            var executable = await cache.GetOrDownloadAsync(release, request.Token);
+            if (!ReferenceEquals(backgroundDownload, request)) return;
+            updateDownloaded = true;
+            if (release.AppServer is { } pin && HasAppServerUpdate(release))
+            {
+                UpdateActions();
+                var prepared = await PrepareAppServerAsync(executable, pin, request.Token);
+                if (ReferenceEquals(backgroundDownload, request)) preparedAppServerDirectory = prepared;
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error) when (IsUpdateFailure(error))
+        {
+            if (ReferenceEquals(backgroundDownload, request)) backgroundDownloadFailed = true;
+        }
+        finally
+        {
+            if (ReferenceEquals(backgroundDownload, request))
+            {
+                backgroundDownload = null;
+                backgroundPreparation = null;
+                if (!IsDisposed && !stopping) UpdateActions();
+            }
+        }
+    }
+
+    private void CancelBackgroundDownload()
+    {
+        var request = backgroundDownload;
+        backgroundDownload = null;
+        backgroundPreparation = null;
+        request?.Cancel();
     }
 
     private async Task InstallUpdateAsync(UpdateChoice choice)
     {
-        if (!checkUpdates.Enabled || candidate is not { } release || !CanInstall(release, choice)) return;
+        if (!CanUseConnectionActions || candidate is not { } release || updateCache is null || !CanInstall(release, choice)) return;
         updating = true;
         UpdateActions();
-        using var client = BridgeReleaseClient.CreateDefault();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        deadline.CancelAfter(TimeSpan.FromMinutes(20));
         try
         {
             if (choice != UpdateChoice.Bridge) await RefreshAppServerAsync();
@@ -517,28 +649,44 @@ internal sealed class StatusWindow : Form
                 MessageBox.Show(this, UiText.Text("App Server version changed or could not be verified. Check for updates again.", "Версия App Server изменилась или не подтверждена. Проверьте обновления ещё раз."), Text);
                 return;
             }
+
+            var pending = choice != UpdateChoice.Bridge && backgroundDownload is not null ? backgroundPreparation : null;
             checkUpdates.Text = UiText.Text("Downloading…", "Скачиваем…");
-            var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CodexMobile", "Updates", Guid.NewGuid().ToString("N"));
-            for (var directory = new DirectoryInfo(storage); directory is not null; directory = directory.Parent)
-                if (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
-            Directory.CreateDirectory(storage);
-            var executable = Path.Combine(storage, BridgeReleaseClient.SetupFileName);
-            await client.DownloadAsync(release, executable, deadline.Token);
+            if (pending is not null) await pending.WaitAsync(deadline.Token);
+
+            var executable = await updateCache.GetOrDownloadAsync(release, deadline.Token);
+            if (IsDisposed || stopping) return;
+            var previousPreparationFailed = updateDownloaded && backgroundDownloadFailed;
+            updateDownloaded = true;
+            var prepared = choice == UpdateChoice.Bridge ? null : preparedAppServerDirectory ?? CachedAppServerHint(executable);
+            if (choice != UpdateChoice.Bridge && automaticDownload && prepared is null && !previousPreparationFailed)
+            {
+                checkUpdates.Text = UiText.Text("Preparing App Server…", "Подготавливаем App Server…");
+                try
+                {
+                    prepared = preparedAppServerDirectory = await PrepareAppServerAsync(executable, release.AppServer!, deadline.Token);
+                    backgroundDownloadFailed = false;
+                }
+                catch (Exception error) when (!deadline.IsCancellationRequested && IsUpdateFailure(error))
+                {
+                    backgroundDownloadFailed = true;
+                }
+                executable = await updateCache.GetOrDownloadAsync(release, deadline.Token);
+            }
             if (IsDisposed || stopping) return;
 
-            var setup = new ProcessStartInfo(executable) { WorkingDirectory = storage, UseShellExecute = true };
+            var setup = new ProcessStartInfo(executable) { WorkingDirectory = Path.GetDirectoryName(executable)!, UseShellExecute = true };
             setup.ArgumentList.Add("-ShowUpdateUi");
             if (choice != UpdateChoice.AppServer) setup.ArgumentList.Add("-Update");
             if (choice != UpdateChoice.Bridge)
             {
-                var target = release.AppServer!;
                 setup.ArgumentList.Add("-UpdateAppServer");
-                setup.ArgumentList.Add("-ExpectedAppServerVersion");
-                setup.ArgumentList.Add(target.Version);
-                setup.ArgumentList.Add("-ExpectedAppServerSha256");
-                setup.ArgumentList.Add(target.Sha256);
+                AddAppServerPin(setup, release.AppServer!);
+                if (prepared is not null)
+                {
+                    setup.ArgumentList.Add("-PreparedAppServerDirectory");
+                    setup.ArgumentList.Add(prepared);
+                }
             }
             using var installer = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
             checkUpdates.Text = UiText.Text("Setup is open…", "Открыт установщик…");
@@ -548,6 +696,57 @@ internal sealed class StatusWindow : Form
         }
         catch (Exception error) when (IsUpdateFailure(error)) { ReportUpdateFailure(error); }
         finally { updating = false; RestoreUpdateActions(); }
+    }
+
+    private static async Task<string> PrepareAppServerAsync(string executable, AppServerCompatibility pin, CancellationToken ct)
+    {
+        var storage = Path.GetDirectoryName(executable)!;
+        var prepared = AppServerPreparationDirectory(executable);
+        var cancellationName = @"Local\CodexMobile.AppServerPrepare." + Guid.NewGuid().ToString("N");
+        using var cancellation = new EventWaitHandle(false, EventResetMode.ManualReset, cancellationName);
+        var setup = new ProcessStartInfo(executable) { WorkingDirectory = storage, UseShellExecute = false, CreateNoWindow = true };
+        setup.ArgumentList.Add("-PrepareAppServer");
+        setup.ArgumentList.Add("-PreparedAppServerDirectory");
+        setup.ArgumentList.Add(prepared);
+        setup.ArgumentList.Add("-PreparationCancelEvent");
+        setup.ArgumentList.Add(cancellationName);
+        setup.ArgumentList.Add("-NonInteractive");
+        AddAppServerPin(setup, pin);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromMinutes(15));
+        using var signal = deadline.Token.Register(() => cancellation.Set());
+        deadline.Token.ThrowIfCancellationRequested();
+        using var process = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
+        try { await process.WaitForExitAsync(deadline.Token); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            using var acknowledgement = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try { await process.WaitForExitAsync(acknowledgement.Token); }
+            catch (OperationCanceledException) when (acknowledgement.IsCancellationRequested) { }
+            ct.ThrowIfCancellationRequested();
+            throw new BridgeReleaseException(BridgeReleaseError.Unavailable);
+        }
+        ct.ThrowIfCancellationRequested();
+        if (process.ExitCode != 0) throw new BridgeReleaseException(BridgeReleaseError.Unavailable);
+        return prepared;
+    }
+
+    private static string AppServerPreparationDirectory(string executable) => Path.Combine(Path.GetDirectoryName(executable)!, "AppServer");
+
+    private static string? CachedAppServerHint(string executable)
+    {
+        var directory = AppServerPreparationDirectory(executable);
+        // Setup verifies the recorded pin and inventory again before installing.
+        return File.Exists(Path.Combine(directory, "prepared.json")) ? directory : null;
+    }
+
+    private static void AddAppServerPin(ProcessStartInfo setup, AppServerCompatibility pin)
+    {
+        setup.ArgumentList.Add("-ExpectedAppServerVersion");
+        setup.ArgumentList.Add(pin.Version);
+        setup.ArgumentList.Add("-ExpectedAppServerSha256");
+        setup.ArgumentList.Add(pin.Sha256);
     }
 
     private static bool IsUpdateFailure(Exception error) =>

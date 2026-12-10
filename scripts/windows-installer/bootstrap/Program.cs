@@ -32,12 +32,20 @@ internal static class Program
     {
         bool updateUi = HasFlag(args, UpdateUiFlag);
         bool update = HasFlag(args, "-Update") || HasFlag(args, "-UpdateAppServer");
-        bool headless = HasFlag(args, "-ValidateOnly") || HasFlag(args, "-NonInteractive");
+        bool prepare = HasFlag(args, "-PrepareAppServer");
+        bool headless = HasFlag(args, "-ValidateOnly") || HasFlag(args, "-NonInteractive") || prepare;
         bool showUi = !headless && (update || args.Length == 0);
         try
         {
             if (updateUi && (!update || headless))
                 throw new ArgumentException("-ShowUpdateUi requires -Update or -UpdateAppServer in interactive Setup.");
+            int prepared = Array.FindIndex(args, argument => SameFlag(argument, "-PreparedAppServerDirectory"));
+            if (prepared >= 0)
+            {
+                string directory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "AppServer");
+                if (prepared + 1 >= args.Length || !string.Equals(args[prepared + 1], directory, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Use the App Server preparation directory beside this Setup.");
+            }
             args = Array.FindAll(args, argument => !SameFlag(argument, UpdateUiFlag));
             using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("CodexMobileSetup.Payload.zip"))
             {
@@ -96,6 +104,7 @@ internal static class Program
         foreach (string argument in args) arguments.Append(' ').Append(QuoteArgument(argument));
         var command = new ProcessStartInfo(powershell, arguments.ToString()) { UseShellExecute = false };
         command.EnvironmentVariables.Remove("PSModulePath");
+        if (HasFlag(args, "-PrepareAppServer")) command.CreateNoWindow = true;
         if (output != null)
         {
             command.CreateNoWindow = true;

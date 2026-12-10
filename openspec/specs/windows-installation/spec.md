@@ -109,12 +109,35 @@ state, paired devices, settings and Windows sign-in policy.
   changes the native package only at a verified idle boundary. Unknown activity or
   an unverifiable owner preserves the current processes and shows the reason for refusal.
 
-#### Scenario: Check release availability when opening Bridge
+#### Scenario: Prepare a Bridge update in the background
 
-- **WHEN** the owner first opens an installed Bridge window with a configured
-  release channel
-- **THEN** Bridge silently checks for releases and exposes verified update
-  actions. It runs Setup only after explicit owner confirmation.
+- **WHEN** an installed Bridge with a configured release channel starts or
+  reaches its next scheduled check, even when its window is hidden
+- **THEN** Bridge checks for releases and exposes verified update actions.
+  With background downloads enabled, it downloads and verifies the available
+  Setup once for the exact release and keeps it ready for the selected update
+- **AND** an explicit update reuses the verified local package and opens Setup
+  for confirmation. Incomplete or invalid bytes require a verified download
+  before Setup opens.
+
+#### Scenario: Prepare an offered App Server update
+
+- **WHEN** a verified release offers a newer managed App Server and background
+  downloads are enabled
+- **THEN** Bridge prepares the exact pinned native release in an isolated
+  cache. Setup validates the prepared files before using them for the selected
+  native update
+- **AND** Setup keeps the ordinary download path available when preparation
+  is unavailable. The managed package selection changes during the confirmed
+  update.
+
+#### Scenario: Download an update on demand
+
+- **WHEN** the owner turns off background downloads
+- **THEN** Bridge saves the choice across restarts and cancels any background
+  download. It continues checking availability and downloads a missing Setup
+  only when the owner selects an update
+- **AND** the option defaults to enabled for profiles without a saved choice.
 
 #### Scenario: Bootstrap a previous installation
 

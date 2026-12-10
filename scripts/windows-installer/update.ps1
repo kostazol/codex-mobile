@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'shutdown.ps1')
+. (Join-Path $PSScriptRoot 'app-server-cache.ps1')
 
 function Read-BridgeRelease([string]$App, [switch]$Optional) {
     $file = Join-Path $App 'bridge-release.version'
@@ -924,7 +925,7 @@ function Confirm-InterruptedAppServerOutcome([string]$History, [string]$PayloadD
 }
 
 function Invoke-SetupAppServerUpdate {
-    param([Parameter(Mandatory)]$Pin, [switch]$UpdateBridge, [string]$PayloadDirectory = $PSScriptRoot)
+    param([Parameter(Mandatory)]$Pin, [switch]$UpdateBridge, [string]$PayloadDirectory = $PSScriptRoot, [string]$PreparedDirectory)
     Assert-NoInterruptedAppServerUpdate $base
     if ($existingAtStart -and (Restore-InterruptedBridgeUpdate $Pin)) {
         Write-Host 'Recovered the previous Bridge. Continuing with the requested update.'
@@ -978,7 +979,7 @@ function Invoke-SetupAppServerUpdate {
         $installer = Join-Path $history 'openai-install.ps1'
         if (-not $existingAtStart) {
             Assert-AppServerOwnerAbsent
-            Save-QualifiedAppServerInstaller $installer
+            Prepare-AppServerUpdateInputs $PreparedDirectory $installer $codexHome $Pin
             $before = Get-SetupAppServerUpdatePlan $codexHome $Pin $null
             if ($before.action -cne $plan.action -or $before.previous.release -cne $plan.previous.release) { throw 'The App Server selection changed before installation.' }
             Close-SetupUpdateBlockers -PayloadDirectory $PayloadDirectory -AppServerUpdate -AppServerStopped -FreshInstall
@@ -1013,7 +1014,7 @@ function Invoke-SetupAppServerUpdate {
         $startup = Read-UpdateStartup
         Close-SetupPairingWindows -PayloadDirectory $PayloadDirectory
         Assert-UpdateControllerBoundary $status $startup
-        Save-QualifiedAppServerInstaller $installer
+        Prepare-AppServerUpdateInputs $PreparedDirectory $installer $codexHome $Pin
         $daemon = Get-UpdateDaemon $qualification -ExpectedBinary $plan.previous.binary -AllowStopped
         try {
             if ($daemon) { Confirm-ManagedAppServerRunning $codexHome $plan.previous }

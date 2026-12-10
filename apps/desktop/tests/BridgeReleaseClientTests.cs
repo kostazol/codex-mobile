@@ -40,6 +40,7 @@ internal static partial class Program
         var sends = 0;
         var redirects = 0;
         var credentialReads = 0;
+        CancellationTokenSource? cancelSetupTransfer = null;
         HttpResponseMessage Reply(HttpRequestMessage request)
         {
             sends++;
@@ -51,6 +52,7 @@ internal static partial class Program
                     "GitHub API credentials reached the download host");
                 Check(uri.Query == "?signed=synthetic", "The signed download URL changed.");
                 var delivered = downloadMode == "mismatch" ? publishedSetup.Select(value => (byte)(value ^ 1)).ToArray() : publishedSetup;
+                cancelSetupTransfer?.Cancel();
                 return new(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(delivered)) };
             }
             Check(uri.Host == "api.github.com" && request.Headers.Contains("X-GitHub-Api-Version"), "Unexpected GitHub API request.");
@@ -141,11 +143,43 @@ internal static partial class Program
             using var badChannel = JsonDocument.Parse("""{"schema":1,"repository":"sample-owner/../bridge-preview","private":true}""");
             Check(BridgeReleaseClient.ParseChannel(configuredChannel.RootElement) == new BridgeReleaseChannel(repository, false) &&
                 BridgeReleaseClient.ParseChannel(badChannel.RootElement) is null, "The installed channel record did not enforce an exact slug.");
+
+            var cacheFolder = Path.Combine(folder, "verified");
+            var cache = new BridgeUpdateCache(cacheFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, false)));
+            var beforePrefetch = redirects;
+            var prepared = await Task.WhenAll(cache.GetOrDownloadAsync(candidate), cache.GetOrDownloadAsync(candidate));
+            Check(prepared[0] == prepared[1] && redirects == beforePrefetch + 1,
+                "A background prefetch and an install request downloaded the same Setup twice.");
+            var offlineCache = new BridgeUpdateCache(cacheFolder, () => throw new InvalidOperationException("The update attempted a network request."));
+            var beforeOffline = sends;
+            Check(await offlineCache.GetOrDownloadAsync(candidate) == prepared[0] && sends == beforeOffline,
+                "A restarted Bridge did not reuse its verified local Setup without a network request.");
+
+            await File.WriteAllBytesAsync(prepared[0], new byte[publishedSetup.Length]);
+            downloadMode = "mismatch";
+            await Fails(() => cache.GetOrDownloadAsync(candidate), BridgeReleaseError.InvalidDownload);
+            downloadMode = "valid";
+            Check(await cache.GetOrDownloadAsync(candidate) == prepared[0] &&
+                (await File.ReadAllBytesAsync(prepared[0])).AsSpan().SequenceEqual(publishedSetup),
+                "A corrupted cached Setup was returned or could not be repaired.");
+
+            var canceledFolder = Path.Combine(folder, "canceled");
+            var canceledCache = new BridgeUpdateCache(canceledFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, false)));
+            using var interrupted = new CancellationTokenSource();
+            cancelSetupTransfer = interrupted;
+            try
+            {
+                await canceledCache.GetOrDownloadAsync(candidate, interrupted.Token);
+                throw new InvalidOperationException("A canceled prefetch reported a successful download.");
+            }
+            catch (OperationCanceledException) when (interrupted.IsCancellationRequested) { }
+            finally { cancelSetupTransfer = null; }
+            Check(!Directory.EnumerateFiles(canceledFolder, "*", SearchOption.AllDirectories).Any(),
+                "A canceled prefetch left an executable or partial download behind.");
         }
         finally
         {
-            File.Delete(destination);
-            Directory.Delete(folder);
+            Directory.Delete(folder, recursive: true);
         }
     }
 

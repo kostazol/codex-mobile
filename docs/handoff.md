@@ -1,5 +1,13 @@
 # Local operation
 
+## Bridge update downloads
+
+Bridge checks the configured release channel while running in the Windows tray.
+The **Download updates in the background** setting defaults to enabled and
+persists separately from the Bridge profile. Bridge caches verified Setup
+packages and stages an offered App Server release in an isolated Codex home.
+The user selects the update and confirms it in Setup.
+
 ## Windows Setup shutdown readback
 
 Setup holds the shutdown helper's process handle until it reads the exit code.

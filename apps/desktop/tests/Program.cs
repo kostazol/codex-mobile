@@ -109,6 +109,7 @@ internal static partial class Program
             ("local control reports status without launching the backend or Codex", ControlStatus),
             ("desktop pairing protects the local admin route and encodes a short-lived invitation", PairingProtocol),
             ("desktop device management verifies one exact revocation against the active phone list", DeviceManagementProtocol),
+            ("background update downloads default to enabled and preserve the saved choice separately", UpdateDownloadPreference),
             ("authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host", ReleaseDownloadProtocol),
             ("managed App Server status distinguishes tested, untested and unknown versions", AppServerStatusRegression),
             ("Desktop discovery scopes exact executable identity to the current Windows session", CodexDiscoveryRegression),

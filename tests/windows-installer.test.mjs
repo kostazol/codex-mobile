@@ -14,6 +14,7 @@ const cases = {
   pair: 'tests/windows-installer-pair.test.ps1',
   update: 'scripts/windows-installer/tests/update-contract.test.ps1',
   'app-server-update': 'scripts/windows-installer/tests/app-server-update.test.ps1',
+  'app-server-cache': 'scripts/windows-installer/tests/app-server-cache.test.ps1',
   'paired-transaction': 'tests/windows-installer-paired-transaction.test.ps1',
 };
 for (const [name, file] of Object.entries(cases)) {

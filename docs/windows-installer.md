@@ -155,6 +155,14 @@ opening it. Setup preserves the existing settings, pairing and Windows startup
 state and retains the previous Bridge binaries for rollback. The same Setup
 works when Bridge or the managed App Server is already stopped.
 
+Bridge checks the update channel in the tray. **Download updates in the
+background** keeps a verified Setup ready and prepares the pinned App Server
+package when a native update is offered. Setup verifies the prepared release
+before applying it. The OpenAI installer can still read release metadata
+when selecting that package. With the option off, Bridge downloads a missing
+Setup when you choose an update, and Setup prepares a missing native package
+as part of the confirmed operation.
+
 After you confirm the selected operation, Setup checks for affected work and
 closes the components it needs to replace. It shows progress and the result
 in the same window. A Bridge-only update leaves the independent App Server

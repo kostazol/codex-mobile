@@ -10,6 +10,9 @@ param(
     [switch]$ValidateOnly,
     [switch]$Update,
     [switch]$UpdateAppServer,
+    [switch]$PrepareAppServer,
+    [string]$PreparedAppServerDirectory,
+    [string]$PreparationCancelEvent,
     [string]$ExpectedAppServerVersion,
     [string]$ExpectedAppServerSha256
 )
@@ -18,6 +21,7 @@ $ErrorActionPreference = 'Stop'
 $portWasSpecified = $PSBoundParameters.ContainsKey('Port')
 $originWasSpecified = $PSBoundParameters.ContainsKey('Origin')
 $pinWasSpecified = $PSBoundParameters.ContainsKey('ExpectedAppServerVersion') -or $PSBoundParameters.ContainsKey('ExpectedAppServerSha256')
+$preparationCancelWasSpecified = $PSBoundParameters.ContainsKey('PreparationCancelEvent')
 
 function Get-PhoneOrigin([string]$Value) {
     if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
@@ -146,7 +150,7 @@ function Write-NewJson([string]$Path, $Value) {
 function Assert-SetupPayload {
     foreach ($relative in 'app\CodexMobileBridge.exe', 'app\CodexMobileBridge.Cli.exe',
         'runtime\CodexMobile.Server.exe', 'shared-launcher\SharedDesktopLauncher.exe',
-        'desktop.ps1', 'firewall.ps1', 'prerequisites.ps1', 'shutdown.ps1', 'update.ps1', 'push-public.json') {
+        'desktop.ps1', 'app-server-cache.ps1', 'firewall.ps1', 'prerequisites.ps1', 'shutdown.ps1', 'update.ps1', 'push-public.json') {
         Assert-SafeFile (Join-Path $PSScriptRoot $relative)
     }
     if (-not (Test-NativePairingSupport $PSScriptRoot)) { throw 'Setup is missing its Add phone feature marker.' }
@@ -409,7 +413,8 @@ function Invoke-SetupBridgeUpdate {
 
 function Assert-ExpectedAppServerPin($Pin) {
     if ($pinWasSpecified) {
-        if (-not $UpdateAppServer -or $ExpectedAppServerVersion -cne $Pin.version -or $ExpectedAppServerSha256 -cne $Pin.sha256) {
+        if ((-not $UpdateAppServer -and -not $PrepareAppServer) -or
+            $ExpectedAppServerVersion -cne $Pin.version -or $ExpectedAppServerSha256 -cne $Pin.sha256) {
             throw 'The packaged App Server pin differs from the release you selected.'
         }
     }
@@ -457,7 +462,21 @@ function Install-WindowsBridge {
     Assert-SetupPayload
     . (Join-Path $PSScriptRoot 'prerequisites.ps1')
     if (($Update -or $UpdateAppServer) -and $ValidateOnly) { throw 'Payload validation does not apply updates.' }
-    if ($pinWasSpecified -and -not $UpdateAppServer) { throw 'The expected pin requires -UpdateAppServer.' }
+    if ($pinWasSpecified -and -not $UpdateAppServer -and -not $PrepareAppServer) {
+        throw 'The expected pin requires an App Server operation.'
+    }
+    if ($PrepareAppServer -and (-not $NonInteractive -or -not $PreparedAppServerDirectory -or -not $pinWasSpecified -or
+            $Update -or $UpdateAppServer -or $ValidateOnly -or $originWasSpecified -or $portWasSpecified -or
+            $MobileAddress -or $AllowedPeers -or $ConfigureFirewall -or $LocalCodexLb)) {
+        throw 'App Server preparation accepts only the verified cache directory and the expected release pin.'
+    }
+    if ($PreparedAppServerDirectory -and -not $UpdateAppServer -and -not $PrepareAppServer) {
+        throw 'The prepared directory requires an App Server operation.'
+    }
+    if ($preparationCancelWasSpecified -and (-not $PrepareAppServer -or
+            $PreparationCancelEvent -cnotmatch '\ALocal\\CodexMobile\.AppServerPrepare\.[a-f0-9]{32}\z')) {
+        throw 'A valid local cancellation event requires App Server preparation.'
+    }
     if ($ValidateOnly) {
         Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot
         & (Join-Path $PSScriptRoot 'app\CodexMobileBridge.Cli.exe') --help | Out-Null
@@ -476,6 +495,26 @@ function Install-WindowsBridge {
         }
     }
     finally { $identity.Dispose() }
+
+    $preparedDirectory = $null
+    if ($PreparedAppServerDirectory) {
+        . (Join-Path $PSScriptRoot 'desktop.ps1')
+        . (Join-Path $PSScriptRoot 'update.ps1')
+        $preparedDirectory = Resolve-PreparedAppServerDirectory $PreparedAppServerDirectory
+    }
+    if ($PrepareAppServer) {
+        $preparationPin = Read-SetupAppServerPin $PSScriptRoot
+        Assert-ExpectedAppServerPin $preparationPin
+        $cancel = $null
+        try {
+            if ($preparationCancelWasSpecified) {
+                $cancel = [Threading.EventWaitHandle]::OpenExisting($PreparationCancelEvent, [Security.AccessControl.EventWaitHandleRights]::Synchronize)
+            }
+            Prepare-SetupAppServer $preparedDirectory $preparationPin $cancel
+        }
+        finally { if ($cancel) { $cancel.Dispose() } }
+        return
+    }
 
     $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
     $desktopFolder = [Environment]::GetFolderPath('DesktopDirectory')
@@ -513,7 +552,7 @@ function Install-WindowsBridge {
             if ($existingAtStart) { $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory }
             if ($UpdateAppServer) {
                 if ($existingAtStart) { Set-SetupLaunchShortcuts -CheckOnly }
-                Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update
+                Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update -PreparedDirectory $preparedDirectory
                 if ($existingAtStart) { Set-SetupLaunchShortcuts }
             } else { Invoke-SetupBridgeUpdate }
         }

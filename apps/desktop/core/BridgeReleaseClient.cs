@@ -154,13 +154,18 @@ public sealed class BridgeReleaseClient : IDisposable
         { throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease); }
     }
 
-    public async Task DownloadAsync(BridgeReleaseCandidate candidate, string destination, CancellationToken ct = default)
+    internal static void ValidateSetupCandidate(BridgeReleaseCandidate candidate)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         if (candidate.AssetId <= 0 || candidate.Length is < 1 or > MaximumSetup || !Hex(candidate.Sha256, 64) ||
             candidate.FileName != SetupFileName || VersionOrder(candidate.Tag) is null || candidate.Version != candidate.Tag[1..] ||
             !Hex(candidate.SourceCommit, 40))
             throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+    }
+
+    public async Task DownloadAsync(BridgeReleaseCandidate candidate, string destination, CancellationToken ct = default)
+    {
+        ValidateSetupCandidate(candidate);
         if (!Path.IsPathFullyQualified(destination) || Path.GetFileName(destination) != SetupFileName)
             throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
 

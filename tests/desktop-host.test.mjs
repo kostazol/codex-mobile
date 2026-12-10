@@ -39,11 +39,25 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /installBridge\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Bridge\)/);
   assert.match(window, /installAppServer\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.AppServer\)/);
   assert.match(window, /installBoth\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Both\)/);
-  assert.match(window, /await client\.DownloadAsync\(release, executable, deadline\.Token\);/);
-  const setupHandoff = window.split('private async Task InstallUpdateAsync')[1].split('private static bool IsUpdateFailure')[0];
+  assert.match(window, /BridgeUpdatePreferences\.Load\(settingsFile\)/);
+  assert.match(window, /BridgeUpdatePreferences\.Save\(settingsFile, enabled\)/);
+  assert.match(window, /releaseTimer\.Tick[^\n]+CheckForUpdatesAsync\(reportResult: false\)/);
+  assert.match(window, /else CancelBackgroundDownload\(\);/);
+  assert.match(window, /await cache\.GetOrDownloadAsync\(release, request\.Token\);/);
+  assert.match(window, /await updateCache\.GetOrDownloadAsync\(release, deadline\.Token\);/);
+  assert.match(releaseCheck, /if \(IsDisposed \|\| stopping \|\| updating\) return;/);
+  const setupHandoff = window.split('private async Task InstallUpdateAsync')[1].split('private static async Task<string> PrepareAppServerAsync')[0];
   assert.match(setupHandoff, /ArgumentList\.Add\("-ShowUpdateUi"\)/);
-  assert.match(setupHandoff, /ArgumentList\.Add\("-ExpectedAppServerSha256"\)/);
+  assert.match(setupHandoff, /AddAppServerPin\(setup, release\.AppServer!\)/);
+  assert.match(setupHandoff, /ArgumentList\.Add\("-PreparedAppServerDirectory"\)/);
   assert.doesNotMatch(setupHandoff, /MessageBoxButtons\.YesNo|ArgumentList\.Add\("-NonInteractive"\)/);
+  const nativePreparation = window.split('private static async Task<string> PrepareAppServerAsync')[1].split('private static bool IsUpdateFailure')[0];
+  assert.match(nativePreparation, /ArgumentList\.Add\("-PrepareAppServer"\)/);
+  assert.match(nativePreparation, /ArgumentList\.Add\("-PreparationCancelEvent"\)/);
+  assert.match(nativePreparation, /deadline\.Token\.Register\(\(\) => cancellation\.Set\(\)\)/);
+  assert.match(nativePreparation, /ArgumentList\.Add\("-NonInteractive"\)/);
+  assert.match(nativePreparation, /ArgumentList\.Add\("-ExpectedAppServerSha256"\)/);
+  assert.doesNotMatch(nativePreparation, /ArgumentList\.Add\("-UpdateAppServer"\)/);
 });
 
 test('the portable tray supervisor preserves isolation recovery ownership and cancellation', { timeout: 60000 }, async () => {
