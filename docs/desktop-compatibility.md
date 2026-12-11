@@ -347,6 +347,21 @@ for keeping read and write/consumption checks separate.
 
 ## Current verification record
 
+Windows Desktop `26.1209.2433.0`, managed App Server `0.177.1` and
+Bridge `0.11.91-preview.21` passed bidirectional shared sending and FIFO
+queue delivery on 12 December 2026. A Desktop turn received two queued
+follow-ups through the public HTTPS mobile API in order. Retrying one
+operation returned its original receipt and produced one turn. Desktop also
+observed a subsequent Mobile send. History, activity, composer and empty
+question and queue reads passed for the exact thread.
+
+A separate live choice reached the intended turn once, while the Bridge
+returned an uncertain result. The App Server rollout stored a `verified_answer`
+with the exact native call ID and turn ID. In Code Mode the outer tool output
+uses a different call ID. The Bridge reads the verified answer by the native
+identity and compares the stored question and choice. Direct function-call
+receipts from earlier rollouts remain supported.
+
 Windows Desktop `26.1123.13983.0` and managed App Server `0.174.0` passed the
 shared chat controls on 4 December 2026. Bridge `0.11.91-preview.4` carried
 Desktop and Mobile input, two queued turns in order with exact replay,

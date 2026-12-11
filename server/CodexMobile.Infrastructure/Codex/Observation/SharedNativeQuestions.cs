@@ -93,7 +93,11 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
             {
                 context.Check(scope);
                 string? observed;
-                try { observed = await stored.ReadUserInputAnswerAsync(threadId, thread, answer.TurnId, request.Request.ItemId, questionKey, deadline.Token).ConfigureAwait(false); }
+                try
+                {
+                    observed = await stored.ReadUserInputAnswerAsync(threadId, thread, answer.TurnId,
+                        request.Request.ItemId, request.Request.Questions[0], deadline.Token).ConfigureAwait(false);
+                }
                 catch (IOException) { observed = null; }
                 context.Check(scope);
                 if (observed is not null)

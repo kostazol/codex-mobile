@@ -1103,8 +1103,10 @@ the observation POST only for that exact turn. Listing the questions remains
 read-only. A supported request projects a single nonsecret question and its
 native choices. `choicesOnly` limits the answer to one offered choice. The
 answer targets the original typed native request ID. The server confirms the
-selected value from the bounded exact local turn and call receipt. A resolution
-notification or missing receipt cannot establish which client answered.
+selected value from the bounded exact local turn, call and question receipt.
+App Server can persist this as a verified answer with the original call ID.
+Older rollouts can carry the answer in a direct function call result. A
+resolution notification or missing receipt cannot establish which client answered.
 
 The same explicit observation supports a live, described, empty-form MCP tool
 confirmation for the shared server's exact active approval turn. Mobile offers

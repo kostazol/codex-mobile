@@ -338,8 +338,10 @@ SHALL target the exact outstanding question and retain durable replay protection
 - **AND** the supported nonsecret single-question request shows the current
   native choices. A form with required choices disables free text and dictation.
 - **AND** submission responds to the original native request and verifies the
-  recorded answer for the same turn and call. A competing answer, interrupted
-  connection or missing receipt does not trigger another dispatch.
+  recorded answer for the same turn, call and question, including a verified
+  answer written by App Server during a Code Mode tool call. A competing
+  answer, interrupted connection or missing receipt does not trigger another
+  dispatch.
 
 #### Scenario: A managed turn keeps working after asking an async question
 - **WHEN** later work moves a question to an older page inside the bounded

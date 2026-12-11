@@ -1,5 +1,16 @@
 # Local operation
 
+## Shared App Server question answer confirmation
+
+With Windows Desktop `26.1209.2433.0` and managed App Server `0.177.1`, a
+Mobile answer reached the active turn while Bridge `0.11.91-preview.21`
+reported an uncertain outcome. Read the verified answer in the local rollout
+using the original prompt's turn and call identity. Preserve direct answer
+receipts from older rollouts and keep unknown outcomes fenced. The
+[Desktop compatibility record](desktop-compatibility.md#current-verification-record)
+describes the live baseline. Run `node scripts/mobile.mjs validation status`
+in the candidate checkout for the release checks.
+
 ## Completing an acknowledged Bridge shutdown
 
 After the backend drains, Setup waits for the tray and startup supervisor to

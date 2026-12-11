@@ -16,8 +16,8 @@ public sealed class NativeStoredContext(string profileHome)
         ReadRolloutAsync(id, thread, Latest, ct);
 
     internal Task<string?> ReadUserInputAnswerAsync(string id, JsonElement thread, string turnId, string itemId,
-        string questionId, CancellationToken ct) => ReadRolloutAsync(id, thread,
-            (tail, partial) => UserInputAnswer(tail, partial, turnId, itemId, questionId), ct);
+        JsonElement question, CancellationToken ct) => ReadRolloutAsync(id, thread,
+            (tail, partial) => UserInputAnswer(tail, partial, turnId, itemId, question), ct);
 
     private async Task<T?> ReadRolloutAsync<T>(string id, JsonElement thread, Func<byte[], bool, T?> project,
         CancellationToken ct) where T : class
@@ -44,11 +44,12 @@ public sealed class NativeStoredContext(string profileHome)
         return result;
     }
 
-    private static string? UserInputAnswer(byte[] bytes, bool partial, string turnId, string itemId, string questionId)
+    private static string? UserInputAnswer(byte[] bytes, bool partial, string turnId, string itemId, JsonElement question)
     {
         var start = 0;
         var activeTurn = false;
-        string? answer = null;
+        string? direct = null;
+        string? verified = null;
         while (start < bytes.Length)
         {
             var remaining = bytes.AsMemory(start);
@@ -58,23 +59,53 @@ public sealed class NativeStoredContext(string profileHome)
             start += newline + 1;
             if (partial) { partial = false; continue; }
             if (line.Span.IndexOf("\"task_started\""u8) < 0 && line.Span.IndexOf("\"function_call_output\""u8) < 0 &&
-                line.Span.IndexOf("\"thread_rolled_back\""u8) < 0) continue;
+                line.Span.IndexOf("\"thread_rolled_back\""u8) < 0 && line.Span.IndexOf("\"verified_answer\""u8) < 0) continue;
             using var document = JsonDocument.Parse(line);
             var kind = Text(Field(document.RootElement, "type"));
             var payload = Field(document.RootElement, "payload");
             var itemKind = Text(Field(payload, "type"));
             if (kind == "event_msg" && itemKind == "thread_rolled_back") return null;
             if (kind == "event_msg" && itemKind == "task_started") activeTurn = Text(Field(payload, "turn_id")) == turnId;
-            if (!activeTurn || kind != "response_item" || itemKind != "function_call_output" ||
-                Text(Field(payload, "call_id")) != itemId) continue;
-            if (answer is not null || Text(Field(payload, "output")) is not { Length: > 0 and <= 32768 } output) return null;
-            using var value = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 8 });
-            var choices = Field(Field(Field(value.RootElement, "answers"), questionId), "answers");
-            if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1 ||
-                Text(choices[0]) is not { Length: > 0 and <= 4000 } selected) return null;
-            answer = selected;
+            if (Text(Field(payload, "call_id")) != itemId) continue;
+            if (kind == "retained_context" && itemKind == "verified_answer" && Text(Field(payload, "turn_id")) == turnId)
+            {
+                if (verified is not null || VerifiedUserInputAnswer(payload, question) is not { } selected) return null;
+                verified = selected;
+            }
+            if (activeTurn && kind == "response_item" && itemKind == "function_call_output")
+            {
+                if (direct is not null || DirectUserInputAnswer(payload, question) is not { } selected) return null;
+                direct = selected;
+            }
         }
-        return answer;
+        if (direct is not null && verified is not null && direct != verified) return null;
+        return verified ?? direct;
+    }
+
+    private static string? VerifiedUserInputAnswer(JsonElement payload, JsonElement question)
+    {
+        var stored = Field(payload, "questions");
+        if (stored.ValueKind != JsonValueKind.Array || stored.GetArrayLength() != 1 ||
+            Text(Field(stored[0], "answer")) is not { Length: > 0 and <= 4000 } selected) return null;
+
+        // App Server retains the original prompt with the answered option and
+        // its description. A typed answer outside the choices has no suffix.
+        var option = Field(question, "options").EnumerateArray()
+            .FirstOrDefault(candidate => Text(Field(candidate, "label")) == selected);
+        if (Text(Field(question, "question")) is not { } prompt) return null;
+        if (option.ValueKind == JsonValueKind.Object)
+            prompt += $"\n{selected}: {Text(Field(option, "description"))}";
+        return Text(Field(stored[0], "question")) == prompt ? selected : null;
+    }
+
+    private static string? DirectUserInputAnswer(JsonElement payload, JsonElement question)
+    {
+        if (Text(Field(payload, "output")) is not { Length: > 0 and <= 32768 } output ||
+            Text(Field(question, "id")) is not { } questionId) return null;
+        using var value = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 8 });
+        var choices = Field(Field(Field(value.RootElement, "answers"), questionId), "answers");
+        return choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() == 1 &&
+            Text(choices[0]) is { Length: > 0 and <= 4000 } selected ? selected : null;
     }
 
     private static async Task<byte[]> ReadAtAsync(StableMediaFile file, long start, int maximum, CancellationToken ct)

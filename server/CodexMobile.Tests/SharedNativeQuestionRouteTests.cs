@@ -17,6 +17,7 @@ public sealed class SharedNativeQuestionRouteTests
     private const string Chat = "fixture";
     private const string ActiveTurn = "waiting-turn";
     private const string NativeItem = "call_fixture_question";
+    private const string CodeModeItem = "exec-00000000-0000-4000-8000-000000000042";
     private const string NativeQuestion = "fixture-choice";
     private const string Prompt = "Which synthetic choice?";
     private const string RequestId = "upstream-42";
@@ -520,16 +521,29 @@ public sealed class SharedNativeQuestionRouteTests
     }
 
     [Theory(Timeout = 35000)]
-    [InlineData("Beta", ActiveTurn, NativeItem, CommandState.Accepted)]
-    [InlineData("Alpha", ActiveTurn, NativeItem, CommandState.Uncertain)]
-    [InlineData("Beta", "other-turn", NativeItem, CommandState.Uncertain)]
-    [InlineData("Beta", ActiveTurn, "other-call", CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, NativeItem, null, null, false, CommandState.Accepted)]
+    [InlineData("Alpha", ActiveTurn, NativeItem, null, null, false, CommandState.Uncertain)]
+    [InlineData("Beta", "other-turn", NativeItem, null, null, false, CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, "other-call", null, null, false, CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, CodeModeItem, Prompt + "\nBeta: Second", null, false, CommandState.Accepted)]
+    [InlineData("Beta", ActiveTurn, CodeModeItem, Prompt + "\nBeta: ", null, true, CommandState.Accepted)]
+    [InlineData("Alpha", ActiveTurn, CodeModeItem, Prompt + "\nAlpha: First", null, false, CommandState.Uncertain)]
+    [InlineData("Beta", "other-turn", CodeModeItem, Prompt + "\nBeta: Second", null, false, CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, "call_outer_code_mode", Prompt + "\nBeta: Second", null, false, CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, CodeModeItem, "Different question\nBeta: Second", null, false, CommandState.Uncertain)]
+    [InlineData("Beta", ActiveTurn, NativeItem, Prompt + "\nBeta: Second", "Beta", false, CommandState.Accepted)]
+    [InlineData("Beta", ActiveTurn, NativeItem, Prompt + "\nBeta: Second", "Alpha", false, CommandState.Uncertain)]
     public async Task AnswerRequiresExactStoredChoiceAndJournalReplayNeverWritesAgain(
-        string storedChoice, string storedTurn, string storedItem, CommandState expected)
+        string storedChoice, string storedTurn, string storedItem, string? retainedQuestion, string? directChoice,
+        bool emptyDescription, CommandState expected)
     {
         var ct = TestContext.Current.CancellationToken;
         using var profile = new TestDirectory();
-        await using var peer = new PendingQuestionPeer(profile.Root);
+        await using var peer = new PendingQuestionPeer(profile.Root)
+        {
+            RequestItem = retainedQuestion is not null && directChoice is null ? CodeModeItem : NativeItem,
+            BetaDescription = emptyDescription ? "" : "Second"
+        };
         await peer.InitializeRollout(ct);
         await using var fixture = new ServerFixture { OverrideSource = peer.Source };
         var (phone, _) = await fixture.Phone();
@@ -556,7 +570,10 @@ public sealed class SharedNativeQuestionRouteTests
         Assert.Equal(NativeQuestion, Assert.Single(resultAnswers.EnumerateObject()).Name);
         Assert.Equal("Beta", Assert.Single(resultAnswers.GetProperty(NativeQuestion).GetProperty("answers").EnumerateArray()).GetString());
         peer.Resolve();
-        await peer.SaveChoice(storedTurn, storedItem, storedChoice, ct);
+        if (retainedQuestion is null)
+            await peer.SaveChoice(storedTurn, storedItem, storedChoice, ct);
+        else
+            await peer.SaveRetainedChoice(storedTurn, storedItem, retainedQuestion, storedChoice, directChoice, ct);
 
         using var response = await posting;
         response.EnsureSuccessStatusCode();
@@ -621,6 +638,8 @@ public sealed class SharedNativeQuestionRouteTests
         internal FixtureRpcTransport Stream => Connections.Connections.Single();
         internal string[] ActiveFlags { get; set; } = ["waitingOnUserInput"];
         internal string? ApprovalFrame { get; init; }
+        internal string RequestItem { get; init; } = NativeItem;
+        internal string BetaDescription { get; init; } = "Second";
 
         internal PendingQuestionPeer(string profile)
         {
@@ -673,13 +692,13 @@ public sealed class SharedNativeQuestionRouteTests
                         new
                         {
                             id = NativeQuestion, header = "Fixture", question = Prompt, isOther = false, isSecret = false,
-                            options = new[] { new { label = "Alpha", description = "First" }, new { label = "Beta", description = "Second" } }
+                            options = new[] { new { label = "Alpha", description = "First" }, new { label = "Beta", description = BetaDescription } }
                         }
                     };
                     transport.Feed(JsonSerializer.Serialize(new
                     {
                         id = RequestId, method = "item/tool/requestUserInput",
-                        @params = new { threadId = Chat, turnId = ActiveTurn, itemId = NativeItem, isBlocking = true, questions }
+                        @params = new { threadId = Chat, turnId = ActiveTurn, itemId = RequestItem, isBlocking = true, questions }
                     }, ApiJson.Wire));
                     return;
                 default:
@@ -710,9 +729,30 @@ public sealed class SharedNativeQuestionRouteTests
         internal Task SaveChoice(string turnId, string itemId, string choice, CancellationToken ct)
         {
             var start = JsonSerializer.Serialize(new { type = "event_msg", payload = new { type = "task_started", turn_id = turnId } });
+            return File.AppendAllLinesAsync(path, [start, DirectChoice(itemId, choice)], ct);
+        }
+
+        internal Task SaveRetainedChoice(string turnId, string itemId, string question, string answer, string? directChoice,
+            CancellationToken ct)
+        {
+            var start = JsonSerializer.Serialize(new { type = "event_msg", payload = new { type = "task_started", turn_id = turnId } });
+            var retained = JsonSerializer.Serialize(new
+            {
+                type = "retained_context",
+                payload = new
+                {
+                    type = "verified_answer", turn_id = turnId, call_id = itemId, acceptance_order = 1,
+                    questions = new[] { new { question, answer } }
+                }
+            });
+            return File.AppendAllLinesAsync(path, directChoice is null ? [start, retained] :
+                [start, retained, DirectChoice(itemId, directChoice)], ct);
+        }
+
+        private static string DirectChoice(string itemId, string choice)
+        {
             var output = JsonSerializer.Serialize(new { answers = new Dictionary<string, object> { [NativeQuestion] = new { answers = new[] { choice } } } });
-            var answer = JsonSerializer.Serialize(new { type = "response_item", payload = new { type = "function_call_output", call_id = itemId, output } });
-            return File.AppendAllLinesAsync(path, [start, answer], ct);
+            return JsonSerializer.Serialize(new { type = "response_item", payload = new { type = "function_call_output", call_id = itemId, output } });
         }
 
         internal Task<JsonElement> ReadResume(CancellationToken ct) => Stream.Next("thread/resume", ct);
