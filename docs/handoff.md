@@ -1,5 +1,13 @@
 # Local operation
 
+## Tested App Server and copyable versions
+
+The Windows package marks the verified managed App Server `0.177.1` x64 as
+tested. Its existing compatibility warning applies to other observed versions.
+The Connection tab allows selecting and copying the version details.
+Run `node scripts/mobile.mjs validation status` in the candidate checkout for
+the current evidence.
+
 ## Shared App Server question answer confirmation
 
 With Windows Desktop `26.1209.2433.0` and managed App Server `0.177.1`, a

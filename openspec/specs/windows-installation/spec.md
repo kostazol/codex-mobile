@@ -113,6 +113,7 @@ state, paired devices, settings and Windows sign-in policy.
   release pin. An untested selection or running version produces a warning and
   keeps the existing connection available. Bridge shows a tray notification
   when it first observes the untested version, including when its window is hidden
+- **AND** the user can select and copy text from the version details.
 - **AND** an unavailable version observation differs from a confirmed stopped daemon.
 
 #### Scenario: Continue using a newer managed App Server

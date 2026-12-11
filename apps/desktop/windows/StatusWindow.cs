@@ -31,8 +31,12 @@ internal sealed class StatusWindow : Form
     private readonly Button installBoth = new() { AutoSize = true };
     private readonly CheckBox downloadUpdates = new() { AutoSize = true };
     private readonly Label downloadStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(3, 5, 3, 3) };
-    private readonly Label appServerVersions = new() { AutoSize = true, Margin = new Padding(3, 5, 3, 3) };
-    private readonly Label appServerWarning = new() { AutoSize = true, Margin = new Padding(3, 3, 3, 8), ForeColor = Color.DarkGoldenrod };
+    private readonly RichTextBox appServerVersions = new()
+    {
+        Anchor = AnchorStyles.Left | AnchorStyles.Right, ReadOnly = true, BorderStyle = BorderStyle.None,
+        BackColor = SystemColors.Control, ScrollBars = RichTextBoxScrollBars.None, DetectUrls = false,
+        Margin = new Padding(3, 5, 3, 8)
+    };
     private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
     private readonly System.Windows.Forms.Timer releaseTimer = new() { Interval = 30 * 60 * 1000 };
     private readonly CancellationTokenSource lifetime = new();
@@ -265,9 +269,9 @@ internal sealed class StatusWindow : Form
             heading.Font = new Font(Font, FontStyle.Bold);
             heading.Margin = new Padding(3, 15, 3, 0);
             options.Controls.Add(heading);
+            appServerVersions.AccessibleName = heading.Text;
+            appServerVersions.ContentsResized += (_, e) => appServerVersions.Height = e.NewRectangle.Height;
             options.Controls.Add(appServerVersions);
-            options.Controls.Add(appServerWarning);
-            scroll.SizeChanged += (_, _) => appServerWarning.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
 
             if (hasUpdateChannel)
             {
@@ -479,12 +483,19 @@ internal sealed class StatusWindow : Form
         var tested = installedCompatibility?.Version ?? unknown;
         var installed = appServer.InstalledVersion ?? unknown;
         var running = appServer.RunningVersion ?? unknown;
-        appServerVersions.Text = showManagedVersions
+        var versions = showManagedVersions
             ? UiText.Text($"Bridge: {bridge}\nTested App Server: {tested}\nInstalled App Server: {installed}\nRunning App Server: {running}",
                 $"Bridge: {bridge}\nПроверенная версия App Server: {tested}\nУстановленная версия App Server: {installed}\nЗапущенная версия App Server: {running}")
             : $"Bridge: {bridge}";
-        appServerWarning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
-        appServerWarning.Visible = untestedVersion is not null;
+        var warning = untestedVersion is null ? null : UiText.UntestedAppServer(untestedVersion);
+        var text = warning is null ? versions : versions + "\n\n" + warning;
+        if (appServerVersions.Text == text) return;
+
+        appServerVersions.Text = text;
+        if (warning is null) return;
+        appServerVersions.Select(versions.Length + 2, warning.Length);
+        appServerVersions.SelectionColor = Color.DarkGoldenrod;
+        appServerVersions.Select(0, 0);
     }
 
     private async Task RefreshAppServerAsync()

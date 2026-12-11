@@ -347,6 +347,13 @@ for keeping read and write/consumption checks separate.
 
 ## Current verification record
 
+The Windows release pin qualifies managed App Server `0.177.1` x64. The
+installed executable matched the release's Windows x64 binary digest.
+After the Bridge correction, a blocking Code Mode answer returned an accepted
+receipt through public HTTPS. The same operation returned the original
+receipt on retry, App Server retained one exact answer, and Desktop observed
+completion. The diagnostic chat was archived and its temporary pairing revoked.
+
 Windows Desktop `26.1209.2433.0`, managed App Server `0.177.1` and
 Bridge `0.11.91-preview.21` passed bidirectional shared sending and FIFO
 queue delivery on 12 December 2026. A Desktop turn received two queued
