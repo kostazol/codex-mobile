@@ -62,6 +62,10 @@ state, paired devices, settings and Windows sign-in policy.
 - **AND** after confirmation, Setup records progress, process ownership,
   command outcomes and failure details in a per-run local log. The result
   window links to the log when available.
+- **AND** if the drained Bridge accepts quit but its tray or startup
+  supervisor remains, Setup verifies the same processes and stopped backend
+  before closing them and checking that they exited. It preserves other
+  processes and never sends a start command to a controller that is closing.
 
 #### Scenario: Bridge recovers its backend while Setup stages an update
 

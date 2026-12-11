@@ -174,6 +174,8 @@ After you confirm the selected operation, Setup checks for affected work and
 closes the components it needs to replace. It shows progress and the result
 in the same window. If Bridge recovers its backend while Setup stages files,
 Setup verifies and drains the current backend of the same installed Bridge.
+If the tray or startup supervisor stays after quit, Setup verifies the
+stopped backend and completes shutdown of the same Bridge processes.
 A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
 Use **Open log** for stage timing, process ownership and failure details.
 A Bridge-only update leaves the independent App Server

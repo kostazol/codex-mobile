@@ -46,23 +46,40 @@ function Get-Process {
         New-FixtureProcess $mock.hostPid $bridgeImage
         if ($mock.backendPid) { New-FixtureProcess $mock.backendPid (Join-Path $runtime 'CodexMobile.Server.exe') }
     }
+    if ($mock.supervisorAlive) { New-FixtureProcess $mock.supervisorPid $bridgeImage }
+    if ($mock.replacementPid) { New-FixtureProcess $mock.replacementPid $bridgeImage }
     New-FixtureProcess 13003 (Join-Path $fixture 'other-profile\CodexMobileBridge.exe')
     if ($mock.extraWindow) { New-FixtureProcess 13004 $bridgeImage }
 }
 
 function Get-UpdateProcess([int]$ProcessId, [string]$Image) {
-    $report = if ($ProcessId -eq $mock.hostPid) { $bridgeImage }
+    $report = if ($ProcessId -in $mock.hostPid, $mock.supervisorPid) { $bridgeImage }
     elseif ($ProcessId -eq $mock.backendPid) { Join-Path $runtime 'CodexMobile.Server.exe' }
     Require ($report -and $Image -ceq $report) 'Setup opened an obsolete or unverified process.'
     $mock.inspected.Add($ProcessId)
     $result = New-FixtureProcess $ProcessId $Image
     $result | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
-        return $this.Id -ne $mock.hostPid -or -not $mock.controller
+        $exited = if ($this.Id -eq $mock.hostPid) { -not $mock.controller }
+            elseif ($this.Id -eq $mock.supervisorPid) { -not $mock.supervisorAlive }
+            else { -not $mock.backendPid }
+        $this.HasExited = $exited
+        return $exited
+    }
+    $result | Add-Member -MemberType ScriptMethod -Name Kill -Value {
+        Require ($mock.closing -and -not $mock.backendPid -and -not $mock.replacementPid) 'Setup terminated a process before the exact Bridge was drained.'
+        if ($this.Id -eq $mock.supervisorPid) { $mock.supervisorAlive = $false }
+        elseif ($this.Id -eq $mock.hostPid) {
+            Require (-not $mock.supervisorAlive) 'Setup left the supervisor able to relaunch the terminated tray.'
+            $mock.controller = $null
+        }
+        else { throw 'Setup terminated a process outside the verified controller set.' }
+        $mock.terminated.Add($this.Id)
+        $this.HasExited = $true
     }
     return $result
 }
 
-function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
+function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable, [switch]$AllowClosing) {
     if ($Command[0] -ceq '--expected-host') {
         Require ($Command[1] -ceq $mock.controller) 'Setup targeted an obsolete controller.'
     }
@@ -71,11 +88,24 @@ function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
             Require ($Command.Count -eq 5 -and $Command[0] -ceq '--expected-host') 'Setup did not bind the stop to the verified host.'
             if ($mock.failStop) { throw 'Fixture owner refused the stop.' }
             $mock.stop++
+            if ($mock.closing) {
+                Require $AllowClosing 'Setup did not allow a closing reply after finding a stopped backend.'
+                return @{ error = 'bridge_closing' }
+            }
             $mock.backendPid = $null
             return
         }
         'quit' {
             Require ($Command.Count -eq 5 -and $Command[0] -ceq '--expected-host' -and -not $mock.backendPid) 'Setup quit without confirming backend shutdown.'
+            if ($mock.closing) {
+                Require $AllowClosing 'Setup did not allow the closing response from the exact drained tray.'
+                return @{ error = 'bridge_closing' }
+            }
+            if ($mock.stallQuit) {
+                $mock.closing = $true
+                if ($scenario -ceq 'bridge-quit-replacement') { $mock.replacementPid = 13008 }
+                return @{ status = @{ hostPid = $mock.hostPid; hostInstance = $mock.controller; backend = @{ phase = 'stopped'; processId = $null } } }
+            }
             $mock.controller = $null
             return
         }
@@ -103,6 +133,12 @@ function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
 }
 
 function Read-UpdateStartup {
+    if ($mock.supervisorPid) {
+        $supervision = if ($mock.supervisorAlive) {
+            @{ state = 'protected'; supervisorPid = $mock.supervisorPid; hostPid = $mock.hostPid; hostInstance = $mock.controller }
+        } else { @{ state = 'notRunning' } }
+        return @{ startup = @{ enabled = $true; mode = 'logon'; autoRecovery = $true }; supervision = $supervision }
+    }
     return @{ startup = @{ enabled = $false; mode = 'disabled'; autoRecovery = $false }; supervision = @{ state = 'notRunning' } }
 }
 
@@ -172,7 +208,12 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256) {
     if ($mock.busy) { throw 'Fixture native owner is active.' }
 }
 
-function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [string]$PackagedAppServerSha256, [ref]$StopAttempted) {
+function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [string]$PackagedAppServerSha256,
+    [ref]$StopAttempted, [ref]$QuitRequested) {
+    if ($mock.stallQuit) {
+        & $installedStopUpdateControllers @PSBoundParameters
+        return
+    }
     if ($scenario -in 'applied-controller-appears', 'applied-stale-owner-with-idle-tray', 'applied-backend-recovered',
         'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
         if ($scenario -ceq 'bridge-tray-changed') {
@@ -224,6 +265,7 @@ try {
     foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
         'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-controller-appears', 'applied-stale-owner-records',
         'applied-stale-owner-with-idle-tray', 'applied-reused-owner-pid',
+        'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement',
         'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
         'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-mixed-owner-pid', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token',
         'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
@@ -349,8 +391,20 @@ try {
         }
         $deferred = $scenario -in 'applied-deferred-start', 'recovery-launcher-deferred'
         $controllerAppears = $scenario -ceq 'applied-controller-appears'
+        $stallQuit = $scenario -in 'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement'
+        $alreadyClosing = $scenario -ceq 'applied-quit-already-closing'
+        $supervisorPid = if ($scenario -ceq 'applied-quit-stalled') { 13007 }
+        if ($supervisorPid) {
+            $scope = (Get-UpdateTextDigest ([IO.Path]::GetFullPath($state).TrimEnd('\').ToUpperInvariant())).ToLowerInvariant()
+            $startupShortcut = Join-Path $startupFolder "CodexMobileBridge-$scope.lnk"
+            Save-FixtureFile $startupShortcut 'fixture startup registration'
+            $saved += $startupShortcut
+            $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
+        }
         $mock = @{ controller = $(if (-not $offline -and -not $controllerAppears) { 'fixture-original' }); hostPid = 13001
-            backendPid = $(if (-not $idleTray) { 13002 }); stop = 0; boot = 0
+            backendPid = $(if (-not $idleTray -and -not $alreadyClosing) { 13002 }); stop = 0; boot = 0
+            stallQuit = $stallQuit; closing = $alreadyClosing; supervisorPid = $supervisorPid; supervisorAlive = [bool]$supervisorPid
+            terminated = [Collections.Generic.List[int]]::new()
             controllerAppears = $controllerAppears; unavailableReads = [int]$controllerAppears
             inspected = [Collections.Generic.List[int]]::new(); recoverReads = 0
             failNewStorage = $scenario -ceq 'bridge-storage-refused'; failStop = $scenario -ceq 'bridge-stop-refused'
@@ -479,6 +533,10 @@ try {
             if ($scenario -ceq 'applied-backend-stopped') {
                 Require (($mock.inspected -join ',') -ceq '13001') 'Setup opened an exited backend while draining its tray.'
             }
+            if ($stallQuit) {
+                $expectedTermination = if ($supervisorPid) { '13007,13001' } else { '13001' }
+                Require (($mock.terminated -join ',') -ceq $expectedTermination) 'Setup did not limit fallback to the verified closing controllers in safe order.'
+            }
             if ($scenario -ceq 'pairing-window') { Require $mock.pairingWindowClosed 'The owned Add phone window was not closed.' }
             if ($scenario -ceq 'launcher-active') { Require $mock.launcherClosed 'The owned shared launcher was not closed.' }
             $packageLabel = if ($sameRelease) { 'old' } else { 'new' }
@@ -511,6 +569,9 @@ try {
             Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Refusal or rollback changed the previous Desktop qualification or launcher configuration.'
             if ($scenario -in 'rollback', 'reconcile-rollback') {
                 Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
+            } elseif ($scenario -ceq 'bridge-quit-replacement') {
+                Require ($failure -and $mock.replacementPid -eq 13008 -and $mock.boot -eq 0 -and $mock.terminated.Count -eq 0) 'Setup terminated or booted a process after a replacement appeared during quit.'
+                Require (-not (Get-ChildItem -LiteralPath $installPath -Filter 'transition.json' -Recurse)) 'Setup started moving packages after a replacement appeared during quit.'
             } elseif ($withOwnerRecords) {
                 $reason = switch ($scenario) {
                     'bridge-snapshot-owner' { 'could not verify an ordinary Bridge ownership record' }

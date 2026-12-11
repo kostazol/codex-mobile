@@ -1,5 +1,12 @@
 # Local operation
 
+## Completing an acknowledged Bridge shutdown
+
+After the backend drains, Setup waits for the tray and startup supervisor to
+exit. If quit was already accepted and those exact processes are still
+present, Setup rechecks the stopped backend and closes the remaining Bridge
+processes, supervisor first. The installation proceeds after exit readback.
+
 ## Setup window from Bridge
 
 Bridge starts verified Setup directly without a console and waits for the
