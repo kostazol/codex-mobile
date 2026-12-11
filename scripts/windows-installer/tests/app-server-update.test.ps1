@@ -141,6 +141,8 @@ try {
     $existingAtStart = $true
     $installPath = $area
     $base = $area
+    $state = Join-Path $area 'bff'
+    [void][IO.Directory]::CreateDirectory($state)
     function Restore-InterruptedBridgeUpdate { return $false }
     function Confirm-ManagedAppServerRunning {
         if (-not $script:fixtureVerifiedDaemon) { throw 'Fixture unmanaged socket' }
@@ -182,6 +184,7 @@ try {
     function Assert-OwnedBridge {}
     function Read-UpdateStartup { return @{} }
     function Assert-UpdateStartup {}
+    function Find-UpdateUnexpectedProcesses {}
     function Assert-UpdateControllersAbsent {}
     function Assert-UpdateIdle([switch]$AppServerUpdate) { Require $AppServerUpdate 'The App Server idle guard was not applied.' }
     function Save-QualifiedAppServerInstaller {}
@@ -226,7 +229,6 @@ try {
     Require $script:fixtureResumed 'Setup required an already selected App Server to have been started before updating.'
 
     $startupFolder = Join-Path $area 'startup'
-    $state = Join-Path $area 'bff'
     $settingsPath = Join-Path $area 'bridge.settings.json'
     foreach ($directory in $state, $startupFolder) { [void][IO.Directory]::CreateDirectory($directory) }
     Write-NewJson $settingsPath @{ schema = 2 }

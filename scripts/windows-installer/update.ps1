@@ -150,12 +150,22 @@ function Read-UpdateController {
     return $current
 }
 
-function Assert-UpdateControllerBoundary($Status, $Startup) {
-    $current = if ($Status) { Read-UpdateDrainController $Status }
-    Assert-UpdateStartup (Read-UpdateStartup) $Startup $current
+function Resolve-UpdateControllerBoundary($Status, $Startup) {
+    $current = Read-UpdateDrainController $Status -Discover
+    $observedStartup = Read-UpdateStartup
+    if (-not $current) {
+        $current = Read-UpdateDrainController $Status -Discover
+        if ($current) { $observedStartup = Read-UpdateStartup }
+    }
+    Assert-UpdateStartup $observedStartup $Startup $current
     if ($current) {
+        if (-not $Status) { Write-Host "Bridge responded after initial discovery: $(Format-UpdateController $current)." }
+        Assert-UpdateKnownControllers $current $observedStartup
         if ($current.backend.processId) { Assert-UpdateStorage $current.backend.processId }
-    } else { Assert-UpdateControllersAbsent }
+        return $current
+    }
+    Repair-StaleUpdateOwnership $Startup
+    Assert-UpdateControllersAbsent
 }
 
 function Read-UpdateBackend([string]$Route, [int]$BackendId) {
@@ -281,18 +291,23 @@ function Confirm-UnchangedManagedAppServer($Expected, $Qualification, $OriginalD
     finally { $daemon.Dispose() }
 }
 
-function Assert-UpdateProcessSet([int[]]$Expected) {
+function Find-UpdateUnexpectedProcesses([int[]]$Expected) {
     $session = (Get-Process -Id $PID).SessionId
     $serverImage = Join-Path $runtime 'CodexMobile.Server.exe'
     foreach ($process in Get-Process -Name 'CodexMobileBridge', 'CodexMobile.Server' -ErrorAction SilentlyContinue) {
         try {
             if (-not $process.HasExited -and $process.SessionId -eq $session -and
                 (-not $process.Path -or ($process.Path -iin $bridgeImage, $serverImage -and $process.Id -notin $Expected))) {
-                throw 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.'
+                $process.Id
             }
         }
         finally { $process.Dispose() }
     }
+}
+
+function Assert-UpdateProcessSet([int[]]$Expected) {
+    $unexpected = @(Find-UpdateUnexpectedProcesses $Expected)
+    if ($unexpected.Count) { throw "Additional installed Bridge processes or inaccessible process paths (PIDs $($unexpected -join ', '))." }
 }
 
 function Assert-UpdateKnownControllers($Status, $Startup) {
@@ -301,9 +316,15 @@ function Assert-UpdateKnownControllers($Status, $Startup) {
     Assert-UpdateProcessSet $expected
 }
 
-function Assert-UpdateBackendStopped {
-    if ((Test-Path -LiteralPath (Join-Path $state 'instance.lock')) -or (Test-Path -LiteralPath (Join-Path $state 'admin.json'))) {
-        throw 'Bridge retained an ownership record after shutdown. Leave it in place for reconciliation.'
+function Assert-UpdateBackendStopped([switch]$AllowStale) {
+    if (Test-Path -LiteralPath (Join-Path $state '.instance-recovery')) {
+        throw 'The Bridge state recovery guard is present. Setup preserved it and the ownership records.'
+    }
+    foreach ($name in 'admin.json', 'instance.lock') {
+        if ($AllowStale) { $null = Read-StaleUpdateOwnership $name }
+        elseif (Test-Path -LiteralPath (Join-Path $state $name)) {
+            throw "Bridge retained $name after shutdown. Leave it in place for reconciliation."
+        }
     }
     Assert-FreePort $Port $installed.settings.mobileListener
 }
@@ -311,11 +332,73 @@ function Assert-UpdateBackendStopped {
 function Assert-UpdateControllersAbsent {
     for ($pass = 0; $pass -lt 2; $pass++) {
         Assert-UpdateProcessSet @()
-        if ((Test-Path -LiteralPath (Join-Path $state 'instance.lock')) -or (Test-Path -LiteralPath (Join-Path $state 'admin.json')) -or
-            (Invoke-BridgeCli @('status') -AllowUnavailable)) { throw 'Another Bridge owner is present.' }
+        if (Invoke-BridgeCli @('status') -AllowUnavailable) { throw 'The installed Bridge started while Setup was checking that it had stopped.' }
+        foreach ($name in 'instance.lock', 'admin.json', '.instance-recovery') {
+            if (Test-Path -LiteralPath (Join-Path $state $name)) { throw "Bridge state is not clear for update: $name is present." }
+        }
         Assert-FreePort $Port $installed.settings.mobileListener
         if ($pass -eq 0) { Start-Sleep -Milliseconds 250 }
     }
+}
+
+function Read-StaleUpdateOwnership([string]$Name) {
+    $file = Join-Path $state $Name
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    Assert-SafeFile $file
+    if ((Get-Item -LiteralPath $file -Force).Length -gt 1024) { throw "Bridge ownership record $Name is too large to verify." }
+    $hash = Get-UpdateHash $file
+    $record = Read-UpdateJson $file 1024
+    if ($record.pid -isnot [int] -or $record.pid -le 0 -or $record.port -isnot [int] -or $record.port -ne $Port -or
+        $record.PSObject.Properties['kind'] -or ($Name -ceq 'admin.json' -and
+            ($record.token -isnot [string] -or $record.token -cnotmatch '\A[a-f0-9]{64}\z'))) {
+        throw "Setup could not verify an ordinary Bridge ownership record in $Name for port $Port. The record was preserved."
+    }
+    $process = $null
+    try { $process = [Diagnostics.Process]::GetProcessById($record.pid) }
+    catch [ArgumentException] { }
+    if ($process) {
+        try {
+            if (-not $process.HasExited) { throw "Bridge ownership record $Name names a running PID $($record.pid). The record was preserved." }
+        }
+        finally { $process.Dispose() }
+    }
+    if ((Get-UpdateHash $file) -cne $hash) { throw "Bridge ownership record $Name changed during inspection." }
+    Write-Host "Bridge ownership record $Name names a stopped PID $($record.pid) on port $Port."
+    return @{ file = $file; name = $Name; hash = $hash }
+}
+
+function Repair-StaleUpdateOwnership($Startup) {
+    $names = 'admin.json', 'instance.lock'
+    if (-not ($names | Where-Object { Test-Path -LiteralPath (Join-Path $state $_) })) { return }
+    Assert-UpdateProcessSet @()
+    Assert-FreePort $Port $installed.settings.mobileListener
+    Assert-SafePath $state
+    $guard = Join-Path $state '.instance-recovery'
+    if (Test-Path -LiteralPath $guard) { throw 'The Bridge state recovery guard is present. Setup preserved it and the ownership records.' }
+    $stale = @($names | ForEach-Object { Read-StaleUpdateOwnership $_ })
+    if (-not $stale.Count) { return }
+    $archive = Join-Path (Join-Path $state '.backups') ('setup-owner-' + [guid]::NewGuid().ToString('N'))
+    Assert-SafePath $archive
+    $newGuard = Join-Path $archive 'guard'
+    [void][IO.Directory]::CreateDirectory($newGuard)
+    # An exclusive same-volume rename uses the same guard as the server and the snapshot command.
+    [IO.Directory]::Move($newGuard, $guard)
+    try {
+        Assert-UpdateStartup (Read-UpdateStartup) $Startup $null
+        if (Read-UpdateController) { throw 'Bridge responded while Setup was reconciling stopped ownership records.' }
+        Assert-UpdateProcessSet @()
+        Assert-FreePort $Port $installed.settings.mobileListener
+        $confirmed = @($names | ForEach-Object { Read-StaleUpdateOwnership $_ })
+        if ($confirmed.Count -ne $stale.Count) { throw 'Bridge ownership records changed before archival.' }
+        for ($index = 0; $index -lt $stale.Count; $index++) {
+            if ($confirmed[$index].name -cne $stale[$index].name -or $confirmed[$index].hash -cne $stale[$index].hash) {
+                throw 'Bridge ownership records changed before archival.'
+            }
+        }
+        foreach ($record in $stale) { [IO.File]::Move($record.file, (Join-Path $archive $record.name)) }
+        Write-Host "Archived stopped Bridge ownership records at $archive."
+    }
+    finally { [IO.Directory]::Delete($guard) }
 }
 
 function Format-UpdateController($Status) {
@@ -324,17 +407,26 @@ function Format-UpdateController($Status) {
     return "tray PID $($Status.hostPid), backend PID $backend, phase $($Status.backend.phase)"
 }
 
-function Read-UpdateDrainController($Status) {
+function Read-UpdateDrainController($Status, [switch]$Discover) {
     $deadline = [datetime]::UtcNow.AddSeconds(12)
     $waiting = $false
     do {
         $observed = Read-UpdateController
-        $changed = $observed -and ($observed.hostInstance -cne $Status.hostInstance -or $observed.hostPid -ne $Status.hostPid)
-        if (-not $observed -or $changed -or (-not $waiting -and
+        if (-not $observed) {
+            $unresponsive = if ($Discover) { @(Find-UpdateUnexpectedProcesses @()) }
+            if (-not $unresponsive) { return $null }
+            if (-not $waiting) {
+                Write-Host "Waiting for the installed Bridge control channel (PIDs $($unresponsive -join ', '))."
+                $waiting = $true
+            }
+            Start-Sleep -Milliseconds 250
+            continue
+        }
+        $changed = $Status -and ($observed.hostInstance -cne $Status.hostInstance -or $observed.hostPid -ne $Status.hostPid)
+        if ($changed -or ($Status -and -not $waiting -and
                 ($observed.backend.phase -cne $Status.backend.phase -or $observed.backend.processId -ne $Status.backend.processId))) {
             Write-Host "Bridge snapshot at staging: $(Format-UpdateController $Status). Current: $(Format-UpdateController $observed)."
         }
-        if (-not $observed) { return $null }
         if ($changed) {
             throw 'The installed Bridge tray changed before Setup could stop it. Retry Setup.'
         }
@@ -348,7 +440,7 @@ function Read-UpdateDrainController($Status) {
         }
         Start-Sleep -Milliseconds 250
     } while ([datetime]::UtcNow -lt $deadline)
-    throw 'The installed Bridge is still starting or recovering. Retry Setup when it has settled.'
+    throw 'The installed Bridge control channel or backend did not settle. See the preceding process details.'
 }
 
 function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
@@ -372,7 +464,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
             Assert-UpdateStorage $backend.Id
         } else {
             if ($observed.backend.phase -cnotin 'stopped', 'error', 'conflict') { throw 'The running Bridge backend was not verified.' }
-            Assert-UpdateBackendStopped
+            Assert-UpdateBackendStopped -AllowStale
         }
         if ($AppServerStopped) { Assert-AppServerOwnerAbsent }
         else { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
@@ -389,7 +481,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
         if ($StopAttempted) { $StopAttempted.Value = $true }
         Invoke-BridgeCli @('--expected-host', $observed.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'stop') | Out-Null
         if ($backend -and -not $backend.WaitForExit(10000)) { throw 'The old Bridge backend did not confirm shutdown.' }
-        Assert-UpdateBackendStopped
+        Assert-UpdateBackendStopped -AllowStale:(-not $backend)
         $stopped = (Invoke-BridgeCli @('--expected-host', $observed.hostInstance, 'status')).status
         if ($stopped.hostInstance -cne $observed.hostInstance -or $stopped.hostPid -ne $observed.hostPid) {
             throw 'The installed Bridge tray changed during shutdown.'
@@ -402,6 +494,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
         if (-not $tray.WaitForExit(10000) -or ($supervisor -and -not $supervisor.WaitForExit(10000))) {
             throw 'The old Bridge tray or supervisor did not confirm exit.'
         }
+        if (-not $backend) { Repair-StaleUpdateOwnership $Startup }
         Assert-UpdateControllersAbsent
         Write-Host 'Verified that the Bridge tray, backend and startup supervisor have exited.'
     }
@@ -632,7 +725,6 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     }
     $status = Read-UpdateController
     $startup = Read-UpdateStartup
-    Assert-UpdateStartup $startup $startup $status
     $sameRelease = $previousRelease -and $nextRelease.name -ceq $previousRelease.name
     if ($sameRelease) {
         if ((Get-UpdateInventory $app) -cne (Get-UpdateInventory $candidateApp) -or
@@ -641,6 +733,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             throw 'This release identifier already belongs to different Bridge package bytes.'
         }
         if (-not $reconcile) {
+            $status = Resolve-UpdateControllerBoundary $status $startup
             if (-not $DeferStart) {
                 if ($status.backend.phase -ceq 'ready') { Confirm-InstalledBridgeReleaseReady $status $nextRelease }
                 else {
@@ -669,7 +762,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     $launcherLease = $null
     try {
         Close-SetupPairingWindows -PayloadDirectory $PayloadDirectory
-        Assert-UpdateControllerBoundary $status $startup
+        $status = Resolve-UpdateControllerBoundary $status $startup
         if ($reconcile -and $priorDaemonPin -and $daemon -and $daemon.Path -ieq (Get-TestedAppServerExecutable $priorDaemonPin)) { $reconcile = $false }
         if ($reconcile -and -not $daemon -and -not $RequireAppServerRequalification) { $reconcile = $false }
         $qualifiedSha = if ($reconcile) { $NativePin.sha256 }
@@ -740,6 +833,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             throw 'The installed settings or App Server changed before the update.'
         }
         Write-Host 'Draining the installed Bridge and preserving its state.'
+        if (-not $status) { $status = Resolve-UpdateControllerBoundary $status $startup }
         if ($status) {
             Stop-UpdateControllers $status $startup -AppServerStopped:(-not $daemon) `
                 -PackagedAppServerSha256 $qualifiedSha -StopAttempted ([ref]$controllerStopAttempted)
@@ -1020,7 +1114,7 @@ function Invoke-SetupAppServerUpdate {
             Assert-InstalledRepairCompatibility $installed.settings @{ nativeSha256 = $Pin.sha256 }
             $status = Read-UpdateController
             $startup = Read-UpdateStartup
-            Assert-UpdateStartup $startup $startup $status
+            $status = Resolve-UpdateControllerBoundary $status $startup
             if (Test-SetupAppServerStopped -PayloadDirectory $PayloadDirectory) {
                 if (-not $status) { Assert-UpdateControllersAbsent }
                 Start-UpdatedBridge $startup '' | Out-Null
@@ -1084,7 +1178,7 @@ function Invoke-SetupAppServerUpdate {
         $status = Read-UpdateController
         $startup = Read-UpdateStartup
         Close-SetupPairingWindows -PayloadDirectory $PayloadDirectory
-        Assert-UpdateControllerBoundary $status $startup
+        $status = Resolve-UpdateControllerBoundary $status $startup
         Prepare-AppServerUpdateInputs $PreparedDirectory $installer $codexHome $Pin
         $daemon = Get-UpdateDaemon $qualification -ExpectedBinary $plan.previous.binary -AllowStopped
         try {
@@ -1143,7 +1237,7 @@ function Invoke-InstalledAppServerUpdate($Plan, $Qualification, $Status, $Startu
     $daemon = Get-UpdateDaemon $Qualification -ExpectedBinary $Plan.previous.binary -AllowStopped
     try {
         $null = Assert-CurrentAppServerSelection $Plan.previous
-        if (-not $Status) { Assert-UpdateControllersAbsent }
+        if (-not $Status) { $Status = Resolve-UpdateControllerBoundary $Status $Startup }
         if ($daemon) {
             Assert-UpdateIdle -AppServerUpdate -SelectedAppServerSha256 $selectedSha
             Confirm-ManagedAppServerRunning $codexHome $Plan.previous

@@ -1,5 +1,14 @@
 # Local operation
 
+## Bridge ownership after restart or crash
+
+Setup rechecks the installed Bridge control channel before classifying it as
+stopped. It archives verified dead-process ownership records under the
+server's recovery guard without starting the Bridge or App Server for cleanup.
+The log distinguishes a delayed control response, live PID, unrecognized
+record and existing recovery guard. Verify installation on the affected
+Windows machine after the installer checks pass.
+
 ## Bridge backend recovery during Setup
 
 Setup observes the installed Bridge again at the drain boundary. A backend

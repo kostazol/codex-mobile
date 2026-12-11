@@ -33,6 +33,10 @@ state, paired devices, settings and Windows sign-in policy.
   requiring the owner to start it first
 - **AND** Setup reconciles any interrupted transaction with the retained
   package and state evidence before replacing files.
+- **AND** Setup rechecks the control channel if Bridge is starting. If the
+  installation is stopped and ordinary ownership records name only exited
+  processes, Setup archives those records under the server's exclusive
+  recovery guard. Live, unrecognized, or guarded records are preserved.
 - **AND** Setup checks readiness after both packages have been replaced in a
   combined update. A Bridge-only update verifies the installed Bridge and
   its storage. Setup reports when it is still waiting for the App Server.

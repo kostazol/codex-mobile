@@ -82,6 +82,15 @@ function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
         'status' {}
         default { throw 'Unexpected installed command in isolated update.' }
     }
+    if ($mock.controllerAppears) {
+        if ($mock.unavailableReads -gt 0) {
+            Require $AllowUnavailable 'The initial controller read did not allow Bridge to be offline.'
+            $mock.unavailableReads--
+            return
+        }
+        $mock.controllerAppears = $false
+        $mock.controller = 'fixture-original'
+    }
     if ($mock.controller) {
         if ($mock.recoverReads -gt 0) {
             $mock.recoverReads--
@@ -164,12 +173,13 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256) {
 }
 
 function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [string]$PackagedAppServerSha256, [ref]$StopAttempted) {
-    if ($scenario -in 'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
+    if ($scenario -in 'applied-controller-appears', 'applied-stale-owner-with-idle-tray', 'applied-backend-recovered',
+        'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
         if ($scenario -ceq 'bridge-tray-changed') {
             $mock.controller = 'fixture-other-controller'
             $mock.hostPid = 13006
         } elseif ($scenario -ceq 'applied-backend-stopped') { $mock.backendPid = $null }
-        else {
+        elseif ($scenario -cnotin 'applied-controller-appears', 'applied-stale-owner-with-idle-tray') {
             $mock.backendPid = 13005
             $mock.recoverReads = 1
         }
@@ -212,8 +222,9 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 
 try {
     foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
-        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-backend-recovered', 'applied-backend-stopped',
-        'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
+        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-controller-appears', 'applied-stale-owner-records', 'applied-stale-owner-with-idle-tray',
+        'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
+        'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token',
         'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
@@ -300,9 +311,29 @@ try {
         if ($scenario -eq 'downgrade') { Save-FixtureFile (Join-Path $installPath 'app\bridge-release.version') '0.12.0' }
         $saved = @($oldConfig, $settingsPath, $descriptor, $phone)
         $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
-        $offline = $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
+        $idleTray = $scenario -ceq 'applied-stale-owner-with-idle-tray'
+        $withOwnerRecords = $idleTray -or $scenario -in 'applied-stale-owner-records', 'bridge-snapshot-owner',
+            'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token'
+        $offline = ($withOwnerRecords -and -not $idleTray) -or $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
+        if ($withOwnerRecords) {
+            $recordedPid = if ($scenario -ceq 'bridge-live-owner-record') { $PID } else { [int]::MaxValue }
+            $leaseRecord = if ($scenario -ceq 'bridge-snapshot-owner') {
+                @{ pid = $recordedPid; kind = 'snapshot'; snapshotId = 'c88bee88-d248-4ab1-9895-9773ebefd417' }
+            } else { @{ pid = $recordedPid; port = 18731; leaseId = '22396936-71c3-4ba2-96aa-70a474e62ccb' } }
+            $adminRecord = @{ pid = $recordedPid; port = 18731; token = ('c' * 64) }
+            if ($scenario -ceq 'bridge-invalid-admin-token') { $adminRecord.token = @($adminRecord.token) }
+            $ownerFiles = [ordered]@{
+                'instance.lock' = $leaseRecord | ConvertTo-Json -Compress
+                'admin.json' = $adminRecord | ConvertTo-Json -Compress
+            }
+            if ($scenario -ceq 'bridge-recovery-guard-present') { $ownerFiles['.instance-recovery\fixture'] = 'another recovery is in progress' }
+            foreach ($entry in $ownerFiles.GetEnumerator()) { Save-FixtureFile (Join-Path $state $entry.Key) $entry.Value }
+        }
         $deferred = $scenario -in 'applied-deferred-start', 'recovery-launcher-deferred'
-        $mock = @{ controller = $(if (-not $offline) { 'fixture-original' }); hostPid = 13001; backendPid = 13002; stop = 0; boot = 0
+        $controllerAppears = $scenario -ceq 'applied-controller-appears'
+        $mock = @{ controller = $(if (-not $offline -and -not $controllerAppears) { 'fixture-original' }); hostPid = 13001
+            backendPid = $(if (-not $idleTray) { 13002 }); stop = 0; boot = 0
+            controllerAppears = $controllerAppears; unavailableReads = [int]$controllerAppears
             inspected = [Collections.Generic.List[int]]::new(); recoverReads = 0
             failNewStorage = $scenario -ceq 'bridge-storage-refused'; failStop = $scenario -ceq 'bridge-stop-refused'
             busy = $scenario -in 'busy', 'reconcile-busy'; fail = $scenario -in 'rollback', 'reconcile-rollback'
@@ -412,6 +443,18 @@ try {
         Require (-not (Test-Path -LiteralPath (Join-Path $launcherFolder 'desktop-owner.json'))) 'The stable owner receipt moved into the launcher package.'
         if ($scenario -like 'applied*' -or $scenario -in 'pairing-window', 'launcher-active') {
             Require (-not $failure -and $mock.stop -eq [int](-not $offline) -and $mock.boot -eq [int](-not $deferred)) "Apply did not complete: $failure"
+            if ($controllerAppears) {
+                Require (($mock.inspected -join ',') -ceq '13001,13002') 'Setup did not drain the verified Bridge that appeared after the first status read.'
+            }
+            if ($withOwnerRecords) {
+                if ($idleTray) { Require (($mock.inspected -join ',') -ceq '13001') 'Setup did not stop the verified idle tray before archiving.' }
+                $archives = @(Get-ChildItem -LiteralPath (Join-Path $state '.backups') -Filter 'setup-owner-*' -Directory)
+                Require ($archives.Count -eq 1) 'Setup did not keep a single archive for the verified stale Bridge records.'
+                foreach ($entry in $ownerFiles.GetEnumerator()) {
+                    Require (-not (Test-Path -LiteralPath (Join-Path $state $entry.Key))) "The old $($entry.Key) still blocks Bridge startup."
+                    Require ([IO.File]::ReadAllText((Join-Path $archives[0].FullName $entry.Key)) -ceq $entry.Value) "Setup did not preserve the old $($entry.Key) in the archive."
+                }
+            }
             if ($scenario -ceq 'applied-backend-recovered') {
                 Require (($mock.inspected -join ',') -ceq '13001,13005') 'Setup did not stop the freshly verified replacement backend.'
             }
@@ -450,6 +493,18 @@ try {
             Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Refusal or rollback changed the previous Desktop qualification or launcher configuration.'
             if ($scenario -in 'rollback', 'reconcile-rollback') {
                 Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
+            } elseif ($withOwnerRecords) {
+                $reason = switch ($scenario) {
+                    'bridge-snapshot-owner' { 'could not verify an ordinary Bridge ownership record' }
+                    'bridge-live-owner-record' { "names a running PID $PID" }
+                    'bridge-recovery-guard-present' { 'state recovery guard is present' }
+                    'bridge-invalid-admin-token' { 'could not verify an ordinary Bridge ownership record' }
+                }
+                Require ($failure -like "*$reason*" -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation: $failure"
+                foreach ($entry in $ownerFiles.GetEnumerator()) {
+                    Require ([IO.File]::ReadAllText((Join-Path $state $entry.Key)) -ceq $entry.Value) "Setup changed $($entry.Key) without proving that the owner was stale."
+                }
+                Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             } else {
                 $message = switch ($scenario) {
                     { $_ -in 'busy', 'reconcile-busy' } { 'Fixture native owner is active.' }
@@ -458,7 +513,7 @@ try {
                     'explicit-reconcile-split' { 'Fixture requires an exact running and selected match.' }
                     'unknown-launcher' { 'Fixture launcher owns the active gateway.' }
                     'launcher-status-oversized' { 'The installed launcher status is too large to preserve.' }
-                    'unknown-bridge-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
+                    'unknown-bridge-window' { 'Additional installed Bridge processes or inaccessible process paths (PIDs 13004).' }
                     'bridge-tray-changed' { 'The installed Bridge tray changed before Setup could stop it. Retry Setup.' }
                     'bridge-storage-refused' { 'Fixture recovered backend storage was not verified.' }
                     'bridge-stop-refused' { 'Fixture owner refused the stop.' }

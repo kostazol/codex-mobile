@@ -13,6 +13,7 @@ function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$SelectedAppServerS
     Require ([string]$SelectedAppServerSha256 -ceq [string]$expectedSha) "Wrong native idle digest in $scenario for $($fixtureState.selection.version). Expected '$expectedSha', got '$SelectedAppServerSha256'."
 }
 function Assert-OwnedBridge($Status) { Assert-UpdateKnownControllers $Status $null }
+function Find-UpdateUnexpectedProcesses { Assert-UpdateControllersAbsent }
 function Assert-UpdateControllersAbsent { Require (-not $fixtureState.controller) 'A Bridge process is still running.' }
 function Assert-AppServerOwnerAbsent { Require (-not $fixtureState.running) 'An App Server is still running.' }
 function Get-UpdateDaemon($Qualification, [switch]$AllowStopped) {
