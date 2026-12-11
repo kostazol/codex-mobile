@@ -21,6 +21,12 @@ if ($PrepareAppServer) {
 }
 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'dispatch.txt'), "dispatched`r`n")
 Write-Host "NonInteractive=$NonInteractive Update=$Update UpdateAppServer=$UpdateAppServer Version=$ExpectedAppServerVersion"
+if ($ExpectedAppServerSha256 -eq 'fixture') { [Console]::Error.WriteLine('Synthetic shutdown refusal') }
+if ($ExpectedAppServerSha256 -eq 'flood') {
+    $line = 'x' * 5000
+    for ($i = 0; $i -lt 270; $i++) { Write-Host $line }
+    Write-Host 'Synthetic terminal detail after long output'
+}
 exit 23
 '@)
     & (Join-Path $env:SystemRoot 'System32\tar.exe') -acf $zip -C $payload install.ps1
@@ -61,11 +67,12 @@ public static class SetupUiFixture
     public static void Check(string executable, string payload, string expected)
     {
         var type = Assembly.Load(File.ReadAllBytes(executable)).GetType("Program+SetupWindow", true);
-        var constructor = type.GetConstructor(Instance, null, new[] { typeof(string), typeof(string[]) }, null);
+        var constructor = type.GetConstructor(Instance, null, new[] { typeof(string), typeof(string[]), typeof(string) }, null);
         var choice = type.GetField("choice", Instance);
         var exitCode = type.GetProperty("ExitCode", Instance);
         var dispatched = Path.Combine(payload, "dispatch.txt");
-        using (var form = (Form)constructor.Invoke(new object[] { payload, new string[0] }))
+        var logs = Path.Combine(Path.GetDirectoryName(payload), "logs");
+        using (var form = (Form)constructor.Invoke(new object[] { payload, new string[0], logs }))
         {
             form.CreateControl();
             var choices = (ComboBox)choice.GetValue(form);
@@ -75,33 +82,72 @@ public static class SetupUiFixture
             if (choices.SelectedIndex != 0 || (Directory.Exists(installed) ? arguments.Length != 1 || arguments[0] != "-Update" : arguments.Length != 0))
                 throw new InvalidOperationException("The default screen did not select the appropriate first action.");
             form.Close();
-            if ((int)exitCode.GetValue(form, null) != 1223 || File.Exists(dispatched))
-                throw new InvalidOperationException("Cancelling Setup dispatched a child or reported success.");
+            if ((int)exitCode.GetValue(form, null) != 1223 || File.Exists(dispatched) || Directory.Exists(logs))
+                throw new InvalidOperationException("Cancelling Setup dispatched a child, created a log or reported success.");
         }
 
-        var update = new[] { "-Update", "-UpdateAppServer", "-ExpectedAppServerVersion", "0.175.0" };
-        using (var form = (Form)constructor.Invoke(new object[] { payload, update }))
+        var update = new[] { "-Update", "-UpdateAppServer", "-ExpectedAppServerVersion", "0.175.0", "-ExpectedAppServerSha256", "fixture" };
+        string logPath;
+        using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
         {
-            if (form.Handle == IntPtr.Zero || ((ComboBox)choice.GetValue(form)).Items.Count != 1 || File.Exists(dispatched))
+            if (form.Handle == IntPtr.Zero || ((ComboBox)choice.GetValue(form)).Items.Count != 1 || File.Exists(dispatched) || Directory.Exists(logs))
                 throw new InvalidOperationException("Setup dispatched before confirmation or changed the requested operation.");
-            type.GetMethod("Apply", Instance).Invoke(form, new object[] { null, EventArgs.Empty });
-            var running = type.GetField("running", Instance);
-            var clock = Stopwatch.StartNew();
-            while ((bool)running.GetValue(form) && clock.Elapsed < TimeSpan.FromSeconds(12))
-            {
-                Application.DoEvents();
-                Thread.Sleep(20);
-            }
-            var details = (TextBox)type.GetField("details", Instance).GetValue(form);
-            if ((bool)running.GetValue(form) || (int)exitCode.GetValue(form, null) != 23 ||
-                !details.Text.Contains(expected) || File.ReadAllLines(dispatched).Length != 1)
-                throw new InvalidOperationException("Confirmed Setup failed to report progress and exit after exactly one child invocation.");
+            var details = Confirm(type, form);
+            logPath = (string)type.GetField("logPath", Instance).GetValue(form);
+            if (!details.Contains(expected) || !details.Contains("Synthetic shutdown refusal") ||
+                logPath == null || !details.Contains(logPath) || File.ReadAllLines(dispatched).Length != 1)
+                throw new InvalidOperationException("Confirmed Setup failed to report progress, refusal or the saved log after exactly one child invocation.");
         }
+        var log = File.ReadAllText(logPath);
+        if (Path.GetDirectoryName(logPath) != logs || Directory.GetFiles(logs, "setup-*.log").Length != 1 ||
+            !log.Contains("[setup] Setup version") || !log.Contains("[setup] Operation:") ||
+            !log.Contains("[stdout] " + expected) || !log.Contains("[stderr] Synthetic shutdown refusal") ||
+            !log.Contains("[setup] Exit code: 23"))
+            throw new InvalidOperationException("The persisted report did not retain the selected Setup operation, child output and result.");
+
+        update[update.Length - 1] = "flood";
+        using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
+        {
+            if (form.Handle == IntPtr.Zero) throw new InvalidOperationException("Setup did not create its diagnostics window.");
+            var details = Confirm(type, form);
+            var nextLogPath = (string)type.GetField("logPath", Instance).GetValue(form);
+            var terminal = "Synthetic terminal detail after long output";
+            log = File.ReadAllText(nextLogPath);
+            if (nextLogPath == logPath || Directory.GetFiles(logs, "setup-*.log").Length != 2 ||
+                log.Length > 1200000 || details.Length > 200000 ||
+                !details.Contains(terminal) || !log.Contains("[stdout] " + terminal) || !log.Contains("[setup] Exit code: 23"))
+                throw new InvalidOperationException("Setup did not retain the terminal reason and exit code inside its output limits.");
+        }
+
+        update[update.Length - 1] = "fixture";
+        var unavailable = Path.Combine(Path.GetDirectoryName(payload), "log-path-is-a-file");
+        File.WriteAllText(unavailable, "retained");
+        using (var form = (Form)constructor.Invoke(new object[] { payload, update, unavailable }))
+        {
+            if (form.Handle == IntPtr.Zero || !Confirm(type, form).Contains("Synthetic shutdown refusal") ||
+                type.GetField("logPath", Instance).GetValue(form) != null || File.ReadAllText(unavailable) != "retained")
+                throw new InvalidOperationException("An unavailable log directory changed the installer result or its diagnostic output.");
+        }
+    }
+
+    private static string Confirm(Type type, Form form)
+    {
+        type.GetMethod("Apply", Instance).Invoke(form, new object[] { null, EventArgs.Empty });
+        var running = type.GetField("running", Instance);
+        var clock = Stopwatch.StartNew();
+        while ((bool)running.GetValue(form) && clock.Elapsed < TimeSpan.FromSeconds(12))
+        {
+            Application.DoEvents();
+            Thread.Sleep(20);
+        }
+        if ((bool)running.GetValue(form) || (int)type.GetProperty("ExitCode", Instance).GetValue(form, null) != 23)
+            throw new InvalidOperationException("Setup failed to return the installer exit code.");
+        return ((TextBox)type.GetField("details", Instance).GetValue(form)).Text;
     }
 }
 '@
     [SetupUiFixture]::Check($exe, $payload, $expected)
-    Write-Host 'Windows Setup UI default, cancel, confirmation, progress and CLI contracts passed.'
+    Write-Host 'Windows Setup UI default, cancel, confirmation, progress, diagnostics and CLI contracts passed.'
 }
 finally {
     if ([IO.Path]::GetFullPath($area).StartsWith($temp, [StringComparison]::OrdinalIgnoreCase)) {

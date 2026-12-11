@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\install.ps1')
 . (Join-Path $PSScriptRoot '..\desktop.ps1')
 . (Join-Path $PSScriptRoot '..\update.ps1')
+$installedStopUpdateControllers = ${function:Stop-UpdateControllers}
 
 function Require($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Save-FixtureFile([string]$File, [string]$Contents) {
@@ -42,18 +43,52 @@ function Get-Process {
     if ($Id -eq $PID) { return @{ SessionId = 1 } }
     Require ($Name.Count -eq 2) 'Unexpected process inventory in the isolated update.'
     if ($mock.controller) {
-        New-FixtureProcess 13001 $bridgeImage
-        New-FixtureProcess 13002 (Join-Path $runtime 'CodexMobile.Server.exe')
+        New-FixtureProcess $mock.hostPid $bridgeImage
+        if ($mock.backendPid) { New-FixtureProcess $mock.backendPid (Join-Path $runtime 'CodexMobile.Server.exe') }
     }
     New-FixtureProcess 13003 (Join-Path $fixture 'other-profile\CodexMobileBridge.exe')
     if ($mock.extraWindow) { New-FixtureProcess 13004 $bridgeImage }
 }
 
+function Get-UpdateProcess([int]$ProcessId, [string]$Image) {
+    $report = if ($ProcessId -eq $mock.hostPid) { $bridgeImage }
+    elseif ($ProcessId -eq $mock.backendPid) { Join-Path $runtime 'CodexMobile.Server.exe' }
+    Require ($report -and $Image -ceq $report) 'Setup opened an obsolete or unverified process.'
+    $mock.inspected.Add($ProcessId)
+    $result = New-FixtureProcess $ProcessId $Image
+    $result | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+        return $this.Id -ne $mock.hostPid -or -not $mock.controller
+    }
+    return $result
+}
+
 function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
-    Require ($Command[0] -eq 'status') 'Unexpected installed command in isolated update.'
+    if ($Command[0] -ceq '--expected-host') {
+        Require ($Command[1] -ceq $mock.controller) 'Setup targeted an obsolete controller.'
+    }
+    switch ($Command[-1]) {
+        'stop' {
+            Require ($Command.Count -eq 5 -and $Command[0] -ceq '--expected-host') 'Setup did not bind the stop to the verified host.'
+            if ($mock.failStop) { throw 'Fixture owner refused the stop.' }
+            $mock.stop++
+            $mock.backendPid = $null
+            return
+        }
+        'quit' {
+            Require ($Command.Count -eq 5 -and $Command[0] -ceq '--expected-host' -and -not $mock.backendPid) 'Setup quit without confirming backend shutdown.'
+            $mock.controller = $null
+            return
+        }
+        'status' {}
+        default { throw 'Unexpected installed command in isolated update.' }
+    }
     if ($mock.controller) {
-        $phase = if ($mock.waiting) { 'waitingForCodex' } else { 'ready' }
-        return @{ status = @{ hostPid = 13001; hostInstance = $mock.controller; backend = @{ phase = $phase; processId = 13002 } } }
+        if ($mock.recoverReads -gt 0) {
+            $mock.recoverReads--
+            return @{ status = @{ hostPid = $mock.hostPid; hostInstance = $mock.controller; backend = @{ phase = 'recovering'; processId = $null } } }
+        }
+        $phase = if (-not $mock.backendPid) { 'stopped' } elseif ($mock.waiting) { 'waitingForCodex' } else { 'ready' }
+        return @{ status = @{ hostPid = $mock.hostPid; hostInstance = $mock.controller; backend = @{ phase = $phase; processId = $mock.backendPid } } }
     }
     if (-not $AllowUnavailable) { throw 'Fixture owner unavailable.' }
 }
@@ -63,7 +98,8 @@ function Read-UpdateStartup {
 }
 
 function Read-UpdateBackend([string]$Route, [int]$BackendId) {
-    Require ($Route -ceq 'storage' -and $BackendId -eq 13002) 'A different fixture backend was inspected.'
+    Require ($Route -ceq 'storage' -and $BackendId -eq $mock.backendPid) 'An obsolete fixture backend was inspected.'
+    if ($mock.failNewStorage -and $BackendId -eq 13005) { throw 'Fixture recovered backend storage was not verified.' }
     $unknown = if ($mock.waiting) { 3 } else { 0 }
     return @{ storage = @{
         journals = @{
@@ -127,10 +163,24 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256) {
     if ($mock.busy) { throw 'Fixture native owner is active.' }
 }
 
-function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend, [switch]$AppServerStopped, [string]$PackagedAppServerSha256) {
+function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [string]$PackagedAppServerSha256, [ref]$StopAttempted) {
+    if ($scenario -in 'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
+        if ($scenario -ceq 'bridge-tray-changed') {
+            $mock.controller = 'fixture-other-controller'
+            $mock.hostPid = 13006
+        } elseif ($scenario -ceq 'applied-backend-stopped') { $mock.backendPid = $null }
+        else {
+            $mock.backendPid = 13005
+            $mock.recoverReads = 1
+        }
+        & $installedStopUpdateControllers @PSBoundParameters
+        return
+    }
     Require ($Status.hostInstance -ceq $mock.controller) 'Stopping a different fixture controller.'
-    if (-not $EmptyBackend -and -not $AppServerStopped) { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
-    elseif ($reconciliation) {
+    if ($StopAttempted) { $StopAttempted.Value = $true }
+    if ($mock.boot -eq 0) {
+        if ($Status.backend.processId -and -not $AppServerStopped) { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
+    } elseif ($reconciliation) {
         $stagedPin = Read-UpdateJson $launcherConfig 32768
         Require (-not $PackagedAppServerSha256 -and $stagedPin.nativeSha256 -ceq $newPin.sha256) 'Rollback did not use the installed qualified candidate for its idle check.'
     }
@@ -162,7 +212,8 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 
 try {
     foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
-        'applied-offline', 'applied-waiting-source', 'applied-deferred-start',
+        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-backend-recovered', 'applied-backend-stopped',
+        'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
         'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
@@ -251,7 +302,10 @@ try {
         $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
         $offline = $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
         $deferred = $scenario -in 'applied-deferred-start', 'recovery-launcher-deferred'
-        $mock = @{ controller = $(if (-not $offline) { 'fixture-original' }); stop = 0; boot = 0; busy = $scenario -in 'busy', 'reconcile-busy'; fail = $scenario -in 'rollback', 'reconcile-rollback'
+        $mock = @{ controller = $(if (-not $offline) { 'fixture-original' }); hostPid = 13001; backendPid = 13002; stop = 0; boot = 0
+            inspected = [Collections.Generic.List[int]]::new(); recoverReads = 0
+            failNewStorage = $scenario -ceq 'bridge-storage-refused'; failStop = $scenario -ceq 'bridge-stop-refused'
+            busy = $scenario -in 'busy', 'reconcile-busy'; fail = $scenario -in 'rollback', 'reconcile-rollback'
             extraWindow = $scenario -in 'pairing-window', 'unknown-bridge-window'; launcherActive = $scenario -in 'launcher-active', 'unknown-launcher'; launcherLease = $false
             daemonStopped = $offline -or $scenario -eq 'applied-waiting-source'; waiting = $scenario -eq 'applied-waiting-source'
             runningMismatch = $scenario -eq 'reconcile-running-mismatch'; nativeChecks = 0; daemonChecks = 0
@@ -345,9 +399,11 @@ try {
             continue
         }
         $failure = $null
+        $warnings = @()
         try {
             Invoke-InstalledBridgeUpdate $installed $payload -NativePin $newPin `
-                -RequireAppServerRequalification:($scenario -ceq 'explicit-reconcile-split') -DeferStart:$deferred
+                -RequireAppServerRequalification:($scenario -ceq 'explicit-reconcile-split') -DeferStart:$deferred `
+                3>&1 | ForEach-Object { if ($_ -is [Management.Automation.WarningRecord]) { $warnings += $_.Message } else { $_ } }
         }
         catch { $failure = $_.Exception.Message }
         Require ((@($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';') -ceq $savedHashes) "Preservation failed in $scenario."
@@ -356,6 +412,12 @@ try {
         Require (-not (Test-Path -LiteralPath (Join-Path $launcherFolder 'desktop-owner.json'))) 'The stable owner receipt moved into the launcher package.'
         if ($scenario -like 'applied*' -or $scenario -in 'pairing-window', 'launcher-active') {
             Require (-not $failure -and $mock.stop -eq [int](-not $offline) -and $mock.boot -eq [int](-not $deferred)) "Apply did not complete: $failure"
+            if ($scenario -ceq 'applied-backend-recovered') {
+                Require (($mock.inspected -join ',') -ceq '13001,13005') 'Setup did not stop the freshly verified replacement backend.'
+            }
+            if ($scenario -ceq 'applied-backend-stopped') {
+                Require (($mock.inspected -join ',') -ceq '13001') 'Setup opened an exited backend while draining its tray.'
+            }
             if ($scenario -ceq 'pairing-window') { Require $mock.pairingWindowClosed 'The owned Add phone window was not closed.' }
             if ($scenario -ceq 'launcher-active') { Require $mock.launcherClosed 'The owned shared launcher was not closed.' }
             $packageLabel = if ($sameRelease) { 'old' } else { 'new' }
@@ -397,10 +459,15 @@ try {
                     'unknown-launcher' { 'Fixture launcher owns the active gateway.' }
                     'launcher-status-oversized' { 'The installed launcher status is too large to preserve.' }
                     'unknown-bridge-window' { 'An additional installed Bridge process is open or could not be verified. Close any separate Add phone window and try again.' }
+                    'bridge-tray-changed' { 'The installed Bridge tray changed before Setup could stop it. Retry Setup.' }
+                    'bridge-storage-refused' { 'Fixture recovered backend storage was not verified.' }
+                    'bridge-stop-refused' { 'Fixture owner refused the stop.' }
                     default { 'This Setup is older than the installed Bridge.' }
                 }
                 Require ($failure -ceq $message -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation."
-                Require ($mock.controller -ceq 'fixture-original') "The $scenario refusal changed the ready controller."
+                $expectedController = if ($scenario -ceq 'bridge-tray-changed') { 'fixture-other-controller' } else { 'fixture-original' }
+                Require ($mock.controller -ceq $expectedController) "The $scenario refusal changed the ready controller."
+                Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             }
         }
         Write-Host "PASS isolated update $scenario"

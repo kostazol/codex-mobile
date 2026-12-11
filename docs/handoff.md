@@ -1,5 +1,17 @@
 # Local operation
 
+## Bridge backend recovery during Setup
+
+Setup observes the installed Bridge again at the drain boundary. A backend
+restart during staging is handled by verifying the current process for the
+same Bridge owner before shutdown. A refusal before shutdown leaves staged
+files for inspection and lets the next attempt start with fresh observations.
+Windows file properties show the Setup release, including a preview suffix.
+The confirmed Setup window writes a per-run diagnostic log and offers to
+open it after the operation returns.
+Run `node scripts/mobile.mjs validation status` in the candidate checkout for
+the current evidence. Verify installation on the affected Windows machine.
+
 ## Bridge update downloads
 
 Bridge checks the configured release channel while running in the Windows tray.

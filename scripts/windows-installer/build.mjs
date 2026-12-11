@@ -38,6 +38,9 @@ export async function buildWindowsInstaller({ version } = {}) {
   }
   if (typeof version !== 'string' || !isBridgeReleaseTag(`v${version}`))
     throw Error('Invalid Bridge release version.');
+  const [release, preview = '0'] = version.split('-preview.');
+  // The numeric Windows resource uses 16-bit fields. Product version retains the complete release identifier.
+  const fileVersion = [...release.split('.'), preview].map(part => Math.min(Number(part), 65535)).join('.');
   for (const script of requiredScripts) if (!await exists(path.join(sources, script))) throw Error(`Missing installer script ${script}.`);
   const windows = process.env.SystemRoot || 'C:\\Windows';
   const framework = path.join(windows, 'Microsoft.NET/Framework64/v4.0.30319');
@@ -90,13 +93,22 @@ export async function buildWindowsInstaller({ version } = {}) {
     const tar = path.join(windows, 'System32/tar.exe');
     run(tar, ['-acf', zip, '-C', payload, ...await readdir(payload)]);
     const executable = path.join(output, executableName);
+    const versionSource = path.join(build, 'SetupVersion.cs');
+    await writeFile(versionSource, `using System.Reflection;\n[assembly: AssemblyFileVersion("${fileVersion}")]\n[assembly: AssemblyInformationalVersion("${version}")]\n`, { flag: 'wx' });
     run(compiler, ['/nologo', '/target:exe', '/platform:x64', '/optimize+', '/warnaserror+', '/codepage:65001', `/out:${executable}`,
       `/reference:${path.join(framework, 'System.IO.Compression.dll')}`, `/reference:${path.join(framework, 'System.IO.Compression.FileSystem.dll')}`,
       `/reference:${path.join(framework, 'System.Drawing.dll')}`, `/reference:${path.join(framework, 'System.Windows.Forms.dll')}`,
       `/win32manifest:${path.join(sources, 'bootstrap/app.manifest')}`,
       `/win32icon:${path.join(root, 'apps/desktop/windows/Assets/codex-mobile.ico')}`,
-      `/resource:${zip},CodexMobileSetup.Payload.zip`, path.join(sources, 'bootstrap/Program.cs')]);
+      `/resource:${zip},CodexMobileSetup.Payload.zip`, path.join(sources, 'bootstrap/Program.cs'), versionSource]);
     if ((await readdir(output)).length !== 1 || !await exists(executable)) throw Error('Setup compilation did not produce one executable.');
+    const powershell = path.join(windows, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    const properties = JSON.parse(run(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+      '$v = [Diagnostics.FileVersionInfo]::GetVersionInfo($env:CODEX_MOBILE_SETUP_PATH); ' +
+      '@{ file = $v.FileVersion; product = $v.ProductVersion } | ConvertTo-Json -Compress'], {
+      env: { ...env, CODEX_MOBILE_SETUP_PATH: executable }, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
+    }).stdout);
+    if (properties.file !== fileVersion || properties.product !== version) throw Error('Setup version properties did not match the Bridge release.');
     const sha256 = await digest(executable);
     const sizeBytes = (await stat(executable)).size;
     run(executable, ['-ValidateOnly'], { env });

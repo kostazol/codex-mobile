@@ -8,6 +8,12 @@ foreach ($file in 'install.ps1', 'prerequisites.ps1', 'firewall.ps1', 'desktop.p
 }
 . (Join-Path $setup 'install.ps1')
 
+try { throw [InvalidOperationException]::new('Fixture Setup failed.', [IO.IOException]::new('private fixture detail')) }
+catch { $diagnostic = (Write-SetupFailureDetails $_ 6>&1) -join "`n" }
+if ($diagnostic -notmatch 'Fixture Setup failed\.' -or $diagnostic -notmatch 'System\.InvalidOperationException' -or
+    $diagnostic -notmatch 'System\.IO\.IOException' -or $diagnostic -notmatch 'windows-installer-setup\.test\.ps1' -or
+    $diagnostic -match 'private fixture detail') { throw 'Setup failure details missed the error or exposed a private inner message.' }
+
 function Require-Refusal([scriptblock]$Action, [string]$Message) {
     try { & $Action | Out-Null }
     catch { return }

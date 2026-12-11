@@ -532,6 +532,12 @@ function Install-WindowsBridge {
     Assert-SafePath $installPath
 
     $existingAtStart = Test-Path -LiteralPath $installPath
+    $operation = if ($Update -and $UpdateAppServer) { 'Bridge and App Server update' }
+        elseif ($Update) { 'Bridge update' }
+        elseif ($UpdateAppServer) { 'App Server update' }
+        elseif ($existingAtStart) { 'repair' }
+        else { 'installation' }
+    Write-Host "Setup operation: $operation. Existing Bridge: $existingAtStart. Windows: $([Environment]::OSVersion.Version). PowerShell: $($PSVersionTable.PSVersion)."
     if (($Update -or ($UpdateAppServer -and $existingAtStart)) -and
         ($originWasSpecified -or $portWasSpecified -or $MobileAddress -or $AllowedPeers -or $ConfigureFirewall -or $LocalCodexLb)) {
         throw 'Use installed update flags with -NonInteractive and the expected App Server pin when applicable.'
@@ -543,6 +549,7 @@ function Install-WindowsBridge {
             . (Join-Path $PSScriptRoot 'update.ps1')
             $pin = Read-SetupAppServerPin $PSScriptRoot
             Assert-ExpectedAppServerPin $pin
+            Write-Host "Requested App Server release: $($pin.version)."
             if (-not $existingAtStart) { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot }
         }
         [IO.Directory]::CreateDirectory($base) | Out-Null
@@ -725,10 +732,24 @@ function Install-WindowsBridge {
     finally { $lock.Dispose() }
 }
 
+function Write-SetupFailureDetails([Management.Automation.ErrorRecord]$Failure) {
+    Write-Host $Failure.Exception.Message -ForegroundColor Red
+    $exception = $Failure.Exception
+    for ($depth = 0; $exception -and $depth -lt 6; $depth++) {
+        Write-Host ('Exception {0}: {1} (0x{2:X8}).' -f ($depth + 1), $exception.GetType().FullName, $exception.HResult)
+        $exception = $exception.InnerException
+    }
+    if ($Failure.ScriptStackTrace) { Write-Host $Failure.ScriptStackTrace }
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     $result = 0
     try { Install-WindowsBridge }
-    catch { Write-Host $_.Exception.Message -ForegroundColor Red; $result = 1 }
+    catch {
+        if ($PrepareAppServer -or $ValidateOnly) { Write-Host $_.Exception.Message -ForegroundColor Red }
+        else { Write-SetupFailureDetails $_ }
+        $result = 1
+    }
     if (-not $NonInteractive -and -not $ValidateOnly) { Read-Host 'Press Enter to close Setup' | Out-Null }
     exit $result
 }

@@ -165,7 +165,11 @@ as part of the confirmed operation.
 
 After you confirm the selected operation, Setup checks for affected work and
 closes the components it needs to replace. It shows progress and the result
-in the same window. A Bridge-only update leaves the independent App Server
+in the same window. If Bridge recovers its backend while Setup stages files,
+Setup verifies and drains the current backend of the same installed Bridge.
+A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
+Use **Open log** for stage timing, process ownership and failure details.
+A Bridge-only update leaves the independent App Server
 running on its existing package. If the installed shared launcher is serving
 Desktop, Setup closes that verified Desktop session before replacing it.
 If App Server was stopped, a Bridge-only update can finish with Bridge
@@ -246,7 +250,8 @@ node --test tests/windows-installer.test.mjs
 The build emits the setup EXE and SHA-256 in
 `artifacts/windows-installer/setup-*`. It uses the pinned .NET SDK, normal
 Bridge/server projects and the Windows inbox compiler for the setup bootstrap.
-Its payload contains the framework-dependent Bridge, server and shared
+Windows file properties show the full Setup release under **Product version**.
+The payload contains the framework-dependent Bridge, server and shared
 launcher. Install the runtimes, Codex Desktop and managed App Server separately.
 
 For target-machine acceptance, verify a new Windows sign-in starts Bridge.

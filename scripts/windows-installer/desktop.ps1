@@ -287,7 +287,7 @@ function Invoke-QualifiedAppServerInstall([string]$Script, [string]$CodexProfile
     $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Release {1}' -f $Script, $Version
     $options = @{ Installer = $true; ProcessRecord = $ProcessRecord; PrepareOnly = $PrepareOnly; CancelEvent = $CancelEvent }
     $outcome = Invoke-ManagedAppServerCommand $powershell $CodexProfileDirectory $arguments 900 @options
-    if ($outcome.code -ne 0) { throw 'The pinned OpenAI daemon-only installer did not complete.' }
+    if ($outcome.code -ne 0) { throw "The pinned OpenAI daemon-only installer exited with code $($outcome.code) for App Server $Version." }
 }
 
 function Confirm-ManagedAppServerRunning([string]$CodexProfileDirectory, $Expected) {

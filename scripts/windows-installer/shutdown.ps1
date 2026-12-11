@@ -59,7 +59,9 @@ function Close-SetupUpdateBlockers {
     if ($pinKind -ne 'none' -and $digest -cnotmatch '\A[a-f0-9]{64}\z') { throw 'The verified App Server digest is invalid.' }
     if ($AppServerStopped -and (Test-SetupManagedDaemonStarting)) { throw 'The managed App Server started while Setup was checking its state.' }
     $arguments = '--close-update-blockers "{0}" {1} {2} {3} {4}' -f $configuration, $mode, $daemon, $pinKind, $digest
+    Write-Host "Checking update blockers. Operation: $mode. App Server: $daemon. Qualification: $pinKind."
     $result = Invoke-SetupShutdownInspection $PayloadDirectory $arguments
+    Write-Host "Update blocker check exit code: $($result.exitCode)."
     if (-not $result.succeeded) {
         if ($result.message) { throw $result.message }
         throw "The shared Desktop launcher check exited with code $($result.exitCode) while verifying or closing the update processes."

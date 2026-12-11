@@ -32,8 +32,10 @@ function Confirm-ManagedAppServerRunning([string]$ProfileHome, $Expected) {
 }
 function Read-UpdatePairing([string]$Directory) { return [IO.File]::ReadAllText((Join-Path $Directory 'devices.json')) }
 function Read-UpdateStartupShortcutHash { return 'same-startup' }
-function Stop-UpdateControllers($Status, $Startup, [switch]$EmptyBackend) {
+function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [ref]$StopAttempted) {
     Assert-UpdateKnownControllers $Status $Startup
+    if ($StopAttempted) { $StopAttempted.Value = $true }
+    if ($fixtureState.stopRefused) { throw 'Fixture Bridge refused the stop.' }
     $fixtureState.stopped.Add($Status.hostInstance)
     $fixtureState.controller = $null
 }
@@ -54,8 +56,17 @@ function Invoke-QualifiedAppServerInstall([string]$Installer, [string]$ProfileHo
     Require ($fixtureState.selection.version -ceq $Version) 'Unexpected install version.'
 }
 function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable) {
-    Require ($Command[0] -ceq 'status' -and $AllowUnavailable) 'Unexpected Bridge command.'
-    if ($fixtureState.controller) { return @{ status = @{ hostInstance = $fixtureState.controller } } }
+    $boundRead = $fixtureState.stopRefused -and $Command.Count -eq 3 -and $Command[0] -ceq '--expected-host' -and
+        $Command[1] -ceq $fixtureState.controller -and $Command[2] -ceq 'status'
+    Require ($boundRead -or ($Command[0] -ceq 'status' -and $AllowUnavailable)) 'Unexpected Bridge command.'
+    if ($fixtureState.controller) {
+        return @{ status = @{ hostInstance = $fixtureState.controller; backend = @{ phase = 'ready'; processId = 1200 } } }
+    }
+}
+function Read-UpdateStartup { return @{ startup = $startup.startup; supervision = @{ state = 'notRunning' } } }
+function Read-UpdateBackend([string]$Route, [int]$BackendId) {
+    Require ($fixtureState.stopRefused -and $Route -ceq 'readiness' -and $BackendId -eq 1200) 'Unexpected readiness readback.'
+    return @{ source = 'ready'; storage = 'ready' }
 }
 function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost) {
     Assert-UpdateControllersAbsent
@@ -73,7 +84,7 @@ $area = Join-Path $local ('fixture-paired-transaction-' + [guid]::NewGuid().ToSt
 [void][IO.Directory]::CreateDirectory($area)
 try {
     foreach ($scenario in 'applied', 'post-start-readback-failure', 'applied-untested', 'post-start-readback-failure-untested',
-        'applied-offline', 'post-start-readback-failure-offline') {
+        'applied-offline', 'post-start-readback-failure-offline', 'pre-drain-command-refused') {
         $fixture = Join-Path $area $scenario
         $History = Join-Path $fixture 'history'
         $state = Join-Path $fixture 'bff'
@@ -98,7 +109,7 @@ try {
         $failureExpected = $scenario.StartsWith('post-start-readback-failure')
         $offline = $scenario.EndsWith('-offline')
         $fixtureState = @{ selection = $previous; running = -not $offline; controller = $(if (-not $offline) { 'updated-bridge' }); boots = 0;
-            stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected }
+            stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected; stopRefused = $scenario -ceq 'pre-drain-command-refused' }
         Write-NewJson $launcher $originalConfig
         Write-NewJson $settingsPath @{ schema = 2 }
         Write-NewJson $descriptor @{ schema = 1 }
@@ -106,16 +117,25 @@ try {
         [IO.File]::WriteAllText($bridge, 'already-updated-bridge')
         $previousLauncher = Get-UpdateHash $launcher
         $outcome = $null
+        $warnings = [Collections.Generic.List[string]]::new()
         try {
             $controller = if ($fixtureState.controller) { @{ hostInstance = $fixtureState.controller } }
             Invoke-InstalledAppServerUpdate @{ previous = $previous; pin = $target; previousUntested = $fromUntested } $qualification `
-                $controller $startup (Join-Path $fixture 'installer.ps1') $History
+                $controller $startup (Join-Path $fixture 'installer.ps1') $History 3>&1 | ForEach-Object {
+                    if ($_ -is [Management.Automation.WarningRecord]) { $warnings.Add($_.Message) }
+                    else { $_ }
+                }
         }
         catch { $outcome = $_.Exception.Message }
         Require ($fixtureState.running -and $fixtureState.controller) 'Bridge and App Server are not ready after the transaction.'
         Require (([IO.File]::ReadAllText($bridge)) -ceq 'already-updated-bridge') 'Native transaction changed the Bridge package.'
         Require ((Read-UpdatePairing $state) -ceq 'fixture-pairing') 'Permanent pairing changed.'
-        if ($failureExpected) {
+        if ($fixtureState.stopRefused) {
+            Require ($outcome -ceq 'Fixture Bridge refused the stop.') "Unexpected result: $outcome"
+            Require ($fixtureState.controller -ceq 'updated-bridge' -and $fixtureState.boots -eq 0 -and $fixtureState.stopped.Count -eq 0) 'Setup changed Bridge after a refused drain.'
+            Require ($fixtureState.selection.version -ceq $previous.version -and (Get-UpdateHash $launcher) -ceq $previousLauncher) 'Setup changed App Server after a refused drain.'
+            Require ((Test-Path (Join-Path $History 'restored.json')) -and -not (Test-Path (Join-Path $History 'completed.json'))) 'Setup did not verify the original owner after refusal.'
+        } elseif ($failureExpected) {
             Require ($outcome -like '*Fixture final App Server readback failed*') "Unexpected result: $outcome"
             $expectedStops = if ($offline) { 'fixture-boot-1' } else { 'updated-bridge,fixture-boot-1' }
             Require (($fixtureState.stopped -join ',') -ceq $expectedStops) 'Rollback did not drain the exact replacement.'
@@ -128,6 +148,7 @@ try {
             Require ((Read-UpdateJson $launcher 32768).nativeVersion -ceq $target.version) 'The launcher did not bind the requested App Server.'
             Require (Test-Path (Join-Path $History 'completed.json')) 'Missing successful readback record.'
         }
+        Require ($warnings.Count -eq 0) "Setup reported an unverified outcome after a verified transaction in ${scenario}: $($warnings -join ', ')."
     }
     Write-Host 'App Server transaction verifies readiness and restores the previous executable and launcher after failed readback.'
 }

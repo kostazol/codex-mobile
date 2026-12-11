@@ -48,6 +48,19 @@ state, paired devices, settings and Windows sign-in policy.
   active or unverifiable owner is reported with the component and the reason.
 - **AND** Setup reads the shutdown helper's exit code on Windows PowerShell
   5.1. A successful helper can complete without emitting a diagnostic.
+- **AND** after confirmation, Setup records progress, process ownership,
+  command outcomes and failure details in a per-run local log. The result
+  window links to the log when available.
+
+#### Scenario: Bridge recovers its backend while Setup stages an update
+
+- **WHEN** the installed Bridge process remains the verified owner but its
+  backend changes while Setup prepares the confirmed update
+- **THEN** Setup checks the current backend's ownership and readiness before
+  draining it, and continues when the normal shutdown checks pass
+- **AND** Setup preserves a replacement Bridge owner whose identity differs
+  from the original owner. Setup reports a refusal before any shutdown as
+  such, without reporting an unverified rollback.
 
 #### Scenario: Preserve the independent App Server during a Bridge-only update
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -7,6 +8,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -89,14 +91,16 @@ internal static class Program
         if (console != IntPtr.Zero && GetConsoleProcessList(new uint[2], 2) == 1) ShowWindow(console, 0);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var window = new SetupWindow(staging, args))
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var logs = local.Length == 0 ? null : Path.Combine(local, "CodexMobile", "SetupLogs");
+        using (var window = new SetupWindow(staging, args, logs))
         {
             Application.Run(window);
             return window.ExitCode;
         }
     }
 
-    private static int RunInstaller(string staging, string[] args, Action<string> output)
+    private static int RunInstaller(string staging, string[] args, Action<string, string> output)
     {
         string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
         var arguments = new StringBuilder("-NoProfile -ExecutionPolicy Bypass -File ");
@@ -116,8 +120,8 @@ internal static class Program
             if (installer == null) throw new InvalidOperationException("Windows PowerShell did not start.");
             if (output != null)
             {
-                installer.OutputDataReceived += (_, message) => { if (message.Data != null) output(message.Data); };
-                installer.ErrorDataReceived += (_, message) => { if (message.Data != null) output(message.Data); };
+                installer.OutputDataReceived += (_, message) => { if (message.Data != null) output("stdout", message.Data); };
+                installer.ErrorDataReceived += (_, message) => { if (message.Data != null) output("stderr", message.Data); };
                 installer.BeginOutputReadLine();
                 installer.BeginErrorReadLine();
             }
@@ -146,9 +150,101 @@ internal static class Program
         public override string ToString() { return Name; }
     }
 
+    private sealed class SetupLog : IDisposable
+    {
+        private readonly object gate = new object();
+        private const int OutputLimit = 1024 * 1024;
+        private const int LineLimit = 4096;
+        private readonly Queue<string> recent = new Queue<string>();
+        private StreamWriter writer;
+        private int remaining = OutputLimit;
+        private bool savedTail;
+
+        public string FilePath { get; private set; }
+        public bool Unavailable { get; private set; }
+
+        public SetupLog(string directory)
+        {
+            if (directory == null) { Unavailable = true; return; }
+            try
+            {
+                for (var entry = new DirectoryInfo(directory); entry != null; entry = entry.Parent)
+                {
+                    if (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("Setup log directory contains a reparse point.");
+                }
+                Directory.CreateDirectory(directory);
+                var name = "setup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss'Z'", CultureInfo.InvariantCulture) +
+                    "-" + Guid.NewGuid().ToString("N") + ".log";
+                var path = Path.Combine(directory, name);
+                writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false));
+                FilePath = path;
+                writer.AutoFlush = true;
+            }
+            catch (Exception error) { RecordLogError(error); }
+        }
+
+        private void RecordLogError(Exception error)
+        {
+            if (!(error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException))
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+            Unavailable = true;
+        }
+
+        public static string LimitLine(string message)
+        {
+            return message.Length <= LineLimit ? message : message.Substring(0, LineLimit) + " [line truncated]";
+        }
+
+        public void Write(string source, string message, bool summary = false)
+        {
+            lock (gate)
+            {
+                var line = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) + " [" + source + "] " + LimitLine(message);
+                if (!summary)
+                {
+                    if (recent.Count == 8) recent.Dequeue();
+                    recent.Enqueue(line);
+                }
+                if (writer == null || Unavailable || (!summary && remaining <= 0)) return;
+                try
+                {
+                    if (summary && remaining <= 0 && !savedTail)
+                    {
+                        writer.WriteLine("[setup] Last installer messages:");
+                        foreach (var previous in recent) writer.WriteLine(previous);
+                        savedTail = true;
+                    }
+                    writer.WriteLine(line);
+                    if (!summary)
+                    {
+                        remaining -= line.Length + Environment.NewLine.Length;
+                        if (remaining <= 0) writer.WriteLine("[setup] Output limit reached. The last messages and final result follow.");
+                    }
+                }
+                catch (Exception error) { RecordLogError(error); }
+            }
+        }
+
+        public string RecentOutput()
+        {
+            lock (gate) return string.Join(Environment.NewLine, recent);
+        }
+
+        public void Dispose()
+        {
+            if (writer == null) return;
+            try { writer.Dispose(); }
+            catch (Exception error) { RecordLogError(error); }
+            writer = null;
+        }
+    }
+
     private sealed class SetupWindow : Form
     {
+        private const int VisibleOutputLimit = 128 * 1024;
         private readonly string staging;
+        private readonly string logDirectory;
         private readonly ComboBox choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
         private readonly Label addressLabel = new Label { Text = Program.Text("Phone HTTPS address", "HTTPS-адрес для телефона"), AutoSize = true };
         private readonly TextBox address = new TextBox { Dock = DockStyle.Top };
@@ -157,13 +253,16 @@ internal static class Program
         private readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Dock = DockStyle.Top };
         private readonly Button apply = new Button { AutoSize = true };
         private readonly Button close = new Button { Text = Program.Text("Cancel", "Отмена"), AutoSize = true };
+        private readonly Button openLog = new Button { Text = Program.Text("Open log", "Открыть журнал"), AutoSize = true, Visible = false };
+        private string logPath;
         private bool running;
 
         internal int ExitCode { get; private set; }
 
-        internal SetupWindow(string staging, string[] args)
+        internal SetupWindow(string staging, string[] args, string logDirectory)
         {
             this.staging = staging;
+            this.logDirectory = logDirectory;
             ExitCode = 1223; // ERROR_CANCELLED when closed before applying Setup.
             Text = Title;
             Font = new Font("Segoe UI", 10);
@@ -185,6 +284,7 @@ internal static class Program
             layout.Controls.Add(details, 0, 5);
             var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
             buttons.Controls.Add(close);
+            buttons.Controls.Add(openLog);
             buttons.Controls.Add(apply);
             layout.Controls.Add(buttons, 0, 6);
             layout.SizeChanged += (_, __) =>
@@ -199,6 +299,7 @@ internal static class Program
             AcceptButton = apply;
             CancelButton = close;
             close.Click += (_, __) => Close();
+            openLog.Click += (_, __) => OpenLog();
             apply.Click += Apply;
             address.TextChanged += (_, __) => ShowChoice();
             FormClosing += (_, closing) => { if (running) closing.Cancel = true; };
@@ -269,6 +370,19 @@ internal static class Program
             apply.Enabled = !selected.RequireAddress || !string.IsNullOrWhiteSpace(address.Text);
         }
 
+        private void OpenLog()
+        {
+            try
+            {
+                var editor = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+                using (Process.Start(new ProcessStartInfo(editor, QuoteArgument(logPath)) { UseShellExecute = false })) { }
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                MessageBox.Show(this, error.Message + Environment.NewLine + logPath, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         private async void Apply(object sender, EventArgs args)
         {
             var selected = (SetupAction)choice.SelectedItem;
@@ -286,18 +400,50 @@ internal static class Program
             progress.Visible = details.Visible = true;
             notice.Visible = true;
             notice.Text = Program.Text("Running Setup…", "Установка выполняется…");
-            try
+
+            var log = new SetupLog(logDirectory);
+            using (log)
             {
-                ExitCode = await Task.Run(() => RunInstaller(staging, arguments.ToArray(),
-                    line => BeginInvoke(new Action(() => details.AppendText(line + Environment.NewLine)))));
+                var assembly = typeof(Program).Assembly;
+                var version = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(assembly, typeof(AssemblyInformationalVersionAttribute));
+                log.Write("setup", "Setup version " + (version == null ? assembly.GetName().Version.ToString() : version.InformationalVersion));
+                log.Write("setup", "Operation: " + selected.Name);
+                long visibleCharacters = 0;
+                try
+                {
+                    ExitCode = await Task.Run(() => RunInstaller(staging, arguments.ToArray(), (stream, output) =>
+                    {
+                        var line = SetupLog.LimitLine(output) + Environment.NewLine;
+                        log.Write(stream, output);
+                        var total = Interlocked.Add(ref visibleCharacters, line.Length);
+                        if (total <= VisibleOutputLimit)
+                            BeginInvoke(new Action(() => details.AppendText(line)));
+                        else if (total - line.Length <= VisibleOutputLimit)
+                            BeginInvoke(new Action(() => details.AppendText(Program.Text(
+                                "The installer output was shortened in this window.", "Вывод установщика в этом окне сокращён.") + Environment.NewLine)));
+                    }));
+                }
+                catch (Exception error)
+                {
+                    ExitCode = 1;
+                    var reason = error.GetType().Name + ": " + error.Message;
+                    log.Write("setup", reason, summary: true);
+                    details.AppendText(reason + Environment.NewLine);
+                }
+                log.Write("setup", "Exit code: " + ExitCode.ToString(CultureInfo.InvariantCulture), summary: true);
+                if (ExitCode != 0 && visibleCharacters > VisibleOutputLimit)
+                    details.AppendText(log.RecentOutput() + Environment.NewLine);
+                details.AppendText(Program.Text("Exit code: ", "Код завершения: ") + ExitCode + Environment.NewLine);
             }
-            catch (Exception error)
-            {
-                ExitCode = 1;
-                details.AppendText(error.Message + Environment.NewLine);
-            }
+            logPath = log.FilePath;
+            if (logPath != null)
+                details.AppendText(Program.Text("Log: ", "Журнал: ") + logPath + Environment.NewLine);
+            if (log.Unavailable)
+                details.AppendText(Program.Text("Setup could not save the full log.", "Установщику не удалось сохранить журнал целиком.") + Environment.NewLine);
+
             running = false;
             progress.Visible = apply.Visible = false;
+            openLog.Visible = logPath != null;
             close.Text = Program.Text("Close", "Закрыть");
             close.Enabled = true;
             AcceptButton = close;
