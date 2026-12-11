@@ -36,6 +36,33 @@ exit 23
         "/r:$framework\System.Windows.Forms.dll" "/r:$framework\System.Drawing.dll" "/resource:$zip,CodexMobileSetup.Payload.zip" $bootstrap
     if ($LASTEXITCODE -ne 0) { throw 'The Windows Framework compiler could not build the Setup bootstrap.' }
 
+    $probeSource = Join-Path $area 'SetupConsoleProbe.cs'
+    $probe = Join-Path $area 'SetupConsoleProbe.exe'
+    [IO.File]::WriteAllText($probeSource, @'
+using System;
+using System.Runtime.InteropServices;
+
+internal static class SetupConsoleProbe
+{
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+
+    public static int Main() { return GetConsoleWindow() == IntPtr.Zero ? 0 : 1; }
+}
+'@)
+    & (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 /warnaserror+ "/out:$probe" $probeSource
+    if ($LASTEXITCODE -ne 0) { throw 'The Windows Framework compiler could not build the Setup console probe.' }
+    $launch = [Diagnostics.ProcessStartInfo]::new($probe, '-ShowUpdateUi -Update')
+    $launch.UseShellExecute = $false
+    $launch.CreateNoWindow = $true
+    $process = [Diagnostics.Process]::Start($launch)
+    try {
+        if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+            throw 'The Bridge launch flags allocated a console for the Setup executable.'
+        }
+    }
+    finally { $process.Dispose() }
+
     $result = & $exe -ValidateOnly
     if ($LASTEXITCODE -ne 0 -or $result -ne 'Fake payload validated') { throw 'Setup did not preserve payload validation.' }
     $result = & $exe -NonInteractive -Update -UpdateAppServer -ExpectedAppServerVersion 0.175.0

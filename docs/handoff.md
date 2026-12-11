@@ -1,5 +1,11 @@
 # Local operation
 
+## Setup window from Bridge
+
+Bridge starts verified Setup directly without a console and waits for the
+selected operation to finish. Setup keeps its command-line entry points for
+payload validation and background preparation.
+
 ## Recycled Bridge ownership PID
 
 Setup checks a running PID's image name and start time against the creation

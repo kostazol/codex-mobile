@@ -23,6 +23,8 @@ state, paired devices, settings and Windows sign-in policy.
   The owner confirms once in Setup. Setup qualifies the installation and
   affected execution boundary, drains the owned Bridge if running, retains
   the previous binaries, and verifies the new owner.
+- **AND** Bridge launches the interactive Setup window without creating a
+  console window. Setup still supports command-line validation and preparation.
 
 #### Scenario: Update a stopped or partially stopped installation
 

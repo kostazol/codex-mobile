@@ -47,6 +47,7 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /await updateCache\.GetOrDownloadAsync\(release, deadline\.Token\);/);
   assert.match(releaseCheck, /if \(IsDisposed \|\| stopping \|\| updating\) return;/);
   const setupHandoff = window.split('private async Task InstallUpdateAsync')[1].split('private static async Task<string> PrepareAppServerAsync')[0];
+  assert.match(setupHandoff, /var setup = new ProcessStartInfo\(executable\)\s*\{[^}]*UseShellExecute = false,[^}]*CreateNoWindow = true[^}]*\}/);
   assert.match(setupHandoff, /ArgumentList\.Add\("-ShowUpdateUi"\)/);
   assert.match(setupHandoff, /AddAppServerPin\(setup, release\.AppServer!\)/);
   assert.match(setupHandoff, /ArgumentList\.Add\("-PreparedAppServerDirectory"\)/);

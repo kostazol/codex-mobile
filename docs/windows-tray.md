@@ -62,9 +62,10 @@ versioned release. It looks up the current private GitHub release using the
 Windows user's existing GitHub sign-in. **Download updates in the background**
 is enabled by default. Bridge checks for updates from the tray, verifies the
 downloaded Setup and keeps it ready. Selecting an update reuses that package
-and opens Setup for confirmation and progress. Turn off the checkbox to
-download a missing package when you choose an update. Bridge remembers the
-setting after restart. Setup checks affected work before closing components.
+and opens the Setup window for confirmation and progress without a console.
+Turn off the checkbox to download a missing package when you choose an update.
+Bridge remembers the setting after restart. Setup checks affected work before
+closing components.
 [Installation and update steps](windows-installer.md#install-a-bridge-update)
 
 The window's Port field accepts1024–65535 and Apply port performs the switch.

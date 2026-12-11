@@ -675,7 +675,12 @@ internal sealed class StatusWindow : Form
             }
             if (IsDisposed || stopping) return;
 
-            var setup = new ProcessStartInfo(executable) { WorkingDirectory = Path.GetDirectoryName(executable)!, UseShellExecute = true };
+            var setup = new ProcessStartInfo(executable)
+            {
+                WorkingDirectory = Path.GetDirectoryName(executable)!,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
             setup.ArgumentList.Add("-ShowUpdateUi");
             if (choice != UpdateChoice.AppServer) setup.ArgumentList.Add("-Update");
             if (choice != UpdateChoice.Bridge)
