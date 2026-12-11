@@ -222,9 +222,10 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 
 try {
     foreach ($scenario in 'applied', 'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
-        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-controller-appears', 'applied-stale-owner-records', 'applied-stale-owner-with-idle-tray',
+        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-controller-appears', 'applied-stale-owner-records',
+        'applied-stale-owner-with-idle-tray', 'applied-reused-owner-pid',
         'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
-        'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token',
+        'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-mixed-owner-pid', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token',
         'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
@@ -312,11 +313,13 @@ try {
         $saved = @($oldConfig, $settingsPath, $descriptor, $phone)
         $savedHashes = @($saved | ForEach-Object { Get-UpdateHash $_ }) -join ';'
         $idleTray = $scenario -ceq 'applied-stale-owner-with-idle-tray'
-        $withOwnerRecords = $idleTray -or $scenario -in 'applied-stale-owner-records', 'bridge-snapshot-owner',
-            'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token'
+        $reusedPid = $scenario -ceq 'applied-reused-owner-pid'
+        $mixedOwner = $scenario -ceq 'bridge-mixed-owner-pid'
+        $withOwnerRecords = $idleTray -or $reusedPid -or $mixedOwner -or $scenario -in 'applied-stale-owner-records',
+            'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token'
         $offline = ($withOwnerRecords -and -not $idleTray) -or $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
         if ($withOwnerRecords) {
-            $recordedPid = if ($scenario -ceq 'bridge-live-owner-record') { $PID } else { [int]::MaxValue }
+            $recordedPid = if ($scenario -ceq 'bridge-live-owner-record' -or $reusedPid -or $mixedOwner) { $PID } else { [int]::MaxValue }
             $leaseRecord = if ($scenario -ceq 'bridge-snapshot-owner') {
                 @{ pid = $recordedPid; kind = 'snapshot'; snapshotId = 'c88bee88-d248-4ab1-9895-9773ebefd417' }
             } else { @{ pid = $recordedPid; port = 18731; leaseId = '22396936-71c3-4ba2-96aa-70a474e62ccb' } }
@@ -327,7 +330,22 @@ try {
                 'admin.json' = $adminRecord | ConvertTo-Json -Compress
             }
             if ($scenario -ceq 'bridge-recovery-guard-present') { $ownerFiles['.instance-recovery\fixture'] = 'another recovery is in progress' }
-            foreach ($entry in $ownerFiles.GetEnumerator()) { Save-FixtureFile (Join-Path $state $entry.Key) $entry.Value }
+            $recordedBeforeProcess = $null
+            if ($reusedPid -or $mixedOwner) {
+                $currentProcess = [Diagnostics.Process]::GetCurrentProcess()
+                try { $recordedBeforeProcess = $currentProcess.StartTime.ToUniversalTime().AddDays(-1) }
+                finally { $currentProcess.Dispose() }
+            }
+            $ownerHashes = @{}
+            foreach ($entry in $ownerFiles.GetEnumerator()) {
+                $ownerFile = Join-Path $state $entry.Key
+                Save-FixtureFile $ownerFile $entry.Value
+                if ($reusedPid -or ($mixedOwner -and $entry.Key -ceq 'admin.json')) {
+                    [IO.File]::SetCreationTimeUtc($ownerFile, $recordedBeforeProcess)
+                    [IO.File]::SetLastWriteTimeUtc($ownerFile, $recordedBeforeProcess)
+                }
+                $ownerHashes[$entry.Key] = Get-UpdateHash $ownerFile
+            }
         }
         $deferred = $scenario -in 'applied-deferred-start', 'recovery-launcher-deferred'
         $controllerAppears = $scenario -ceq 'applied-controller-appears'
@@ -452,7 +470,7 @@ try {
                 Require ($archives.Count -eq 1) 'Setup did not keep a single archive for the verified stale Bridge records.'
                 foreach ($entry in $ownerFiles.GetEnumerator()) {
                     Require (-not (Test-Path -LiteralPath (Join-Path $state $entry.Key))) "The old $($entry.Key) still blocks Bridge startup."
-                    Require ([IO.File]::ReadAllText((Join-Path $archives[0].FullName $entry.Key)) -ceq $entry.Value) "Setup did not preserve the old $($entry.Key) in the archive."
+                    Require ((Get-UpdateHash (Join-Path $archives[0].FullName $entry.Key)) -ceq $ownerHashes[$entry.Key]) "Setup did not preserve the old $($entry.Key) in the archive."
                 }
             }
             if ($scenario -ceq 'applied-backend-recovered') {
@@ -497,12 +515,13 @@ try {
                 $reason = switch ($scenario) {
                     'bridge-snapshot-owner' { 'could not verify an ordinary Bridge ownership record' }
                     'bridge-live-owner-record' { "names a running PID $PID" }
+                    'bridge-mixed-owner-pid' { "Bridge ownership record instance.lock names a running PID $PID" }
                     'bridge-recovery-guard-present' { 'state recovery guard is present' }
                     'bridge-invalid-admin-token' { 'could not verify an ordinary Bridge ownership record' }
                 }
                 Require ($failure -like "*$reason*" -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation: $failure"
                 foreach ($entry in $ownerFiles.GetEnumerator()) {
-                    Require ([IO.File]::ReadAllText((Join-Path $state $entry.Key)) -ceq $entry.Value) "Setup changed $($entry.Key) without proving that the owner was stale."
+                    Require ((Get-UpdateHash (Join-Path $state $entry.Key)) -ceq $ownerHashes[$entry.Key]) "Setup changed $($entry.Key) without proving that the owner was stale."
                 }
                 Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             } else {

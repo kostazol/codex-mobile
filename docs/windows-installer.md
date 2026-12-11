@@ -157,8 +157,10 @@ works when Bridge or the managed App Server is already stopped.
 Setup rechecks a Bridge whose control channel has not responded yet. If the
 installed Bridge is stopped and its ordinary ownership records point to dead
 processes, Setup archives those records inside the protected state backup
-directory. A live or unrecognized owner blocks the update with the exact
-reason in the log.
+directory. If Windows has reused the PID, Setup compares the current process
+name and start time with both file timestamps before archiving the record.
+A live or unrecognized owner blocks the update with the exact reason in the
+log.
 
 Bridge checks the update channel in the tray. **Download updates in the
 background** keeps a verified Setup ready and prepares the pinned App Server

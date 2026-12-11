@@ -345,7 +345,10 @@ function Read-StaleUpdateOwnership([string]$Name) {
     $file = Join-Path $state $Name
     if (-not (Test-Path -LiteralPath $file)) { return }
     Assert-SafeFile $file
-    if ((Get-Item -LiteralPath $file -Force).Length -gt 1024) { throw "Bridge ownership record $Name is too large to verify." }
+    $entry = Get-Item -LiteralPath $file -Force
+    if ($entry.Length -gt 1024) { throw "Bridge ownership record $Name is too large to verify." }
+    $created = $entry.CreationTimeUtc
+    $written = $entry.LastWriteTimeUtc
     $hash = Get-UpdateHash $file
     $record = Read-UpdateJson $file 1024
     if ($record.pid -isnot [int] -or $record.pid -le 0 -or $record.port -isnot [int] -or $record.port -ne $Port -or
@@ -354,17 +357,34 @@ function Read-StaleUpdateOwnership([string]$Name) {
         throw "Setup could not verify an ordinary Bridge ownership record in $Name for port $Port. The record was preserved."
     }
     $process = $null
+    $identity = $null
     try { $process = [Diagnostics.Process]::GetProcessById($record.pid) }
     catch [ArgumentException] { }
     if ($process) {
         try {
-            if (-not $process.HasExited) { throw "Bridge ownership record $Name names a running PID $($record.pid). The record was preserved." }
+            if (-not $process.HasExited) {
+                try {
+                    $image = $process.ProcessName
+                    $started = $process.StartTime.ToUniversalTime()
+                }
+                catch { throw "Bridge ownership record $Name names a running PID $($record.pid). Its image name or start time could not be verified. The record was preserved." }
+                $identity = "PID $($record.pid) ($image), started $($started.ToString('o')); record created $($created.ToString('o')), written $($written.ToString('o'))"
+                # Leave room for filesystem timestamp rounding. A known Bridge host or backend can still own the state.
+                $bridgeProcess = $image -iin 'CodexMobileBridge', 'CodexMobile.Server', 'CodexMobile.AcceptanceHost', 'dotnet', 'node'
+                if (-not $image -or $bridgeProcess -or ($started - $created).TotalSeconds -le 3 -or ($started - $written).TotalSeconds -le 3) {
+                    throw "Bridge ownership record $Name names a running $identity. The record was preserved."
+                }
+            }
         }
         finally { $process.Dispose() }
     }
-    if ((Get-UpdateHash $file) -cne $hash) { throw "Bridge ownership record $Name changed during inspection." }
-    Write-Host "Bridge ownership record $Name names a stopped PID $($record.pid) on port $Port."
-    return @{ file = $file; name = $Name; hash = $hash }
+    $entry = Get-Item -LiteralPath $file -Force
+    if ($entry.CreationTimeUtc -ne $created -or $entry.LastWriteTimeUtc -ne $written -or (Get-UpdateHash $file) -cne $hash) {
+        throw "Bridge ownership record $Name changed during inspection."
+    }
+    if ($identity) { Write-Host "Bridge ownership record $Name refers to an earlier process. Windows reused $identity." }
+    else { Write-Host "Bridge ownership record $Name names a stopped PID $($record.pid) on port $Port." }
+    return @{ file = $file; name = $Name; hash = $hash; created = $created; written = $written }
 }
 
 function Repair-StaleUpdateOwnership($Startup) {
@@ -391,7 +411,8 @@ function Repair-StaleUpdateOwnership($Startup) {
         $confirmed = @($names | ForEach-Object { Read-StaleUpdateOwnership $_ })
         if ($confirmed.Count -ne $stale.Count) { throw 'Bridge ownership records changed before archival.' }
         for ($index = 0; $index -lt $stale.Count; $index++) {
-            if ($confirmed[$index].name -cne $stale[$index].name -or $confirmed[$index].hash -cne $stale[$index].hash) {
+            if ($confirmed[$index].name -cne $stale[$index].name -or $confirmed[$index].hash -cne $stale[$index].hash -or
+                $confirmed[$index].created -ne $stale[$index].created -or $confirmed[$index].written -ne $stale[$index].written) {
                 throw 'Bridge ownership records changed before archival.'
             }
         }

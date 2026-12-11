@@ -1,5 +1,13 @@
 # Local operation
 
+## Recycled Bridge ownership PID
+
+Setup checks a running PID's image name and start time against the creation
+and write times of each Bridge ownership record. If both timestamps predate
+an unrelated process by more than filesystem rounding, Setup can preserve
+that process and archive the record. The checks run again under the server's
+exclusive recovery guard. Verify the update on the affected Windows machine.
+
 ## Bridge ownership after restart or crash
 
 Setup rechecks the installed Bridge control channel before classifying it as

@@ -36,7 +36,12 @@ state, paired devices, settings and Windows sign-in policy.
 - **AND** Setup rechecks the control channel if Bridge is starting. If the
   installation is stopped and ordinary ownership records name only exited
   processes, Setup archives those records under the server's exclusive
-  recovery guard. Live, unrecognized, or guarded records are preserved.
+  recovery guard. Records with a verified live owner, an unknown identity, or
+  an existing recovery guard are preserved.
+- **AND** a recycled PID is eligible for archival when a verified process
+  outside the supported Bridge and backend hosts started after both recorded
+  file times, allowing for timestamp precision. Setup preserves that process
+  and rechecks the evidence under the recovery guard.
 - **AND** Setup checks readiness after both packages have been replaced in a
   combined update. A Bridge-only update verifies the installed Bridge and
   its storage. Setup reports when it is still waiting for the App Server.
