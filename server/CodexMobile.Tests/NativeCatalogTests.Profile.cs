@@ -108,6 +108,32 @@ public sealed partial class NativeCatalogTests
             JsonSerializer.SerializeToElement(new { id, name = id, updatedAt = 100, source = "appServer", projectId = (string?)null });
     }
 
+    [Fact(Timeout = 10000)]
+    public async Task DesktopSettingsReadTheCommittedSnapshotAfterWaitingForAWriter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        using var db = OpenDesktopSettings(directory.Root);
+        PutDesktopSetting(db, "local-projects", new { });
+        var reader = new ProjectStateReader(directory.Root);
+        using var command = db.CreateCommand();
+        command.CommandText = "BEGIN EXCLUSIVE";
+        command.ExecuteNonQuery();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = Task.Run(() =>
+        {
+            started.SetResult();
+            return reader.ReadAsync(ct);
+        }, ct);
+        await started.Task.WaitAsync(ct);
+        await Task.Delay(100, ct);
+        PutDesktopSetting(db, "local-projects", new { latest = new { } });
+        PutDesktopSetting(db, "unrelated", new string('a', 100000));
+        command.CommandText = "COMMIT";
+        command.ExecuteNonQuery();
+        Assert.True((await read).GetProperty("local-projects").TryGetProperty("latest", out _));
+    }
+
     [Fact]
     public async Task DesktopSettingsReadOnlyTheActiveRenderersProjectIdentity()
     {

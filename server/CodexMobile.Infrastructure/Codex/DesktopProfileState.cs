@@ -80,8 +80,10 @@ internal static class DesktopProfileState
             setup.CommandText = "SELECT type FROM sqlite_schema WHERE name='settings'";
             if (setup.ExecuteScalar() is not "table") throw new InvalidDataException("Missing Desktop settings table.");
             var snapshot = ReadSettings(db, transaction, queue, maximumBytes, ct);
+            // SQLite may have waited for a writer between header inspection and
+            // the first SELECT. Check the file identity inside the locked snapshot.
+            file.RequireSameObject();
             transaction.Commit();
-            file.RequireUnchanged();
             return snapshot;
         }
         catch (SqliteException error)
