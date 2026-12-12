@@ -11,6 +11,13 @@ and installer callbacks. No APK was published or installed on a phone.
 The public 0.11.91 APK matched its checksum, package and signing identity.
 Use a higher version name and code for the next release.
 
+The 15 focused JVM checks and three emulator update scenarios passed.
+Two larger runs stopped at the same picker assertion. The 1080 × 1920
+diagnostic frames showed the Priority section taking the available height
+above the keyboard. The fixture now scrolls to the matching Today row and
+checks the project with the keyboard open. This test passed in isolation.
+The picker implementation is unchanged.
+
 Run `node scripts/mobile.mjs validation run --base 52396031beefba5a0dc49ce0f4dd41eac7e892dc`
 in the isolated checkout. No PC server action is required.
 

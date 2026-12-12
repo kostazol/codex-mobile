@@ -179,6 +179,8 @@ function gradle(tasks) {
 }
 // A selected method may be followed immediately by a baseline restore.
 const scenarioFrames = new Map([
+  ['QuickServerPickerLayoutScenarioTest#russianPickerKeepsCompactRowsAndCollapsibleLocalDates',
+    ['quick-search-pc.png', 'quick-search-result.png', 'quick-chat.png', 'quick-menu.png', 'quick-copy.png', 'quick-switched.png']],
   ['AppUpdateScenarioTest#preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline',
     ['app-update-ready.png', 'app-update-settings.png']],
   ['ScheduledTasksScenarioTest#scheduledTasksStayOnTheirPcAndOpenTheExactRun',
