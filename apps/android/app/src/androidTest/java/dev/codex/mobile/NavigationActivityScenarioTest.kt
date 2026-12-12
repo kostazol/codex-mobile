@@ -126,6 +126,7 @@ class NavigationActivityScenarioTest {
 
         compose.onNodeWithTag("chat-switcher").performClick()
         compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
+        compose.onNodeWithText("Codex").assertIsDisplayed()
         compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
         compose.onNodeWithTag("chat-chat-01").assertIsDisplayed().assertTextContains("Project Alpha")
         compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertTextContains("Project Beta")
@@ -151,8 +152,8 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("activity-detail-close").performClick()
         capture("chat-completed-work.png")
 
-        compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("drawer-projects").performClick()
+        checkOverview()
+        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-project-alpha")
         compose.onNodeWithTag("project-search").performTextInput("bEtA")
         compose.waitUntil(15000) { controller.state.value.projects?.projects?.map { it.id } == listOf("project-beta") && !controller.state.value.projectsBusy }
@@ -176,14 +177,15 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-18"))
         compose.onNodeWithTag("chat-chat-18").assertIsDisplayed()
         capture("chat-project-history.png")
-        compose.onNodeWithText("Codex").assertIsDisplayed()
-        compose.onNodeWithTag("drawer-projects").assertIsDisplayed()
+        // The folder header now names the project and returns to All projects.
+        compose.onNode(hasText("Project Alpha") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+        compose.onNodeWithTag("project-back").assertIsDisplayed().assertIsEnabled()
         chooseChat("chat-18")
         compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 18", substring = true)
 
         compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("project-back").performClick()
-        compose.onNodeWithTag("project-none").performClick()
+        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("project-none").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("chat-chat-25")
         compose.onNodeWithTag("chat-chat-01").assertDoesNotExist()
         chooseChat("chat-25")
@@ -192,9 +194,56 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("chat-switcher").performClick()
         chooseChat("chat-01")
         compose.onNodeWithTag("draft-input").assertTextContains("Remember this private draft")
-        // Leave the full navigator on Chats for the following composer scenario.
+        // History still exposes the full catalog, independent of the last folder.
         compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("drawer-chats").performClick()
+        compose.openOverviewHistory()
         chooseChat("chat-01")
+    }
+
+    private fun checkOverview() {
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        val overview = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("The overview occupies the entire chat canvas",
+            compose.onNodeWithTag("chat-canvas").fetchSemanticsNode().boundsInRoot, overview)
+        compose.onNodeWithTag("drawer-servers").assertIsDisplayed()
+        compose.onNodeWithTag("overview-connection", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("drawer-settings").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("drawer-scheduled-tasks").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("overview-new-chat").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("chat-chat-02").performScrollTo().assertIsDisplayed().assertTextContains("Review needs attention")
+        compose.onNodeWithTag("chat-switcher").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
+        compose.onNodeWithTag("quick-chat-close").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("navigation-drawer").assertIsDisplayed()
+
+        waitTag("overview-project-project-alpha")
+        val project = compose.onNodeWithTag("overview-project-project-alpha")
+        project.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("overview-project-chat-chat-03")
+        val preview = compose.onNodeWithTag("overview-project-chat-chat-03")
+        preview.performScrollTo().assertIsDisplayed().assertTextContains("Example chat 3")
+        compose.onNodeWithTag("overview-project-chat-chat-02").assertDoesNotExist()
+        project.performScrollTo().assertIsEnabled().performClick()
+        preview.assertDoesNotExist()
+        project.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("overview-all-project-alpha")
+        compose.onNodeWithTag("overview-all-project-alpha").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("chat-chat-01")
+        compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
+        compose.onNodeWithTag("project-back").assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("project-project-beta")
+        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
+        assertEquals("chat-03", controller.state.value.selectedId)
+
+        compose.onNodeWithTag("overview-search").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("overview-query").assertIsDisplayed().performTextReplacement("Example chat 3")
+        compose.waitUntil(15000) { controller.state.value.projectQuery == "Example chat 3" && !controller.state.value.projectsBusy }
+        compose.onNodeWithTag("overview-results").performScrollToNode(hasTestTag("chat-chat-03"))
+        compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
+        compose.onNodeWithTag("chat-chat-03").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+        compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 3", substring = true)
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        compose.onNodeWithTag("overview-query").assertDoesNotExist()
     }
 }

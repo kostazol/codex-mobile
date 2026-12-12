@@ -65,6 +65,10 @@ class VerticalScenarioTest {
         assertTrue("The entire pairing button must be inside the visible scroll area", pairButton.boundsInRoot.height + 1 >= pairButton.layoutInfo.height)
         compose.onNodeWithTag("pair-button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         try {
+            if (!isBaseline()) {
+                compose.waitUntil(15000) { compose.onAllNodesWithTag("drawer-chats").fetchSemanticsNodes().isNotEmpty() }
+                compose.openOverviewHistory()
+            }
             compose.waitUntil(15000) { compose.onAllNodesWithTag("chat-chat-01").fetchSemanticsNodes().isNotEmpty() }
         } catch (error: Throwable) {
             val screen = compose.onRoot().printToString()
@@ -181,6 +185,7 @@ class OfflineScenarioTest {
             compose.onAllNodesWithText("Retry").assertCountEquals(1)
         }
         compose.onNodeWithContentDescription("Back to chats").performClick()
+        if (!isBaseline()) compose.openOverviewHistory()
         compose.waitUntil(10000) { compose.onAllNodesWithText("Saved chats · offline").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Saved chats · offline").assertIsDisplayed()
         compose.onNodeWithTag("chat-chat-01").performClick()

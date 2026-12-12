@@ -2905,8 +2905,23 @@
     },
     {
       "id": "projects.search",
-      "behavior": "Project name search and project chats retain independent pagination.",
+      "behavior": "The Android overview shows recent conversations and real project folders together. Only current questions are promoted. Project previews use bounded membership reads. Project name search and project chats retain independent pagination.",
       "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OverviewSummaryTest",
+          "test": "onlyCurrentQuestionsArePromotedAndProjectBadgesUseExplicitIds"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OverviewSummaryTest",
+          "test": "livePhaseReplacesStaleWaitingAndAnUnavailableComputerSuppressesTheTotal"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OverviewSummaryTest",
+          "test": "projectPreviewUsesTheFolderPageAndScheduledRunsStayGrouped"
+        },
         {
           "layer": "node",
           "suite": "projects-activity.test.js",
@@ -3845,7 +3860,7 @@
     },
     {
       "id": "settings.version",
-      "behavior": "The Settings overview opens separate pages for Computers, Notifications, Dictation and Appearance. It immediately shows the installed APK version name and build number, independently of the server and across theme changes. The overview and its pages center the title across the screen and keep Back at the leading edge.",
+      "behavior": "The searchable Settings overview shows the current PC, one expanded section at a time and shortcuts to the individual pages for Computers, Notifications, Dictation, Appearance and App updates. It immediately shows the installed APK version name and build number, independently of the server and across theme changes. The overview and its pages center the title across the screen and keep Back at the leading edge.",
       "checks": [
         {
           "layer": "ui",

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overview_title">Обзор</string>
+    <string name="overview_back">Назад к обзору</string>
+    <string name="overview_waiting">Ждёт ответа</string>
+    <string name="overview_waiting_project">Ждёт ответа · %1$s</string>
+    <string name="overview_desktop_running">На связи · Codex запущен</string>
+    <string name="overview_desktop_stopped">На связи · Codex закрыт</string>
+    <string name="overview_new_in">Новый чат в проекте «%1$s»</string>
+    <string name="overview_all_projects">Все %1$d</string>
+    <string name="overview_all_chats">Все чаты проекта</string>
+    <string name="overview_recent">Недавние</string>
+    <string name="overview_active">Активные</string>
+    <string name="overview_active_count">Активные %1$d</string>
+    <string name="overview_tasks">Задачи</string>
+    <string name="overview_chat">Чат</string>
+    <string name="overview_search">Найти чат или проект</string>
+    <string name="overview_search_clear">Очистить поиск</string>
+    <string name="overview_pick_project">Выберите проект для нового чата</string>
+</resources>

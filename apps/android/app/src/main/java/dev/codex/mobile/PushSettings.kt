@@ -46,18 +46,37 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@Composable internal fun NotificationSettings(
+internal class NotificationProfileControls(
+    val origin: String,
+    val profile: PushProfileOverviewUiState,
+    val delivery: PushSettingsUiState,
+    val actions: PushSettingsUiActions
+)
+
+internal class NotificationControls(
+    val profiles: List<NotificationProfileControls>,
+    val permitted: Boolean,
+    val channels: PushChannelState,
+    val openSystemSettings: () -> Unit,
+    val openChannelSettings: (PushChannel) -> Unit,
+    val vibration: PushVibration,
+    val setVibration: (PushVibration) -> Unit,
+    val quietHours: PushQuietHours,
+    val setQuietHours: (PushQuietHours) -> Unit
+)
+
+/** Both surfaces bind actions to the observed pairing and intent, never the active chat PC. */
+@Composable internal fun rememberNotificationControls(
     state: ScreenState,
     profiles: List<PushUiBinding>,
-    selectedProfileId: String?,
-    openProfile: (String) -> Unit,
-    showComputers: () -> Unit
-) {
+    monitorDelivery: Boolean
+): NotificationControls {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val profilesById = remember(profiles) { profiles.associateBy { it.profileId } }
-    val activeProfileId = state.pushUiBinding()?.profileId
-    val selected = selectedProfileId?.let(profilesById::get)
+    val activeProfileId = remember(state.serverUrl, state.session?.serverId, state.session?.deviceId) {
+        state.pushUiBinding()?.profileId
+    }
     val changes by PushRuntime.changes.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var permitted by remember(context) { mutableStateOf(PushRuntime.permitted(context)) }
@@ -88,14 +107,22 @@ import kotlinx.coroutines.withContext
             }
         }
     }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (isActive) { now = System.currentTimeMillis(); delay(1000) }
-        }
-    }
     val recordSnapshot = records
     val storedRecords = recordSnapshot?.getOrNull()?.records.orEmpty()
+    // Only pending confirmations need a timer between status reads.
+    val pendingUntil = remember(profilesById, storedRecords) {
+        profilesById.keys.maxOfOrNull { id ->
+            storedRecords[id]?.takeIf { it.enabled && !it.active }?.verificationExpiresAt ?: 0L
+        } ?: 0L
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycle, monitorDelivery, pendingUntil) {
+        if (!monitorDelivery || pendingUntil == 0L) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            now = System.currentTimeMillis()
+            while (isActive && now < pendingUntil) { delay(1000); now = System.currentTimeMillis() }
+        }
+    }
     val readState = when {
         recordSnapshot == null -> PushProfileReadState.Loading
         recordSnapshot.isFailure -> PushProfileReadState.Failed
@@ -110,8 +137,8 @@ import kotlinx.coroutines.withContext
         }.toMap()
     }
     val currentTargets by rememberUpdatedState(statusTargets)
-    LaunchedEffect(appContext, lifecycle, statusTargets.isNotEmpty()) {
-        if (statusTargets.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(appContext, lifecycle, statusTargets.isNotEmpty(), monitorDelivery) {
+        if (!monitorDelivery || statusTargets.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 for ((profileId, intentId) in currentTargets) {
@@ -139,31 +166,9 @@ import kotlinx.coroutines.withContext
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             .putExtra(Settings.EXTRA_CHANNEL_ID, PushRuntime.channelSettingsId(context, channel, vibration)))
     }
-    val overviewScroll = rememberScrollState()
-    if (selected == null) {
-        val items = profilesById.map { (profileId, binding) ->
-            val delivery = pushSettingsUiState(binding, storedRecords[profileId], readState, configured, permitted, channels, now)
-            PushProfileOverviewUiState(profileId, state.serverLabel(binding.serverUrl), profileId == activeProfileId, delivery.deliveryStatus)
-        }
-        SettingsColumn(overviewScroll) {
-            PushNotificationOverview(items, permitted, channels, openProfile, showComputers, showSystemSettings,
-                showChannelSettings, vibration, setVibration = { preset ->
-                    PushRuntime.setVibration(appContext, preset)
-                    vibration = preset
-                    channels = PushRuntime.channelState(appContext, preset)
-                }, quietHours = quietHours, setQuietHours = { hours ->
-                    PushRuntime.setQuietHours(appContext, hours)
-                    quietHours = hours
-                })
-        }
-        return
-    }
-    val record = storedRecords[selected.profileId]
-    val ui = pushSettingsUiState(selected, record, readState, configured, permitted, channels, now)
-    val expectedIntentId = record?.intentId.orEmpty()
-    val actions = object : PushSettingsUiActions {
+    fun actionsFor(selected: PushUiBinding, ui: PushSettingsUiState, expectedIntentId: String) = object : PushSettingsUiActions {
         override fun setEnabled(enabled: Boolean) {
-            if (!ui.available) return
+            if (!ui.available || permissionProfileId != null) return
             if (!enabled) PushRuntime.disable(appContext, selected, expectedIntentId)
             else if (Build.VERSION.SDK_INT >= 33 && !PushRuntime.permitted(context)) {
                 permissionProfileId = selected.profileId
@@ -180,13 +185,51 @@ import kotlinx.coroutines.withContext
         override fun openSystemSettings() = showSystemSettings()
         override fun openChannelSettings(channel: PushChannel) = showChannelSettings(channel)
     }
+    val controls = profilesById.map { (profileId, binding) ->
+        val record = storedRecords[profileId]
+        val delivery = pushSettingsUiState(binding, record, readState, configured, permitted, channels, now)
+        val overview = PushProfileOverviewUiState(
+            profileId, state.serverLabel(binding.serverUrl), profileId == activeProfileId, delivery.deliveryStatus
+        )
+        NotificationProfileControls(binding.serverUrl, overview, delivery, actionsFor(binding, delivery, record?.intentId.orEmpty()))
+    }
+    return NotificationControls(controls, permitted, channels, showSystemSettings, showChannelSettings,
+        vibration, setVibration = { preset ->
+            PushRuntime.setVibration(appContext, preset)
+            vibration = preset
+            channels = PushRuntime.channelState(appContext, preset)
+        }, quietHours = quietHours, setQuietHours = { hours ->
+            PushRuntime.setQuietHours(appContext, hours)
+            quietHours = hours
+        })
+}
+
+@Composable internal fun NotificationSettings(
+    state: ScreenState,
+    profiles: List<PushUiBinding>,
+    selectedProfileId: String?,
+    openProfile: (String) -> Unit,
+    showComputers: () -> Unit
+) {
+    val controls = rememberNotificationControls(state, profiles, monitorDelivery = true)
+    val overviewScroll = rememberScrollState()
+    val selected = controls.profiles.firstOrNull { it.profile.profileId == selectedProfileId }
+    if (selected == null) {
+        SettingsColumn(overviewScroll) {
+            PushNotificationOverview(controls.profiles.map { it.profile }, controls.permitted, controls.channels,
+                openProfile, showComputers, controls.openSystemSettings, controls.openChannelSettings,
+                controls.vibration, controls.setVibration, controls.quietHours, controls.setQuietHours)
+        }
+        return
+    }
+    val ui = selected.delivery
     key(selectedProfileId) {
         SettingsColumn {
-            PushDeliverySettings(ui, actions)
+            PushDeliverySettings(ui, selected.actions)
             if (ui.available && !ui.permitted) {
-                TextButton(onClick = showSystemSettings) { Text(stringResource(R.string.push_system_settings)) }
+                TextButton(onClick = controls.openSystemSettings) { Text(stringResource(R.string.push_system_settings)) }
             } else if (ui.active && !ui.channels.completed) {
-                TextButton(onClick = { showChannelSettings(PushChannel.Completed) }) {
+                TextButton(onClick = { controls.openChannelSettings(PushChannel.Completed) }) {
                     Text(stringResource(R.string.push_channel_settings, stringResource(R.string.push_channel_completed)))
                 }
             }
@@ -241,12 +284,17 @@ import kotlinx.coroutines.withContext
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun PushVibrationPicker(vibration: PushVibration, select: (PushVibration) -> Unit) {
+@Composable internal fun PushVibrationPicker(
+    vibration: PushVibration,
+    select: (PushVibration) -> Unit,
+    entry: (@Composable (String, String, () -> Unit) -> Unit)? = null
+) {
     var sheetVisible by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(R.string.push_vibration)
-    SettingsSectionRow(title, "push-vibration", onClick = { sheetVisible = true }) {
-        SettingsRowSubtitle(stringResource(vibration.label))
-    }
+    val summary = stringResource(vibration.label)
+    if (entry == null) SettingsSectionRow(title, "push-vibration", onClick = { sheetVisible = true }) {
+        SettingsRowSubtitle(summary)
+    } else entry(title, summary) { sheetVisible = true }
     if (sheetVisible) ModalBottomSheet(
         onDismissRequest = { sheetVisible = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -283,16 +331,20 @@ import kotlinx.coroutines.withContext
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun PushQuietHoursSetting(hours: PushQuietHours, save: (PushQuietHours) -> Unit) {
+@Composable internal fun PushQuietHoursSetting(
+    hours: PushQuietHours,
+    save: (PushQuietHours) -> Unit,
+    entry: (@Composable (String, String, () -> Unit) -> Unit)? = null
+) {
     val context = LocalContext.current
     val title = stringResource(R.string.push_quiet_hours)
     var sheetVisible by rememberSaveable { mutableStateOf(false) }
     val summary = if (hours.enabled) stringResource(R.string.push_quiet_hours_range,
         quietHoursTime(context, hours.start), quietHoursTime(context, hours.end))
     else stringResource(R.string.push_quiet_hours_off)
-    SettingsSectionRow(title, "push-quiet-hours", onClick = { sheetVisible = true }) {
+    if (entry == null) SettingsSectionRow(title, "push-quiet-hours", onClick = { sheetVisible = true }) {
         SettingsRowSubtitle(summary)
-    }
+    } else entry(title, summary) { sheetVisible = true }
     if (sheetVisible) {
         var enabled by rememberSaveable { mutableStateOf(hours.enabled) }
         var start by rememberSaveable { mutableStateOf(hours.start) }
@@ -424,7 +476,7 @@ private fun quietHoursTime(context: Context, time: LocalTime): String {
     return time.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale))
 }
 
-@StringRes private fun PushDeliveryStatus.summaryLabel(): Int = when (this) {
+@StringRes internal fun PushDeliveryStatus.summaryLabel(): Int = when (this) {
     PushDeliveryStatus.Loading -> R.string.push_profile_loading
     PushDeliveryStatus.ReadFailed -> R.string.push_profile_read_failed
     PushDeliveryStatus.Unavailable -> R.string.push_profile_unavailable

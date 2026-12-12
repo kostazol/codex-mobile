@@ -1,5 +1,21 @@
 # Local operation
 
+## Android 0.11.93 preview 1, 2026-12-13
+
+Build 107 combines projects and recents on the overview. Open a row for
+its chats, use the separate plus for creation, and use the folder in the
+multi-PC switcher to browse another computer. Settings includes section
+shortcuts and search. Desktop activation still requires an explicit action.
+
+The signed upgrade starts from public build 106. This APK uses neutral
+push configuration. The release includes the preceding visualization
+source fix. No Windows installer is part of the Android release.
+The first development compile and lint completed with 576 unit tests,
+but the added overview cases changed the input digest during this run.
+Only the subsequent frozen validation can qualify the candidate.
+Run `node scripts/mobile.mjs deliver status` in the release checkout for
+the delivery result. The emulator cannot establish physical phone behavior.
+
 ## Assistant visualization recovery, 2026-12-13
 
 The 0.11.92 server passed raw directives to the Android fallback and treated

@@ -17,7 +17,7 @@ internal data class DesktopApplicationUiState(val status: DesktopApplicationStat
     val error: Boolean = false, val uncertain: Boolean = false, val requested: Boolean = false)
 internal interface DesktopApplicationUiActions { fun refresh(); fun start(); fun stop() }
 
-/** Settings-only reads and explicit fixed-app activation. No chat polling, native session writes or automatic resend. */
+/** Read-only status on the overview and in Settings. Only Settings can request explicit activation. */
 internal class DesktopApplicationCoordinator(private val sessions: AuthorizedSession, private val scope: CoroutineScope,
     private val revoked: suspend (String?) -> Unit) : DesktopApplicationUiActions {
     private val mutable = MutableStateFlow(DesktopApplicationUiState())

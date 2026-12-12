@@ -41,6 +41,9 @@
     "settings-ui": {
       "owns": [
         "apps/android/**/SettingsScreen.kt",
+        "apps/android/**/SettingsOverview.kt",
+        "apps/android/**/SettingsSearch.kt",
+        "apps/android/**/OverviewColors.kt",
         "apps/android/**/res/**/settings.xml"
       ],
       "target": "apk",
@@ -281,6 +284,8 @@
     },
     "navigation": {
       "owns": [
+        "apps/android/**/Overview*.kt",
+        "apps/android/**/res/**/overview.xml",
         "apps/android/**/Project*.kt",
         "apps/android/**/ChatRename*.kt",
         "apps/android/**/ChatOptionsMenu.kt",
@@ -300,6 +305,7 @@
       "jvm": [
         "ProjectCreationStateTest",
         "ProjectCoordinatorRecoveryTest",
+        "OverviewSummaryTest",
         "ChatRenameStateTest",
         "ChatStatusPresentationTest",
         "SubagentsCoordinatorTest"

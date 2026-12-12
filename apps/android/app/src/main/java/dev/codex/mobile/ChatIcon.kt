@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon, Terminal, Web, Compact }
+enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon, Terminal, Web, Compact, Palette, BellOff, Download, Pulse, Question, Forward }
 
 /** Small independent outline glyphs; no downloaded icon font or remote UI assets. */
 @Composable fun ChatIcon(glyph: ChatGlyph, description: String? = null, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, strokeWidth: Float = 1.8f) {
@@ -30,6 +30,47 @@ enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin,
             fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(x1, y1), Offset(x2, y2), strokeWidth, StrokeCap.Round)
             fun path(vararg points: Pair<Float, Float>) = drawPath(Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.first, p.second) else lineTo(p.first, p.second) } }, tint, style = stroke)
             when (glyph) {
+                ChatGlyph.Pulse -> path(2f to 12f, 6f to 12f, 9f to 3f, 15f to 21f, 18f to 12f, 22f to 12f)
+                ChatGlyph.Forward -> { line(4f, 12f, 20f, 12f); path(13f to 5f, 20f to 12f, 13f to 19f) }
+                ChatGlyph.Question -> {
+                    drawCircle(tint, 9.5f, Offset(12f, 12f), style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(9f, 9f)
+                        cubicTo(9.5f, 5.5f, 15f, 6f, 15f, 9.5f)
+                        cubicTo(15f, 12f, 12f, 11.5f, 12f, 14f)
+                    }, tint, style = stroke)
+                    drawCircle(tint, 1f, Offset(12f, 17f))
+                }
+                ChatGlyph.Download -> {
+                    line(12f, 3f, 12f, 15f)
+                    path(7f to 10f, 12f to 15f, 17f to 10f)
+                    path(4f to 15f, 4f to 20f, 20f to 20f, 20f to 15f)
+                }
+                ChatGlyph.Palette -> {
+                    drawPath(Path().apply {
+                        moveTo(12f, 21.5f)
+                        cubicTo(0f, 21.5f, -1.5f, 2.5f, 12f, 2.5f)
+                        cubicTo(22.5f, 2.5f, 25f, 15f, 17f, 15f)
+                        cubicTo(10f, 15f, 18.5f, 21.5f, 12f, 21.5f)
+                    }, tint, style = stroke)
+                    drawCircle(tint, 1.3f, Offset(7f, 12.5f))
+                    drawCircle(tint, 1.3f, Offset(9f, 8f))
+                    drawCircle(tint, 1.3f, Offset(14f, 7f))
+                    drawCircle(tint, 1.3f, Offset(17.5f, 10.5f))
+                }
+                ChatGlyph.BellOff -> {
+                    line(3f, 3f, 21f, 21f)
+                    drawPath(Path().apply {
+                        moveTo(6f, 6f)
+                        cubicTo(6f, 10f, 6f, 15f, 4f, 17f)
+                        lineTo(17f, 17f)
+                        moveTo(10f, 3.8f)
+                        cubicTo(15f, 2f, 18f, 6f, 18f, 9f)
+                        lineTo(18.5f, 13f)
+                        moveTo(10f, 20f)
+                        quadraticTo(12f, 23f, 14f, 20f)
+                    }, tint, style = stroke)
+                }
                 ChatGlyph.Terminal -> {
                     drawRoundRect(tint, Offset(2.5f, 3f), Size(19f, 18f), CornerRadius(4f), style = stroke)
                     path(7f to 9f, 10f to 12f, 7f to 15f)

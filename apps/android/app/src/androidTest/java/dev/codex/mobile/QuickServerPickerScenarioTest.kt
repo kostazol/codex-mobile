@@ -171,12 +171,13 @@ class QuickServerPickerScenarioTest {
             compose.onNodeWithTag(last.activeRow).assertIsDisplayed()
             assertCurrent(controller, first)
 
+            // Opening the folder from a PC filter goes straight to that PC without selecting it again.
             click("quick-servers-browse")
             compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
-            compose.onNodeWithTag("quick-browse-tab-Chats").assertDoesNotExist()
+            compose.onNodeWithTag("quick-browse-tab-Chats").assertIsSelected()
             val browseChip = "quick-browse-${last.origin}"
-            swipeToChip("quick-browse-servers", browseChip)
-            click(browseChip)
+            compose.waitUntil(5000) { compose.onNodeWithTag(browseChip).isDisplayed() }
+            compose.onNodeWithTag(browseChip).assertIsSelected()
             waitForTag("chat-${last.recent.id}")
             compose.onNodeWithTag("chat-${last.recent.id}").assertTextContains("Project on e")
             compose.onNodeWithTag("chat-${first.recent.id}").assertDoesNotExist()
@@ -244,11 +245,23 @@ class QuickServerPickerScenarioTest {
             waitForTag("settings-notifications")
             compose.onNodeWithTag("settings-notifications").assertIsDisplayed()
             notificationPc.assertDoesNotExist()
-            compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
-                .assertIsDisplayed().assertIsEnabled().performClick()
+            compose.leaveSettingsForChat()
             assertCurrent(controller, last)
 
             click("chat-switcher")
+            compose.onNodeWithTag("quick-server-all").assertIsSelected()
+            waitForTag(first.activeRow)
+            // All has no implicit browsing PC. The catalog stays empty until a specific PC is chosen.
+            click("quick-servers-browse")
+            compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
+            compose.onNodeWithTag("quick-browse-tab-Chats").assertDoesNotExist()
+            compose.onNodeWithText(compose.activity.getString(R.string.quick_servers_choose_pc)).assertIsDisplayed()
+            swipeToChip("quick-browse-servers", browseChip)
+            click(browseChip)
+            waitForTag("chat-${last.recent.id}")
+            compose.onNodeWithTag("chat-${last.recent.id}").assertTextContains("Project on e")
+            assertCurrent(controller, last)
+            click("quick-servers-back")
             compose.onNodeWithTag("quick-server-all").assertIsSelected()
             waitForTag(first.activeRow)
             click(first.activeRow)
@@ -287,8 +300,7 @@ class QuickServerPickerScenarioTest {
         click("server-name-save")
         compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("server-rename-dialog")).fetchSemanticsNodes().isEmpty() }
         click("settings-back")
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
-            .assertIsDisplayed().assertIsEnabled().performClick()
+        compose.leaveSettingsForChat()
     }
 
     private fun openSettings() {

@@ -169,6 +169,7 @@ class MessageAttachmentsScenarioTest {
         assertTrue(runCatching { decodeMessageImage(byteArrayOf(1, 2, 3)) }.isFailure)
 
         compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.openOverviewHistory()
         compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-04"))
         compose.onNodeWithTag("chat-chat-04").performClick()
         compose.waitUntil(15000) { controller.state.value.timelines["chat-04-turn-35"]?.current == true }
@@ -250,6 +251,7 @@ class MessageAttachmentsScenarioTest {
         compose.onNodeWithTag("message-image-${onlyImage.id}", useUnmergedTree = true).assertIsDisplayed()
         screenshot("message-attachment-only.png")
         compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.openOverviewHistory()
         compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-$originalId"))
         compose.onNodeWithTag("chat-$originalId").performClick()
         compose.waitUntil(15000) { controller.state.value.selectedId == originalId }

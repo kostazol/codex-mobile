@@ -11,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
-/** Both production entry points, first message and old drafts over actual BFF HTTP. */
+/** Folder, chat menu and overview creation, first message and draft isolation over actual BFF HTTP. */
 class ProjectCreationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
@@ -23,11 +23,10 @@ class ProjectCreationScenarioTest {
         assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), name)))
     }
     private fun openProjectCatalog() {
-        compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("drawer-projects").assertIsEnabled().performClick()
-        compose.waitUntil(20000) { compose.onAllNodesWithTag("project-back").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithTag("project-none").fetchSemanticsNodes().isNotEmpty() }
-        if (compose.onAllNodesWithTag("project-back").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("project-back").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-none")
+        compose.onNodeWithTag("project-back").assertDoesNotExist()
     }
     @Test fun projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership() {
         waitTag("draft-input")
@@ -38,7 +37,7 @@ class ProjectCreationScenarioTest {
         compose.onNodeWithTag("project-none").assertIsEnabled().performClick()
         waitTag("project-new-chat")
         compose.onNodeWithTag("project-new-chat").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.waitUntil(20000) { controller.state.value.selectedId?.startsWith("chat-created-") == true && controller.state.value.chatCreation == null }
+        waitForCreatedChat(controller, original)
         val first = controller.state.value.selectedId!!
         compose.waitUntil(20000) { controller.state.value.history?.threadId == first && controller.state.value.composer?.canSend == true }
         assertNull(controller.state.value.selectedChat?.projectId); assertNull(controller.state.value.selectedChat?.project)
@@ -65,8 +64,9 @@ class ProjectCreationScenarioTest {
         assertNull(saved().pendingCreation)
         assertEquals("Keep the independent draft", saved().drafts[first])
         assertEquals("Keep the project draft separate", saved().drafts[original])
-        compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("drawer-projects").performClick()
+        openProjectCatalog()
+        assertEquals(PROJECTLESS_FILTER, controller.state.value.selectedProjectId)
+        compose.onNodeWithTag("project-none").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-new-chat")
         compose.waitUntil(20000) {
             val page = controller.state.value.projectChats
@@ -88,8 +88,7 @@ class ProjectCreationScenarioTest {
         compose.onNodeWithTag("project-new-chat").assertIsDisplayed().assertIsEnabled()
         capture("project-create-folder.png")
         compose.onNodeWithTag("project-new-chat").performClick()
-        compose.waitUntil(20000) { controller.state.value.selectedId?.startsWith("chat-created-") == true && controller.state.value.chatCreation == null }
-        waitTag("draft-input")
+        waitForCreatedChat(controller, original)
         val first = controller.state.value.selectedId!!
         assertEquals("project-beta", controller.state.value.selectedChat?.projectId)
         assertEquals("", controller.state.value.draft)
@@ -132,5 +131,49 @@ class ProjectCreationScenarioTest {
         assertTrue(controller.state.value.history!!.turns.isEmpty()); assertEquals("", controller.state.value.draft)
         assertNull(saved().pendingCreation); assertEquals("Keep the previous task draft", saved().drafts[original])
         capture("project-create-menu-result.png")
+        checkOverviewCreation(controller, second)
+        assertEquals("Keep the previous task draft", saved().drafts[original])
+    }
+
+    private fun waitForCreatedChat(controller: MobileController, previous: String) {
+        compose.waitUntil(20000) {
+            val state = controller.state.value
+            state.selectedId != previous && state.selectedId?.startsWith("chat-created-") == true &&
+                state.chatCreation == null && state.history?.threadId == state.selectedId && saved().pendingCreation == null
+        }
+        compose.waitUntil(10000) { runCatching { compose.onNodeWithTag("draft-input").assertIsEnabled() }.isSuccess }
+        compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+    }
+
+    private fun checkOverviewCreation(controller: MobileController, previous: String) {
+        // The footer opens a chooser even when a project is already selected.
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        compose.onNodeWithTag("overview-new-chat").assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("project-none")
+        assertEquals(previous, controller.state.value.selectedId)
+        assertNull(controller.state.value.chatCreation)
+        compose.onNodeWithTag("project-none").assertIsDisplayed().assertIsEnabled().performClick()
+        waitForCreatedChat(controller, previous)
+        val independent = controller.state.value
+        val independentId = requireNotNull(independent.selectedId)
+        assertNull(independent.selectedChat?.projectId)
+        assertEquals(PROJECTLESS_FILTER, independent.selectedProjectId)
+        assertTrue(independent.history!!.turns.isEmpty())
+        assertEquals("", independent.draft)
+        compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement("Keep the standalone draft")
+
+        // The project + uses that row's ID, even from a projectless chat.
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        waitTag("overview-new-project-beta")
+        compose.onNodeWithTag("overview-new-project-beta").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        waitForCreatedChat(controller, independentId)
+        val scoped = controller.state.value
+        assertNotEquals(previous, scoped.selectedId)
+        assertEquals("project-beta", scoped.selectedProjectId)
+        assertEquals("project-beta", scoped.selectedChat?.projectId)
+        assertTrue(scoped.history!!.turns.isEmpty())
+        assertEquals("", scoped.draft)
+        assertEquals("Keep the standalone draft", saved().drafts[independentId])
+        assertNull(saved().pendingCreation)
     }
 }

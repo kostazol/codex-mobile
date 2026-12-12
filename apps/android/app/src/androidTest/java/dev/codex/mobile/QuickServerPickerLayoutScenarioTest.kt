@@ -117,6 +117,15 @@ class QuickServerPickerLayoutScenarioTest {
                 compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             } }
             compose.onNodeWithTag("quick-server-all").assertIsSelected()
+            val folder = compose.onNodeWithTag("quick-servers-browse").assertIsDisplayed().assertIsEnabled()
+                .assertContentDescriptionEquals("Чаты, проекты и история на ПК").fetchSemanticsNode().boundsInRoot
+            val back = compose.onNodeWithTag("quick-chat-close").fetchSemanticsNode().boundsInRoot
+            val titleButton = compose.onNodeWithTag("chat-switcher").fetchSemanticsNode().boundsInRoot
+            assertEquals(back.center.y, folder.center.y, 1f)
+            assertTrue(back.right <= folder.left && folder.right <= titleButton.left)
+            val viewport = compose.onNodeWithTag("quick-chat-viewport").fetchSemanticsNode().boundsInRoot
+            val list = compose.onNodeWithTag("quick-active-list").fetchSemanticsNode().boundsInRoot
+            assertEquals("The list uses the whole safe area below the filters", viewport.bottom, list.bottom, 1f)
             capture("quick-all.png")
             val filter = "quick-server-${work.origin}"
             click(filter)
@@ -144,6 +153,7 @@ class QuickServerPickerLayoutScenarioTest {
             toggle("Сегодня")
             compose.onNodeWithTag(row).assertIsDisplayed()
             click("quick-search-open")
+            compose.onNodeWithTag("quick-servers-browse").assertDoesNotExist()
             val search = compose.onNodeWithTag("quick-chat-search")
             search.performTextReplacement("PHOTO-LIBRARY")
             compose.onNodeWithTag(home.row(homeChat)).assertIsDisplayed()

@@ -23,6 +23,7 @@ class SessionStatusScenarioTest {
     }
     private fun chat(id: String) {
         compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.openOverviewHistory()
         compose.onNodeWithTag("chat-$id").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
     }

@@ -68,6 +68,27 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     }
 }
 
+@Composable internal fun AppUpdateShortcuts(
+    state: AppUpdateUiState,
+    setPreload: (Boolean) -> Unit,
+    check: () -> Unit
+) {
+    if (state.repository == null) {
+        Text(stringResource(R.string.app_update_channel_unavailable), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    if (state.loaded) {
+        SettingsToggle(stringResource(R.string.settings_preload), "settings-quick-preload",
+            state.preload, setPreload, enabled = state.work == null && state.automatic,
+            subtitle = stringResource(if (state.automatic) R.string.app_update_preload_hint else R.string.settings_enable_checks))
+    }
+    AppUpdateStatus(state)
+    if (state.loaded || state.problem != null) {
+        SettingsLink(R.string.app_update_check, "settings-quick-check", enabled = state.work == null,
+            glyph = ChatGlyph.Retry, click = check)
+    }
+}
+
 @Composable internal fun AppUpdateSettings(
     state: AppUpdateUiState,
     setToken: (String?) -> Unit,

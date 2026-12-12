@@ -111,16 +111,23 @@ class ServerConnectionsScenarioTest {
 
             openSettings(hasChat = true)
             assertSettingsHeader(R.string.ui_settings)
+            compose.onNodeWithTag("settings-notifications").performScrollTo().assertIsDisplayed()
             for (page in listOf("settings-dictation" to R.string.settings_dictation_tab, "settings-appearance" to R.string.ui_appearance)) {
+                val section = page.first.removePrefix("settings-")
+                compose.onNodeWithTag("settings-section-$section").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+                compose.onNodeWithTag("settings-notifications").assertDoesNotExist()
                 compose.onNodeWithTag(page.first).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
                 assertSettingsHeader(page.second, child = true)
                 compose.onNodeWithTag("settings-back").assertIsEnabled().performClick()
+                compose.onNodeWithTag(page.first).performScrollTo().assertIsDisplayed()
             }
-            compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats)).performClick()
+            checkQuickSettingsAndSearch(controller)
+            compose.leaveSettingsForChat()
+            compose.onNodeWithTag("draft-input").assertTextEquals(FIRST_DRAFT)
 
             addServer(second, controller, pasteLink = true)
             compose.waitUntil(5000) { controller.state.value.catalog?.recent?.singleOrNull()?.title == second.title }
-            compose.onNodeWithTag("chat-$CHAT").assertTextContains(second.title).assertIsEnabled().performClick()
+            compose.onNodeWithTag("chat-$CHAT").performScrollTo().assertIsDisplayed().assertTextContains(second.title).assertIsEnabled().performClick()
             compose.waitUntil(5000) { controller.state.value.selectedId == CHAT && controller.state.value.composer?.canSend == true }
             assertEquals("", controller.state.value.draft)
             compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement(SECOND_DRAFT)
@@ -129,6 +136,7 @@ class ServerConnectionsScenarioTest {
             addServer(third, controller)
             second.reachability.set(ComputerReachability.Unreachable)
             openSettings(hasChat = false)
+            checkNotificationShortcuts(controller, servers.values, second)
             compose.onNodeWithTag("settings-notifications").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             assertSettingsHeader(R.string.push_settings_title, child = true)
             val activeProfileId = pushProfileId(third.origin, third.session.serverId, third.session.deviceId)
@@ -219,6 +227,51 @@ class ServerConnectionsScenarioTest {
         }
     }
 
+    private fun checkQuickSettingsAndSearch(controller: MobileController) {
+        val before = controller.state.value
+        val awake = compose.onNodeWithTag("settings-quick-awake")
+        for (enabled in listOf(!before.keepAwake, before.keepAwake)) {
+            awake.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { controller.state.value.keepAwake == enabled }
+        }
+        compose.onNodeWithTag("settings-search-open").assertIsDisplayed().assertIsEnabled().performClick()
+        val search = compose.onNodeWithTag("settings-search-input")
+        search.assertIsDisplayed().performTextReplacement("no-matching-setting")
+        compose.onNodeWithTag("settings-search-empty").assertIsDisplayed()
+        compose.onNodeWithTag("settings-search-clear").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("settings-search-empty").assertDoesNotExist()
+        search.performTextReplacement(compose.activity.getString(R.string.ui_appearance))
+        compose.onNodeWithTag("settings-search-appearance").assertIsDisplayed().assertIsEnabled().performClick()
+        assertSettingsHeader(R.string.ui_appearance, child = true)
+        compose.onNodeWithTag("settings-back").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("settings-search-input").assertDoesNotExist()
+        assertSettingsHeader(R.string.ui_settings)
+        val after = controller.state.value
+        assertEquals(before.serverUrl, after.serverUrl)
+        assertEquals(before.selectedId, after.selectedId)
+        assertEquals(before.draft, after.draft)
+    }
+
+    private fun checkNotificationShortcuts(controller: MobileController, computers: Collection<Pc>, inactive: Pc) {
+        fun profile(pc: Pc) = pushProfileId(pc.origin, pc.session.serverId, pc.session.deviceId)
+        val before = controller.state.value
+        for (pc in computers) {
+            compose.onNodeWithTag("settings-quick-profile-${profile(pc)}").performScrollTo().assertIsDisplayed()
+                .assertTextContains(pc.origin.removePrefix("https://"), substring = false)
+            compose.onNodeWithTag("settings-quick-delivery-${profile(pc)}").performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithTag("settings-quick-profile-${profile(inactive)}").performScrollTo().assertIsEnabled().performClick()
+        assertSettingsHeader(inactive.origin.removePrefix("https://"), child = true)
+        compose.onNodeWithTag("settings-back").assertIsEnabled().performClick()
+        assertSettingsHeader(R.string.ui_settings)
+        compose.onNodeWithTag("settings-quick-quiet-hours").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("push-quiet-hours-sheet").assertIsDisplayed()
+        compose.onNodeWithTag("push-quiet-hours-cancel").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("push-quiet-hours-sheet").assertDoesNotExist()
+        assertEquals(before.serverSelectionGeneration, controller.state.value.serverSelectionGeneration)
+        assertEquals(before.serverUrl, controller.state.value.serverUrl)
+    }
+
     private fun addServer(pc: Pc, controller: MobileController, pasteLink: Boolean = false) {
         openSettings(hasChat = true)
         compose.onNodeWithTag("settings-computers").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
@@ -263,7 +316,7 @@ class ServerConnectionsScenarioTest {
     }
 
     private fun openSettings(hasChat: Boolean) {
-        openDrawer(hasChat)
+        openOverview(hasChat)
         compose.onNodeWithTag("drawer-settings").assertIsDisplayed().assertIsEnabled().performClick()
     }
 
@@ -292,13 +345,16 @@ class ServerConnectionsScenarioTest {
     }
 
     private fun openServerPicker(hasChat: Boolean) {
-        openDrawer(hasChat)
+        openOverview(hasChat)
         compose.onNodeWithTag("drawer-servers").assertIsDisplayed().assertIsEnabled().performClick()
     }
 
-    private fun openDrawer(hasChat: Boolean) {
-        val label = compose.activity.getString(if (hasChat) R.string.ui_back_chats else R.string.ui_open_chats)
-        compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled().performClick()
+    private fun openOverview(hasChat: Boolean) {
+        if (hasChat) {
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.ui_back_chats))
+                .assertIsDisplayed().assertIsEnabled().performClick()
+        }
+        compose.onNodeWithTag("navigation-drawer").assertIsDisplayed()
     }
 
     private companion object {

@@ -45,34 +45,40 @@ import kotlinx.coroutines.withTimeoutOrNull
 private enum class ServerBrowseTab { Chats, Projects, History }
 
 @Composable internal fun QuickServerPicker(
-    state: ScreenState, controller: MobileController, showTasks: (String, String?) -> Unit, close: () -> Unit
+    state: ScreenState, controller: MobileController, showTasks: (String, String?) -> Unit,
+    opened: () -> Unit = {}, close: () -> Unit
 ) {
     val title = stringResource(R.string.ui_switch_chat)
     val focus = LocalFocusManager.current
     LaunchedEffect(Unit) { focus.clearFocus() }
     Surface(Modifier.fillMaxSize().testTag("quick-chat-picker").semantics { paneTitle = title },
         color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("quick-chat-viewport")) {
             if (state.savedServers.size > 1) {
-                MultiServerPicker(state, controller, showTasks, close)
+                MultiServerPicker(state, controller, showTasks, close) { opened(); close() }
             } else {
                 PickerHeader(close, tasks = { showTasks(state.serverUrl, null) })
-                ChatList(state, { controller.select(it); close() }, controller::moreChats, controller::retry,
+                ChatList(state, { controller.select(it); opened(); close() }, controller::moreChats, controller::retry,
                     Modifier.weight(1f), openTask = showTasks)
             }
         }
     }
 }
 
-@Composable private fun PickerHeader(close: () -> Unit, browseBack: (() -> Unit)? = null,
+@Composable private fun PickerHeader(close: () -> Unit, browseBack: (() -> Unit)? = null, openCatalog: (() -> Unit)? = null,
     search: (() -> Unit)? = null, tasks: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Surface(shape = CircleShape, color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
-            IconButton(onClick = browseBack ?: close,
-                modifier = Modifier.testTag(if (browseBack != null) "quick-servers-back" else "quick-chat-close")) {
-                ChatIcon(ChatGlyph.Back, stringResource(if (browseBack != null) R.string.ui_back_chats else R.string.ui_close_switcher),
-                    Modifier.size(26.dp))
+            Row {
+                IconButton(onClick = browseBack ?: close,
+                    modifier = Modifier.testTag(if (browseBack != null) "quick-servers-back" else "quick-chat-close")) {
+                    ChatIcon(ChatGlyph.Back, stringResource(if (browseBack != null) R.string.ui_back_chats else R.string.ui_close_switcher),
+                        Modifier.size(26.dp))
+                }
+                if (openCatalog != null) IconButton(onClick = openCatalog, modifier = Modifier.testTag("quick-servers-browse")) {
+                    ChatIcon(ChatGlyph.Folder, stringResource(R.string.quick_servers_browse), Modifier.size(24.dp))
+                }
             }
         }
         Row(Modifier.align(Alignment.Center).padding(horizontal = if (search == null) 48.dp else 96.dp).clip(CircleShape)
@@ -117,7 +123,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
 }
 
 @Composable private fun ColumnScope.MultiServerPicker(state: ScreenState, controller: MobileController,
-    showTasks: (String, String?) -> Unit, close: () -> Unit) {
+    showTasks: (String, String?) -> Unit, close: () -> Unit, opened: () -> Unit) {
     var browse by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -127,7 +133,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     val browseServerScroll = rememberLazyListState()
     val openChat: (String, Chat) -> Unit = { origin, chat ->
         controller.openServerChat(origin, chat)
-        if (origin == state.serverUrl) close()
+        if (origin == state.serverUrl) opened()
     }
     fun clearSearch() { searching = false; query = "" }
     BackHandler(browse || searching) { if (browse) browse = false else clearSearch() }
@@ -142,20 +148,12 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         }
     } else {
         if (searching) PickerSearch(query, { query = it }, ::clearSearch)
-        else PickerHeader(close, search = { searching = true }, tasks = { showTasks(activeFilter ?: state.serverUrl, null) })
+        else PickerHeader(close, openCatalog = {
+            // A filtered PC is already explicit. Browsing another one must not change the filter.
+            browseServer = activeFilter
+            browse = true
+        }, search = { searching = true }, tasks = { showTasks(activeFilter ?: state.serverUrl, null) })
         QuickServerChats(state, controller, activeFilter, activeFilterScroll, { activeFilter = it }, query, openChat, showTasks)
-        if (!searching) {
-            Surface(onClick = { browse = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("quick-servers-browse")) {
-                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChatIcon(ChatGlyph.Folder)
-                    Text(stringResource(R.string.quick_servers_browse), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    ChatIcon(ChatGlyph.ChevronRight)
-                }
-            }
-        }
     }
     if (state.serverSwitchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (state.serverSwitchError != null) Text(stringResource(R.string.servers_switch_failed),
