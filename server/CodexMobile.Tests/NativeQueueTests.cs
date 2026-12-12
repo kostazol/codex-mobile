@@ -10,6 +10,7 @@ using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Composer;
 using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Infrastructure.Codex.Queues;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -248,6 +249,49 @@ public sealed class NativeQueueTests
         }
     }
     private static QueuePage Empty() => new(1, "chat", "codex", [], false, "stable", 0);
+
+    [Fact]
+    public async Task CurrentDesktopQueueWinsOverTheFrozenJsonAndCannotFallBackOnFailure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        Directory.CreateDirectory(directory.Root);
+        var file = Path.Combine(directory.Root, ".codex-global-state.json");
+        var db = Path.ChangeExtension(file, ".sqlite");
+        await File.WriteAllTextAsync(file, """{"queued-follow-ups":{}}""", ct);
+        var reader = DesktopPendingQueue.ForProfile(directory.Root);
+        Assert.Empty((await reader.ReadAsync("chat", ct)).EnumerateArray());
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = db, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                PRAGMA user_version=1;
+                CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key)) WITHOUT ROWID;
+                INSERT INTO settings VALUES ('global','queued-follow-ups','{"chat":[{"id":"new","text":"current","context":{}}],"other":[]}'),
+                  ('global','local-projects','{}'), ('other','queued-follow-ups','{}'), ('global','unrelated','not json');
+                """;
+            command.ExecuteNonQuery();
+        }
+        var before = await File.ReadAllBytesAsync(db, ct);
+        Assert.Equal("new", Assert.Single((await reader.ReadAsync("chat", ct)).EnumerateArray()).GetProperty("id").GetString());
+        Assert.Empty((await reader.ReadAsync("other", ct)).EnumerateArray());
+        Assert.Equal(before, await File.ReadAllBytesAsync(db, ct));
+        Assert.Equal(2, Directory.GetFiles(directory.Root).Length);
+
+        foreach (var invalid in new[] { "broken"u8.ToArray(), WalHeader(before) })
+        {
+            await File.WriteAllBytesAsync(db, invalid, ct);
+            Assert.Equal("queue_state_unavailable", (await Assert.ThrowsAsync<ApiFault>(() => reader.ReadAsync("chat", ct))).Code);
+            Assert.Equal(2, Directory.GetFiles(directory.Root).Length);
+        }
+        static byte[] WalHeader(byte[] bytes)
+        {
+            var result = bytes.ToArray();
+            result[18] = result[19] = 2;
+            return result;
+        }
+    }
     [Fact(Timeout = 30000)]
     public async Task DesktopPendingQueueRejectsLinkedProfilePathsOversizedFilesAndCanceledReads()
     {

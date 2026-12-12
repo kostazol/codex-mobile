@@ -297,9 +297,16 @@ Confirmed native `projectId: null` remains eligible for the projectless catalog
 after restart when no explicit Desktop assignment overrides it. See
 [projectless creation](../docs/reference/projectless-chat-creation-20261113.md).
 
-In the managed shared profile, the Bridge reads project history and synchronizes
-project assignments through the app-tools endpoint owned by the verified shared
-Desktop. Another running Desktop can expose its own endpoint. When creation
+The Bridge resolves saved local project assignments from the current profile
+without requiring a running Desktop. A local SQLite settings database takes
+precedence over legacy JSON, including for Desktop pending follow-ups. A failed
+database read never reactivates the older file. A confirmed pre-dispatch project
+refusal ends that creation attempt on Android. Unknown outcomes retain the
+original operation for reconciliation.
+
+In the managed shared profile, the Bridge reads supplemental project history
+and synchronizes project assignments through the app-tools endpoint owned by
+the verified shared Desktop. Another running Desktop can expose its own endpoint. When creation
 includes a source chat, its verified Desktop assignment can resolve an omitted
 native project ID. The Bridge refuses a projectless request from that source
 if Desktop assigns it to a project or its membership cannot be verified. An
@@ -920,7 +927,7 @@ The server can supplement missing membership from bounded, read-only local
 Desktop history. The exact Codex thread ID must match a native chat and its
 Desktop project ID must resolve to a current native project. Explicit
 source membership and projectless assignments remain authoritative. This
-augmentation reads up to 1,000 Desktop history rows with a two-second budget.
+augmentation reads up to 1,000 Desktop history rows with an eight-second budget.
 It falls back to native membership when Desktop history is unavailable or
 incomplete. An exact match can also validate the selected source chat when
 creating another chat in its current project. When the saved assignment table

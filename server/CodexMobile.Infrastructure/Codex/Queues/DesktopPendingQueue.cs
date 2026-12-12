@@ -1,6 +1,5 @@
 using System.Text.Json;
 using CodexMobile.Core;
-using CodexMobile.Infrastructure.Media;
 using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 
 namespace CodexMobile.Infrastructure.Codex.Queues;
@@ -9,25 +8,24 @@ namespace CodexMobile.Infrastructure.Codex.Queues;
 public sealed class DesktopPendingQueue : IDesktopPendingQueue
 {
     public const int MaximumFileBytes = 64 * 1024 * 1024;
-    private readonly string file, root;
+    public static DesktopPendingQueue ForProfile(string home) => new(Path.Combine(home, DesktopProfileState.LegacyFile));
+    private readonly string file;
     public DesktopPendingQueue(string stateFile)
     {
-        file = Path.GetFullPath(stateFile); root = Path.GetDirectoryName(file) ?? throw new ArgumentException("A profile state file is required.", nameof(stateFile));
+        file = Path.GetFullPath(stateFile);
+        if (Path.GetDirectoryName(file) is null) throw new ArgumentException("A profile state file is required.", nameof(stateFile));
     }
     public async Task<JsonElement> ReadAsync(string id, CancellationToken ct)
     {
         try
         {
-            ct.ThrowIfCancellationRequested();
-            using var handle = StableMediaFile.Open(root, file); var bytes = await handle.ReadAsync(MaximumFileBytes, ct).ConfigureAwait(false);
-            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 128 });
-            if (document.RootElement.ValueKind == JsonValueKind.Null) throw Unavailable();
-            var value = Field(Field(document.RootElement, "queued-follow-ups"), id);
+            var pending = await DesktopProfileState.ReadAsync(file, queue: true, MaximumFileBytes, ct).ConfigureAwait(false);
+            var value = Field(pending, id);
             if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return JsonSerializer.SerializeToElement(Array.Empty<object>());
             Validate(value); return value.Clone();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ApiFault)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ApiFault)
         { throw Unavailable(); }
     }
     internal static void Validate(JsonElement value)
