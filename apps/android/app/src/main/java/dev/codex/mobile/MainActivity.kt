@@ -217,8 +217,10 @@ class MainActivity : ComponentActivity() {
                 controller.selectProject(null)
                 page = if (page == OverviewPage.SearchFolder) OverviewPage.Search else OverviewPage.Projects
             }
-            OverviewPage.Home -> if (state.selectedId != null) closeNavigation()
-            else -> page = OverviewPage.Home
+            OverviewPage.Home -> {
+                if (state.selectedId != null) closeNavigation()
+            }
+            else -> { page = OverviewPage.Home }
         }
     }
     LaunchedEffect(state.createdChatId) {
@@ -343,7 +345,9 @@ class MainActivity : ComponentActivity() {
                     ?.let { state.serverLabel(it.serverUrl) }
             } else null
             val home = settingsPage == SettingsPage.Overview
-            Surface(Modifier.fillMaxSize(), color = if (home) overviewColors().background else MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize(),
+                color = if (home) overviewColors().background else MaterialTheme.colorScheme.background,
+                contentColor = if (home) overviewColors().text else MaterialTheme.colorScheme.onBackground) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     SettingsHeader(settingsPage, computerName, ::backInSettings, settingsSearch) { settingsSearch = true }
                     SettingsScreen(
@@ -414,7 +418,8 @@ class MainActivity : ComponentActivity() {
         )
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)
             .then(if (overview && !searching) Modifier else Modifier.testTag("settings-back"))) {
-            ChatIcon(ChatGlyph.Back, stringResource(if (overview && !searching) R.string.ui_back_chats else R.string.settings_back))
+            ChatIcon(ChatGlyph.Back, stringResource(if (overview && !searching) R.string.ui_back_chats else R.string.settings_back),
+                tint = if (overview) colors.text else MaterialTheme.colorScheme.onBackground)
         }
         if (overview && !searching) IconButton(onClick = search,
             modifier = Modifier.align(Alignment.CenterEnd).testTag("settings-search-open")) {

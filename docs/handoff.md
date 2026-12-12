@@ -15,7 +15,10 @@ The signed candidate passed 579 JVM tests, lint, 212 Node checks and
 assertion timed out after an accepted send. The focused run passed both
 creation journeys, navigation, three-PC settings and HTML previews after
 separating the synthetic device rate windows. The APK bytes did not change.
-Use the complete signed-upgrade validation for release admission.
+Review of the dark settings capture found a black Back arrow on the dark
+background. The corrected candidate sets foreground colors explicitly and
+checks the actual pixels in the theme journey. Use the complete signed-upgrade
+validation for release admission.
 Run `node scripts/mobile.mjs deliver status` in the release checkout for
 the delivery result. The emulator cannot establish physical phone behavior.
 

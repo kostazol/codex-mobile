@@ -72,7 +72,8 @@ internal enum class OverviewPage { Chat, Home, Projects, Folder, Search, SearchF
     }
     Surface(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else
         Modifier.testTag("navigation-drawer").semantics { paneTitle = pane }),
-        color = if (home) colors.background else MaterialTheme.colorScheme.background) {
+        color = if (home) colors.background else MaterialTheme.colorScheme.background,
+        contentColor = if (home) colors.text else MaterialTheme.colorScheme.onBackground) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
                 when (page) {

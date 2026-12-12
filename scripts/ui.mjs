@@ -717,7 +717,7 @@ try {
     const composerMs = await composerSendJourney(stateDir);
     const reopenedMs = await instrumentation('LaunchReadyScenarioTest');
     await pullLauncherEvidence();
-    for (const name of ['chat-ready-to-send.png', 'chat-markdown-dark.png', 'chat-markdown-light.png', 'settings-version.png'])
+    for (const name of ['chat-ready-to-send.png', 'chat-markdown-dark.png', 'chat-markdown-light.png', 'settings-version.png', 'chat-drawer.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
     await writeFile(path.join(out, 'result.json'), JSON.stringify({ passed: true, scope: 'Native attachment ownership/Keystore recovery, SAF multi-file chunk upload above two MiB, byte-exact retention, send/history/recreation and recorded dictation over synthetic authenticated BFF; not full upgrade or acoustic acceptance', attachmentOwnershipMs, composerMs, reopenedMs, verticalMs, nativeLargeFileUpload: true, nativeLargeFileBytesExact: true, ...buildEvidence }, null, 2));
     await unlink(path.join(out, 'failure.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
