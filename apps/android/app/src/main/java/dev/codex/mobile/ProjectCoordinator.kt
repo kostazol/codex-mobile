@@ -9,6 +9,14 @@ import java.util.UUID
 
 internal fun Exception.isProjectUnavailable() = this is ApiFailure && status == 404 && code == "project_unavailable"
 
+// These checks finish before thread/start. Reusing the operation would replay the saved refusal.
+private fun ApiFailure.isProjectCreationRefusal() = when (status) {
+    404 -> isProjectUnavailable()
+    409 -> code in setOf("project_membership_unverified", "project_changed", "desktop_project_changed", "project_folder_unavailable")
+    503 -> code in setOf("projects_unavailable", "project_roots_unavailable", "project_budget_exceeded")
+    else -> false
+}
+
 internal interface ProjectStorage {
     var projects: ProjectPage?
     var selectedProjectId: String?
@@ -182,7 +190,18 @@ internal class ProjectCoordinator(
             try {
                 persistLatest() // Save the same operation ID before any network dispatch.
                 if (!current()) return@launch
-                val result = sessions.authorized { this.createThread(it, request) }
+                val result = try {
+                    sessions.authorized { this.createThread(it, request) }
+                } catch (failure: ApiFailure) {
+                    if (!failure.isProjectCreationRefusal()) throw failure
+                    if (!current() || storage.pendingCreation != request) return@launch
+                    storage.pendingCreation = null
+                    try { persistLatest() }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { if (current()) scheduleSave() }
+                    if (current()) view = view.copy(chatCreation = ChatCreationState(request, error = failure.message))
+                    return@launch
+                }
                 if (!current()) return@launch
                 if (result.status != "accepted") {
                     view = view.copy(chatCreation = ChatCreationState(request, uncertain = true)); return@launch

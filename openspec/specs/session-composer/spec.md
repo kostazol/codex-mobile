@@ -516,6 +516,9 @@ supply paths. The BFF MUST refuse unknown source membership before creation.
 - **WHEN** a request names both a project and projectless mode, neither mode,
   an unknown project, or a source chat whose fresh membership differs
 - **THEN** the BFF refuses creation before starting a native chat.
+- **AND** Android clears the pending operation when a specific project check
+  confirms this refusal. The next explicit creation gets a fresh operation ID
+  even after dismissal or app recreation. An uncertain outcome keeps its ID.
 
 #### Scenario: Lost creation acknowledgement
 - **WHEN** a creation request is retried after a lost response or app recreation
@@ -597,6 +600,12 @@ standalone pause and resume and omit pause fields in replies. Actions SHALL use
 native IDs, bounded reads and durable receipts. Pending-state admission SHALL
 reread current state and disclose its non-atomic cross-client revision check.
 Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
+
+#### Scenario: Desktop pending messages after profile migration
+- **WHEN** Desktop stores pending follow-ups in SQLite
+- **THEN** the server reads that profile's current pending rows independently
+  of project data. An invalid queue snapshot cannot become a stale empty
+  queue from an older JSON file.
 
 #### Scenario: Stop with queued follow-ups
 - **WHEN** the user stops the turn from Mobile while follow-ups remain

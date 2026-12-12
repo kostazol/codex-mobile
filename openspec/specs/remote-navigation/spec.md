@@ -157,6 +157,14 @@ chats separately from its compact recent-chat switcher.
 - **WHEN** the source cannot supply explicit project metadata
 - **THEN** the client shows an unavailable/retry state rather than an empty success.
 
+#### Scenario: Desktop has migrated its local profile to SQLite
+- **WHEN** a chat has no native project and the current profile stores a
+  local assignment in SQLite alongside an older JSON snapshot
+- **THEN** the recent list, project folder and new chat action use the same
+  exact local assignment and host mapping without requiring a running Desktop.
+- **AND** an unreadable database cannot restore an older assignment or
+  authorize a projectless creation. A profile without SQLite still uses JSON.
+
 #### Scenario: The Desktop profile omits saved chat assignments
 - **WHEN** the readable Desktop profile exposes its local projects object and omits
   `thread-project-assignments`, and the local Desktop tools can supply a complete

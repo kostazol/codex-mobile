@@ -100,7 +100,7 @@ public static class NativeSourceComposition
             var retry = commands is null ? null : new NativeTurnRetry(context, commands, Invalidate);
             var messageOwner = desktop is null ? null : new NativeMessageOwner(owners!, ownerCommands!);
             var titles = new NativeThreadTitles(context, new NativeTitleGeneration(context, rpc, observations), Invalidate);
-            var desktopQueue = new DesktopPendingQueue(Path.Combine(settings.CodexHome, ".codex-global-state.json"));
+            var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
             var messages = new NativeMessages(context, observations, choices, sessions, messageOwner, Invalidate, clock, titles, wake, desktopQueue,
                 preferLoadedSession: sharedMode);
             var archiveIpc = ipc ?? new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock);

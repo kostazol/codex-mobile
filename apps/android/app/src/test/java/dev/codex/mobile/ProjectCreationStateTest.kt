@@ -145,6 +145,71 @@ class ProjectCreationStateTest {
         assertTrue(api.requests.isEmpty()); assertNull(store.value.pendingCreation)
         assertEquals("old", c.state.value.selectedId); assertEquals("Keep my draft", c.state.value.draft)
     }
+    @Test fun refusedProjectChecksDoNotLeaveAReplayableCreationAfterDismissalOrRecreation() = runTest {
+        val refusals = listOf(
+            ApiFailure(409, "Unverified", code = "project_membership_unverified"),
+            ApiFailure(409, "Moved", code = "project_changed"),
+            ApiFailure(404, "Deleted", code = "project_unavailable"),
+            ApiFailure(503, "Catalog unavailable", code = "projects_unavailable"),
+            ApiFailure(503, "Missing folders", code = "project_roots_unavailable")
+        )
+        for (error in refusals) {
+            val api = object : CreationApi() {
+                override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult {
+                    if (requests.isEmpty()) { requests += request; throw error }
+                    return super.createThread(token, request)
+                }
+            }
+            val store = CreationStore()
+            val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+            runCurrent()
+            controller.createProjectChat(if (error.code == "project_membership_unverified") PROJECTLESS_FILTER else "alpha", "old")
+            runCurrent()
+            val refused = requireNotNull(controller.state.value.chatCreation)
+            assertEquals(error.message, refused.error)
+            assertFalse(refused.uncertain)
+            assertNull(store.value.pendingCreation)
+            controller.dismissChatCreation()
+            controller.retryChatCreation()
+            runCurrent()
+            val restored = MobileController({ api }, store, backgroundScope) { 1000 }
+            runCurrent()
+            assertNull(restored.state.value.chatCreation)
+            assertEquals(1, api.requests.size)
+            restored.createChatInCurrentProject()
+            runCurrent()
+            assertEquals(2, api.requests.size)
+            assertNotEquals(refused.request.operationId, api.requests.last().operationId)
+            assertEquals("alpha", api.requests.last().projectId)
+            assertEquals("old", api.requests.last().fromThreadId)
+            assertEquals("new-0", restored.state.value.selectedId)
+            assertEquals("Keep my draft", store.value.drafts["old"])
+        }
+    }
+    @Test fun unverifiedDeliveryKeepsTheOriginalCreationWhenTheServerCannotConfirmIt() = runTest {
+        for (error in listOf(ApiFailure(409, "Source changed", code = "source_changed"),
+            ApiFailure(503, "Unavailable", code = "operation_storage_unavailable"),
+            ApiFailure(504, "Unknown", code = "command_outcome_unknown"))) {
+            val api = object : CreationApi() {
+                override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult {
+                    requests += request
+                    throw error
+                }
+            }
+            val store = CreationStore()
+            val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+            runCurrent()
+            controller.createChatInCurrentProject()
+            runCurrent()
+            assertTrue(controller.state.value.chatCreation!!.uncertain)
+            val pending = requireNotNull(store.value.pendingCreation)
+            controller.dismissChatCreation()
+            controller.createProjectChat("beta")
+            runCurrent()
+            assertEquals(listOf(pending), api.requests)
+            assertEquals(pending, controller.state.value.chatCreation?.request)
+        }
+    }
     @Test fun productionCSharpCreationCapabilityAndReceiptOpenTheNewChatWithoutMovingTheOldDraft() = runTest {
         val wire = lifecycleWireFixture(); assertTrue(wire.capabilities.createThreads)
         val api = object : CreationApi() {

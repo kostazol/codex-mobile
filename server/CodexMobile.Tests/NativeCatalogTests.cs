@@ -99,7 +99,7 @@ internal sealed class CatalogPeer : IAsyncDisposable
     public async ValueTask DisposeAsync() { await Source.DisposeAsync(); await Native.DisposeAsync(); }
 }
 
-public sealed class NativeCatalogTests
+public sealed partial class NativeCatalogTests
 {
     internal sealed class SeparateDesktop : INativeReadOwner
     {

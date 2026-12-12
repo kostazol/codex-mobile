@@ -89,11 +89,14 @@ internal sealed class StableMediaFile : IDisposable
         if (NativeMediaFile.Identity(handles[^1], false) != identities[^1]) throw new IOException("Media changed while reading.");
         VerifyVisible();
     }
-    private void VerifyVisible()
+    // A transactional reader owns its snapshot. The path must still identify
+    // the same file even when a different transaction changed its contents.
+    internal void RequireSameObject() => VerifyVisible(requireSameData: false);
+    private void VerifyVisible(bool requireSameData = true)
     {
         using var visible = Open(root, file);
         if (identities.Count != visible.identities.Count || !identities.Zip(visible.identities).All(pair => pair.First.SameObject(pair.Second))) throw new IOException("Media changed while reading.");
-        if (identities[^1] != visible.identities[^1]) throw new IOException("Media changed while reading.");
+        if (requireSameData && identities[^1] != visible.identities[^1]) throw new IOException("Media changed while reading.");
     }
     internal UploadFileIdentity UploadIdentity() => NativeMediaFile.UploadIdentity(handles[^1]);
     internal bool UploadMatchesVisible(UploadFileIdentity expected)

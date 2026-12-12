@@ -183,19 +183,31 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         ReadHostAliases(saved, state.ProfileHome, names, legacy);
         var assignments = new Dictionary<string, string>(StringComparer.Ordinal);
         var records = persistedAssignments.ValueKind == JsonValueKind.Undefined ? [] : CatalogCodec.Entries(persistedAssignments).ToArray();
+        var hosts = CatalogCodec.Field(saved, "thread-project-membership-host-ids");
+        if (hosts.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object)) throw Unavailable();
+        var assigned = records.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+        var foreign = new HashSet<string>(StringComparer.Ordinal);
+        if (hosts.ValueKind == JsonValueKind.Object)
+        {
+            if (hosts.EnumerateObject().Count() > 10000) throw Unavailable();
+            foreach (var (id, host) in CatalogCodec.Entries(hosts))
+                if (CatalogCodec.Text(host) != "local") foreign.Add(id);
+        }
+        assigned.UnionWith(foreign);
         var explicitNone = CatalogCodec.Field(saved, "projectless-thread-ids");
         if (!UsageProjection.Truthy(explicitNone)) explicitNone = JsonSerializer.SerializeToElement(Array.Empty<string>());
         if (records.Length > 10000 || explicitNone.ValueKind != JsonValueKind.Array || explicitNone.GetArrayLength() > 10000) throw Unavailable();
         var projectless = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in explicitNone.EnumerateArray()) { if (CatalogCodec.Text(entry) is not { Length: > 0 } id) throw Unavailable(); projectless.Add(id); }
+        projectless.ExceptWith(foreign);
         foreach (var (id, assignment) in records)
         {
             var kind = CatalogCodec.Text(CatalogCodec.Field(assignment, "projectKind")); var projectId = CatalogCodec.Text(CatalogCodec.Field(assignment, "projectId"));
             if (kind is null || string.IsNullOrEmpty(projectId)) throw Unavailable();
-            if (kind == "local" && !projectless.Contains(id) && legacy.TryGetValue(projectId, out var target)) assignments[id] = target;
+            if (kind == "local" && !foreign.Contains(id) && !projectless.Contains(id) && legacy.TryGetValue(projectId, out var target)) assignments[id] = target;
         }
         var revision = CatalogCodec.Revision(new { projects, assignments = assignments.Select(pair => new[] { pair.Key, pair.Value }).ToArray(), projectless = projectless.ToArray() });
-        return new(names, legacy, assignments, records.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal), projectless, revision);
+        return new(names, legacy, assignments, assigned, projectless, revision);
     }
 
     private async Task<DesktopProjectSnapshot?> DesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct)

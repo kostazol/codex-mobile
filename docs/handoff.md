@@ -19,6 +19,22 @@ or publication is part of this change.
 For the release gate, run
 `node scripts/mobile.mjs validation run --base 5758b5cda9cef546b040ee3c3fed718232732d53`.
 
+## Project assignments after Desktop profile migration
+
+The managed App Server can return a null project for a chat assigned in the
+local Desktop profile. On Windows the observed profile had moved to SQLite
+while the previous JSON file remained present. Bridge reads the current
+settings table in a bounded read-only transaction and resolves the local ID
+through the existing host map. Pending Desktop messages use the same source
+selection. SQLite settings schema 1 with a rollback journal is supported.
+An unavailable or unsupported database cannot revive the old snapshot.
+
+The isolated HTTP check with App Server `0.177.3` confirmed the affected chat
+in Recent and its named folder and excluded it from No project. Android clears
+only a confirmed project rejection before a new attempt. Check
+`node scripts/mobile.mjs validation status` for the frozen candidate and repeat
+the authenticated checks after installation. Physical phone acceptance is separate.
+
 ## Tested App Server and copyable versions
 
 The Windows package marks the verified managed App Server `0.177.1` x64 as
