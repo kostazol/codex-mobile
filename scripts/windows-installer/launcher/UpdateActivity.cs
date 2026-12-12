@@ -142,7 +142,8 @@ internal static partial class Program
             // Finish hashing the selected package before the last lightweight status sweep.
             verifySharedRestartOwner();
             foreach (var id in after) await RequireIdleThreadAsync(id);
-            Require(after.SequenceEqual(await ReadLoadedAsync()), "The loaded thread inventory changed during restart.");
+            var final = await ReadLoadedAsync();
+            Require(after.SequenceEqual(final), "The loaded thread inventory changed during restart.");
         }
         peer.Abort();
     }
