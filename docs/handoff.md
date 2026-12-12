@@ -10,9 +10,12 @@ shortcuts and search. Desktop activation still requires an explicit action.
 The signed upgrade starts from public build 106. This APK uses neutral
 push configuration. The release includes the preceding visualization
 source fix. No Windows installer is part of the Android release.
-The first development compile and lint completed with 576 unit tests,
-but the added overview cases changed the input digest during this run.
-Only the subsequent frozen validation can qualify the candidate.
+The signed candidate passed 579 JVM tests, lint, 212 Node checks and
+1,952 server tests. In the first upgrade run the projectless history
+assertion timed out after an accepted send. The focused run passed both
+creation journeys, navigation, three-PC settings and HTML previews after
+separating the synthetic device rate windows. The APK bytes did not change.
+Use the complete signed-upgrade validation for release admission.
 Run `node scripts/mobile.mjs deliver status` in the release checkout for
 the delivery result. The emulator cannot establish physical phone behavior.
 
