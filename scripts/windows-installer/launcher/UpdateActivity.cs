@@ -74,7 +74,7 @@ internal static partial class Program
     }
 
     private static async Task RequireUpdateNativeIdleAsync(bool nativeUpdate, string? packagedAppServerSha256,
-        string? selectedAppServerSha256)
+        string? selectedAppServerSha256, Action? verifySharedRestartOwner = null)
     {
         var qualification = ReadInstalledUpdateQualification();
         if (packagedAppServerSha256 is not null)
@@ -116,11 +116,16 @@ internal static partial class Program
             return ids.Order(StringComparer.Ordinal).ToArray();
         }
 
-        var before = await ReadLoadedAsync();
-        foreach (var id in before)
+        async Task RequireIdleThreadAsync(string id)
         {
             using var result = await RpcAsync(peer, ++sequence, "thread/read", new { threadId = id, includeTurns = false }, timeout.Token);
             Require(IsIdleUpdateThread(result.RootElement.GetProperty("thread"), id), "A loaded native thread is active or unverified.");
+        }
+
+        var before = await ReadLoadedAsync();
+        foreach (var id in before)
+        {
+            await RequireIdleThreadAsync(id);
             if (nativeUpdate)
             {
                 using var queue = await RpcAsync(peer, ++sequence, "thread/queue/list", new { threadId = id, limit = 1 }, timeout.Token);
@@ -131,6 +136,14 @@ internal static partial class Program
         }
         var after = await ReadLoadedAsync();
         Require(before.SequenceEqual(after), "The loaded thread inventory changed.");
+        if (verifySharedRestartOwner is not null)
+        {
+            // Manual restart only. A thread can start work without changing the loaded IDs.
+            // Finish hashing the selected package before the last lightweight status sweep.
+            verifySharedRestartOwner();
+            foreach (var id in after) await RequireIdleThreadAsync(id);
+            Require(after.SequenceEqual(await ReadLoadedAsync()), "The loaded thread inventory changed during restart.");
+        }
         peer.Abort();
     }
 

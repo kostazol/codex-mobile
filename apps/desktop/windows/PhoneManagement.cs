@@ -7,21 +7,24 @@ internal sealed class PhoneManagement : UserControl
 {
     private readonly BackendSupervisor supervisor;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Label heading = new() { AutoSize = true, Margin = new Padding(0, 9, 12, 0) };
-    private readonly Label feedback = new() { AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false };
-    private readonly ListView phones = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
-    private readonly TableLayoutPanel card = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = SystemColors.Control, Padding = new Padding(12) };
-    private readonly Label deviceName = new() { AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false };
-    private readonly TableLayoutPanel details = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
-    private readonly TextBox deviceId = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical };
-    private readonly Button add = new() { AutoSize = true };
-    private readonly Button refresh = new() { AutoSize = true };
-    private readonly Button revoke = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly Label heading = BridgeUi.Label(UiText.Text("Phones", "Телефоны"), 11.5f, bold: true);
+    private readonly Label count = BridgeUi.Label("", 8.5f);
+    private readonly Label emptyTitle = BridgeUi.Label("", 10.5f, bold: true);
+    private readonly Label emptyIcon = new() { TextAlign = ContentAlignment.MiddleCenter, AccessibleRole = AccessibleRole.None };
+    private readonly Label feedback = BridgeUi.Label("", 9.5f);
+    private readonly Button add = BridgeUi.Button(AddCaption, primary: true);
+    private readonly Button refresh = BridgeUi.IconButton("\uE72C", UiText.Text("Refresh phones", "Обновить список телефонов"));
+    private readonly Panel viewport = new() { AutoScroll = true };
+    private readonly Panel list = new() { Dock = DockStyle.Top, Height = 0 };
+    private readonly ToolTip hints = new();
+    private PhoneRow? selected;
+    private static string AddCaption => UiText.Text("+  Add", "+  Добавить");
     private BridgeSnapshot snapshot = new(BridgePhase.Stopped);
     private int ownerPort;
     private int generation;
     private bool busy;
     private bool validList;
+    private bool showingHint;
     private bool refreshPending;
     private bool stopping;
 
@@ -29,94 +32,95 @@ internal sealed class PhoneManagement : UserControl
     {
         this.supervisor = supervisor;
         ownerPort = supervisor.Settings.Port;
+        SuspendLayout();
         Dock = DockStyle.Fill;
-        AccessibleName = UiText.Text("Phones", "Телефоны");
-        Padding = new Padding(16);
-
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var toolbar = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0, 0, 0, 10) };
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Font = new Font("Segoe UI", 12, FontStyle.Bold);
-        add.Text = UiText.Text("Add phone", "Добавить телефон");
-        add.FlatStyle = FlatStyle.Flat;
-        add.BackColor = SystemColors.Highlight;
-        add.ForeColor = SystemColors.HighlightText;
-        add.UseVisualStyleBackColor = false;
-        add.Padding = new Padding(6, 2, 6, 2);
-        refresh.Text = UiText.Text("Refresh", "Обновить");
-        refresh.Padding = new Padding(4, 2, 4, 2);
-        var listActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        listActions.Controls.AddRange([add, refresh]);
-        toolbar.Controls.Add(heading, 0, 0);
-        toolbar.Controls.Add(listActions, 1, 0);
-        layout.Controls.Add(toolbar, 0, 0);
-
-        var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
-        split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        phones.AccessibleName = UiText.Text("Paired phones", "Привязанные телефоны");
-        phones.Margin = new Padding(0, 0, 12, 0);
-        phones.Columns.Add(UiText.Text("Phone", "Телефон"));
-        phones.Columns.Add("ID");
-        phones.SizeChanged += (_, _) => SizeColumns();
-        phones.SelectedIndexChanged += (_, _) => UpdateSelection();
-        split.Controls.Add(phones, 0, 0);
-
-        card.AccessibleName = UiText.Text("Selected phone", "Выбранный телефон");
-        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var detailPane = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
-        deviceName.Font = new Font("Segoe UI", 12, FontStyle.Bold);
-        deviceName.Margin = new Padding(0, 0, 0, 14);
-        detailPane.Controls.Add(details);
-        detailPane.SizeChanged += (_, _) =>
-        {
-            deviceName.MaximumSize = new Size(Math.Max(1, detailPane.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0);
-        };
-        card.Controls.Add(detailPane, 0, 0);
-        details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        details.Controls.Add(deviceName, 0, 0);
-        var idCaption = DetailLabel("Device ID", "ID устройства");
-        details.Controls.Add(idCaption, 0, 1);
-        deviceId.AccessibleName = idCaption.Text;
-        deviceId.Margin = new Padding(0, 2, 0, 12);
-        details.Controls.Add(deviceId, 0, 2);
-        deviceId.FontChanged += (_, _) => SizeDeviceId();
-        SizeDeviceId();
-        details.Controls.Add(DetailLabel("Access", "Доступ"), 0, 3);
-        var access = DetailLabel("Allowed until revoked", "Разрешён до отзыва");
-        access.Margin = new Padding(0, 2, 0, 0);
-        details.Controls.Add(access, 0, 4);
-        revoke.Text = UiText.Text("Revoke access", "Отозвать доступ");
-        revoke.Margin = new Padding(0, 8, 0, 0);
-        card.Controls.Add(revoke, 0, 1);
-        split.Controls.Add(card, 1, 0);
-        layout.Controls.Add(split, 0, 1);
-
-        feedback.Margin = new Padding(0, 10, 0, 0);
-        layout.Controls.Add(feedback, 0, 2);
-        Controls.Add(layout);
+        Margin = Padding.Empty;
+        AccessibleName = heading.Text;
+        heading.AutoSize = count.AutoSize = emptyTitle.AutoSize = feedback.AutoSize = false;
+        heading.TextAlign = ContentAlignment.MiddleLeft;
+        count.TextAlign = emptyTitle.TextAlign = ContentAlignment.MiddleCenter;
+        emptyIcon.Font = new Font(refresh.Font.FontFamily, 18);
+        feedback.UseMnemonic = false;
+        add.AccessibleName = UiText.Text("Add phone", "Добавить телефон");
+        hints.SetToolTip(add, add.AccessibleName);
+        hints.SetToolTip(refresh, refresh.AccessibleName);
+        viewport.AccessibleName = UiText.Text("Paired phones", "Привязанные телефоны");
+        viewport.Controls.Add(list);
+        list.Resize += (_, _) => ArrangeRows();
+        Controls.AddRange([heading, count, refresh, add, viewport, emptyIcon, emptyTitle, feedback]);
         add.Click += (_, _) => addPhone();
         refresh.Click += async (_, _) => await RefreshAsync();
-        revoke.Click += async (_, _) => await RevokeSelectedAsync();
         VisibleChanged += async (_, _) => { if (Visible) await RefreshAsync(); };
+        ApplyTheme();
         UpdateList([], UnavailableMessage(), available: false);
+        ResumeLayout(true);
+    }
+
+    public void ApplyTheme()
+    {
+        BackColor = viewport.BackColor = list.BackColor = BridgeUi.Surface;
+        heading.ForeColor = emptyTitle.ForeColor = BridgeUi.Ink;
+        emptyIcon.ForeColor = BridgeUi.Success;
+        emptyIcon.BackColor = BridgeUi.Tint;
+        count.BackColor = BridgeUi.Background;
+        count.ForeColor = feedback.ForeColor = BridgeUi.Muted;
+        foreach (PhoneRow row in list.Controls) row.ApplyTheme();
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (Disposing || IsDisposed || Controls.Count == 0) return;
+        int Px(int units) => BridgeUi.Px(this, units);
+        var width = ClientSize.Width;
+        var bar = Px(34);
+        int title = heading.PreferredWidth, badge = Px(24);
+        int gap = Px(5);
+        int addWidth = Math.Min(Px(108), width - title - badge - bar - 3 * gap);
+        var compact = addWidth < TextRenderer.MeasureText(AddCaption, add.Font).Width + Px(12);
+        if (compact) addWidth = bar;
+        add.Text = compact ? "+" : AddCaption;
+        add.SetBounds(width - addWidth, 0, addWidth, bar);
+        refresh.SetBounds(add.Left - gap - bar, 0, bar, bar);
+        heading.SetBounds(0, 0, Math.Min(title, Math.Max(0, refresh.Left - badge - 2 * gap)), bar);
+        count.SetBounds(heading.Right + gap, Px(6), badge, bar - 2 * Px(6));
+
+        var top = bar + Px(9);
+        int message = feedback.Text.Length == 0 ? 0 :
+            feedback.GetPreferredSize(new Size(Math.Max(1, width), 0)).Height;
+        if (list.Controls.Count == 0)
+        {
+            viewport.SetBounds(0, top, width, 0);
+            int icon = Px(48);
+            int y = top + Math.Max(0, (ClientSize.Height - top - icon - Px(40) - message) / 2);
+            emptyIcon.SetBounds((width - icon) / 2, y, icon, icon);
+            emptyTitle.SetBounds(0, emptyIcon.Bottom + gap, width, Px(25));
+            int messageTop = emptyTitle.Text.Length == 0 ? top + Math.Max(0, ClientSize.Height - top - message) / 2 : emptyTitle.Bottom + gap;
+            feedback.SetBounds(0, messageTop, width, message);
+            return;
+        }
+        feedback.SetBounds(0, ClientSize.Height - message, width, message);
+        viewport.SetBounds(0, top, width, Math.Max(0, feedback.Top - top - (message > 0 ? gap : 0)));
+        ArrangeRows();
+    }
+
+    private void ArrangeRows()
+    {
+        var top = 0;
+        foreach (PhoneRow row in list.Controls)
+        {
+            row.Arrange(top, list.ClientSize.Width);
+            top = row.Bottom + BridgeUi.Px(this, 5);
+        }
+        list.Height = top;
     }
 
     private bool CanRead => !stopping && snapshot.ProcessId is > 0 && (snapshot.Phase is BridgePhase.Ready or BridgePhase.WaitingForCodex);
-    private DeviceInfo? SelectedPhone => phones.SelectedItems.Count == 1 ? phones.SelectedItems[0].Tag as DeviceInfo : null;
 
     public void Observe(BridgeSnapshot value)
     {
         var wasReadable = CanRead;
+        var phaseChanged = snapshot.Phase != value.Phase;
         var port = supervisor.Settings.Port;
         var changed = value.ProcessId != snapshot.ProcessId || port != ownerPort;
         snapshot = value;
@@ -127,6 +131,7 @@ internal sealed class PhoneManagement : UserControl
             UpdateList([], UnavailableMessage(), available: false);
             if (CanRead && Visible) _ = RefreshAsync();
         }
+        else if (showingHint && phaseChanged) ShowFeedback("");
         UpdateActions();
     }
 
@@ -139,16 +144,17 @@ internal sealed class PhoneManagement : UserControl
 
     public Task RefreshAsync() => SynchronizeAsync(null);
 
-    private async Task RevokeSelectedAsync()
+    private async Task RevokeSelectedAsync(PhoneRow row)
     {
-        if (stopping || busy || !validList || SelectedPhone is not { } phone) return;
+        if (stopping || busy || !validList || selected != row) return;
+        var phone = row.Device;
         var observed = generation;
         var title = UiText.Text("Revoke access", "Отозвать доступ");
         var prompt = UiText.Text($"Revoke access for “{DisplayName(phone)}”?", $"Отозвать доступ к «{DisplayName(phone)}»?")
             + Environment.NewLine + Environment.NewLine + "ID " + phone.Id + Environment.NewLine
             + UiText.Text("To connect this phone again, create a new link or code.", "Для повторного подключения понадобится новая ссылка или код.");
         if (MessageBox.Show(this, prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes ||
-            observed != generation || !CanRead || !validList || busy) return;
+            observed != generation || selected != row || !CanRead || !validList || busy) return;
         await SynchronizeAsync(phone);
     }
 
@@ -160,7 +166,7 @@ internal sealed class PhoneManagement : UserControl
         var observed = generation;
         var token = lifetime.Token;
         var client = new BridgeDeviceClient(supervisor.Settings, Path.Combine(AppContext.BaseDirectory, "CodexMobileBridge.exe"));
-        ShowFeedback(revokePhone is null ? UiText.Text("Loading phones…", "Загрузка списка телефонов…") : UiText.Text("Revoking access…", "Отзыв доступа…"));
+        ShowFeedback(revokePhone is null ? UiText.Text("Loading phones…", "Загрузка списка телефонов…") : UiText.Text("Revoking access…", "Отзыв доступа…"), pending: true);
         UpdateActions();
         try
         {
@@ -171,7 +177,7 @@ internal sealed class PhoneManagement : UserControl
                 if (revokePhone is null)
                 {
                     current = await client.ListAsync(token);
-                    message = DefaultMessage(current.Count);
+                    message = "";
                 }
                 else
                 {
@@ -218,73 +224,73 @@ internal sealed class PhoneManagement : UserControl
 
     private void UpdateList(IReadOnlyList<DeviceInfo> current, string message, bool available)
     {
-        var previous = SelectedPhone?.Id;
+        var previous = selected?.Device.Id;
+        var collapsed = selected is null && list.Controls.Count > 0;
+        var focused = list.Controls.OfType<PhoneRow>().FirstOrDefault(row => row.ContainsFocus)?.Device.Id;
         validList = available;
-        heading.Text = UiText.Text("Phones", "Телефоны") + (available ? $" · {current.Count}" : "");
-        phones.BeginUpdate();
+        count.Text = available ? current.Count.ToString() : "";
+        count.Visible = available;
+        list.SuspendLayout();
         try
         {
-            phones.Items.Clear();
+            selected = null;
+            while (list.Controls.Count > 0) list.Controls[0].Dispose();
             foreach (var phone in current)
             {
-                var row = new ListViewItem(DisplayName(phone)) { Tag = phone };
-                row.SubItems.Add("…" + phone.Id[^8..].ToUpperInvariant());
-                phones.Items.Add(row);
+                var row = new PhoneRow(phone, DisplayName(phone), hints, TogglePhone, RevokeSelectedAsync);
+                list.Controls.Add(row);
+                if (phone.Id == previous) selected = row;
             }
-            var selected = phones.Items.Cast<ListViewItem>().FirstOrDefault(row => ((DeviceInfo)row.Tag!).Id == previous);
-            if (selected is null && phones.Items.Count > 0) selected = phones.Items[0];
-            if (selected is not null) selected.Selected = true;
+            if (!collapsed) selected ??= list.Controls.OfType<PhoneRow>().FirstOrDefault();
+            selected?.SetExpanded(true);
         }
-        finally { phones.EndUpdate(); }
-        UpdateSelection();
+        finally { list.ResumeLayout(true); }
+        UpdateActions();
         ShowFeedback(message);
+        var target = list.Controls.OfType<PhoneRow>().FirstOrDefault(row => row.Device.Id == focused) ?? selected;
+        if (focused is not null) target?.FocusHeader();
+        if (target is not null) viewport.ScrollControlIntoView(target);
     }
 
-    private void UpdateSelection()
+    private void TogglePhone(PhoneRow row)
     {
-        var selected = SelectedPhone;
-        card.Visible = selected is not null;
-        deviceName.Text = selected is null ? "" : DisplayName(selected);
-        deviceId.Text = selected?.Id ?? "";
+        selected?.SetExpanded(false);
+        selected = selected == row ? null : row;
+        selected?.SetExpanded(true);
         UpdateActions();
+        ArrangeRows();
+        viewport.ScrollControlIntoView(row);
     }
 
     private void UpdateActions()
     {
         add.Enabled = !stopping && snapshot.Phase == BridgePhase.Ready;
         refresh.Enabled = CanRead && !busy;
-        revoke.Enabled = CanRead && !busy && validList && SelectedPhone is not null;
+        selected?.AllowRevoke(CanRead && !busy && validList);
     }
 
-    private void ShowFeedback(string value)
+    private void ShowFeedback(string value, bool pending = false)
     {
+        var empty = list.Controls.Count == 0;
+        showingHint = empty && validList && value.Length == 0;
+        if (showingHint)
+            value = snapshot.Phase == BridgePhase.Ready
+                ? UiText.Text("Select Add to create a pairing link.", "Нажмите «Добавить», чтобы создать ссылку для телефона.")
+                : UiText.Text("You can add a phone once Bridge is ready.", "Добавить телефон можно будет, когда Bridge будет готов.");
+        var showTitle = empty && !stopping && !pending;
+        emptyTitle.Visible = emptyIcon.Visible = showTitle;
+        emptyTitle.Text = !showTitle ? "" : validList ? UiText.Text("No phones paired yet", "Пока нет телефонов")
+            : UiText.Text("Phone list unavailable", "Список недоступен");
+        emptyIcon.Text = validList ? "\uE8EA" : "\uE7BA";
+        feedback.TextAlign = empty ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft;
         feedback.Text = value;
         feedback.Visible = value.Length > 0;
+        PerformLayout();
     }
-
-    private void SizeColumns()
-    {
-        var total = Math.Max(2, phones.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
-        phones.Columns[1].Width = Math.Min(total / 2, TextRenderer.MeasureText("…01234567  ", phones.Font).Width);
-        phones.Columns[0].Width = total - phones.Columns[1].Width;
-    }
-
-    private void SizeDeviceId()
-    {
-        deviceId.Height = deviceId.PreferredHeight + deviceId.Font.Height;
-    }
-
-    private static string DefaultMessage(int count) => count == 0
-        ? UiText.Text("No phones paired yet.", "Привязанных телефонов пока нет.") : "";
 
     private string UnavailableMessage() => stopping
         ? UiText.Text("Bridge is stopping.", "Bridge останавливается.")
-        : UiText.Text("The phone list is unavailable. Check Bridge and refresh.", "Список телефонов недоступен. Проверьте Bridge и обновите список.");
-
-    private static Label DetailLabel(string english, string russian) => new()
-    {
-        Text = UiText.Text(english, russian), AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty
-    };
+        : UiText.Text("Check Bridge and refresh the list.", "Проверьте Bridge и обновите список.");
 
     private static string DisplayName(DeviceInfo phone)
     {
@@ -296,6 +302,7 @@ internal sealed class PhoneManagement : UserControl
     {
         if (disposing && !IsDisposed)
         {
+            hints.Dispose();
             lifetime.Cancel();
             lifetime.Dispose();
         }

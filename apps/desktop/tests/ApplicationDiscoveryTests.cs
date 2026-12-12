@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text.Json;
 using CodexMobile.Bridge;
 
@@ -100,6 +101,7 @@ internal static partial class Program
 
     private static async Task SharedModeRestartRegression()
     {
+        await OwnedSharedRestartRegression();
         const string desktopExecutable = @"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
         var fixture = Directory.CreateTempSubdirectory("codex-bridge-shared-restart-");
         var launcherDirectory = fixture.CreateSubdirectory("shared-launcher");
@@ -135,6 +137,79 @@ internal static partial class Program
             File.Delete(launcherPath);
             File.Delete(configPath);
             launcherDirectory.Delete();
+            fixture.Delete();
+        }
+    }
+
+    private static async Task OwnedSharedRestartRegression()
+    {
+        CodexMobile.Bridge.Process.Reset();
+        var fixture = Directory.CreateTempSubdirectory("codex-shared-owner-");
+        var directory = fixture.CreateSubdirectory("shared-launcher");
+        var owner = Path.Combine(fixture.FullName, "desktop-owner.json");
+        var status = Path.Combine(directory.FullName, "status.json");
+        var settings = Path.Combine(fixture.FullName, "bridge.settings.json");
+        var app = Path.Combine(fixture.FullName, "app");
+        var installed = Settings with { Preview = false, ProfileId = "windows-install", NativeObservationMode = "shared" };
+        var started = DateTime.UtcNow.AddSeconds(-1);
+        const string image = @"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3.4_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
+        var desktop = new CodexProcessIdentity(8, image, 24, started);
+        var host = new CodexProcessIdentity(8, Path.Combine(directory.FullName, "SharedDesktopLauncher.exe"),
+            Environment.ProcessId, started.AddSeconds(-1));
+        var config = Path.Combine(directory.FullName, "launcher.json");
+        Task<bool> Send(CodexProcessIdentity target, CodexProcessIdentity launcher) =>
+            new CodexLauncher(new Discovery([target], [launcher])).RestartSharedAsync(installed, settings, fixture.FullName, app);
+        try
+        {
+            File.WriteAllText(host.Executable, "The synthetic launcher only talks to its private test pipe.");
+            File.WriteAllText(config, "{}");
+            File.WriteAllText(owner, JsonSerializer.Serialize(new { time = started, status = new { desktopPid = 24, startedAtUtc = started, sessionId = 8 } }));
+            void Record(string phase, bool supportsSharedRestart = true) => File.WriteAllText(status, JsonSerializer.Serialize(
+                new { time = DateTime.UtcNow, status = new { phase, desktopPid = 24, desktopVersion = "1.2.3.4", supportsSharedRestart } }));
+            Record("desktop-exited");
+            await ExpectManagedRefusal(() => Send(desktop with { ProcessId = 25, StartedAtUtc = started.AddSeconds(1) }, host));
+            Record("connection-not-confirmed");
+            await ExpectManagedRefusal(() => Send(desktop, host));
+            Record("connected", supportsSharedRestart: false);
+            await ExpectManagedRefusal(() => Send(desktop, host));
+            Record("connected");
+            await ExpectManagedRefusal(() => Send(desktop with { StartedAtUtc = started.AddTicks(1) }, host));
+            await ExpectManagedRefusal(() => Send(desktop, host with { SessionId = 9 }));
+            await ExpectManagedRefusal(() => new CodexLauncher(new Discovery([desktop], [host]))
+                .RestartSharedAsync(installed with { Preview = true }, settings, fixture.FullName, app));
+            if (!OperatingSystem.IsWindows()) return;
+
+            File.Delete(config);
+            await ExpectManagedRefusal(() => Send(desktop, host));
+            File.WriteAllText(config, "{}");
+            var name = FormattableString.Invariant($"CodexMobile.SharedRestart.24.{started.Ticks}");
+            await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | PipeOptions.FirstPipeInstance);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            var waiting = pipe.WaitForConnectionAsync(timeout.Token);
+            var wrongServer = ExpectManagedRefusal(() => Send(desktop, host with { ProcessId = Environment.ProcessId + 1 }));
+            await waiting;
+            var command = new byte[1];
+            Check(await pipe.ReadAsync(command, timeout.Token) == 0, "A foreign restart endpoint received a request.");
+            await wrongServer;
+            pipe.Disconnect();
+
+            waiting = pipe.WaitForConnectionAsync(timeout.Token);
+            var accepted = Send(desktop, host);
+            await waiting;
+            await pipe.ReadExactlyAsync(command, timeout.Token);
+            Check(command[0] == 1, "The installed owner did not receive the confirmation request.");
+            await pipe.WriteAsync(new byte[] { 1 }, timeout.Token);
+            Check(await accepted && CodexMobile.Bridge.Process.Starts == 0,
+                "A shared restart must use the exact running owner without creating a second launcher.");
+        }
+        finally
+        {
+            File.Delete(owner);
+            File.Delete(status);
+            File.Delete(host.Executable);
+            File.Delete(config);
+            directory.Delete();
             fixture.Delete();
         }
     }

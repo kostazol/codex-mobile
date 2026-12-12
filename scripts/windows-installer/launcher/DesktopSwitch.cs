@@ -7,8 +7,6 @@ using Microsoft.Win32.SafeHandles;
 
 internal static partial class Program
 {
-    private sealed record DesktopOwner(int Id, DateTime StartedAtUtc, int SessionId, int ParentId);
-
     private static string ManagedWindowsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
 
     private static bool IsInstalledLauncher(Qualification qualification) =>

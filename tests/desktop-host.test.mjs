@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { desktopDotnet, desktopEnvironment } from '../scripts/desktop.mjs';
-import { root } from '../scripts/bootstrap.mjs';
+import { root, win } from '../scripts/bootstrap.mjs';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 
@@ -59,6 +59,15 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(nativePreparation, /ArgumentList\.Add\("-NonInteractive"\)/);
   assert.match(nativePreparation, /ArgumentList\.Add\("-ExpectedAppServerSha256"\)/);
   assert.doesNotMatch(nativePreparation, /ArgumentList\.Add\("-UpdateAppServer"\)/);
+});
+
+test('Windows overview covers Desktop modes, update choices, DPI layout and placement', { skip: !win, timeout: 120000 }, async () => {
+  const dotnet = await desktopDotnet();
+  const result = spawnSync(dotnet, ['run', '--project', 'windows-tests/BridgeWindow.Tests.csproj', '--configuration', 'Release'], {
+    cwd: path.join(root, 'apps/desktop'), env: desktopEnvironment(dotnet), encoding: 'utf8', windowsHide: true, timeout: 110000
+  });
+  assert.equal(result.status, 0, result.error?.message || 'The isolated Windows Bridge overview checks failed.');
+  assert.match(result.stdout, /^PASS Windows overview\b/m, 'The Windows Bridge overview test did not complete.');
 });
 
 test('the portable tray supervisor preserves isolation recovery ownership and cancellation', { timeout: 60000 }, async () => {

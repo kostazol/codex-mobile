@@ -5,6 +5,7 @@ namespace CodexMobile.Bridge;
 
 internal enum DesktopMode { Unverified, Shared, Ordinary }
 internal readonly record struct DesktopConnectionState(DesktopMode Mode, Version? Version = null, bool Updated = false, bool Running = false);
+internal readonly record struct SharedDesktopTarget(int ProcessId, DateTime StartedAtUtc, int LauncherPid);
 
 internal sealed class SharedDesktopUpdateMonitor(ICodexProcessDiscovery discovery, string installedRoot)
 {
@@ -14,11 +15,14 @@ internal sealed class SharedDesktopUpdateMonitor(ICodexProcessDiscovery discover
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private sealed record Receipt<T>(DateTimeOffset Time, T Status);
-    private sealed record LauncherStatus(string Phase, int DesktopPid, string DesktopVersion);
+    private sealed record LauncherStatus(string Phase, int DesktopPid, string DesktopVersion, bool SupportsSharedRestart = false);
     private sealed record DesktopOwner(int DesktopPid, DateTimeOffset StartedAtUtc, int SessionId);
 
-    internal DesktopConnectionState ReadState()
+    internal DesktopConnectionState ReadState() => ReadState(out _);
+
+    internal DesktopConnectionState ReadState(out SharedDesktopTarget? target)
     {
+        target = null;
         var session = discovery.CurrentSessionId;
         var processes = discovery.ReadProcesses();
         var desktops = processes.Where(process => process.SessionId == session)
@@ -42,21 +46,24 @@ internal sealed class SharedDesktopUpdateMonitor(ICodexProcessDiscovery discover
         var sharedOwnerRunning = desktops.Any(item => item.Process.ProcessId == owner.DesktopPid &&
             item.Process.StartedAtUtc == owner.StartedAtUtc.UtcDateTime);
         if (reported.Phase == "connected" && sharedOwnerRunning && version == sharedVersion &&
-            HasLiveSharedLauncher(session, owner.StartedAtUtc.UtcDateTime))
+            LiveSharedLauncher(session, owner.StartedAtUtc.UtcDateTime) is { } launcher)
+        {
+            if (reported.SupportsSharedRestart) target = new(owner.DesktopPid, owner.StartedAtUtc.UtcDateTime, launcher.ProcessId);
             return new(DesktopMode.Shared, version, Running: true);
+        }
         if (reported.Phase == "desktop-exited" && !sharedOwnerRunning &&
             desktops.Any(item => item.Process.ProcessId > 0 && item.Process.StartedAtUtc > owner.StartedAtUtc.UtcDateTime))
             return new(DesktopMode.Ordinary, version, Updated: version > sharedVersion, Running: true);
         return unverified;
     }
 
-    private bool HasLiveSharedLauncher(int session, DateTime desktopStartedAtUtc)
+    private CodexProcessIdentity? LiveSharedLauncher(int session, DateTime desktopStartedAtUtc)
     {
         var image = Path.Combine(installedRoot, "shared-launcher", "SharedDesktopLauncher.exe");
         var launchers = discovery.ReadSharedLaunchers().Where(process => process.SessionId == session &&
             process.Executable.Equals(image, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         return launchers is [var launcher] && launcher.ProcessId > 0 && launcher.StartedAtUtc != default &&
-            launcher.StartedAtUtc <= desktopStartedAtUtc;
+            launcher.StartedAtUtc <= desktopStartedAtUtc ? launcher : null;
     }
 
     private static Version? PackageVersion(string executable)

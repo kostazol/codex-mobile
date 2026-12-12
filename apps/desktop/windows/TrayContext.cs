@@ -9,9 +9,10 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BackendSupervisor supervisor;
     private readonly ToolStripMenuItem codexStart;
     private readonly System.Windows.Forms.Timer? desktopUpdateTimer;
+    private readonly SharedDesktopUpdateMonitor? monitor;
     private Version? lastWarnedDesktopVersion;
     private string? lastWarnedAppServerVersion;
-    private DesktopConnectionState desktopConnection;
+    private DesktopConnectionState? desktopConnection;
     private bool exiting;
 
     public TrayContext(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, bool show)
@@ -46,15 +47,20 @@ internal sealed class TrayContext : ApplicationContext
         window.UntestedAppServerObserved += ObserveUntestedAppServer;
         if (window.HasSharedModeRestart)
         {
-            var monitor = launcher.WatchForUnsharedUpdate();
+            monitor = launcher.WatchForUnsharedUpdate();
             desktopUpdateTimer = new System.Windows.Forms.Timer { Interval = 10000 };
-            desktopUpdateTimer.Tick += (_, _) => ObserveDesktopUpdate(monitor);
+            desktopUpdateTimer.Tick += (_, _) => ObserveDesktopUpdate();
             desktopUpdateTimer.Start();
         }
         menu.Opening += (_, _) =>
         {
+            ObserveDesktopUpdate();
             codexStart.Enabled = window.CanStartCodex;
-            if (codexSwitch is not null) codexSwitch.Enabled = window.CanSwitchCodex;
+            if (codexSwitch is not null)
+            {
+                codexSwitch.Enabled = window.CanSwitchCodex;
+                codexSwitch.Text = window.Shared ? UiText.RestartDesktop : UiText.RestartInSharedMode;
+            }
         };
         _ = window.Handle; // Hidden login launch still needs a UI dispatch target.
         supervisor.Changed += Update;
@@ -67,22 +73,30 @@ internal sealed class TrayContext : ApplicationContext
         lastWarnedAppServerVersion = version;
         icon.ShowBalloonTip(10000, "Codex Mobile Bridge", UiText.UntestedAppServer(version), ToolTipIcon.Warning);
     }
-    private void ObserveDesktopUpdate(SharedDesktopUpdateMonitor monitor)
+    private void ObserveDesktopUpdate(bool refresh = false)
     {
         if (exiting) return;
+        if (monitor is null)
+        {
+            if (refresh) window.ShowDesktopConnection(default);
+            return;
+        }
         var state = monitor.ReadState();
-        if (state == desktopConnection) return;
+        if (!refresh && state == desktopConnection) return;
         desktopConnection = state;
         window.ShowDesktopConnection(state);
         if (!state.Updated || state.Version is not { } version || lastWarnedDesktopVersion == version) return;
         lastWarnedDesktopVersion = version;
         icon.ShowBalloonTip(10000, "Codex Mobile Bridge", UiText.SharedDesktopUpdate(version), ToolTipIcon.Warning);
     }
-    private void Show() { window.Show(); window.WindowState = FormWindowState.Normal; window.Activate(); }
+    private void Show()
+    {
+        ObserveDesktopUpdate(refresh: true);
+        window.Reopen();
+    }
     public Task ShowAsync(CancellationToken ct) => window.InvokeAsync(() =>
     {
         if (exiting) throw new InvalidOperationException("Bridge is closing.");
-        window.ShowConnection();
         Show();
     }, ct);
     public void RequestQuit()

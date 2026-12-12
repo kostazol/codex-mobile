@@ -1,5 +1,19 @@
 # Local operation
 
+## Windows Bridge overview, 2026-12-13
+
+The Windows status window shows Desktop mode, phones, connection and both
+update targets together. Shared restart is a separate, confirmed operation
+handled by the launcher that owns the session. The isolated Windows form
+passed English and Russian layout checks at 96 and 144 DPI. Its snapshots
+use synthetic devices and versions. Live restart and installed behavior
+remain unverified. Keep an active or unverified Desktop running.
+
+Run `node scripts/mobile.mjs validation run --base d85289f9b853e40a3a407b4789256cbf5700e48d`
+before the local Setup handoff. Recheck installed versions, the active
+owner and idle state before applying Setup. Preserve newer runtime fixes
+and existing pairing. No publication is requested.
+
 ## Assistant visualization recovery, 2026-12-13
 
 The 0.11.92 server passed raw directives to the Android fallback and treated

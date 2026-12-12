@@ -19,7 +19,11 @@ export async function desktopCommand(command) {
   await mkdir(path.join(toolsRoot, 'dotnet-home'), { recursive: true });
   if (command === 'doctor') { const lock = JSON.parse(await readFile(path.join(root, 'scripts/desktop-tools.lock.json'), 'utf8')); console.log(`Pinned .NET ${lock.version} available; desktop acceptance remains local.`); return; }
   if (command === 'lock') {
-    for (const [file, rid] of [['windows/CodexMobile.Bridge.csproj', ['--runtime', 'win-x64']], ['cli/CodexMobile.Bridge.Cli.csproj', []], ['tests/CodexMobile.Host.Tests.csproj', []]])
+    for (const [file, rid] of [
+      ['windows/CodexMobile.Bridge.csproj', ['--runtime', 'win-x64']],
+      ['windows-tests/BridgeWindow.Tests.csproj', ['--runtime', 'win-x64']],
+      ['cli/CodexMobile.Bridge.Cli.csproj', []], ['tests/CodexMobile.Host.Tests.csproj', []]
+    ])
       run(dotnet, ['restore', file, ...rid, '--force-evaluate', '-p:RestoreLockedMode=false'], { cwd: project, env });
     return;
   }

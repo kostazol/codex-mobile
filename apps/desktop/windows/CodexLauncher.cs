@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using CodexMobile.Host;
+using Microsoft.Win32.SafeHandles;
 
 namespace CodexMobile.Bridge;
 
@@ -149,16 +152,52 @@ public sealed class CodexLauncher : IBridgeApplication
         return OpenSharedLauncher(root, "--switch-to-shared");
     }
 
+    internal Task<bool> RestartSharedAsync(HostSettings settings, string settingsFile) =>
+        RestartSharedAsync(settings, settingsFile, InstalledRoot, AppContext.BaseDirectory);
+
+    internal async Task<bool> RestartSharedAsync(HostSettings settings, string settingsFile, string root, string appDirectory)
+    {
+        if (!SupportsSharedLauncher(settings) || MatchInstalledLayout(settingsFile, root, appDirectory) != (true, true))
+            throw new SharedDesktopLauncherUnavailableException();
+
+        // Only the owner holding the live Desktop process handle can confirm this request.
+        // A missing endpoint (including older launchers) never falls back to switching or launching.
+        var monitor = new SharedDesktopUpdateMonitor(discovery, root);
+        if (monitor.ReadState(out var observed).Mode != DesktopMode.Shared || observed is not { } target ||
+            !OperatingSystem.IsWindows()) throw new SharedDesktopLauncherUnavailableException();
+        try
+        {
+            _ = RequireLauncherFiles(Path.Combine(root, "shared-launcher"));
+            var name = FormattableString.Invariant($"CodexMobile.SharedRestart.{target.ProcessId}.{target.StartedAtUtc.Ticks}");
+            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid) || pid != target.LauncherPid ||
+                monitor.ReadState(out var current).Mode != DesktopMode.Shared || current != target)
+                throw new SharedDesktopLauncherUnavailableException();
+            await pipe.WriteAsync(new byte[] { 1 }, timeout.Token).ConfigureAwait(false);
+            var response = new byte[1];
+            await pipe.ReadExactlyAsync(response, timeout.Token).ConfigureAwait(false);
+            if (response[0] != 1) throw new SharedDesktopLauncherUnavailableException();
+            return true; // Accepted for user confirmation. The launcher reports the actual outcome.
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException or TimeoutException)
+        {
+            throw new SharedDesktopLauncherUnavailableException(error);
+        }
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
+
     private static Task<bool> OpenSharedLauncher(string root, string? action = null)
     {
         // Use the installed launcher and its working directory for shared mode.
         var launcherDirectory = Path.Combine(root, "shared-launcher");
-        var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
         try
         {
-            if ((File.GetAttributes(launcherDirectory) & FileAttributes.ReparsePoint) != 0 ||
-                !IsPlainFile(launcher) || !IsPlainFile(Path.Combine(launcherDirectory, "launcher.json")))
-                throw new IOException("The managed launcher uses an invalid file or directory.");
+            var launcher = RequireLauncherFiles(launcherDirectory);
             var start = new ProcessStartInfo(launcher)
             {
                 UseShellExecute = false,
@@ -172,6 +211,15 @@ public sealed class CodexLauncher : IBridgeApplication
         {
             throw new SharedDesktopLauncherUnavailableException(error);
         }
+    }
+
+    private static string RequireLauncherFiles(string launcherDirectory)
+    {
+        var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
+        if ((File.GetAttributes(launcherDirectory) & FileAttributes.ReparsePoint) != 0 ||
+            !IsPlainFile(launcher) || !IsPlainFile(Path.Combine(launcherDirectory, "launcher.json")))
+            throw new IOException("The managed launcher uses an invalid file or directory.");
+        return launcher;
     }
 
     private static bool IsPlainFile(string file) =>

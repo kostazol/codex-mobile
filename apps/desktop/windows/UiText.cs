@@ -9,6 +9,7 @@ internal static class UiText
     public static string Text(string english, string russian) => Russian ? russian : english;
     public static string RestartInSharedMode => Text("Restart in shared mode…", "Перезапустить в общем режиме…");
     public static string RestartBridge => Text("Restart Bridge", "Перезапустить Bridge");
+    public static string RestartDesktop => Text("Restart Desktop…", "Перезапустить Desktop…");
     public static string UntestedAppServer(string version) => Text(
         $"App Server {version} has not been tested with this version of Bridge.",
         $"App Server {version} не тестировался с этой версией Bridge.");

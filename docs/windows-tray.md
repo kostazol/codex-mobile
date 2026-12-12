@@ -4,80 +4,92 @@ Use the [Windows installer](windows-installer.md) to set up Bridge on another
 Windows PC. Select **Codex Mobile Bridge** from Windows **Start** to open its
 window, including when Bridge is already running in the tray.
 
-The native window identifies its source as ChatGPT Desktop and keeps the product
-name Codex Mobile Bridge. The executable, title bar and tray use a multi-resolution
-icon derived from the existing Android launcher artwork. English and Russian
-connection, waiting and activation labels name ChatGPT Desktop.
+## Bridge overview
 
-**Add phone** opens the pairing dialog from the Bridge window. It reads the
-phone HTTPS address from Windows Setup and checks the public routes before
-requesting a one-use code through local Bridge control. Copy the pairing link
-to paste into Android or use the address and code separately. The link and
-code expire in five minutes. The Bridge's loopback status address and port
-still describe its local listener.
+The window, executable and tray share the Codex Mobile icon. The English
+and Russian overview follows the Windows theme. It starts at 960 × 640
+logical pixels when space allows. Bridge remembers the monitor, position,
+size and maximized state when you hide or close the window. It fits the
+window to the available work area if the screen or scaling changes.
 
-The window opens to **Phones**. Select a device to see its stored name, full
-ID and granted access. **Revoke access** asks for confirmation for that device.
-Bridge acknowledges a successful revocation and refreshes the list. If the
-write cannot be confirmed, the window reports that state even if a refresh
-shows the device as absent. The list includes active grants. Registrations with
-the same default name `Android` can be distinguished by the device ID. Select
-**Refresh** after enrollment if the new phone paired after the dialog closed.
-Viewing and revoking access can still work while the server waits for Codex.
-The **Connection** section groups the loopback listener, port, restart and
-Windows startup controls. The main header displays the saved phone HTTPS
-address separately from the loopback listener.
+The header shows ChatGPT Desktop mode, Bridge readiness and the phone HTTPS
+address. **Phones** appears beside **Connection** and **Updates** where
+available. Narrow windows open one section at a time. Closing the window or
+choosing **Hide to tray** keeps Bridge running. **Quit** stops it.
 
-In a Windows Setup profile configured for shared mode, **Start ChatGPT Desktop**
-in the Bridge window and its tray menu use the installed shared launcher. It
-checks the managed App Server before opening Desktop. A missing shared launcher
-is reported in Bridge.
+### ChatGPT Desktop
 
-To switch an ordinary ChatGPT Desktop to shared mode, open Bridge's
-**Connection** section and select **Restart in shared mode…**. The Bridge tray
-menu also offers this action. It can identify a background Desktop without a
-visible window. Once the launcher verifies the App Server, confirm that work
-in Desktop has finished. The launcher requests a graceful Windows exit and
-opens Desktop in shared mode after the original processes have exited. If
-Windows cannot close the verified process gracefully, the launcher reports
-its PID and leaves it open. It also checks the previous managed launch when
-the shared launcher has exited unexpectedly.
+On an installed shared profile, use the action at the top or in the tray.
+Save changes and finish work in every chat before confirming a restart.
 
-A Desktop update can close the shared process and reopen Desktop with its own
-App Server. When Bridge observes a newer ordinary Desktop after the previous
-shared launch, its notification opens **Connection**. Finish the current work
-before using **Restart in shared mode…**. Neither the observation nor clicking
-the notification closes Desktop.
-The Connection panel reports Desktop mode separately from Bridge readiness.
-A background release check leaves the restart controls available.
+- **Start in shared mode** opens a closed Desktop through the installed
+  launcher after it checks the managed App Server. The tray calls this
+  **Start ChatGPT Desktop**. Bridge reports a missing launcher.
+- **Restart in shared mode…** switches an ordinary Desktop, including one
+  running in the background. The launcher verifies ownership and checks the
+  App Server, asks for confirmation, then rechecks the exact process before
+  requesting a graceful exit. It waits for the original processes to exit
+  before starting Desktop in shared mode. A refusal leaves Desktop open.
+- **Restart Desktop…** asks the launcher that owns the existing shared
+  Desktop for confirmation. **No** is the default. After **Yes**, the launcher
+  checks the shared connection and all loaded chats, queues and goals.
+  Active work, queued messages or an incomplete check block shutdown.
+  A changed owner or an older launcher without restart support also blocks
+  the request. The launcher verifies exit before reopening Desktop and
+  checking the new shared connection. It never forces a close or falls back
+  to the ordinary switch.
 
-Bridge checks the managed App Server version in the background. When it sees
-an untested version, it names that version in a Windows notification and in
-**Connection**. Opening the notification takes you to the version details.
-Bridge startup, restart and normal use remain available, and shared Desktop
-launch still uses the regular connection checks.
+A Desktop update can reopen the app in ordinary mode while Bridge stays
+connected to the App Server. The notification opens the overview and leaves
+Desktop running. **Mode unverified** means Bridge could not establish which
+mode the running Desktop uses. The switch still requires proof of an ordinary
+owner. **Restart Bridge** in **Connection** restarts the server separately.
 
-**Update Bridge** is available on installations that were set up using a
-versioned release. It looks up the current private GitHub release using the
-Windows user's existing GitHub sign-in. **Download updates in the background**
-is enabled by default. Bridge checks for updates from the tray, verifies the
-downloaded Setup and keeps it ready. Selecting an update reuses that package
-and opens the Setup window for confirmation and progress without a console.
-Turn off the checkbox to download a missing package when you choose an update.
-Bridge remembers the setting after restart. Setup checks affected work before
-closing components.
+### Phones
+
+Choose **Add** to open the pairing dialog. It checks the routes at the HTTPS
+address saved by Setup before requesting a one-use code from Bridge. Copy
+the pairing link to Android or enter the address and code separately. Both
+the link and code expire in five minutes. Refresh the list if pairing finishes
+after the dialog closes.
+
+Each row represents an access grant. Use the short ID to distinguish devices
+with the same name. Select a row to expand it and copy its full ID. The arrow
+keys move between rows or expand and collapse details. **Revoke access** asks
+you to confirm the name and full ID. If Bridge cannot confirm revocation,
+it says so even if a refresh no longer lists the phone. You can still view
+and revoke grants while Bridge waits for the App Server if local access works.
+
+### Updates
+
+**Check now** refreshes a configured release channel. Bridge shows eligible
+updates for Bridge, App Server or both. A background release check leaves
+the restart controls available. **Download updates in the background** is on
+by default. Bridge remembers your choice, verifies the downloaded Setup and
+opens it for confirmation when you select an update.
 [Installation and update steps](windows-installer.md#install-a-bridge-update)
 
-The window's Port field accepts1024–65535 and Apply port performs the switch.
-Production defaults to8787. An occupied port is refused before the current child
-is drained. The replacement must reach authenticated storage readiness before
-its port and production target are atomically saved to the selected settings file.
-Startup, crash recovery, copied addresses and CLI status then use the saved port.
-Errors select the previous port and restore the previous running backend when
-possible. The status reports any recovery failure. Preview retains its reserved
-port and state exclusions. Connection settings, router forwarding and firewall
-rules that reference the old port require a corresponding update.
+For a managed App Server, **Version details** shows the tested, installed
+and running versions. Bridge reports an untested version here and in a tray
+notification. Startup, restart and normal connection checks remain available.
+
+### Connection
+
+**On this PC** shows the loopback address. The sign-in switch controls
+automatic startup for this Windows user. Copy the HTTPS address in the
+header for the phone. To change the local port, choose the pencil beside
+**Local port**, enter a value from 1024 to 65535 and select **Apply port**.
+The production default is 8787. Bridge refuses an occupied port before
+draining the current backend. It verifies authenticated storage readiness
+before saving the port and production target together. Startup, recovery,
+copied local addresses and CLI status then use the saved port. On failure,
+Bridge selects the previous port, tries to restore the previous running
+backend and reports recovery failures. Preview keeps its reserved port and
+state exclusions. Update any proxy, router or firewall rules that forward
+to the old port.
 See [the port and branding checks](reference/bridge-ui-port-20261109.md).
+
+## Hosting history
 
 The 2026-11-09 post-sign-in correction uses an exact current-user Startup shortcut
 to a native per-session supervisor. Windows starts it in the signing-in user's
@@ -260,10 +272,9 @@ synchronously and joins all retired source probes before releasing their client.
 
 Status probes use the C#64-hex private admin token, configured loopback address and an
 admin record matching both child PID and port. The token is never displayed.
-Logs rotate at 1 MiB with two previous files. The tray offers explicit activation
-of `OpenAI.Codex_2p2nqsd0c76g0!App`; it never stores a versioned WindowsApps path
-and does not restart an already-running Desktop. Closed-app activation must be
-verified separately without closing the user's active work.
+Logs rotate at 1 MiB with two previous files. The standard `codex start` command
+activates `OpenAI.Codex_2p2nqsd0c76g0!App` and leaves an already-running Desktop
+alone. Verify closed-app activation separately without closing active work.
 
 `host-logs/host.jsonl` records host start, successful stop and failure using UTC,
 PID, exit code and exception type. Background UI exceptions reach the host's

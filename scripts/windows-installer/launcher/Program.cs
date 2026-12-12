@@ -85,7 +85,7 @@ internal static partial class Program
                 return 0;
             }
             if (!preflightOnly && !switchToShared && alreadyRunning)
-                throw new LauncherRefusal("Codex Desktop уже открыт. Когда работа закончится, открой Codex Mobile Bridge → Подключение → «Перезапустить в общем режиме…» или заверши Desktop через «Выход» и снова нажми этот ярлык.");
+                throw new LauncherRefusal("Codex Desktop уже открыт. Завершите работу во всех чатах и нажмите «Перезапустить в общем режиме…» вверху окна Codex Mobile Bridge. Также можно закрыть Desktop через «Выход» и снова нажать этот ярлык.");
             DesktopOwner? ordinaryDesktop = null;
             if (switchToShared && alreadyRunning)
             {
@@ -98,102 +98,114 @@ internal static partial class Program
             using var httpHandler = new SocketsHttpHandler { UseProxy = false };
             using var http = new HttpClient(httpHandler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(4) };
             using var wsHandler = new HttpMessageInvoker(httpHandler, disposeHandler: false);
-            var (bridge, readyGateway) = await PrepareAsync(qualification, logon, http, wsHandler, value => stage = value);
-            await using var gateway = readyGateway;
-            var nativeVersion = bridge.NativePackage.Version.ToString();
-            var testedNativeVersion = bridge.TestedNativeVersion?.ToString();
-            var nativeCompatibilityWarning = bridge.NativeVersionUntested ?
-                $"Эта версия App Server ({nativeVersion}) ещё не тестировалась с PC Bridge. Проверенная версия — {testedNativeVersion}." : null;
-
-            stage = "preflight-status";
-            var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, compatibilityWarning,
-                nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
-            if (preflightOnly)
+            // Keep the exclusive per-session lease. Each confirmed restart gets a fresh gateway and launch receipt.
+            while (true)
             {
-                WriteStatus(statusPath, preflight);
-                stage = "gateway-dispose";
-                return 0;
-            }
-            // A locked status file must not prevent a verified Desktop launch.
-            TryWriteStatus(statusPath, preflight);
+                var (bridge, readyGateway) = await PrepareAsync(qualification, logon, http, wsHandler, value => stage = value);
+                await using var gateway = readyGateway;
+                var nativeVersion = bridge.NativePackage.Version.ToString();
+                var testedNativeVersion = bridge.TestedNativeVersion?.ToString();
+                var nativeCompatibilityWarning = bridge.NativeVersionUntested ?
+                    $"Эта версия App Server ({nativeVersion}) ещё не тестировалась с PC Bridge. Проверенная версия — {testedNativeVersion}." : null;
 
-            if (ordinaryDesktop is not null)
-            {
-                stage = "desktop-switch-confirmation";
-                if (!ConfirmDesktopSwitch())
+                stage = "preflight-status";
+                var preflight = new { phase = "preflight-passed", stage, desktopVersion = package.Version, compatibilityWarning,
+                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopAlreadyRunning = alreadyRunning };
+                if (preflightOnly)
                 {
-                    TryWriteStatus(statusPath, new { phase = "switch-cancelled", stage, desktopVersion = package.Version, compatibilityWarning,
-                        nativeVersion, testedNativeVersion, nativeCompatibilityWarning, desktopPid = ordinaryDesktop.Id });
+                    WriteStatus(statusPath, preflight);
+                    stage = "gateway-dispose";
                     return 0;
                 }
-                stage = "desktop-switch-preflight";
-                await VerifyBridgeAsync(http, bridge);
-                await PreflightAsync(gateway, bridge, wsHandler);
-                Require(await FindDesktopAsync() == package, "Установленный Codex Desktop изменился. Повтори проверку перед переключением.");
-                RequireRegisteredAppExecLink(activationAlias);
-                RequireUnchangedBridge(qualification, bridge);
-                var latest = ObserveOrdinaryDesktop(package, identity.User!);
-                Require(latest == ordinaryDesktop, "Владелец Codex Desktop изменился. Повтори запуск в общем режиме.");
-                stage = "desktop-switch-exit";
-                try { DesktopRestartManager.Shutdown(latest.Id, latest.StartedAtUtc, latest.SessionId); }
-                catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-                {
-                    throw new LauncherRefusal($"Windows не подтвердила штатный выход Codex Desktop (PID {latest.Id}). Если доступен пункт «Выход», заверши приложение через него и повтори запуск в общем режиме.", error);
-                }
-                await WaitForDesktopExitAsync(package);
-                stage = "desktop-switch-readback";
-                await VerifyBridgeAsync(http, bridge);
-                await PreflightAsync(gateway, bridge, wsHandler);
-                RequireUnchangedBridge(qualification, bridge);
-            }
+                // A locked status file must not prevent a verified Desktop launch.
+                TryWriteStatus(statusPath, preflight);
 
-            stage = "desktop-existing-process";
-            if (DesktopRunning(package.InstallLocation))
-            {
-                if (!logon) throw new LauncherRefusal("Codex Desktop уже открылся. Для общего режима сначала закрой его через Выход.");
-                TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning,
-                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning });
+                if (ordinaryDesktop is not null)
+                {
+                    stage = "desktop-switch-confirmation";
+                    if (!ConfirmDesktopSwitch())
+                    {
+                        TryWriteStatus(statusPath, new { phase = "switch-cancelled", stage, desktopVersion = package.Version, compatibilityWarning,
+                            nativeVersion, testedNativeVersion, nativeCompatibilityWarning, desktopPid = ordinaryDesktop.Id });
+                        return 0;
+                    }
+                    stage = "desktop-switch-preflight";
+                    await VerifyBridgeAsync(http, bridge);
+                    await PreflightAsync(gateway, bridge, wsHandler);
+                    Require(await FindDesktopAsync() == package, "Установленный Codex Desktop изменился. Повтори проверку перед переключением.");
+                    RequireRegisteredAppExecLink(activationAlias);
+                    RequireUnchangedBridge(qualification, bridge);
+                    var latest = ObserveOrdinaryDesktop(package, identity.User!);
+                    Require(latest == ordinaryDesktop, "Владелец Codex Desktop изменился. Повтори запуск в общем режиме.");
+                    stage = "desktop-switch-exit";
+                    try { DesktopRestartManager.Shutdown(latest.Id, latest.StartedAtUtc, latest.SessionId); }
+                    catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+                    {
+                        throw new LauncherRefusal($"Windows не подтвердила штатный выход Codex Desktop (PID {latest.Id}). Если доступен пункт «Выход», заверши приложение через него и повтори запуск в общем режиме.", error);
+                    }
+                    await WaitForDesktopExitAsync(package);
+                    stage = "desktop-switch-readback";
+                    await VerifyBridgeAsync(http, bridge);
+                    await PreflightAsync(gateway, bridge, wsHandler);
+                    RequireUnchangedBridge(qualification, bridge);
+                }
+
+                stage = "desktop-existing-process";
+                if (DesktopRunning(package.InstallLocation))
+                {
+                    if (!logon) throw new LauncherRefusal("Codex Desktop уже открылся. Для общего режима сначала закрой его через Выход.");
+                    TryWriteStatus(statusPath, new { phase = "desktop-already-active", stage, desktopVersion = package.Version, compatibilityWarning,
+                        nativeVersion, testedNativeVersion, nativeCompatibilityWarning });
+                    stage = "gateway-dispose";
+                    return 0;
+                }
+                var previousConnections = gateway.AcceptedConnections;
+                stage = "desktop-create-process-alias";
+                RequireRegisteredAppExecLink(activationAlias);
+                gateway.UseProxyExecutableResolver(bridge.NativePackage.CreateProxyExecutableResolver(bridge.Home,
+                    bridge.TestedNativeVersion, qualification.NativeSha256));
+                var start = new ProcessStartInfo(activationAlias) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(activationAlias)! };
+                foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                    start.Environment.Remove(key);
+                start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
+                var recordOwner = IsInstalledLauncher(qualification);
+                using var launchProcess = Process.GetCurrentProcess();
+                if (recordOwner)
+                    TryWriteStatus(DesktopOwnerPath, new { launcherPid = launchProcess.Id, launcherStartedAtUtc = launchProcess.StartTime.ToUniversalTime(), sessionId = launchProcess.SessionId });
+                using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
+                if (recordOwner) RecordSharedDesktopOwner(process, launchProcess.SessionId);
+                stage = "desktop-connect";
+                var windowExit = process.WaitForExitAsync();
+                var connected = false;
+                using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                try
+                {
+                    while (!windowExit.IsCompleted && (gateway.AcceptedConnections <= previousConnections || gateway.ActiveConnections == 0))
+                        await Task.Delay(150, readiness.Token);
+                    Require(!windowExit.IsCompleted, "Codex Desktop завершился до подключения к общему App Server.");
+                    connected = true;
+                    TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, compatibilityWarning,
+                        nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id,
+                        supportsSharedRestart = recordOwner });
+                }
+                catch (OperationCanceledException)
+                {
+                    TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, compatibilityWarning,
+                        nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
+                    Show("Подключение Desktop к общему App Server не подтвердилось. Можно закрыть Desktop через Выход и открыть его обычным ярлыком.");
+                }
+                stage = "desktop-wait-exit";
+                var restartShared = recordOwner && connected && identity.User is { } user &&
+                    await WaitForSharedRestartAsync(process, windowExit, user, package, qualification, gateway, http, wsHandler);
+                await windowExit;
+                TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, compatibilityWarning,
+                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
                 stage = "gateway-dispose";
-                return 0;
+                if (!restartShared) return 0;
+                logon = false;
+                alreadyRunning = false;
+                ordinaryDesktop = null;
             }
-            var previousConnections = gateway.AcceptedConnections;
-            stage = "desktop-create-process-alias";
-            RequireRegisteredAppExecLink(activationAlias);
-            gateway.UseProxyExecutableResolver(bridge.NativePackage.CreateProxyExecutableResolver(bridge.Home,
-                bridge.TestedNativeVersion, qualification.NativeSha256));
-            var start = new ProcessStartInfo(activationAlias) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(activationAlias)! };
-            foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)).ToArray())
-                start.Environment.Remove(key);
-            start.Environment["CODEX_APP_SERVER_WS_URL"] = gateway.Url.AbsoluteUri;
-            var recordOwner = IsInstalledLauncher(qualification);
-            using var launchProcess = Process.GetCurrentProcess();
-            if (recordOwner)
-                TryWriteStatus(DesktopOwnerPath, new { launcherPid = launchProcess.Id, launcherStartedAtUtc = launchProcess.StartTime.ToUniversalTime(), sessionId = launchProcess.SessionId });
-            using var process = Process.Start(start) ?? throw new LauncherRefusal("Windows не запустила Codex Desktop.");
-            if (recordOwner) RecordSharedDesktopOwner(process, launchProcess.SessionId);
-            stage = "desktop-connect";
-            var windowExit = process.WaitForExitAsync();
-            using var readiness = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            try
-            {
-                while (!windowExit.IsCompleted && (gateway.AcceptedConnections <= previousConnections || gateway.ActiveConnections == 0))
-                    await Task.Delay(150, readiness.Token);
-                Require(!windowExit.IsCompleted, "Codex Desktop завершился до подключения к общему App Server.");
-                TryWriteStatus(statusPath, new { phase = "connected", stage, desktopVersion = package.Version, compatibilityWarning,
-                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
-            }
-            catch (OperationCanceledException)
-            {
-                TryWriteStatus(statusPath, new { phase = "connection-not-confirmed", stage, desktopVersion = package.Version, compatibilityWarning,
-                    nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
-                Show("Подключение Desktop к общему App Server не подтвердилось. Можно закрыть Desktop через Выход и открыть его обычным ярлыком.");
-            }
-            stage = "desktop-wait-exit";
-            await windowExit;
-            TryWriteStatus(statusPath, new { phase = "desktop-exited", stage, desktopVersion = package.Version, compatibilityWarning,
-                nativeVersion, testedNativeVersion, nativeCompatibilityWarning, bridge.Pid, desktopPid = process.Id });
-            stage = "gateway-dispose";
-            return 0;
         }
         catch (Exception error)
         {

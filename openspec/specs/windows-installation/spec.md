@@ -109,8 +109,9 @@ state, paired devices, settings and Windows sign-in policy.
 
 - **WHEN** Bridge learns the selected managed App Server package and the version
   running in the owner's shared daemon
-- **THEN** the Connection screen shows the observed versions and the exact tested
-  release pin. An untested selection or running version produces a warning and
+- **THEN** **Updates** shows the installed version and offers **Version details**
+  with the tested pin and the observed installed and running versions.
+  An untested selection or running version produces a warning and
   keeps the existing connection available. Bridge shows a tray notification
   when it first observes the untested version, including when its window is hidden
 - **AND** the user can select and copy text from the version details.
@@ -121,8 +122,8 @@ state, paired devices, settings and Windows sign-in policy.
 - **WHEN** a newer managed Windows x64 App Server is selected and its package
   identity can be verified against the local managed layout
 - **THEN** Bridge startup, restart and normal operations remain available.
-  The shared Desktop launcher can start or restart in shared mode once its
-  ordinary preflight succeeds
+  The shared Desktop launcher retains its normal preflight and the confirmation
+  and activity checks required for the selected action
 - **AND** Setup can install, repair or update Bridge while preserving the
   selected package and any independent running daemon. The tested pin records
   the last verified qualification, and the newer version remains a warning
@@ -203,7 +204,24 @@ in shared mode.
 - **THEN** the shortcut opens the installed Bridge window and brings an
   already-running Bridge to the foreground. An equipped installation launches
   through the current-user supervisor when applicable
-- **AND** **Start ChatGPT Desktop** in Bridge opens Desktop in shared mode.
+- **AND** the Desktop action at the top reflects the current Desktop state.
+
+#### Scenario: Open and resize the Bridge overview
+
+- **WHEN** the installed Bridge opens without a saved placement
+- **THEN** it targets a 960 × 640 client area at 96 DPI, scaled to the monitor
+  and bounded by its working area. At that size the normal three-phone view
+  shows **Phones**, **Connection** and available **Updates** together without
+  manual enlargement in English and Russian.
+- **AND** the header shows Desktop mode, Bridge readiness and the saved phone
+  HTTPS address separately. **Connection** contains the local address,
+  **Restart Bridge**, port editing and Windows sign-in controls.
+- **AND** a narrow window opens one section at a time, initially **Phones**.
+  The window reflows without horizontal scrolling and keeps **Hide to tray**
+  and **Quit** accessible.
+- **AND** hiding or closing the window keeps Bridge running. Reopening restores
+  the last normal bounds and maximized state when available, adjusted for
+  changed monitors and DPI.
 
 #### Scenario: Replace Setup's previous shared Desktop shortcuts
 
@@ -268,7 +286,8 @@ in shared mode.
 #### Scenario: Start shared Desktop from the installed Bridge window or tray
 
 - **WHEN** the installed Windows Setup profile uses shared observation mode,
-  Desktop is closed, and the owner selects **Start ChatGPT Desktop** in Bridge
+  Desktop is closed, and the owner selects **Start in shared mode** in the
+  window or **Start ChatGPT Desktop** in the tray
 - **THEN** Bridge invokes its installed shared Desktop launcher
 - **AND** if the launcher is unavailable, Bridge reports the installation error
   without opening Desktop.
@@ -276,7 +295,7 @@ in shared mode.
 #### Scenario: Switch an ordinary Desktop to shared mode from Bridge
 
 - **WHEN** the installed shared Bridge operator selects **Restart in shared
-  mode** from Connection or the Bridge tray, and the registered Desktop is
+  mode…** from the header or the Bridge tray, and the registered Desktop is
   running in ordinary mode, even in the background without a visible window
 - **THEN** the installed shared launcher verifies its App Server and asks the
   operator to confirm that work in Desktop has finished
@@ -291,8 +310,8 @@ in shared mode.
   exited
 - **WHEN** a process from a newer Codex Desktop package starts in the same
   Windows session outside that launcher
-- **THEN** Bridge offers a Windows notification that opens its Connection panel
-  for the existing shared restart action
+- **THEN** Bridge offers a Windows notification that opens the overview with
+  **Restart in shared mode…** in the header
 - **AND** Desktop continues running until the operator explicitly switches it.
 
 #### Scenario: Keep Desktop open when a shared switch is refused
@@ -305,6 +324,30 @@ in shared mode.
 - **AND** if Windows refuses graceful shutdown or Desktop stays running, the
   launcher reports that the switch did not finish and preserves the running
   process.
+
+#### Scenario: Restart an already shared Desktop
+
+- **WHEN** the owner selects **Restart Desktop…** in the header or tray for a
+  verified shared Desktop
+- **THEN** only the installed launcher holding that Desktop process handle
+  may accept the request from the installed Bridge in the same Windows user
+  session. Acceptance permits a confirmation prompt with **No** as the default.
+- **AND** after explicit confirmation the launcher verifies the package,
+  Bridge, App Server and live shared connection. It checks a stable inventory
+  of loaded chats for idle status, empty queues and inactive goals, then
+  rechecks the exact Desktop owner before requesting graceful Windows exit.
+- **AND** only after verifying exit does the launcher repeat shared preflight,
+  start Desktop with a fresh gateway and check its new connection.
+
+#### Scenario: Refuse an unsafe shared Desktop restart
+
+- **WHEN** the owner declines, work is active or queued, or the launcher
+  cannot verify activity, ownership, restart support or the connection
+- **THEN** it leaves the running Desktop and its gateway in place. A shared
+  restart never falls back to the ordinary Desktop switch or a separate start.
+- **AND** an independent exit during confirmation cancels the request.
+  If Windows refuses or cannot confirm exit, the launcher stops without
+  forcing termination or opening another Desktop.
 
 #### Scenario: Connect an untested Windows Desktop version in shared mode
 
@@ -343,7 +386,7 @@ one-use code to the user.
 
 - **WHEN** a trusted HTTPS origin routes the APK to the installed Bridge and
   the Bridge has a ready source
-- **THEN** **Add phone** in the Bridge window and the **Pair Codex Mobile**
+- **THEN** **Phones > Add** in the Bridge window and the **Pair Codex Mobile**
   shortcut open the same dialog. It uses the saved phone HTTPS origin when
   available and validates HTTPS and the API boundary before generating a
   single-use code.
@@ -384,12 +427,10 @@ one-use code to the user.
 
 ### Requirement: Manage phone access in Windows Bridge
 
-The main window SHALL open to **Phones** with the active phone list and a
-detail pane for the selected record. It SHALL show the stored device name,
-the short ID in the list, the full ID in the detail pane, and the access state.
-**Connection** SHALL group the local listener, port, restart and Windows
-startup controls. The status and configured phone HTTPS origin SHALL remain
-visible above both sections.
+**Phones** SHALL list active access grants by stored device name and short ID.
+The first device opens initially. Users SHALL be able to expand or collapse
+each row by mouse or keyboard. One expanded row shows the full copyable ID,
+access until revocation and the revoke action.
 
 #### Scenario: Read or refresh phone access
 
@@ -401,7 +442,7 @@ visible above both sections.
 
 #### Scenario: Add a phone and see its completed registration
 
-- **WHEN** the user selects **Add phone** from **Phones**
+- **WHEN** the user selects **Add** in **Phones**
 - **THEN** the app opens the existing enrollment dialog when the source is
   ready and refreshes the device list after the dialog closes. The app also
   offers an explicit refresh for a phone that completes enrollment later.

@@ -17,6 +17,8 @@
     <Compile Include="ManagedAppServerOwner.cs" />
     <Compile Include="WindowsFileReparsePoint.cs" />
     <Compile Include="DesktopSwitch.cs" />
+    <Compile Include="SharedDesktopRestart.cs" />
+    <Compile Include="SharedRestartRequest.cs" />
     <Compile Include="DesktopRestartManager.cs" />
   </ItemGroup>
 </Project>

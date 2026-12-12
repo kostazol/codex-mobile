@@ -16,13 +16,14 @@ requests elevation separately.
    `%LOCALAPPDATA%\CodexMobile\Windows` and uses a new private Bridge state
    directory. Rerun the current Setup to repair its registration and shortcuts
    or change the phone HTTPS address while keeping its data and pairing.
-3. Open **Codex Mobile Bridge** from **Start** and select **Start ChatGPT Desktop**.
-   If Desktop is already open in ordinary mode, use **Restart in shared
-   mode…** from Bridge after work in Desktop has finished. The internal shared
-   launcher uses the package's Windows App Execution Alias,
+3. Open **Codex Mobile Bridge** from **Start**. At the top, choose **Start in
+   shared mode** if Desktop is closed. For an ordinary Desktop, finish work,
+   save changes and confirm **Restart in shared mode…**. If the header already
+   says **Shared mode is on**, continue to pairing. The shared launcher uses
+   the package's Windows App Execution Alias,
    `chatgpt-desktop.exe`, and passes its local gateway address to Desktop.
 4. Connect the PC to a trusted HTTPS address as described below, then open
-   **Add phone** in the Bridge window or **Pair Codex Mobile** on the Windows
+   **Phones > Add** in the Bridge window or **Pair Codex Mobile** on the Windows
    desktop. The dialog uses the phone HTTPS address saved by Setup. Generate
    a five-minute, one-use code and copy the pairing link. In Android, open the
    pairing form or **Settings > Add server**. In **By link** mode, tap
@@ -44,8 +45,16 @@ aliases** under the same Windows account.
 If the Desktop updater reopens the app outside the shared launcher, Bridge can
 still be healthy while the ordinary Desktop owns a chat's writer. Bridge can
 notify you of the changed launch. When the current work finishes, use
-**Bridge > Connection > Restart in shared mode…**. Verify the new launch says
-`connected` and run the [live send and queue checks](desktop-compatibility.md#ordered-acceptance-after-a-relevant-update).
+**Restart in shared mode…** at the top of Bridge or in its tray menu.
+Verify the new launch says `connected` and run the
+[live send and queue checks](desktop-compatibility.md#ordered-acceptance-after-a-relevant-update).
+
+To restart a Desktop already in shared mode, save your work and choose
+**Restart Desktop…**. The owning launcher asks for confirmation with **No**
+selected. It refuses to close Desktop if any loaded chat has active work,
+queued messages or an active goal, or if it cannot verify activity, ownership
+or the shared connection. **Connection > Restart Bridge** restarts the server
+separately.
 
 ## Install prerequisites separately
 
@@ -146,8 +155,9 @@ Check the executable hash against the sidecar, run Setup in the Windows
 account that owns Bridge, and select **Update Bridge**. Use this once for a
 previous installation that has no update button.
 
-Later, open the Bridge window to check the release channel, or select
-**Check for updates** in **Connection** to check it again.
+Later, open **Updates** in Bridge to see installed and available versions.
+Choose **Check now** to refresh the release channel. Use the offered action
+for Bridge, App Server or both.
 Public channels support anonymous reads. For a private channel, sign in through
 Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
 the Setup asset against the release manifest and GitHub's asset metadata before
@@ -194,8 +204,9 @@ earlier self-contained build. The replacement package still checks its shared
 
 ## Managed App Server releases
 
-The **Connection** tab shows the installed Bridge, its tested App Server pin,
-the package selected on disk and the version that the shared daemon reports.
+In **Updates**, select the information icon beside **App Server** to see
+the installed Bridge, its tested App Server pin, the package selected on disk
+and the version that the shared daemon reports.
 Bridge displays a warning when a reported version differs from the tested pin.
 It also shows a tray notification for a newly observed untested version. Bridge
 startup, restart and normal use remain available with a newer managed release.
@@ -264,6 +275,6 @@ The payload contains the framework-dependent Bridge, server and shared
 launcher. Install the runtimes, Codex Desktop and managed App Server separately.
 
 For target-machine acceptance, verify a new Windows sign-in starts Bridge.
-Open it from **Start**, select **Start ChatGPT Desktop**, and verify the shared
+Open it from **Start**, select **Start in shared mode** and verify the shared
 connection. From the phone's network verify trusted HTTPS, pair, then reopen the
 APK and read a chat from this PC.

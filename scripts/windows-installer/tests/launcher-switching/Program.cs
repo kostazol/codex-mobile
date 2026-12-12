@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text.Json;
 
@@ -20,6 +21,8 @@ internal static class Program
             Check(args.Length == 0 || selectionOnly, "Unexpected fixture command.");
             CheckManagedAppServerSelection();
             CheckStoppedAppServer();
+            CheckOwnedRestart();
+            CheckRestartEndpointAsync().GetAwaiter().GetResult();
             if (selectionOnly)
             {
                 Console.WriteLine("Managed App Server selection, warning and strict checks passed.");
@@ -45,6 +48,80 @@ internal static class Program
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+    private static void CheckOwnedRestart()
+    {
+        var target = new DesktopOwner(11, DateTime.UtcNow, 3, 10);
+        var closed = 0;
+        var checkedExit = 0;
+        var exitedIndependently = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingConsent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = SharedRestartRequest.RunAsync(() => target, () => pendingConsent.Task, exitedIndependently.Task,
+            () => throw new InvalidOperationException("Natural exit reached preflight."), _ => closed++, () => Task.CompletedTask);
+        exitedIndependently.SetResult();
+        Check(!pending.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(), "Open confirmation held the launcher after exit.");
+        pendingConsent.SetResult(true);
+        bool Run(bool confirmed = true, bool idle = true, DesktopOwner? changed = null, bool exited = true)
+        {
+            var observed = 0;
+            return SharedRestartRequest.RunAsync(
+                () => ++observed == 1 ? target : changed ?? target,
+                () => Task.FromResult(confirmed), new TaskCompletionSource().Task,
+                () => idle ? Task.CompletedTask : throw new InvalidOperationException("Busy or unknown."),
+                actual =>
+                {
+                    Check(actual == target && observed == 2, "Unverified Desktop was asked to close.");
+                    closed++;
+                },
+                () =>
+                {
+                    checkedExit++;
+                    if (!exited) throw new InvalidOperationException("Desktop vetoed shutdown.");
+                    return Task.CompletedTask;
+                }).GetAwaiter().GetResult();
+        }
+
+        Check(!Run(confirmed: false), "Declining a restart still requested a launch.");
+        Reject(() => Run(idle: false));
+        Reject(() => Run(changed: target with { StartedAtUtc = target.StartedAtUtc.AddTicks(1) }));
+        Reject(() => Run(changed: target with { Id = 12 }));
+        Reject(() => Run(changed: target with { SessionId = 4 }));
+        Check(closed == 0 && checkedExit == 0, "A refused restart reached shutdown.");
+        Reject(() => Run(exited: false));
+        Check(closed == 1 && checkedExit == 1, "A shutdown veto caused a retry.");
+        Check(Run() && closed == 2 && checkedExit == 2, "A confirmed idle restart did not verify exit exactly once.");
+    }
+
+    private static async Task CheckRestartEndpointAsync()
+    {
+        var started = DateTime.UtcNow;
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var name = FormattableString.Invariant($"CodexMobile.SharedRestart.{Environment.ProcessId}.{started.Ticks}");
+        async Task<bool> SendAsync(bool trusted, byte command)
+        {
+            var accepted = SharedRestartRequest.WaitAsync(Environment.ProcessId, started, exited.Task,
+                pid => trusted && pid == Environment.ProcessId);
+            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(timeout.Token);
+            if (trusted) await pipe.WriteAsync(new byte[] { command }, timeout.Token);
+            if (trusted && command == 1)
+            {
+                var response = new byte[1];
+                await pipe.ReadExactlyAsync(response, timeout.Token);
+                Check(response[0] == 1, "The caller did not receive confirmation admission.");
+            }
+            return await accepted.WaitAsync(timeout.Token);
+        }
+
+        Check(!await SendAsync(false, 1), "A caller outside the installed Bridge was accepted.");
+        Check(!await SendAsync(true, 2), "An unsupported restart command was accepted.");
+        Check(await SendAsync(true, 1), "The verified restart request was refused.");
+        var listening = SharedRestartRequest.WaitAsync(Environment.ProcessId, started, exited.Task, _ => true);
+        exited.SetResult();
+        Check(!await listening.WaitAsync(timeout.Token), "A natural Desktop exit requested restart or stranded the launcher.");
     }
 
     private static void CheckStoppedAppServer()

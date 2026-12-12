@@ -4,7 +4,7 @@ using CodexMobile.Host;
 
 namespace CodexMobile.Bridge;
 
-internal sealed class StatusWindow : Form
+internal sealed partial class StatusWindow : Form
 {
     private enum UpdateChoice { Bridge, AppServer, Both }
 
@@ -12,31 +12,20 @@ internal sealed class StatusWindow : Form
     private readonly BackendSupervisor supervisor;
     private readonly CodexLauncher launcher;
     private readonly PhoneManagement phones;
-    private readonly Label status = new() { AutoSize = true, Dock = DockStyle.Fill };
-    private readonly Panel badge = new() { Size = new Size(10, 10), Margin = new Padding(0, 6, 8, 0) };
-    private readonly TextBox phoneAddress = new() { Dock = DockStyle.Fill, ReadOnly = true };
-    private readonly TextBox localAddress = new() { ReadOnly = true, Width = 185 };
-    private readonly Button startCodex = new() { AutoSize = true };
-    private readonly Button switchCodex = new() { AutoSize = true };
-    private readonly Label desktopMode = new() { AutoSize = true, Margin = new Padding(3, 5, 3, 8) };
-    private readonly Label connectionActionNote = new() { AutoSize = true, Visible = false, Margin = new Padding(3, 2, 3, 8) };
-    private readonly Button restart = new() { AutoSize = true };
-    private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Width = 90 };
-    private readonly Button applyPort = new() { AutoSize = true };
-    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
-    private readonly TabPage connectionTab = new(UiText.Text("Connection", "Подключение"));
-    private readonly Button checkUpdates = new() { AutoSize = true };
-    private readonly Button installBridge = new() { AutoSize = true };
-    private readonly Button installAppServer = new() { AutoSize = true };
-    private readonly Button installBoth = new() { AutoSize = true };
-    private readonly CheckBox downloadUpdates = new() { AutoSize = true };
-    private readonly Label downloadStatus = new() { AutoSize = true, Visible = false, Margin = new Padding(3, 5, 3, 3) };
-    private readonly RichTextBox appServerVersions = new()
-    {
-        Anchor = AnchorStyles.Left | AnchorStyles.Right, ReadOnly = true, BorderStyle = BorderStyle.None,
-        BackColor = SystemColors.Control, ScrollBars = RichTextBoxScrollBars.None, DetectUrls = false,
-        Margin = new Padding(3, 5, 3, 8)
-    };
+    private readonly Button startCodex = BridgeUi.Button(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), primary: true, glyph: "\uE768");
+    private readonly Button switchCodex = BridgeUi.Button(UiText.RestartInSharedMode, glyph: "\uE72C");
+    private readonly Button restart = BridgeUi.Button(UiText.RestartBridge, quiet: true, glyph: "\uE72C");
+    private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535 };
+    private readonly Button checkUpdates = BridgeUi.Button(CheckCaption, quiet: true, glyph: "\uE72C");
+    private readonly Button installBridge = BridgeUi.Button("", primary: true);
+    private readonly Button installAppServer = BridgeUi.Button("", primary: true);
+    private readonly Button installBoth = BridgeUi.Button(UiText.Text("Update both", "Обновить оба"), primary: true, glyph: "\uE896");
+    private readonly CheckBox downloadUpdates = new BridgeUi.Switch(UiText.Text("Download updates in the background", "Загружать обновления заранее"));
+    private static string CheckCaption => UiText.Text("Check now", "Проверить");
+    private bool releaseChecked;
+    private bool checkFailed;
+    private DesktopConnectionState desktop;
+    private string? untested;
     private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
     private readonly System.Windows.Forms.Timer releaseTimer = new() { Interval = 30 * 60 * 1000 };
     private readonly CancellationTokenSource lifetime = new();
@@ -84,44 +73,30 @@ internal sealed class StatusWindow : Form
         }
         Text = "Codex Mobile Bridge" + (settings.Preview ? " — Preview" : "");
         Icon = appIcon;
-        StartPosition = FormStartPosition.CenterScreen;
+        SuspendLayout();
         Font = new Font("Segoe UI", 10);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(770, 520);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 10), ColumnCount = 1, RowCount = 3 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(BuildHeader(), 0, 0);
-
-        var phoneTab = new TabPage(UiText.Text("Phones", "Телефоны"));
         phones = new PhoneManagement(supervisor, ShowAddPhone);
-        phoneTab.Controls.Add(phones);
-        connectionTab.Controls.Add(BuildConnection(settings, startup));
-        tabs.TabPages.AddRange([phoneTab, connectionTab]);
-        layout.Controls.Add(tabs, 0, 1);
-
-        var bottom = ButtonRow();
-        bottom.FlowDirection = FlowDirection.RightToLeft;
-        bottom.Margin = new Padding(0, 8, 0, 0);
-        var hide = new Button { Text = UiText.Text("Hide to tray", "Скрыть в трей"), AutoSize = true };
-        hide.Click += (_, _) => Hide();
-        var quit = new Button { Text = UiText.Text("Quit", "Выйти"), AutoSize = true };
-        quit.Click += async (_, _) => await exit();
-        bottom.Controls.AddRange([hide, quit]);
-        layout.Controls.Add(bottom, 0, 2);
-        Controls.Add(layout);
-        ActiveControl = tabs;
-
+        port.Value = settings.Port;
+        switchCodex.Visible = HasSharedModeRestart;
+        switchCodex.Click += async (_, _) => await SwitchCodexAsync();
+        startCodex.Click += async (_, _) => await StartCodexAsync();
+        restart.Click += async (_, _) => await RestartAsync();
+        downloadUpdates.Checked = automaticDownload;
+        downloadUpdates.CheckedChanged += (_, _) => ChangeAutomaticDownload();
+        checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync();
+        installBridge.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Bridge);
+        installAppServer.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.AppServer);
+        installBoth.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Both);
+        BuildOverview(settings, startup, exit);
         UpdatePhoneAddress();
-        ShowDesktopConnection(default);
+        UpdateVersionLabels(null);
         UpdateSnapshot(supervisor.Snapshot);
-        UpdateVersionLabels(untestedVersion: null);
+        ResumeLayout(true);
         VisibleChanged += async (_, _) =>
         {
-            if (!Visible) return;
+            if (!Visible) { SavePlacement(); return; }
             UpdatePhoneAddress();
             if (stopping) return;
             await RefreshAppServerAsync();
@@ -131,6 +106,7 @@ internal sealed class StatusWindow : Form
         Disposed += ReleaseVersionResources;
         FormClosing += (_, e) =>
         {
+            SavePlacement();
             if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         };
     }
@@ -154,151 +130,18 @@ internal sealed class StatusWindow : Form
         Disposed -= ReleaseVersionResources;
         versionTimer.Dispose();
         releaseTimer.Dispose();
+        hints.Dispose();
+        port.Dispose();
         CancelBackgroundDownload();
         lifetime.Cancel();
         lifetime.Dispose();
     }
 
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        UpdateMinimumSize();
-    }
+    public void ShowConnection() => SelectSection(HasVersionPanel ? Section.Updates : Section.Connection);
 
-    protected override void OnDpiChanged(DpiChangedEventArgs e)
-    {
-        base.OnDpiChanged(e);
-        UpdateMinimumSize();
-    }
-
-    private void UpdateMinimumSize() => MinimumSize = SizeFromClientSize(LogicalToDeviceUnits(new Size(550, 395)));
-
-    private Control BuildHeader()
-    {
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 12) };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 47));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 53));
-        var statusLine = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 16, 10, 0) };
-        statusLine.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        statusLine.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        status.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
-        statusLine.Controls.Add(badge, 0, 0);
-        statusLine.Controls.Add(status, 1, 0);
-        header.Controls.Add(statusLine, 0, 0);
-
-        var addresses = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
-        addresses.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var caption = new Label { Text = UiText.Text("Address for the phone", "Адрес для телефона"), AutoSize = true };
-        phoneAddress.AccessibleName = caption.Text;
-        addresses.Controls.Add(caption, 0, 0);
-        addresses.Controls.Add(phoneAddress, 0, 1);
-        header.Controls.Add(addresses, 1, 0);
-        return header;
-    }
-
-    private Control BuildConnection(HostSettings settings, LoginStartup startup)
-    {
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16) };
-        var options = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1, Margin = Padding.Empty };
-        options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        scroll.Controls.Add(options);
-
-        var local = ButtonRow();
-        var addressLabel = RowLabel("Local Bridge address", "Локальный адрес Bridge");
-        localAddress.AccessibleName = addressLabel.Text;
-        local.Controls.AddRange([addressLabel, localAddress]);
-        var copy = new Button { Text = UiText.Text("Copy", "Скопировать"), AutoSize = true };
-        copy.Click += (_, _) => CopyLocalAddress();
-        local.Controls.Add(copy);
-        options.Controls.Add(local);
-
-        var portRow = ButtonRow();
-        var portLabel = RowLabel("Local port", "Локальный порт");
-        port.AccessibleName = portLabel.Text;
-        port.Value = settings.Port;
-        applyPort.Text = UiText.Text("Apply port", "Применить порт");
-        applyPort.Click += async (_, _) => await ChangePortAsync();
-        portRow.Controls.AddRange([portLabel, port, applyPort, RowLabel($"Default {HostSettings.DefaultPort}", $"По умолчанию {HostSettings.DefaultPort}")]);
-        options.Controls.Add(portRow);
-
-        var portHelp = new Label
-        {
-            AutoSize = true, Margin = new Padding(3, 4, 3, 14), Text = UiText.Text(
-                "After changing the local port, update any proxy, router, or firewall rule that forwards to it.",
-                "При смене локального порта обновите правила прокси, роутера или брандмауэра, которые перенаправляют на него трафик.")
-        };
-        scroll.SizeChanged += (_, _) => portHelp.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
-        scroll.SizeChanged += (_, _) => desktopMode.MaximumSize = connectionActionNote.MaximumSize = new Size(Math.Max(1, scroll.ClientSize.Width - scroll.Padding.Horizontal - 12), 0);
-        options.Controls.Add(portHelp);
-
-        if (settings.Preview)
-        {
-            options.Controls.Add(new Label { Text = UiText.Text("Windows startup is unavailable for this preview.", "Автозапуск Windows недоступен в этом предварительном режиме."), AutoSize = true });
-        }
-        else
-        {
-            var login = new CheckBox { Text = UiText.Text("Start when I sign in to Windows", "Запускать при входе в Windows"), AutoSize = true, Checked = startup.Enabled };
-            login.CheckedChanged += (_, _) =>
-            {
-                try { startup.SetEnabled(login.Checked); }
-                catch
-                {
-                    login.Enabled = false;
-                    MessageBox.Show(this, UiText.Text("Windows startup was not changed. Check the existing bridge login entry.", "Автозапуск не изменён. Проверьте существующую запись подключения."), Text);
-                }
-            };
-            options.Controls.Add(login);
-        }
-
-        var actions = ButtonRow();
-        startCodex.Text = UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop");
-        startCodex.Click += async (_, _) => await StartCodexAsync();
-        switchCodex.Text = UiText.RestartInSharedMode;
-        switchCodex.Visible = HasSharedModeRestart;
-        switchCodex.Click += async (_, _) => await SwitchCodexAsync();
-        restart.Text = UiText.RestartBridge;
-        restart.Click += async (_, _) => await RestartAsync();
-        actions.Margin = new Padding(0, 12, 0, 0);
-        actions.Controls.AddRange([startCodex, switchCodex, restart]);
-        options.Controls.Add(actions);
-        if (HasSharedModeRestart) options.Controls.AddRange([desktopMode, connectionActionNote]);
-
-        if (showManagedVersions || hasUpdateChannel)
-        {
-            var heading = RowLabel("Versions and updates", "Версии и обновления");
-            heading.Font = new Font(Font, FontStyle.Bold);
-            heading.Margin = new Padding(3, 15, 3, 0);
-            options.Controls.Add(heading);
-            appServerVersions.AccessibleName = heading.Text;
-            appServerVersions.ContentsResized += (_, e) => appServerVersions.Height = e.NewRectangle.Height;
-            options.Controls.Add(appServerVersions);
-
-            if (hasUpdateChannel)
-            {
-                downloadUpdates.Text = UiText.Text("Download updates in the background", "Загружать обновления заранее");
-                downloadUpdates.Checked = automaticDownload;
-                downloadUpdates.CheckedChanged += (_, _) => ChangeAutomaticDownload();
-                options.Controls.Add(downloadUpdates);
-
-                checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");
-                checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync();
-                installBridge.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Bridge);
-                installAppServer.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.AppServer);
-                installBoth.Click += async (_, _) => await InstallUpdateAsync(UpdateChoice.Both);
-                var releases = ButtonRow();
-                releases.Controls.AddRange([checkUpdates, installBridge, installAppServer, installBoth]);
-                options.Controls.Add(releases);
-                options.Controls.Add(downloadStatus);
-            }
-        }
-        return scroll;
-    }
-
-    public void ShowConnection() => tabs.SelectedTab = connectionTab;
     public void ShowDesktopConnection(DesktopConnectionState state)
     {
-        desktopMode.Text = UiText.DesktopConnection(state);
-        desktopMode.ForeColor = state.Mode == DesktopMode.Ordinary ? Color.DarkGoldenrod : SystemColors.ControlText;
+        desktop = state;
         UpdateActions();
     }
 
@@ -310,14 +153,12 @@ internal sealed class StatusWindow : Form
     private string ConnectionActionNote()
     {
         if (stopping) return UiText.Text("Bridge is stopping.", "Bridge останавливается.");
-        if (updating) return UiText.Text("Bridge is preparing or installing an update.", "Bridge готовит или устанавливает обновление.");
-        if (restarting) return UiText.Text("Bridge is restarting.", "Bridge перезапускается.");
-        if (changingPort) return UiText.Text("Bridge is changing the local port.", "Bridge меняет локальный порт.");
         if (startingCodex) return UiText.Text("Bridge is opening Desktop.", "Bridge запускает Desktop.");
         return string.Empty;
     }
-    public bool CanStartCodex => CanUseConnectionActions && !launcher.IsRunning();
-    public bool CanSwitchCodex => HasSharedModeRestart && CanUseConnectionActions;
+    public bool CanStartCodex => CanUseConnectionActions && !desktop.Running && !launcher.IsRunning();
+    public bool CanSwitchCodex => HasSharedModeRestart && CanUseConnectionActions && (desktop.Running || launcher.IsRunning());
+    public bool Shared => desktop.Mode == DesktopMode.Shared;
 
     private void ShowAddPhone()
     {
@@ -332,7 +173,10 @@ internal sealed class StatusWindow : Form
     private void UpdatePhoneAddress()
     {
         var client = new BridgePairingClient(supervisor.Settings, settingsFile, Path.Combine(AppContext.BaseDirectory, "CodexMobileBridge.exe"));
-        phoneAddress.Text = client.ReadConfiguredOrigin() ?? UiText.Text("Set during pairing", "Указывается при привязке");
+        var origin = client.ReadConfiguredOrigin();
+        copyPhone.Enabled = origin is not null;
+        phoneAddress.Text = origin ?? UiText.Text("Set during pairing", "Указывается при привязке");
+        hints.SetToolTip(phoneAddress, phoneAddress.Text);
     }
 
     public void CopyLocalAddress()
@@ -345,7 +189,7 @@ internal sealed class StatusWindow : Form
     {
         if (stopping) return;
         status.Text = UiText.Phase(value.Phase, HasSharedModeRestart);
-        badge.BackColor = value.Phase == BridgePhase.Ready ? Color.SeaGreen : value.Phase is BridgePhase.Error or BridgePhase.Conflict ? Color.IndianRed : Color.Goldenrod;
+        phase = value.Phase;
         localAddress.Text = supervisor.Settings.Address;
         phones.Observe(value);
         UpdateActions();
@@ -378,13 +222,20 @@ internal sealed class StatusWindow : Form
 
     private async Task LaunchCodexAsync(bool switchToShared)
     {
-        if (!CanUseConnectionActions || switchToShared && !HasSharedModeRestart) return;
+        if (switchToShared ? !CanSwitchCodex : !CanStartCodex) return;
+        var restartShared = switchToShared && desktop.Mode == DesktopMode.Shared;
         startingCodex = true;
         UpdateActions();
         try
         {
-            if (switchToShared) await launcher.RestartInSharedModeAsync(supervisor.Settings, settingsFile);
+            if (restartShared) await launcher.RestartSharedAsync(supervisor.Settings, settingsFile);
+            else if (switchToShared) await launcher.RestartInSharedModeAsync(supervisor.Settings, settingsFile);
             else await launcher.StartFromBridgeAsync(supervisor.Settings, settingsFile);
+        }
+        catch (SharedDesktopLauncherUnavailableException) when (restartShared)
+        {
+            MessageBox.Show(this, UiText.Text("Could not verify the shared Desktop launcher. Check Desktop and the installed Bridge version.",
+                "Не удалось подтвердить общий сеанс Desktop. Проверьте его состояние и установленную версию Bridge."), Text);
         }
         catch (SharedDesktopLauncherUnavailableException)
         {
@@ -422,31 +273,14 @@ internal sealed class StatusWindow : Form
 
     private void UpdateActions()
     {
+        if (IsDisposed) return;
         startCodex.Enabled = CanStartCodex;
         switchCodex.Enabled = CanSwitchCodex;
-        restart.Enabled = applyPort.Enabled = port.Enabled = CanUseConnectionActions;
-        if (HasSharedModeRestart)
-        {
-            connectionActionNote.Text = ConnectionActionNote();
-            connectionActionNote.Visible = !CanUseConnectionActions;
-        }
+        restart.Enabled = editPort.Enabled = port.Enabled = CanUseConnectionActions;
         checkUpdates.Enabled = hasUpdateChannel && CanUseUpdateActions;
         downloadUpdates.Enabled = !stopping;
-
-        var release = candidate;
-        installBridge.Visible = release is not null && CanInstall(release, UpdateChoice.Bridge);
-        installAppServer.Visible = release is not null && CanInstall(release, UpdateChoice.AppServer);
-        installBoth.Visible = release is not null && CanInstall(release, UpdateChoice.Both);
-        installBridge.Enabled = installAppServer.Enabled = installBoth.Enabled = hasUpdateChannel && CanUseConnectionActions;
-        if (release is not null)
-        {
-            installBridge.Text = UiText.Text($"Update Bridge to {release.Version}", $"Обновить Bridge до {release.Version}");
-            installAppServer.Text = UiText.Text($"Update App Server to {release.AppServer?.Version}", $"Обновить App Server до {release.AppServer?.Version}");
-            installBoth.Text = UiText.Text($"Update both to {release.Version} + {release.AppServer?.Version}", $"Обновить оба компонента до {release.Version} + {release.AppServer?.Version}");
-        }
-
-        downloadStatus.Text = DownloadStatus();
-        downloadStatus.Visible = !stopping && downloadStatus.Text.Length > 0;
+        installBridge.Enabled = installAppServer.Enabled = installBoth.Enabled = hasUpdateChannel && CanUseUpdateActions;
+        RenderOverview();
     }
 
     private string DownloadStatus()
@@ -478,24 +312,8 @@ internal sealed class StatusWindow : Form
 
     private void UpdateVersionLabels(string? untestedVersion)
     {
-        var unknown = UiText.Text("unknown", "неизвестна");
-        var bridge = installedVersion ?? unknown;
-        var tested = installedCompatibility?.Version ?? unknown;
-        var installed = appServer.InstalledVersion ?? unknown;
-        var running = appServer.RunningVersion ?? unknown;
-        var versions = showManagedVersions
-            ? UiText.Text($"Bridge: {bridge}\nTested App Server: {tested}\nInstalled App Server: {installed}\nRunning App Server: {running}",
-                $"Bridge: {bridge}\nПроверенная версия App Server: {tested}\nУстановленная версия App Server: {installed}\nЗапущенная версия App Server: {running}")
-            : $"Bridge: {bridge}";
-        var warning = untestedVersion is null ? null : UiText.UntestedAppServer(untestedVersion);
-        var text = warning is null ? versions : versions + "\n\n" + warning;
-        if (appServerVersions.Text == text) return;
-
-        appServerVersions.Text = text;
-        if (warning is null) return;
-        appServerVersions.Select(versions.Length + 2, warning.Length);
-        appServerVersions.SelectionColor = Color.DarkGoldenrod;
-        appServerVersions.Select(0, 0);
+        untested = untestedVersion;
+        warning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
     }
 
     private async Task RefreshAppServerAsync()
@@ -553,7 +371,8 @@ internal sealed class StatusWindow : Form
             }
             candidate = release;
             backgroundDownloadFailed = false;
-            checkedRelease = true;
+            releaseChecked = checkedRelease = true;
+            checkFailed = false;
             if (reportResult && Visible && (release is null || !Enum.GetValues<UpdateChoice>().Any(choice => CanInstall(release, choice))))
             {
                 MessageBox.Show(this, UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления."), Text);
@@ -561,6 +380,7 @@ internal sealed class StatusWindow : Form
         }
         catch (Exception error) when (IsUpdateFailure(error))
         {
+            checkFailed = true;
             if (reportResult && !IsDisposed && Visible && CanUseConnectionActions) ReportUpdateFailure(error);
         }
         finally
@@ -646,7 +466,7 @@ internal sealed class StatusWindow : Form
 
     private async Task InstallUpdateAsync(UpdateChoice choice)
     {
-        if (!CanUseConnectionActions || candidate is not { } release || updateCache is null || !CanInstall(release, choice)) return;
+        if (!CanUseUpdateActions || candidate is not { } release || updateCache is null || !CanInstall(release, choice)) return;
         updating = true;
         UpdateActions();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -783,14 +603,9 @@ internal sealed class StatusWindow : Form
     {
         if (!IsDisposed)
         {
-            checkUpdates.Text = UiText.Text("Check for updates", "Проверить обновления");
+            checkUpdates.Text = CheckCaption;
             UpdateActions();
         }
     }
 
-    private static FlowLayoutPanel ButtonRow() => new() { Dock = DockStyle.Fill, AutoSize = true };
-    private static Label RowLabel(string english, string russian) => new()
-    {
-        Text = UiText.Text(english, russian), AutoSize = true, Margin = new Padding(3, 7, 6, 0)
-    };
 }

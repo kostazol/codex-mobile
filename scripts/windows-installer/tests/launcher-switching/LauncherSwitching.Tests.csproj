@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../launcher/DesktopRestartManager.cs" Link="DesktopRestartManager.cs" />
+    <Compile Include="../../launcher/SharedRestartRequest.cs" Link="SharedRestartRequest.cs" />
     <Compile Include="../../launcher/ManagedAppServerPackage.cs" Link="ManagedAppServerPackage.cs" />
     <Compile Include="../../launcher/ManagedAppServerOwner.cs" Link="ManagedAppServerOwner.cs" />
     <Compile Include="../../launcher/WindowsFileReparsePoint.cs" Link="WindowsFileReparsePoint.cs" />
