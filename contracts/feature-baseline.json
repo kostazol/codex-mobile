@@ -2649,6 +2649,27 @@
       ]
     },
     {
+      "id": "history.desktop-actions",
+      "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryDesktopActivityScenarioTest",
+          "test": "runningDesktopWorkRevealsOnlyTheRequestedSteps"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryDesktopActivityScenarioTest",
+          "test": "completedDesktopWorkPreservesItsSummaryAndNamedActions"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryDesktopActivityScenarioTest",
+          "test": "onlyCurrentActiveCompactionClaimsToBeRunning"
+        }
+      ]
+    },
+    {
       "id": "history.interactive-html",
       "behavior": "Source-backed visualizations open directly in the isolated viewer. Ordinary HTML files start with scripts disabled. Eligible workspace links offer a separate interactive preview. Back restores the file and reopening requires another explicit tap.",
       "checks": [

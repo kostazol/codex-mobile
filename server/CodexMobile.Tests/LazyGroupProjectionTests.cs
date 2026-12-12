@@ -9,6 +9,28 @@ namespace CodexMobile.Tests;
 
 public sealed class LazyGroupProjectionTests
 {
+    [Fact]
+    public void ContextAndComputerActivityDoNotLeakAcrossGroupsOrClaimAnOldStepIsRunning()
+    {
+        static TimelineEvent Tool(string id, string? action = null, string? caption = null, string status = "completed") =>
+            new(id, "activity") { Activity = new(id, "tool", "Tool", "", status, false)
+            { Groupable = action == "contextCompaction" ? null : true, ActionKind = action, ActionTitle = caption } };
+        var marker = Tool("compact", "contextCompaction", status: "running");
+        TimelineEvent[] events = [Tool("first", "computerUse", "Checking settings"), Tool("second", "computerUse", status: "running"),
+            marker, Tool("github", "github"), Tool("other")];
+        HistoryIndexEntry Build(string status) => LazyGroupProjection.Build("epoch", "chat",
+            new HistoryTurn("turn", status, null, [], false), "revision", events, false, 1);
+        var live = Build("inProgress");
+        Assert.Equal(3, live.Root.Length);
+        Assert.True(live.Root[0].Group!.Running);
+        Assert.Null(live.Root[0].Group!.ActionTitle);
+        Assert.Null(live.Root[2].Group!.ActionKind);
+        Assert.Equal("running", live.Root[1].Activity!.Status);
+        foreach (var status in new[] { "completed", "failed", "interrupted" })
+            Assert.Equal("unknown", Assert.Single(Build(status).Root, e => e.Id == "compact").Activity!.Status);
+        Assert.Equal("running", marker.Activity!.Status);
+    }
+
     private static string Fixtures => Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES") ?? throw new InvalidOperationException("Run server-test for actual legacy lazy-group fixtures.");
     private static void Equal(JsonElement expected, object value, string name)
     {

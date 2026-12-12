@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_computer_use">Управление компьютером</string>
+    <string name="history_github">GitHub</string>
+    <string name="history_context_compaction">Сжатие контекста</string>
+    <string name="history_context_compacting">Сжимаю контекст</string>
+    <string name="history_context_compacted">Контекст сжат</string>
+    <string name="history_file_and_command">Правки файлов и команды</string>
+</resources>

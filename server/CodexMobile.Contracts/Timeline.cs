@@ -11,7 +11,11 @@ public sealed record ActivityParticipant(SubagentSummary Agent, string EventId, 
 // footer uses the agent-first DTO above; both keep the same API field meanings.
 public sealed record TimelineParticipant(string EventId, string Event, SubagentSummary Agent);
 public sealed record HistoryGroup(string Id, string Key, string Kind, int? Count, bool Partial, string[] Categories)
-{ [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Running { get; init; } }
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Running { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ActionKind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ActionTitle { get; init; }
+}
 public sealed record TimelineEvent(string Id, string Kind)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HistoryMessage? Message { get; init; }

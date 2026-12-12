@@ -13,9 +13,12 @@ public static class LazyGroupProjection
     public static string? Category(TimelineEvent value, bool live)
     {
         if (value.Kind != "activity" || value.Activity is not { Kind: "tool", Image: null } activity || !live && activity.Status != "completed") return null;
-        return activity.Title switch { "File changes" => "files", "Terminal" => "commands", "Web search" => "web", _ => live && activity.Groupable == true ? "tools" : null };
+        return activity.Title switch { "File changes" => "files", "Terminal" => "commands", "Web search" => "web", _ => activity.Groupable == true && (live || activity.ActionKind is "computerUse" or "github") ? "tools" : null };
     }
-    private static bool Persistent(TimelineEvent value) => value.Kind == "message" && value.Message is { } message && (message.Role == "user" || message.Questions is { Length: > 0 } || message.QuestionReplies is { Length: > 0 });
+    private static bool ComputerUse(TimelineEvent value) => value.Activity?.ActionKind == "computerUse";
+    private static bool Persistent(TimelineEvent value) =>
+        value.Activity?.ActionKind == "contextCompaction" ||
+        value.Kind == "message" && value.Message is { } message && (message.Role == "user" || message.Questions is { Length: > 0 } || message.QuestionReplies is { Length: > 0 });
     public static TimelineEvent Group(string epoch, string id, string turnId, string key, string kind, int? count, string[] categories, bool partial, object? contents = null)
     {
         var hash = Hash(new object[] { epoch, id, turnId, key, Revision(contents ?? "pending") }); return new(hash, "group") { Group = new(hash, key, kind, count, partial, categories) };
@@ -23,21 +26,42 @@ public static class LazyGroupProjection
     public static HistoryIndexEntry Build(string epoch, string id, HistoryTurn turn, string fingerprint, TimelineEvent[] source, bool partial, long now,
         IReadOnlyDictionary<string, TimelineSourceEventKind>? sourceEventKinds = null)
     {
-        var live = turn.Status != "completed"; var events = source.Where(value => !live || value.Kind != "activity" || value.Activity?.Kind != "reasoning").ToArray(); var groups = new Dictionary<string, TimelineEvent[]>(StringComparer.Ordinal);
+        var live = turn.Status != "completed";
+        var events = source.Where(value => !live || value.Kind != "activity" || value.Activity?.Kind != "reasoning").ToArray();
+        // A start timestamp alone is not proof of an ongoing operation after the turn ends.
+        if (turn.Status != "inProgress")
+            for (var i = 0; i < events.Length; i++)
+                if (events[i].Activity is { ActionKind: "contextCompaction", Status: "running" } marker)
+                    events[i] = events[i] with { Activity = marker with { Status = "unknown" } };
+        var groups = new Dictionary<string, TimelineEvent[]>(StringComparer.Ordinal);
         TimelineEvent[] Actions(TimelineEvent[] rows)
         {
             var result = new List<TimelineEvent>();
             for (var index = 0; index < rows.Length;)
             {
                 if (Category(rows[index], live) is null) { result.Add(rows[index++]); continue; }
-                var end = index + 1; while (end < rows.Length && Category(rows[end], live) is not null) end++;
+                // A browser step describes its own run, never an adjacent command or integration.
+                var computer = ComputerUse(rows[index]);
+                var end = index + 1;
+                while (end < rows.Length && ComputerUse(rows[end]) == computer && Category(rows[end], live) is not null) end++;
                 var members = rows[index..end]; var running = members.Any(value => value.Kind == "activity" && value.Activity?.Status == "running");
                 if (members.Length == 1 && !running && !live) result.Add(members[0]);
                 else
                 {
                     var categories = members.Select(value => Category(value, live)).Where(value => value is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
                     var group = Group(epoch, id, turn.Id, "work:" + turn.Id + ":" + (live ? members[0] : members[^1]).Id, "actions", members.Length, categories, partial, members);
-                    if (live) group = group with { Group = group.Group! with { Running = running } }; groups[group.Id] = members; result.Add(group);
+                    var tools = members.Where(value => Category(value, live) == "tools").ToArray();
+                    var github = tools.Length > 0 && tools.All(value => value.Activity?.ActionKind == "github");
+                    var step = computer && running ? members.Last(value => value.Activity?.Status == "running")
+                        : computer && members.Length == 1 ? members[0] : null;
+                    group = group with { Group = group.Group! with
+                    {
+                        Running = live ? running : null,
+                        ActionKind = computer ? "computerUse" : github ? "github" : null,
+                        ActionTitle = step?.Activity?.ActionTitle
+                    } };
+                    groups[group.Id] = members;
+                    result.Add(group);
                 }
                 index = end;
             }

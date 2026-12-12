@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
@@ -101,11 +100,11 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
                     else pluralStringResource(R.plurals.history_previous_messages, row.previousCount, row.previousCount)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { toggle(row.key) }
                     .testTag(row.key).semantics { stateDescription = disclosure }, verticalAlignment = Alignment.CenterVertically) {
-                    Text(count, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(count, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(4.dp))
                     HistoryDisclosure(row, state, stringResource(if (row.expanded) R.string.history_collapse else R.string.history_expand))
                 }
-                HorizontalDivider(color = if (isChatDark(state.theme)) Color(0xFF242424) else MaterialTheme.colorScheme.outlineVariant)
             }
             row.work.isNotEmpty() || row.remoteGroup?.kind == "actions" -> HistoryWorkHeader(row, state, ::toggle)
             row.event?.participant != null -> TimelineSubagentRow(row, state.eventCurrent, state.runningSubagentEvents, controller)
@@ -139,35 +138,23 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
 
 @Composable private fun HistoryWorkHeader(row: ConversationRow, state: HistoryRowUiState, toggle: (String) -> Unit) {
     val running = row.remoteGroup?.running == true && state.turnCurrent == true
-    val kinds = (row.remoteGroup?.categories?.mapNotNull { when (it) { "files" -> HistoryWorkKind.Files; "commands" -> HistoryWorkKind.Commands; "web" -> HistoryWorkKind.Web; "tools" -> HistoryWorkKind.Tools; else -> null } }
-        ?: row.work.mapNotNull(::historyWorkKind)).toSet().sortedBy { it.ordinal }
-    val segments = kinds.map { kind -> stringResource(when (kind) {
-        HistoryWorkKind.Files -> if (running) R.string.history_work_files_running else R.string.history_work_files
-        HistoryWorkKind.Commands -> if (running) R.string.history_work_commands_running else R.string.history_work_commands
-        HistoryWorkKind.Web -> if (running) R.string.history_work_web_running else R.string.history_work_web
-        HistoryWorkKind.Tools -> if (running) R.string.history_work_tools_running else R.string.history_work_tools
-    }) }
     val disclosure = disclosureDescription(row.expanded)
-    val label = segments.joinToString(", ").replaceFirstChar { it.titlecase() }.ifEmpty { stringResource(R.string.history_work_actions) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { toggle(row.key) }.testTag(row.key)
         .semantics { stateDescription = disclosure },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else ChatIcon(when (kinds.firstOrNull()) { HistoryWorkKind.Files -> ChatGlyph.File; HistoryWorkKind.Web -> ChatGlyph.Search; else -> ChatGlyph.Code },
-            modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HistoryActivityText(historyActionLabel(row, running), running && !row.expanded)
         HistoryDisclosure(row, state, stringResource(if (row.expanded) R.string.history_work_collapse else R.string.history_work_expand))
     }
 }
 
+private fun groupLoading(row: ConversationRow, window: HistoryGroupUiState) =
+    row.remoteGroup != null && row.expanded && (window.busy || window.olderBusy || !row.cachedSnapshot && !window.hasPage && window.error == null)
+
 @Composable private fun HistoryDisclosure(row: ConversationRow, state: HistoryRowUiState, description: String) {
-    val group = row.remoteGroup
-    val window = state.group
-    val loading = group != null && row.expanded && (window.busy || window.olderBusy || !row.cachedSnapshot && !window.hasPage && window.error == null)
     // Keep a fixed arrow slot, including the frame before the request effect runs.
     Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        if (loading) CircularProgressIndicator(Modifier.size(16.dp).testTag("history-group-loading-${group!!.id}"), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else ChatIcon(if (row.expanded) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight, description, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        if (groupLoading(row, state.group)) CircularProgressIndicator(Modifier.size(16.dp).testTag("history-group-loading-${row.remoteGroup!!.id}"), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else ChatIcon(if (row.expanded) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight, description, Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -194,6 +181,7 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
 
 @Composable private fun TimelineActivity(turnId: String, item: ActivityItem, current: Boolean, state: ActivityUiState, controller: ActivityUiActions, active: Boolean) {
     if (item.image != null) { ViewedImageActivity(turnId, item, current, state.media, controller.media); return }
+    if (item.actionKind == "contextCompaction") { HistoryContextCompaction(item, current, active); return }
     if (item.kind == "reasoning") {
         ChatMarkdown(item.text, Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("activity-summary-${item.id}"))
         return
@@ -201,22 +189,29 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
     var summaryOpen by rememberSaveable(turnId, item.id) { mutableStateOf(false) }
     val opened = if (item.kind == "tool") state.activityDetailTarget?.let { it.threadId == state.selectedId && it.turnId == turnId && it.itemId == item.id } == true else summaryOpen
     val description = listOf(protocolStateDescription(item.status), disclosureDescription(opened), observedDescription(current)).joinToString("; ")
-    val status = when (item.status) { "running" -> stringResource(if (current) R.string.history_running else R.string.history_last_running); "failed" -> stringResource(R.string.history_failed); "completed" -> stringResource(R.string.history_completed); else -> null }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+    val label = historyItemLabel(item)
+    val running = item.status == "running" && current && active
+    val prefix = when {
+        item.status == "failed" && !active -> stringResource(R.string.history_failed)
+        item.status == "running" && !running -> stringResource(R.string.history_last_running)
+        else -> null
+    }
+    val action = stringResource(if (opened) R.string.ui_collapse_named else R.string.ui_expand_named, label.text)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = action) {
         if (item.kind == "tool") { if (opened) controller.closeActivityDetail() else controller.openActivityDetail(turnId, item.id) }
         else summaryOpen = !summaryOpen
-    }.testTag("activity-item-${item.id}").semantics { stateDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (current && item.status == "running") CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else ChatIcon(if (item.title == "Terminal") ChatGlyph.Code else ChatGlyph.Plugin, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        val preview = item.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-        val label = if (item.title == "Terminal" && preview.isNotBlank()) preview else listOf(item.title, preview).filter { it.isNotBlank() }.joinToString(" · ")
-        val compactTool = active && item.kind == "tool"
-        Text(if (compactTool) label else listOfNotNull(status, label).joinToString(": "), Modifier.weight(1f), style = if (compactTool) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        ChatIcon(if (opened) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight, if (opened) stringResource(R.string.ui_collapse_named, item.title) else stringResource(R.string.ui_expand_named, item.title), modifier = Modifier.size(13.dp))
+    }.testTag("activity-item-${item.id}").semantics { stateDescription = description },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HistoryActivityText(if (prefix == null) label else label.copy(text = "$prefix · ${label.text}"), running)
+        ChatIcon(if (opened) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight, modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (opened) {
-        if (item.kind == "tool") ActivityDetailBody(turnId, item, state, controller)
+        if (item.kind == "tool") {
+            if (item.actionKind == "github") Text(item.title, Modifier.padding(start = 20.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ActivityDetailBody(turnId, item, state, controller)
+        }
         else Column(Modifier.fillMaxWidth().padding(start = 24.dp, top = 8.dp).testTag("activity-summary-${item.id}")) {
             SelectionContainer { Text(item.text, style = MaterialTheme.typography.bodyMedium) }
             if (item.truncated) Text(stringResource(R.string.ui_summary_shortened), style = MaterialTheme.typography.labelSmall)

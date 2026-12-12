@@ -53,7 +53,11 @@ data class MessageMediaBody(val bytes: ByteArray, val mimeType: String?)
 @Serializable data class AttachmentDownloadMetadata(val name: String, val sizeBytes: Long,
     @Transient internal val sourceItemId: String? = null, @Transient internal val target: MessageMediaTarget? = null)
 data class MessageMediaState(val busy: Boolean = false, val body: MessageMediaBody? = null, val error: String? = null)
-@Serializable data class ActivityItem(val id: String, val kind: String, val title: String, val text: String, val status: String, val truncated: Boolean = false, val image: MessageAttachment? = null, val groupable: Boolean = false)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class ActivityItem(val id: String, val kind: String, val title: String, val text: String, val status: String,
+    val truncated: Boolean = false, val image: MessageAttachment? = null, val groupable: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val actionKind: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val actionTitle: String? = null)
 @Serializable data class Turn(val id: String, val status: String, val startedAt: Long? = null, val messages: List<Message>, val truncated: Boolean = false,
     val activity: List<ActivityItem> = emptyList(), val activityTruncated: Boolean = false, val outline: TimelinePage? = null)
 @Serializable data class Project(val id: String, val name: String)
@@ -67,8 +71,11 @@ data class MessageMediaState(val busy: Boolean = false, val body: MessageMediaBo
     val tokensUsed: Long = 0, val tokenBudget: Long? = null, val timeUsedSeconds: Long = 0)
 @Serializable data class ActivityProgress(val itemId: String, val text: String, val truncated: Boolean = false)
 @Serializable data class ActivityParticipant(val agent: SubagentSummary, val eventId: String, val event: String)
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable data class HistoryGroup(val id: String, val key: String, val kind: String, val count: Int? = null,
-    val partial: Boolean = false, val categories: List<String> = emptyList(), val running: Boolean = false)
+    val partial: Boolean = false, val categories: List<String> = emptyList(), val running: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val actionKind: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val actionTitle: String? = null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class TimelineEvent(val id: String, val kind: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val message: Message? = null,

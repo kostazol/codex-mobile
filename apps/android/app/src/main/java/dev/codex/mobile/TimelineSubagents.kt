@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -96,13 +97,14 @@ internal fun TimelineSubagentRow(row: ConversationRow, current: Boolean, running
                 if (grouped) menuOpen = true else controller.openTimelineChild(row.turn.id, event.id)
             }.testTag(if (grouped) "timeline-subagent-group-${event.id}" else "timeline-subagent-${event.id}"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 visible.forEachIndexed { index, child ->
                     SubagentTimelineIcon(
                         child.agent.id,
-                        Modifier.testTag("timeline-subagent-icon-${events[index].id}"),
+                        Modifier.size(16.dp).alpha(if (events[index].id in running) 1f else .84f)
+                            .testTag("timeline-subagent-icon-${events[index].id}"),
                         events[index].id in running,
                         palettes[index],
                     )
@@ -112,8 +114,9 @@ internal fun TimelineSubagentRow(row: ConversationRow, current: Boolean, running
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            // Keep the first task and the shared lifecycle suffix visible on narrow phones.
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             if (grouped) ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (grouped) DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

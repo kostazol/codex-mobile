@@ -24,6 +24,8 @@ public sealed record ActivityItem(string Id, string Kind, string Title, string T
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Groupable { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HistoryAttachment? Image { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ActionKind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ActionTitle { get; init; }
 }
 public sealed record TurnFailure(string TurnId, string Kind)
 { [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? CanRetry { get; init; } }

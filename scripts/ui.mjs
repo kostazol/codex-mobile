@@ -873,6 +873,9 @@ try {
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   await waitDeviceRateWindow('before history reference acceptance');
+  await instrumentationSuite('HistoryDesktopActivityScenarioTest');
+  for (const name of ['history-running.png', 'history-steps.png', 'history-completed.png', 'history-summary.png'])
+    adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const historyReferenceMs = await instrumentationSuite('HistoryReferenceScenarioTest');
   await instrumentation('HistorySelectionScenarioTest');
   await waitDeviceRateWindow('after fixture Activity observation');

@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon }
+enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon, Terminal, Web, Compact }
 
 /** Small independent outline glyphs; no downloaded icon font or remote UI assets. */
 @Composable fun ChatIcon(glyph: ChatGlyph, description: String? = null, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, strokeWidth: Float = 1.8f) {
@@ -30,6 +30,24 @@ enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin,
             fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(x1, y1), Offset(x2, y2), strokeWidth, StrokeCap.Round)
             fun path(vararg points: Pair<Float, Float>) = drawPath(Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.first, p.second) else lineTo(p.first, p.second) } }, tint, style = stroke)
             when (glyph) {
+                ChatGlyph.Terminal -> {
+                    drawRoundRect(tint, Offset(2.5f, 3f), Size(19f, 18f), CornerRadius(4f), style = stroke)
+                    path(7f to 9f, 10f to 12f, 7f to 15f)
+                    line(13f, 15f, 17f, 15f)
+                }
+                ChatGlyph.Web -> {
+                    drawCircle(tint, 9.5f, Offset(12f, 12f), style = stroke)
+                    drawOval(tint, Offset(8f, 2.5f), Size(8f, 19f), style = stroke)
+                    line(2.5f, 12f, 21.5f, 12f)
+                }
+                ChatGlyph.Compact -> {
+                    path(4f to 4f, 4f to 20f, 10f to 20f)
+                    path(14f to 4f, 20f to 4f, 20f to 20f)
+                    drawCircle(tint, 2f, Offset(4f, 4f))
+                    drawCircle(tint, 2f, Offset(20f, 20f))
+                    line(8f, 10f, 16f, 10f)
+                    line(8f, 14f, 13f, 14f)
+                }
                 ChatGlyph.Monitor -> {
                     drawRoundRect(tint, Offset(3f, 4f), Size(18f, 13f), CornerRadius(2f), style = stroke)
                     line(12f, 17f, 12f, 21f)

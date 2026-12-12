@@ -379,6 +379,23 @@ excluding persistent user/question boundaries. `foldedBy` marks a visible shadow
 boundary that moves into its original position when that group body is opened.
 No closed descriptor contains its hidden command/commentary bodies.
 
+Optional `actionKind` on ActivityItem and action groups distinguishes
+`computerUse` and `github`. The existing `tools` category stays on the wire.
+Only a recognized `cua_repl` JS call can supply `actionTitle` from its explicit
+top-level display title (single line, at most 160 UTF-8 bytes, restricted text).
+It is never derived from code or results. A Computer Use run forms a distinct
+group whose caption follows the last running member or the sole member.
+A group that mixes GitHub and unrecognized integrations keeps a generic label.
+Successive successful named tools can also be grouped inside completed work.
+
+An activity with `kind: "tool"` and `actionKind: "contextCompaction"` is a
+read-only boundary with empty text and no detail request. A valid outer
+`completedAtMs` means completed. An isolated start is current only during
+an active turn. Otherwise the state is unknown. A marker inside folded work
+stays visible through `foldedBy` just like a persistent message and does not
+increase the hidden count. Neither the source summary nor replacement
+context is transferred.
+
 `GET /v1/threads/:id/turns/:turnId/groups/:groupId?cursor=` returns only the selected
 body with `grouped:true, groupId`. Outer bodies may contain nested descriptors;
 opening them is independent. Bodies aggregate PC source pages into at most 512

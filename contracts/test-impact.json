@@ -137,6 +137,7 @@
         "apps/android/**/ChatTimeline.kt",
         "apps/android/**/SubagentTimelineIcon.kt",
         "apps/android/**/res/**/timeline_subagents.xml",
+        "apps/android/**/res/**/history_activity.xml",
         "apps/android/**/Reading*.kt",
         "apps/android/**/RetainedHistory*.kt",
         "apps/android/**/LazyHistory*.kt",
@@ -160,6 +161,8 @@
       ],
       "native": [
         "HistoryReferenceScenarioTest",
+        "HistoryDesktopActivityScenarioTest",
+        "DesktopHistoryScenarioTest",
         "HistorySelectionScenarioTest",
         "HistoryPagingScenarioTest",
         "ReadingOwnershipScenarioTest",
@@ -991,6 +994,7 @@
         "server/**/*History*Tests.cs",
         "server/**/*Timeline*Tests.cs",
         "server/**/LazyGroupProjectionTests.cs",
+        "server/**/DesktopActivityProjectionTests.cs",
         "server/**/CitationAttachmentTests.cs",
         "server/**/CompleteHistoryExpectations.cs"
       ],
@@ -1005,6 +1009,7 @@
         "HistoricalAttachmentApiTests",
         "HistoricalMediaTests",
         "HistoryProjectionTests",
+        "DesktopActivityProjectionTests",
         "NativeHistoryTests",
         "TimelineProjectionTests",
         "NativeTimelineTests",

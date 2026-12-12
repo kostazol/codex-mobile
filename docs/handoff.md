@@ -1,5 +1,22 @@
 # Local operation
 
+## Desktop activity and compaction, 2026-12-12
+
+The previous projection treated context compaction as an unsupported event.
+A read of the affected conversation found two native events with IDs and
+both timing fields. No content from the conversation is used as a fixture.
+The initial focused projection run failed 12 cases. The new authenticated
+HTTP cases then exposed missing group captions and the hidden marker.
+After both fixes all 66 focused projection and history tests passed.
+
+The Android scenarios use synthetic messages, two named agents and explicit
+action disclosure. They cover the running and completed layouts, saved and
+undated compaction, and one marker when reopening folded work. See ADR 078.
+Validate the combined source against the installed project and queue fix
+with `node scripts/mobile.mjs validation run --base 0e04f0b2c69aa52f3a6979fa0f58b1847671e917`.
+The integration branch includes the earlier switcher and HTML viewer work.
+Production activation and phone acceptance require separate evidence.
+
 ## Android quick chat switcher, 2026-12-12
 
 The [Android reference and test notes](reference/chat-switcher-20261212.md)

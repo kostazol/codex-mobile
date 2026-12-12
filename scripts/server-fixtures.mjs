@@ -100,7 +100,7 @@ const receiptFixtureFamilies = [
 
 const reviewedClasses = new Set([
   'AccountSourceTests', 'AuthorizationTests', 'CitationAttachmentTests', 'CodexHookCommandTests', 'CommandJournalTests', 'CompleteHistoryMessageTests',
-  'DesktopApplicationTests', 'DesktopComposerSettingsTests', 'DesktopHookEndpointTests', 'DesktopIpcTests', 'DesktopProjectIdentityTests', 'DesktopProjectMembershipTests',
+  'DesktopActivityProjectionTests', 'DesktopApplicationTests', 'DesktopComposerSettingsTests', 'DesktopHookEndpointTests', 'DesktopIpcTests', 'DesktopProjectIdentityTests', 'DesktopProjectMembershipTests',
   'DesktopProjectToolsTests', 'DesktopPushVerificationTests', 'DesktopSubscriptionsTests', 'DiagnosticChatTests', 'ChatArchiveTests', 'NativeChatArchiveTests', 'HistoricalAttachmentApiTests',
   'HttpIsolationTests', 'HttpSourceAdmissionTests', 'HttpTests', 'LazyHistoryHttpTests',
   'LegacyJsonTests', 'LifecycleBoundaryTests', 'ManagedCodexExecutableTests', 'NativeDaemonTests',

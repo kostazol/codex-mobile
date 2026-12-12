@@ -17,6 +17,78 @@ public sealed class LazyHistoryHttpTests
 {
     private static async Task<T> Read<T>(HttpClient client, string path, CancellationToken ct)
     { using var response = await client.GetAsync(path, ct); response.EnsureSuccessStatusCode(); return (await response.Content.ReadFromJsonAsync<T>(ApiJson.Wire, ct))!; }
+    [Theory(Timeout = 30000)]
+    [InlineData("inProgress")]
+    [InlineData("completed")]
+    public async Task DesktopHistorySeparatesComputerStepsAndKeepsCompactionVisible(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var user = new { id = "u", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } };
+        var answer = new { id = "a", type = "agentMessage", phase = "final_answer", text = "Result" };
+        var active = status == "inProgress";
+        object Computer(string id, string title, string state) => new
+        {
+            id, type = "mcpToolCall", server = "cua_repl", tool = "js", status = state,
+            arguments = new { code = "hidden-implementation", title }, result = new { content = "hidden-output" }
+        };
+        object[] source = [
+            user,
+            new { id = "cmd", type = "commandExecution", command = "hidden-command", status = "completed" },
+            Computer("first", "Opening settings", "completed"),
+            Computer("second", "Reviewing settings", active ? "inProgress" : "completed"),
+            new { id = "compact", type = "contextCompaction" },
+            new { id = "gh", type = "mcpToolCall", server = "codex_apps", tool = "github_read", status = "completed" },
+            new { id = "cmd2", type = "commandExecution", command = "hidden-command", status = "completed" }
+        ];
+        if (!active) source = [..source, answer];
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, new { data = new[] { new { id = "turn", status, items = active ? new object[] { user } : [user, answer] } } });
+                    break;
+                case "thread/items/list":
+                    var rows = source.Select((item, index) => new { turnId = "turn", item, startedAtMs = index + 10, completedAtMs = index == 4 && active ? (int?)null : index + 11 });
+                    stream.Reply(request, new { data = rows.Reverse().ToArray() });
+                    break;
+                default: throw new InvalidOperationException("Unexpected native method.");
+            }
+        };
+        var native = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            timeline: new NativeTimeline(peer.Context, peer.Observations, peer.Clock), history: new NativeHistory(peer.Context, peer.Clock));
+        await using var server = new ServerFixture { OverrideSource = native };
+        var (phone, _) = await server.Phone(); using var client = phone;
+        var page = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct);
+        var root = Assert.Single(page.Turns).Outline!;
+        Assert.False(root.Truncated);
+        Assert.DoesNotContain("hidden-", JsonSerializer.Serialize(root, ApiJson.Wire));
+        var marker = Assert.Single(root.Events, e => e.Id == "compact");
+        Assert.Equal("contextCompaction", marker.Activity?.ActionKind);
+        Assert.Equal(active ? "running" : "completed", marker.Activity?.Status);
+        var rows = root.Events;
+        if (!active)
+        {
+            var work = Assert.Single(rows, e => e.Group?.Kind == "work");
+            Assert.Equal(5, work.Group!.Count);
+            Assert.Equal(new[] { "u", work.Id, "compact", "a" }, rows.Select(e => e.Id));
+            Assert.Equal(work.Id, marker.FoldedBy);
+            Assert.DoesNotContain("Reviewing settings", JsonSerializer.Serialize(root, ApiJson.Wire));
+            rows = (await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + work.Id, ct)).Events;
+        }
+        var computer = Assert.Single(rows, e => e.Group?.ActionKind == "computerUse");
+        Assert.Equal(2, computer.Group!.Count);
+        Assert.Equal(active ? "Reviewing settings" : null, computer.Group.ActionTitle);
+        var github = Assert.Single(rows, e => e.Group?.ActionKind == "github");
+        Assert.Equal(new[] { "tools", "commands" }, github.Group!.Categories);
+        Assert.Equal(new[] { computer.Id, "compact", github.Id }, rows.TakeLast(3).Select(e => e.Id));
+        var steps = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + computer.Id, ct);
+        Assert.Equal(new[] { "first", "second" }, steps.Events.Select(e => e.Id));
+        Assert.Equal("Opening settings", steps.Events[0].Activity?.ActionTitle);
+        Assert.DoesNotContain("hidden-", JsonSerializer.Serialize(steps, ApiJson.Wire));
+    }
+
     [Fact(Timeout = 30000)]
     public async Task HistoryHttpUsesDesktopOutlinesAndExplicitNestedDisclosure()
     {

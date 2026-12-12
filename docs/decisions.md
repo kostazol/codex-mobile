@@ -1,5 +1,17 @@
 # Architecture decisions
 
+## ADR 078 — Keep context markers and identify Desktop actions
+
+The previous projection discarded native compaction and grouped browser
+steps with anonymous tools while giving child sessions dedicated labels.
+Use the ordered item feed for compaction and display it once through the
+existing persistent-boundary mechanism. Treat the identified browser step
+title as display metadata. Separate those steps from other actions so a
+command cannot inherit a browser caption. Preserve typed outcomes, child
+links, exact details, opaque group references and the compact activity poll.
+The supplied Desktop captures guide typography and grouping. A saved start
+or a token-count change cannot establish live compaction.
+
 ## ADR 077 — Require a separate action for interactive HTML files
 
 The PC server sends ordinary workspace HTML as `application/octet-stream`.

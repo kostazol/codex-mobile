@@ -77,6 +77,33 @@ when available and offer navigation only to a verified child session.
   another event for a child already in the row, preserve their source position
   and break the group.
 
+### Requirement: Desktop activity summaries and context compaction
+Android SHALL keep secondary activity concise, with one line per summary and
+distinct icons for commands, edits, search, integrations and context compaction.
+The PC server SHALL keep a Computer Use run separate from nearby tools, preserve
+the exact children in order and expose only a bounded display caption for the
+current step or a single step. A missing caption SHALL use a localized fallback.
+GitHub SHALL be named for verified GitHub calls, never inferred from a command.
+
+#### Scenario: Follow an active browser step
+- **WHEN** a command, two Computer Use calls and a GitHub integration run
+  consecutively
+- **THEN** the browser group describes its running step when available. It
+  exposes no code, general arguments, command preview or tool output. Explicit
+  expansion reveals each step in order with its existing detail target.
+
+#### Scenario: See compaction between actions
+- **WHEN** the native timeline contains a context compaction event
+- **THEN** it occupies a noninteractive row between action groups, visible
+  also when preceding work is closed. Opening that work shows exactly one
+  instance at the source position. No context or replacement text is shown.
+
+#### Scenario: Distinguish current and saved compaction
+- **WHEN** a start is visible without a completion timestamp
+- **THEN** only a current in-progress turn can show ongoing compaction.
+  Completion requires a native completion timestamp. Missing timing or a
+  stale start shows a neutral label. Changes in token usage create no events.
+
 ### Requirement: Lazy Desktop history bodies
 The PC server SHALL scan source pages and return persistent messages and scoped
 group descriptors. Closed descriptors SHALL omit hidden commentary and command
