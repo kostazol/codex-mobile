@@ -99,6 +99,8 @@ const receiptFixtureFamilies = [
 ];
 
 const reviewedClasses = new Set([
+  // The scheduler tests use an isolated Desktop database and synthetic Bridge state.
+  'DesktopAutomationStoreTests', 'ManualAutomationRunsTests', 'ScheduledTaskTests',
   'AccountSourceTests', 'AuthorizationTests', 'CitationAttachmentTests', 'CodexHookCommandTests', 'CommandJournalTests', 'CompleteHistoryMessageTests',
   'DesktopActivityProjectionTests', 'DesktopApplicationTests', 'DesktopComposerSettingsTests', 'DesktopHookEndpointTests', 'DesktopIpcTests', 'DesktopProjectIdentityTests', 'DesktopProjectMembershipTests',
   'DesktopProjectToolsTests', 'DesktopPushVerificationTests', 'DesktopSubscriptionsTests', 'DiagnosticChatTests', 'ChatArchiveTests', 'NativeChatArchiveTests', 'HistoricalAttachmentApiTests',

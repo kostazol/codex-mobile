@@ -1,0 +1,77 @@
+<resources>
+    <string name="task_back">Back</string>
+    <string name="task_every_hour">Every hour</string>
+    <string name="task_title">Scheduled task</string>
+    <string name="task_new">New task</string>
+    <string name="task_edit_title">Edit task</string>
+    <string name="task_name">Task name</string>
+    <string name="task_name_limit">Use up to 120 characters for the name.</string>
+    <string name="task_instructions">Instructions</string>
+    <string name="task_prompt_limit">Use up to 10,000 characters for the instructions.</string>
+    <string name="task_schedule">Schedule</string>
+    <string name="task_pc_time">PC local time</string>
+    <string name="task_phone_time">Run dates and times below use your phone’s time zone.</string>
+    <string name="task_next_run">Next run · %1$s</string>
+    <string name="task_custom_schedule">Custom schedule</string>
+    <string name="task_daily">Every day</string>
+    <string name="task_weekdays_only">Weekdays</string>
+    <string name="task_weekly_at">%1$s at %2$s:%3$s</string>
+    <string name="task_preserve_schedule">This task has a custom schedule. Editing the name or instructions will keep it unchanged.</string>
+    <string name="task_replace_schedule">Set a new schedule</string>
+    <string name="task_keep_schedule">Keep the original schedule</string>
+    <string name="task_by_day">Days of the week</string>
+    <string name="task_by_hour">Hourly interval</string>
+    <string name="task_choose_days">Select at least one day.</string>
+    <string name="task_hour">Hour (0–23)</string>
+    <string name="task_minute">Minute (0–59)</string>
+    <string name="task_every_hours">Interval in hours (1–24)</string>
+    <string name="task_projects_error">Could not load projects from this PC.</string>
+    <string name="task_enable">Enable schedule</string>
+    <string name="task_active">Active</string>
+    <string name="task_paused">Paused</string>
+    <string name="task_running">Running</string>
+    <string name="task_pending">Pending</string>
+    <string name="task_accepted">Accepted</string>
+    <string name="task_failed">Failed</string>
+    <string name="task_completed">Completed</string>
+    <string name="task_in_review">In review</string>
+    <string name="task_archived">Archived</string>
+    <string name="task_dismissed">Dismissed</string>
+    <string name="task_manual">Manual run</string>
+    <string name="task_unknown">Status unavailable</string>
+    <string name="task_stale">The task changed on the PC. Return to the task and refresh before making changes.</string>
+    <string name="task_missing">This task is no longer available on the PC.</string>
+    <string name="task_unsupported">Update the server on this PC to manage scheduled tasks.</string>
+    <string name="task_unavailable">Could not reach scheduled tasks on this PC. Check the connection.</string>
+    <string name="task_refused">The PC declined this change. Check the task and its settings.</string>
+    <string name="task_uncertain">The PC has not confirmed the result. Check the task and its chats before trying again.</string>
+    <string name="task_refresh">Refresh task</string>
+    <string name="task_create">Create task</string>
+    <string name="task_save">Save changes</string>
+    <string name="task_pause">Pause</string>
+    <string name="task_resume">Resume</string>
+    <string name="task_run">Run now</string>
+    <string name="task_confirm_create">Create the task on this PC with the instructions you entered?</string>
+    <string name="task_confirm_edit">Save the changes to this task on the PC?</string>
+    <string name="task_confirm_pause">Pause scheduled runs on this PC?</string>
+    <string name="task_confirm_resume">Resume scheduled runs on this PC?</string>
+    <string name="task_confirm_run">A new chat will start on this PC with the task instructions. The schedule will stay the same.</string>
+    <string name="task_less">Show less</string>
+    <string name="task_more">Show full instructions</string>
+    <string name="task_runs">Runs</string>
+    <string name="task_more_runs">Load more runs</string>
+    <string name="task_no_runs">No runs yet.</string>
+    <string-array name="task_weekdays">
+        <item>Mo</item>
+        <item>Tu</item>
+        <item>We</item>
+        <item>Th</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>Su</item>
+    </string-array>
+    <plurals name="task_interval_hours">
+        <item quantity="one">Every %1$d hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+</resources>

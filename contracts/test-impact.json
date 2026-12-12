@@ -135,6 +135,9 @@
         "apps/android/**/ChatMessage.kt",
         "apps/android/**/res/**/history_desktop_markup.xml",
         "apps/android/**/ChatTimeline.kt",
+        "apps/android/**/CompactHistoryWork*.kt",
+        "apps/android/**/CompactWorkScenarioTest.kt",
+        "apps/android/**/TimelineSubagents.kt",
         "apps/android/**/SubagentTimelineIcon.kt",
         "apps/android/**/res/**/timeline_subagents.xml",
         "apps/android/**/res/**/history_activity.xml",
@@ -152,6 +155,7 @@
       ],
       "jvm": [
         "HistoryPresentationTest",
+        "CompactHistoryWorkTest",
         "HistoryMarkdownTest",
         "HistoryOwnershipStateTest",
         "HistoryUiPortsTest",
@@ -162,6 +166,7 @@
       "native": [
         "HistoryReferenceScenarioTest",
         "HistoryDesktopActivityScenarioTest",
+        "CompactWorkScenarioTest",
         "DesktopHistoryScenarioTest",
         "HistorySelectionScenarioTest",
         "HistoryPagingScenarioTest",
@@ -246,6 +251,32 @@
         "VisualizationPreviewScenarioTest",
         "ViewedImageScenarioTest",
         "MessageDownloadRecoveryScenarioTest"
+      ]
+    },
+    "scheduled-tasks": {
+      "owns": [
+        "apps/android/**/ScheduledTask*.kt",
+        "apps/android/**/ScheduledChatGroups*.kt",
+        "apps/android/**/res/**/scheduled_task*.xml"
+      ],
+      "target": "apk",
+      "dependsOn": [
+        "android-common",
+        "android-transport",
+        "android-storage",
+        "android-server-connections",
+        "navigation"
+      ],
+      "jvm": [
+        "ScheduledChatGroupsTest",
+        "ScheduledTaskScheduleTest",
+        "ScheduledTaskTransportTest"
+      ],
+      "native": [
+        "ScheduledTasksScenarioTest",
+        "QuickServerPickerScenarioTest",
+        "QuickServerPickerLayoutScenarioTest",
+        "NavigationActivityScenarioTest"
       ]
     },
     "navigation": {
@@ -490,6 +521,28 @@
       ],
       "nativeDotnet": [
         "SessionStatusScenarioTest"
+      ]
+    },
+    "server-scheduled-tasks": {
+      "owns": [
+        "server/**/ScheduledTask*.cs",
+        "server/**/NativeScheduledTasks*.cs",
+        "server/**/DesktopScheduleTools.cs",
+        "server/**/DesktopAutomationStore*.cs",
+        "server/**/ManualAutomationRuns*.cs"
+      ],
+      "target": "server",
+      "dependsOn": [
+        "server-common",
+        "server-source",
+        "server-storage",
+        "server-auth",
+        "server-projects"
+      ],
+      "csharp": [
+        "DesktopAutomationStoreTests",
+        "ManualAutomationRunsTests",
+        "ScheduledTaskTests"
       ]
     },
     "server-projects": {
@@ -1035,6 +1088,7 @@
       "server-auth",
       "server-storage",
       "server-source",
+      "server-scheduled-tasks",
       "desktop"
     ],
     "apk": [
@@ -1049,6 +1103,7 @@
       "queue",
       "attachments",
       "navigation",
+      "scheduled-tasks",
       "dictation",
       "activity"
     ],
@@ -1062,6 +1117,7 @@
       "queue",
       "attachments",
       "navigation",
+      "scheduled-tasks",
       "dictation",
       "activity",
       "android-transport",
@@ -1073,6 +1129,7 @@
       "server-auth",
       "server-storage",
       "server-source",
+      "server-scheduled-tasks",
       "server-common",
       "desktop",
       "windows-installer",

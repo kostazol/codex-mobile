@@ -6,4 +6,11 @@
     <string name="history_context_compacting">Compacting context</string>
     <string name="history_context_compacted">Context compacted</string>
     <string name="history_file_and_command">Edited files, ran commands</string>
+    <string name="history_batch_files_agents">Edits, commands and agents</string>
+    <string name="history_batch_commands_agents">Commands and agents</string>
+    <string name="history_batch_actions_agents">Actions and agents</string>
+    <plurals name="history_batch_actions">
+        <item quantity="one">%d activity</item>
+        <item quantity="other">%d activities</item>
+    </plurals>
 </resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="scheduled_tasks_title">Запланированные задачи</string>
+    <string name="scheduled_tasks_short">Задачи</string>
+    <string name="scheduled_details_link">История запусков и настройки</string>
+    <string name="scheduled_unnamed">Запланированная задача</string>
+    <string name="scheduled_create">Создать</string>
+    <string name="scheduled_loading">Загружаем задачи…</string>
+    <string name="scheduled_empty">На этом ПК пока нет запланированных задач.</string>
+    <string name="scheduled_no_create">На этом ПК недоступно создание задач.</string>
+    <string name="scheduled_zone">Время ПК · %1$s</string>
+    <string name="scheduled_pc_update">Чтобы увидеть задачи, обновите сервер на ПК %1$s.</string>
+    <string name="scheduled_unavailable">На ПК %1$s сейчас недоступны запланированные задачи.</string>
+    <string name="scheduled_load_failed">Не удалось загрузить задачи с ПК %1$s.</string>
+    <plurals name="scheduled_loaded_runs">
+        <item quantity="one">Загружен %d запуск</item>
+        <item quantity="few">Загружено %d запуска</item>
+        <item quantity="many">Загружено %d запусков</item>
+        <item quantity="other">Загружено %d запуска</item>
+    </plurals>
+</resources>

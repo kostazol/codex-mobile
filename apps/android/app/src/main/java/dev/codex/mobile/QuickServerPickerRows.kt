@@ -46,15 +46,18 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    return remember(scope, query, calendar) { ChatSections(calendar.first, calendar.second) }
+    return remember(scope, query, calendar) { ChatSections(calendar.first, calendar.second, query.isNotBlank()) }
 }
 
-internal class ChatSections(private val zone: ZoneId, val today: LocalDate) {
+internal class ChatSections(private val zone: ZoneId, val today: LocalDate, private val searching: Boolean = false) {
     // The priority section has no date. Keep disclosure state across catalog refreshes.
     private val collapsed = mutableStateMapOf<ChatDateGroup?, Boolean>()
+    private val openTasks = mutableStateMapOf<String, Boolean>()
     fun group(chat: Chat) = chatDateGroup(chat.updatedAt, today, zone)
     fun expanded(group: ChatDateGroup?) = collapsed[group] != true
     fun toggle(group: ChatDateGroup?) { collapsed[group] = expanded(group) }
+    fun taskExpanded(key: String) = openTasks[key] ?: searching
+    fun toggleTask(key: String) { openTasks[key] = !taskExpanded(key) }
 }
 
 @Composable private fun sectionLabel(group: ChatDateGroup?, today: LocalDate): String = when (group) {
@@ -74,15 +77,15 @@ internal class ChatSections(private val zone: ZoneId, val today: LocalDate) {
     }
 }
 
-internal fun <T> LazyListScope.chatSections(
+internal fun LazyListScope.chatSections(
     sections: ChatSections,
-    priority: List<T>,
-    recent: List<T>,
-    chat: (T) -> Chat,
-    rowKey: (T) -> String,
-    row: @Composable (T) -> Unit
+    rows: GroupedChatRows,
+    openTask: ((String, String) -> Unit)?,
+    serverName: (String) -> String? = { null },
+    rowKey: (String, Chat) -> String = { _, chat -> "chat:${chat.id}" },
+    row: @Composable (String, Chat) -> Unit
 ) {
-    fun section(group: ChatDateGroup?, key: String, entries: List<T>, first: Boolean) {
+    fun section(group: ChatDateGroup?, key: String, entries: List<GroupedChatRow>, first: Boolean) {
         val expanded = sections.expanded(group)
         item(key = key, contentType = "chat-heading") {
             val label = sectionLabel(group, sections.today)
@@ -98,26 +101,86 @@ internal fun <T> LazyListScope.chatSections(
                     modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.secondary)
             }
         }
-        if (expanded) items(entries, key = rowKey, contentType = { "chat" }) { row(it) }
+        if (!expanded) return
+        for (entry in entries) {
+            val origin = entry.origin
+            val id = entry.automationId
+            if (id == null) {
+                item(key = rowKey(origin, entry.chat), contentType = "chat") { row(origin, entry.chat) }
+                continue
+            }
+            val taskKey = "task:$origin\u0000$id"
+            val open = sections.taskExpanded(taskKey)
+            item(key = taskKey, contentType = "scheduled-group") {
+                ScheduledGroupHeader(entry, serverName(origin), open) { sections.toggleTask(taskKey) }
+            }
+            if (open) {
+                if (openTask != null) item(key = "details:$taskKey", contentType = "scheduled-details") {
+                    Row(Modifier.fillMaxWidth().padding(start = 32.dp).clickable { openTask(origin, id) }
+                        .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("scheduled-details-$origin-$id"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.scheduled_details_link), modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                        ChatIcon(ChatGlyph.ChevronRight, tint = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+                items(entry.runs, key = { rowKey(origin, it) }, contentType = { "scheduled-run" }) { run ->
+                    Box(Modifier.padding(start = 28.dp)) { row(origin, run) }
+                }
+            }
+        }
     }
+    val (priority, recent) = rows
     if (priority.isNotEmpty()) section(null, "quick-servers-active", priority, true)
-    val groups = recent.groupBy { sections.group(chat(it)) }
+    val groups = recent.groupBy { sections.group(it.chat) }
     groups.entries.forEachIndexed { index, (group, entries) ->
         val key = if (index == 0) "quick-servers-recent" else "quick-date-$group"
         section(group, key, entries, priority.isEmpty() && index == 0)
     }
 }
 
-@Composable internal fun ChatRow(chat: Chat, selected: Boolean, select: (String) -> Unit,
-    serverName: String? = null, testTag: String = "chat-${chat.id}", enabled: Boolean = true) {
+@Composable private fun ScheduledGroupHeader(
+    entry: GroupedChatRow, serverName: String?, expanded: Boolean, toggle: () -> Unit
+) {
+    val chat = entry.chat
+    val label = chat.automationName ?: stringResource(R.string.scheduled_unnamed)
+    val action = stringResource(if (expanded) R.string.ui_collapse_named else R.string.ui_expand_named, label)
+    val count = semanticCount(R.plurals.scheduled_loaded_runs, entry.runs.size)
     val colors = MaterialTheme.colorScheme
+    val status = chatStatusDescription(chat)
+    val tag = "scheduled-group-${entry.origin}-${entry.automationId}"
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = action, onClick = toggle)
+        .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)
+        .semantics { if (status.isNotEmpty()) stateDescription = status }.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScheduledClock(Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (serverName != null || !chat.project.isNullOrBlank()) ChatContextLine(serverName, chat.project)
+        }
+        if (chat.queued) ChatIcon(ChatGlyph.Queue, modifier = Modifier.size(18.dp), tint = colors.secondary)
+        ChatStatus(chat, "$tag-status")
+        Text(entry.runs.size.toString(), style = MaterialTheme.typography.labelLarge, color = colors.secondary,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = count })
+        ChatIcon(if (expanded) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight,
+            modifier = Modifier.size(20.dp), tint = colors.secondary)
+    }
+}
+
+@Composable private fun chatStatusDescription(chat: Chat): String {
     val phase = when (chat.phase) {
         "running" -> stringResource(R.string.ui_working)
         "waiting" -> stringResource(R.string.ui_needs_attention)
         else -> null
     }
     val queued = if (chat.queued) stringResource(R.string.ui_queued) else null
-    val status = listOfNotNull(phase, queued).joinToString(", ")
+    return listOfNotNull(phase, queued).joinToString(", ")
+}
+
+@Composable internal fun ChatRow(chat: Chat, selected: Boolean, select: (String) -> Unit,
+    serverName: String? = null, testTag: String = "chat-${chat.id}", enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    val status = chatStatusDescription(chat)
     Surface(shape = RoundedCornerShape(16.dp), color = if (selected) colors.surfaceContainerLow else Color.Transparent,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)
             .clickable(enabled = enabled) { select(chat.id) }.semantics {
@@ -162,8 +225,8 @@ internal fun <T> LazyListScope.chatSections(
     }
 }
 
-@Composable private fun ChatStatus(chat: Chat) {
-    val modifier = Modifier.size(18.dp).testTag("chat-status-${chat.id}")
+@Composable private fun ChatStatus(chat: Chat, statusTag: String = "chat-status-${chat.id}") {
+    val modifier = Modifier.size(18.dp).testTag(statusTag)
     val colors = MaterialTheme.colorScheme
     when (chat.phase) {
         "running" -> CircularProgressIndicator(modifier, strokeWidth = 2.dp, color = colors.secondary)

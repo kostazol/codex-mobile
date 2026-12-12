@@ -1,5 +1,40 @@
 # Mobile API v1
 
+### Scheduled tasks on a paired PC
+
+`capabilities.scheduledTasks` enables the authenticated, source-fenced
+catalog. An absent flag leaves ordinary chat navigation available. The
+optional thread fields `automationId` and `automationName` identify a
+verified run. The saved PC and ID form the grouping key.
+
+- `GET /v1/automations` returns `tasks`, PC `timeZone` and `canCreate`.
+  Each summary has an ID, name, kind, status, RRULE, opaque revision, run
+  count and edit/run flags. Project ID, model, effort and next/last run
+  timestamps in epoch milliseconds are optional. Lists omit instructions.
+- `GET /v1/automations/{id}` returns `task`, `prompt`, `timeZone` and up to
+  twenty `runs` in descending time order. Each has a chat, status, creation
+  time and manual indication. Pass the opaque `nextCursor` as `cursor`.
+  Changes to the snapshot invalidate continuation.
+- `POST /v1/automations` accepts a fresh UUID `operationId` and `action`.
+  Use `create` with name, prompt, rrule, ACTIVE or PAUSED status and an
+  optional local projectId, model and reasoningEffort. Creation defaults
+  to gpt-5.4 and low effort. Supported schedules are hourly intervals
+  1–24 or weekly days with one PC-local hour and minute. Other actions
+  require taskId and the exact revision. An `update` supplies name, prompt
+  and rrule and can retain an opaque schedule. The remaining actions are
+  `pause`, `resume` and `run`. Return a journaled CommandResult. A manual
+  run explicitly creates a separate local chat and returns its thread.
+  It does not advance Desktop's schedule. Refresh after an unknown outcome.
+  Never reissue an uncertain command with a new ID.
+
+The adapter reads local, unbound definitions and recorded runs from the
+verified Desktop schema. Unsupported targets remain view-only. A missing
+task returns 404, a stale task 409 and unsupported operations 501.
+Unavailable snapshots return 503 and do not suppress ordinary chat rows.
+Private Bridge state retains only manual associations and their source,
+operation and time. No client-supplied path, raw tool or SQLite write
+is accepted.
+
 Server migration scope is ADR067: C# PC BFF and Windows Bridge, with the existing
 Cloudflare Worker implementation/D1/Firebase/public origin/tariffs retained.
 `publicPushRelayDisposition` records that boundary; its acceptance is compatible

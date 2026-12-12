@@ -23,6 +23,7 @@ internal data class QuickServerChatRows(val active: List<Pair<String, Chat>>, va
 
 internal fun quickServerChatRows(
     sources: List<CrossServerActiveSource>,
+    recentLimit: Int = 10,
     matches: (Pair<String, Chat>) -> Boolean = { true }
 ): QuickServerChatRows {
     val available = sources.filter { it.status == CrossServerActiveStatus.Available }
@@ -35,7 +36,7 @@ internal fun quickServerChatRows(
         .distinctBy { (origin, chat) -> origin to chat.id }
         .filterNot { (origin, chat) -> (origin to chat.id) in activeKeys }
         .filter(matches)
-        .take(10)
+        .take(recentLimit)
     return QuickServerChatRows(active.filter(matches), recent)
 }
 

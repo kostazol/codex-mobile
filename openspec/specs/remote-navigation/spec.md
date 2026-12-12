@@ -6,6 +6,27 @@ source activity while preserving the existing Desktop owner's control.
 
 ## Requirements
 
+### Requirement: Scheduled conversations stay on their originating PC
+
+Android SHALL group known runs by saved connection and task ID, keeping
+priority, search and access to each original conversation. It SHALL expose
+a per-PC task list and run history with the PC's time zone.
+
+#### Scenario: Two machines use the same task name and ID
+- **WHEN** a user expands one task and opens a run
+- **THEN** only that PC's runs appear there and the selected chat opens on that PC
+- **AND** unrelated chats and the previous draft remain available.
+
+#### Scenario: Review and change a schedule
+- **WHEN** the user confirms a schedule change for the selected PC
+- **THEN** Desktop handles creation, editing, pause or resume for supported tasks
+- **AND** stale revisions require a refresh and unknown outcomes never cause automatic replay.
+
+#### Scenario: Start a one-off chat
+- **WHEN** the user explicitly confirms a manual run of a supported local task
+- **THEN** Android opens the acknowledged new chat with the task instructions on that PC
+- **AND** the manual association is visible separately from scheduled executions without changing the schedule.
+
 ### Requirement: Semantic automatic chat titles
 After the first acknowledged message to an empty default-named chat, the BFF
 SHALL request a concise semantic title in the request's language through bounded

@@ -78,8 +78,12 @@ public static class NativeSourceComposition
             var owners = desktop is null ? null : new NativeDesktopReadOwner(context, observations, desktop, appTools);
             var wake = desktop is null ? null : provider.GetService<CodexMobile.Core.Hosting.IDesktopApplicationHost>() as IDesktopQueueWake;
             var background = provider.GetService<CodexMobile.Core.Storage.BackgroundFailures>();
+            var scheduler = (sharedMode || desktop is not null) && OperatingSystem.IsWindows()
+                ? new NativeScheduledTasks(context, new DesktopAutomationStore(settings.CodexHome),
+                    new ManualAutomationRuns(provider.GetRequiredService<IPrivateDocuments>()), projectTools, clock, projectState)
+                : null;
             var catalog = new NativeCatalog(context, observations, clock, projectState, owners,
-                desktop is not null || sharedMode ? projectTools : null);
+                desktop is not null || sharedMode ? projectTools : null) { Scheduler = scheduler };
             var uploads = provider.GetService<AttachmentStore>(); var auth = provider.GetService<DeviceAuthorization>(); var server = provider.GetService<ServerSettings>();
             var roots = server is not null ? new MediaRoots(Path.Combine(server.StateDirectory, "uploads"), settings.CodexHome) : null;
             var attachments = roots is not null && uploads is not null && auth is not null ? new NativeHistoryAttachments(context, roots, uploads, auth, clock) : null;
@@ -126,7 +130,7 @@ public static class NativeSourceComposition
                 pushSubscriptions: () => new NativePushSubscriptions(new NativePushReader(context, owners).Capture,
                     sharedMode ? null : new DesktopPushSubscriptions(context, () => new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock),
                     clock, () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("push")), startProjectMemberships: memberships.Start,
-                archive: archive) { HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
+                archive: archive) { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
             return result;
         });
         services.AddSingleton<ISessionStatusSource>(provider => provider.GetRequiredService<ICodexSource>() as ISessionStatusSource ?? new UnsupportedStatusSource());
@@ -134,6 +138,7 @@ public static class NativeSourceComposition
         services.AddSingleton<IProjectCatalogSource>(provider => provider.GetRequiredService<ICodexSource>() as IProjectCatalogSource ?? new UnsupportedCatalogSource());
         services.AddSingleton<IThreadCatalogSource>(provider => provider.GetRequiredService<ICodexSource>() as IThreadCatalogSource ?? new UnsupportedCatalogSource());
         services.AddSingleton<CatalogQueries>();
+        services.AddSingleton<ScheduledTaskCommands>();
         services.AddSingleton<ISubagentSource>(provider => provider.GetRequiredService<ICodexSource>() as ISubagentSource ?? new UnsupportedSubagents());
         services.AddSingleton<SubagentQuery>();
         services.AddSingleton<IActivityDetailSource>(provider => provider.GetRequiredService<ICodexSource>() as IActivityDetailSource ?? new UnsupportedDetails());

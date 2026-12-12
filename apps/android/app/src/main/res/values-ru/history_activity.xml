@@ -6,4 +6,13 @@
     <string name="history_context_compacting">Сжимаю контекст</string>
     <string name="history_context_compacted">Контекст сжат</string>
     <string name="history_file_and_command">Правки файлов и команды</string>
+    <string name="history_batch_files_agents">Правки, команды и агенты</string>
+    <string name="history_batch_commands_agents">Команды и агенты</string>
+    <string name="history_batch_actions_agents">Действия и агенты</string>
+    <plurals name="history_batch_actions">
+        <item quantity="one">%d действие</item>
+        <item quantity="few">%d действия</item>
+        <item quantity="many">%d действий</item>
+        <item quantity="other">%d действия</item>
+    </plurals>
 </resources>

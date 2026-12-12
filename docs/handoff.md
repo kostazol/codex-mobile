@@ -1,5 +1,16 @@
 # Local operation
 
+## Scheduled tasks and compact history, 2026-12-12
+
+The previous installed source is `7506cc864f53f826b7dcebbf901bf6cf04742c6d`.
+The candidate adds per-PC scheduled runs, Desktop-managed tasks and a
+single expandable summary for long mixed activity. Isolated Android
+scenarios cover separate machines, task management and compact history.
+Check live Desktop capabilities separately. Manual runs create new chats.
+No APK or source publication was requested. The next verification is
+`node scripts/mobile.mjs validation run --base 7506cc864f53f826b7dcebbf901bf6cf04742c6d`
+from the isolated checkout.
+
 ## Desktop activity and compaction, 2026-12-12
 
 The previous projection treated context compaction as an unsupported event.

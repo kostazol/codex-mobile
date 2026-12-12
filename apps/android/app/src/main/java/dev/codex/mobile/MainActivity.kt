@@ -189,6 +189,11 @@ class MainActivity : ComponentActivity() {
     val drawerVisible = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    var scheduledTasks by remember { mutableStateOf<ScheduledTasksRoute?>(null) }
+    val showTasks: (String, String?) -> Unit = { origin, id ->
+        keyboard?.hide()
+        scheduledTasks = ScheduledTasksRoute(origin, id)
+    }
     val multipleServers = state.savedServers.size > 1
     val updateSnackbar = remember { SnackbarHostState() }
     val openChats = { quickPicker = false; keyboard?.hide(); scope.launch { drawer.open() }; Unit }
@@ -247,9 +252,16 @@ class MainActivity : ComponentActivity() {
                 FilterChip(selected = browseProjects, onClick = { browseProjects = true; controller.refreshProjects() }, label = { Text(stringResource(R.string.ui_projects)) }, leadingIcon = { ChatIcon(ChatGlyph.Folder, modifier = Modifier.size(16.dp)) }, modifier = Modifier.weight(1f).testTag("drawer-projects"))
             }
             val selectChat: (String) -> Unit = { controller.select(it); settingsPages = arrayListOf(); scope.launch { drawer.close() } }
-            if (browseProjects) ProjectBrowser(state, controller, selectChat, Modifier.weight(1f))
-            else ChatList(state, selectChat, controller::moreChats, controller::retry, Modifier.weight(1f))
+            if (browseProjects) ProjectBrowser(state, controller, selectChat, showTasks, Modifier.weight(1f))
+            else ChatList(state, selectChat, controller::moreChats, controller::retry, Modifier.weight(1f), openTask = showTasks)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            TextButton(onClick = { showTasks(state.serverUrl, null) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("drawer-scheduled-tasks")) {
+                ScheduledClock(Modifier.size(24.dp), tint = LocalContentColor.current)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.scheduled_tasks_title))
+                Spacer(Modifier.weight(1f))
+            }
             TextButton(onClick = { scope.launch { drawer.close() }; openSettings(SettingsPage.Overview) }, modifier = Modifier.fillMaxWidth().padding(8.dp).testTag("drawer-settings")) { ChatIcon(ChatGlyph.Settings); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.ui_settings)); Spacer(Modifier.weight(1f)) }
             }
         }
@@ -347,12 +359,23 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                     state.selectedId != null -> key(state.selectedId) { HistoryScreen(state, controller, headerInset) }
-                    else -> ChatList(state, controller::select, controller::moreChats, controller::retry)
+                    else -> ChatList(state, controller::select, controller::moreChats, controller::retry, openTask = showTasks)
                 }
             }
         }
         if (quickPicker && (state.selectedId != null || multipleServers)) {
-            QuickServerPicker(state, controller, close = { quickPicker = false })
+            QuickServerPicker(state, controller, showTasks, close = { quickPicker = false })
+        }
+    }
+    scheduledTasks?.let { route ->
+        ScheduledTasksBrowser(state, controller, route, close = { scheduledTasks = null }) { origin, chat ->
+            controller.openServerChat(origin, chat)
+            if (origin == state.serverUrl) {
+                scheduledTasks = null
+                quickPicker = false
+                settingsPages = arrayListOf()
+                scope.launch { drawer.close() }
+            }
         }
     }
     if (serverPicker) ServerPicker(state, controller::switchServer, onDismiss = { serverPicker = false })
@@ -416,12 +439,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable internal fun ChatList(state: ScreenState, select: (String) -> Unit, more: () -> Unit, retry: () -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun ChatList(
+    state: ScreenState, select: (String) -> Unit, more: () -> Unit, retry: () -> Unit,
+    modifier: Modifier = Modifier, origin: String = state.serverUrl, openTask: ((String, String) -> Unit)? = null
+) {
     val list = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
-    val sections = rememberChatSections(state.serverUrl, query)
+    val sections = rememberChatSections(origin, query)
     val listDescription = semanticCount(R.plurals.semantic_chats, state.catalog?.let { it.priority.size + it.recent.size } ?: 0)
-    val matching: (Chat) -> Boolean = { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.project?.contains(query, ignoreCase = true) == true }
+    val rows = remember(origin, state.catalog, query, state.selectedId, state.activityCurrent, state.activity?.threadId, state.activity?.phase) {
+        groupChatRows(origin, state.catalog?.priority.orEmpty().map { displayChatSummary(state, it) },
+            state.catalog?.recent.orEmpty().map { displayChatSummary(state, it) }, query)
+    }
     LaunchedEffect(list, state.catalog?.nextCursor, query) {
         snapshotFlow { query.isBlank() && list.isScrollInProgress && (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= list.layoutInfo.totalItemsCount - 2 }
             .distinctUntilChanged().filter { it }.collect { more() }
@@ -435,13 +464,11 @@ class MainActivity : ComponentActivity() {
         if (query.isNotBlank()) item { Text(stringResource(R.string.ui_search_chats_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
         if (state.catalog != null && !state.catalogCurrent) item { Text(if (state.listError != null || state.freshness == "Offline · saved view") stringResource(R.string.ui_chats_offline) else stringResource(R.string.ui_chats_checking), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
         state.listError?.let { item { ErrorCard(it, retry) } }
-        val priority = state.catalog?.priority.orEmpty().filter(matching)
-        val recent = state.catalog?.recent.orEmpty().filter(matching)
-        chatSections(sections, priority, recent, chat = { it }, rowKey = { "chat:${it.id}" }) {
-            ChatRow(displayChatSummary(state, it), it.id == state.selectedId, select)
+        chatSections(sections, rows, openTask) { _, chat ->
+            ChatRow(chat, chat.id == state.selectedId, select)
         }
         if (state.catalog?.nextCursor != null) item { TextButton(onClick = more, enabled = !state.listBusy, modifier = Modifier.fillMaxWidth().testTag("load-more-chats")) { Text(stringResource(R.string.ui_more_chats)) } }
-        if (state.catalog != null && priority.isEmpty() && recent.isEmpty()) item { Text(if (query.isBlank()) stringResource(R.string.ui_chats_empty) else stringResource(R.string.ui_chats_no_matches), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
+        if (state.catalog != null && rows.priority.isEmpty() && rows.recent.isEmpty()) item { Text(if (query.isBlank()) stringResource(R.string.ui_chats_empty) else stringResource(R.string.ui_chats_no_matches), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
         if (state.catalog?.activityCoverage == "observed") item { Text(stringResource(R.string.ui_live_status_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
     }
     if (state.catalog == null && state.listBusy) FloatingReadLoading(stringResource(R.string.ui_loading_chats), Modifier.align(Alignment.Center).testTag("chats-initial-loading"))
@@ -453,7 +480,8 @@ class MainActivity : ComponentActivity() {
         modifier = modifier.padding(start = 10.dp, top = 12.dp, bottom = 8.dp))
 }
 
-@Composable private fun ProjectBrowser(state: ScreenState, controller: MobileController, selectChat: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable private fun ProjectBrowser(state: ScreenState, controller: MobileController, selectChat: (String) -> Unit,
+    openTask: (String, String) -> Unit, modifier: Modifier = Modifier) {
     if (state.session?.capabilities?.projects != true) {
         Box(modifier.fillMaxWidth().padding(20.dp)) { Text(stringResource(R.string.ui_projects_update_pc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
@@ -473,7 +501,7 @@ class MainActivity : ComponentActivity() {
             }
             Box(Modifier.weight(1f).testTag("project-chat-list")) {
                 ChatList(state.copy(catalog = state.projectChats, catalogCurrent = state.projectChatsCurrent, listBusy = state.projectChatsBusy, listError = state.projectChatsError),
-                    selectChat, controller::moreProjectChats, controller::refreshProjectChats)
+                    selectChat, controller::moreProjectChats, controller::refreshProjectChats, openTask = openTask)
             }
         } else LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(12.dp)) {
             item {

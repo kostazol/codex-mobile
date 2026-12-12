@@ -1,5 +1,22 @@
 # Architecture decisions
 
+## ADR 079 — Group work and scheduled runs by their actual source
+
+The owner prefers the low detail of Desktop history. Adjacent action groups
+interleaved with agent progress previously repeated the same work at full
+height. Summarize these siblings in the Android presentation and expand
+in place. Preserve each child, message, significant outcome and compaction
+boundary. The server still owns detailed action pages.
+
+A chat title cannot identify a scheduled run. Combine the originating PC
+and the exact local Desktop automation ID. Use the profile database only
+for bounded, read-only snapshots and verified run membership. A missing
+snapshot leaves ordinary chat navigation available. Desktop owns scheduling
+and edits through its discovered app tools. Explicit one-off runs create
+a local chat with the task instructions. Retain the acknowledged link in
+private Bridge state, scoped to the source, without changing Desktop's
+scheduler or inferring a run from a matching name.
+
 ## ADR 078 — Keep context markers and identify Desktop actions
 
 The previous projection discarded native compaction and grouped browser

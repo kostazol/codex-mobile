@@ -6,6 +6,21 @@ dictation and explicit file selection while preserving private state on upgrade.
 
 ## Requirements
 
+### Requirement: Compact mixed activity in conversation history
+
+Android SHALL summarize long uninterrupted sequences of ordinary work and
+agent progress in one expandable line. This presentation SHALL preserve
+message order, individual actions, agent links and compaction markers.
+
+#### Scenario: Several actions interleave with repeated agent updates
+- **WHEN** edits, commands and agent updates appear between two messages
+- **THEN** the collapsed summary fits one line and expands in place to the original rows
+- **AND** a subsequent live browser action retains its current label.
+
+#### Scenario: Work reaches a visible boundary
+- **WHEN** the next item is a message, a standalone failure or a context compaction
+- **THEN** the summary stops before that item and keeps the existing final-answer fold boundary.
+
 ### Requirement: Current history and activity contract
 The paired Android app and PC server SHALL use one history projection. Turns and
 root event reads SHALL use `view=desktop`. The activity poll SHALL use

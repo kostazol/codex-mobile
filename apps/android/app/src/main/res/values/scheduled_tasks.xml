@@ -1,0 +1,18 @@
+<resources>
+    <string name="scheduled_tasks_title">Scheduled tasks</string>
+    <string name="scheduled_tasks_short">Tasks</string>
+    <string name="scheduled_details_link">Run history and settings</string>
+    <string name="scheduled_unnamed">Scheduled task</string>
+    <string name="scheduled_create">Create</string>
+    <string name="scheduled_loading">Loading scheduled tasks…</string>
+    <string name="scheduled_empty">No scheduled tasks on this PC.</string>
+    <string name="scheduled_no_create">Creating tasks is unavailable on this PC.</string>
+    <string name="scheduled_zone">PC time · %1$s</string>
+    <string name="scheduled_pc_update">Update the PC server on %1$s to view scheduled tasks.</string>
+    <string name="scheduled_unavailable">Scheduled tasks are currently unavailable on %1$s.</string>
+    <string name="scheduled_load_failed">Could not load tasks from %1$s.</string>
+    <plurals name="scheduled_loaded_runs">
+        <item quantity="one">%d loaded run</item>
+        <item quantity="other">%d loaded runs</item>
+    </plurals>
+</resources>

@@ -142,7 +142,8 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { toggle(row.key) }.testTag(row.key)
         .semantics { stateDescription = disclosure },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HistoryActivityText(historyActionLabel(row, running), running && !row.expanded)
+        if (row.serverProjected && row.work.isNotEmpty()) CompactWorkLabel(row, state)
+        else HistoryActivityText(historyActionLabel(row, running), running && !row.expanded)
         HistoryDisclosure(row, state, stringResource(if (row.expanded) R.string.history_work_collapse else R.string.history_work_expand))
     }
 }

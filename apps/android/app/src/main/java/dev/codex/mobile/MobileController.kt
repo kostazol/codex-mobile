@@ -630,6 +630,21 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             checkNotNull(result.body)
         }
 
+    private suspend fun <T> onScheduler(origin: String, work: suspend MobileApi.(String) -> T): T =
+        sessions.authorizedOnWithIdentity(origin) { token, identity ->
+            if (!identity.capabilities.scheduledTasks) scheduledTasksUnavailable()
+            work(token)
+        }
+
+    internal suspend fun scheduledTasks(origin: String): ScheduledTaskList =
+        onScheduler(origin) { scheduledTasks(it) }
+
+    internal suspend fun scheduledTask(origin: String, id: String, cursor: String? = null): ScheduledTaskDetailPage =
+        onScheduler(origin) { scheduledTask(it, id, cursor) }
+
+    internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest): CreateThreadResult =
+        onScheduler(origin) { changeScheduledTask(it, request) }
+
     internal suspend fun quickServerProjects(origin: String, cursor: String?): ProjectPage =
         sessions.authorizedOn(origin) { token -> checkNotNull(projects(token, cursor).body) }
 

@@ -25,7 +25,8 @@ internal const val ACTIVITY_PROJECTION_VERSION = 4
     val dictation: Boolean = false, val attachments: Boolean = false, val push: Boolean = false,
     val timeline: Boolean = false, val historicalAttachments: Boolean = false,
     val composer: Boolean = false, val plugins: Boolean = false, val sessionStatus: Boolean = false,
-    val projects: Boolean = false, val activity: Boolean = false, val questions: Boolean = false, val activityDetails: Boolean = false, val subagents: Boolean = false
+    val projects: Boolean = false, val activity: Boolean = false, val questions: Boolean = false, val activityDetails: Boolean = false, val subagents: Boolean = false,
+    val scheduledTasks: Boolean = false
 )
 @Serializable data class Identity(val apiVersion: Int, val serverId: String, val accountEpoch: String, val capabilities: Capabilities)
 @Serializable data class Session(
@@ -33,7 +34,8 @@ internal const val ACTIVITY_PROJECTION_VERSION = 4
     val deviceId: String, val accessToken: String, val refreshToken: String,
     val accessExpiresAt: Long, val refreshExpiresAt: Long
 )
-@Serializable data class Chat(val id: String, val title: String, val updatedAt: Long, val phase: String, val queued: Boolean = false, val project: String? = null, val projectId: String? = null)
+@Serializable data class Chat(val id: String, val title: String, val updatedAt: Long, val phase: String, val queued: Boolean = false, val project: String? = null, val projectId: String? = null,
+    val automationId: String? = null, val automationName: String? = null)
 @Serializable data class SubagentSummary(val id: String, val parentThreadId: String, val title: String, val agentPath: String? = null,
     val nickname: String? = null, val role: String? = null, val phase: String, val updatedAt: Long, val readOnly: Boolean = true)
 @Serializable data class SubagentPage(val schemaVersion: Int, val threadId: String, val parentThreadId: String? = null,
@@ -283,6 +285,9 @@ interface MobileApi {
     suspend fun uploadSource(token: String, source: AttachmentSource, operationId: String, progress: (Long) -> Unit): Attachment =
         throw ApiFailure(501, "File attachments are unavailable.")
     suspend fun cancelUpload(token: String, operationId: String) {}
+    suspend fun scheduledTasks(token: String): ScheduledTaskList = scheduledTasksUnavailable()
+    suspend fun scheduledTask(token: String, id: String, cursor: String?): ScheduledTaskDetailPage = scheduledTasksUnavailable()
+    suspend fun changeScheduledTask(token: String, request: ScheduledTaskRequest): CreateThreadResult = scheduledTasksUnavailable()
     suspend fun projects(token: String, cursor: String? = null, revision: String? = null, query: String? = null): Reply<ProjectPage> = throw ApiFailure(501, "Update the PC backend to browse projects.")
     suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String? = null, revision: String? = null): Reply<ChatPage> = throw ApiFailure(501, "Update the PC backend to browse project chats.")
     suspend fun activity(token: String, id: String, revision: String? = null): Reply<ActivityPage> = throw ApiFailure(501, "Update the PC backend to view activity.")

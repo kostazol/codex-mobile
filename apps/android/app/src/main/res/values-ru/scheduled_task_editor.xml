@@ -1,0 +1,79 @@
+<resources>
+    <string name="task_back">Назад</string>
+    <string name="task_every_hour">Каждый час</string>
+    <string name="task_title">Задача по расписанию</string>
+    <string name="task_new">Новая задача</string>
+    <string name="task_edit_title">Изменить задачу</string>
+    <string name="task_name">Название задачи</string>
+    <string name="task_name_limit">В названии может быть до 120 символов.</string>
+    <string name="task_instructions">Инструкции</string>
+    <string name="task_prompt_limit">В инструкциях может быть до 10 000 символов.</string>
+    <string name="task_schedule">Расписание</string>
+    <string name="task_pc_time">По времени ПК</string>
+    <string name="task_phone_time">Даты и время запусков ниже указаны по времени телефона.</string>
+    <string name="task_next_run">Следующий запуск · %1$s</string>
+    <string name="task_custom_schedule">Особое расписание</string>
+    <string name="task_daily">Ежедневно</string>
+    <string name="task_weekdays_only">По будням</string>
+    <string name="task_weekly_at">%1$s в %2$s:%3$s</string>
+    <string name="task_preserve_schedule">У задачи особое расписание. Оно сохранится при изменении названия или инструкций.</string>
+    <string name="task_replace_schedule">Задать новое расписание</string>
+    <string name="task_keep_schedule">Вернуть исходное расписание</string>
+    <string name="task_by_day">По дням недели</string>
+    <string name="task_by_hour">По часам</string>
+    <string name="task_choose_days">Выберите хотя бы один день.</string>
+    <string name="task_hour">Часы (0–23)</string>
+    <string name="task_minute">Минуты (0–59)</string>
+    <string name="task_every_hours">Интервал в часах (1–24)</string>
+    <string name="task_projects_error">Не удалось загрузить проекты с этого ПК.</string>
+    <string name="task_enable">Включить расписание</string>
+    <string name="task_active">Активна</string>
+    <string name="task_paused">На паузе</string>
+    <string name="task_running">Выполняется</string>
+    <string name="task_pending">В очереди</string>
+    <string name="task_accepted">Принято</string>
+    <string name="task_failed">Ошибка</string>
+    <string name="task_completed">Завершено</string>
+    <string name="task_in_review">На проверке</string>
+    <string name="task_archived">В архиве</string>
+    <string name="task_dismissed">Отклонено</string>
+    <string name="task_manual">Разовый запуск</string>
+    <string name="task_unknown">Статус недоступен</string>
+    <string name="task_stale">Задача изменилась на ПК. Вернитесь к задаче и обновите её перед изменением.</string>
+    <string name="task_missing">Задача больше не доступна на ПК.</string>
+    <string name="task_unsupported">Для управления задачами обновите сервер на этом ПК.</string>
+    <string name="task_unavailable">Не удалось получить доступ к задачам на этом ПК. Проверьте подключение.</string>
+    <string name="task_refused">ПК отклонил изменение. Проверьте задачу и её настройки.</string>
+    <string name="task_uncertain">ПК не подтвердил результат. Перед повтором проверьте задачу и её чаты.</string>
+    <string name="task_refresh">Обновить задачу</string>
+    <string name="task_create">Создать задачу</string>
+    <string name="task_save">Сохранить изменения</string>
+    <string name="task_pause">Пауза</string>
+    <string name="task_resume">Возобновить</string>
+    <string name="task_run">Запустить</string>
+    <string name="task_confirm_create">Создать на этом ПК задачу с указанными инструкциями?</string>
+    <string name="task_confirm_edit">Сохранить изменения задачи на ПК?</string>
+    <string name="task_confirm_pause">Приостановить запуски по расписанию на этом ПК?</string>
+    <string name="task_confirm_resume">Возобновить запуски по расписанию на этом ПК?</string>
+    <string name="task_confirm_run">На этом ПК откроется новый чат с инструкциями задачи. Расписание не изменится.</string>
+    <string name="task_less">Свернуть</string>
+    <string name="task_more">Показать инструкции целиком</string>
+    <string name="task_runs">Запуски</string>
+    <string name="task_more_runs">Загрузить ещё запуски</string>
+    <string name="task_no_runs">Запусков пока нет.</string>
+    <string-array name="task_weekdays">
+        <item>Пн</item>
+        <item>Вт</item>
+        <item>Ср</item>
+        <item>Чт</item>
+        <item>Пт</item>
+        <item>Сб</item>
+        <item>Вс</item>
+    </string-array>
+    <plurals name="task_interval_hours">
+        <item quantity="one">Раз в %1$d час</item>
+        <item quantity="few">Каждые %1$d часа</item>
+        <item quantity="many">Каждые %1$d часов</item>
+        <item quantity="other">Каждые %1$d часа</item>
+    </plurals>
+</resources>

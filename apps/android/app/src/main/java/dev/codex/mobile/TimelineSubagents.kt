@@ -60,8 +60,14 @@ internal fun groupTimelineSubagents(rows: List<ConversationRow>): List<Conversat
     }
 }
 
-internal fun ConversationRow.containsHistoryAnchor(anchor: String): Boolean =
-    key == anchor || subagentEvents.any { timelineEventKey(turn.id, it.id) == anchor }
+internal fun ConversationRow.containsHistoryAnchor(anchor: String): Boolean {
+    if (key == anchor) return true
+    // An open summary has real child rows with their own exact anchors.
+    if (serverProjected && work.isNotEmpty()) return !expanded && work.any {
+        it.group?.key == anchor || timelineEventKey(turn.id, it.id) == anchor
+    }
+    return subagentEvents.any { timelineEventKey(turn.id, it.id) == anchor }
+}
 
 @Composable
 internal fun TimelineSubagentRow(row: ConversationRow, current: Boolean, running: Set<String>, controller: HistoryTimelineUiActions) {

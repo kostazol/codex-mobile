@@ -33,6 +33,8 @@ public sealed record Capabilities
     public bool Composer { get; init; }
     public bool Plugins { get; init; }
     public bool Projects { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ScheduledTasks { get; init; }
     public bool Activity { get; init; }
     public bool Questions { get; init; }
     public bool ActivityDetails { get; init; }

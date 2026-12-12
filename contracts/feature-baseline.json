@@ -2649,6 +2649,37 @@
       ]
     },
     {
+      "id": "history.compact-work",
+      "behavior": "Repeated work can share one disclosure while messages, questions, compaction, errors and current browser activity remain visible. Expanding preserves original steps, agent destinations and reading anchors. Remote details load only on demand.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompactHistoryWorkTest",
+          "test": "alternatingGroupsAndRepeatedAgentsHaveOneDisclosureAndStableSourceAnchors"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompactHistoryWorkTest",
+          "test": "messagesQuestionsErrorsAndCurrentBrowserStepsSeparateWork"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompactHistoryWorkTest",
+          "test": "individualBrowserStepsCollapseOnceAndAnOpenedRemoteBodyNeverRefolds"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CompactHistoryWorkTest",
+          "test": "shortRunsAndIndependentAgentDestinationsStayInPlace"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.CompactWorkScenarioTest",
+          "test": "oneRowOpensTheOriginalStepsAndBothAgentsWithoutEagerReads"
+        }
+      ]
+    },
+    {
       "id": "history.desktop-actions",
       "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded.",
       "checks": [
@@ -3383,6 +3414,83 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
           "test": "addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        }
+      ]
+    },
+    {
+      "id": "navigation.scheduled-runs",
+      "behavior": "The switcher groups runs by PC and task before applying its row limit. Priority and recent rows share the same group. Opening earlier runs follows the selected PC and restores the exact chat and draft. Browsing another PC leaves the current chat in place.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledChatGroupsTest",
+          "test": "identityPriorityAndLoadedRunsStayScoped"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledChatGroupsTest",
+          "test": "quickLimitCountsGroupsAfterFiltering"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskTransportTest",
+          "test": "readsOnlyTheSelectedHostAndTask"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ScheduledTasksScenarioTest",
+          "test": "scheduledTasksStayOnTheirPcAndOpenTheExactRun"
+        }
+      ]
+    },
+    {
+      "id": "navigation.scheduled-tasks",
+      "behavior": "Supported PCs offer task creation, editing, pause, resume and manual runs. The editor uses the PC clock, preserves the original schedule on instruction changes and requires explicit replacement for unsupported rules. Commands bind receipts to the requested effect.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "editorMatchesUtf16LimitsAndControlRules"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "missingReceiptAfterDispatchRequiresReconciliation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "anEverydayTaskUsesThePcClockWithoutPhoneTimeZoneConversion"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "editingOnlyInstructionsKeepsOriginalOrderPaddingAndOptionalPrefix"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "complexOrMalformedSchedulesAreOpaqueUntilReplaced"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "hourlyIntervalsFromOneToTwentyFourAreEditableWithoutRounding"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskScheduleTest",
+          "test": "invalidControlsNeverFallBackToPreviousSchedule"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ScheduledTaskTransportTest",
+          "test": "bindsEffectsAndRejectsMismatchedReceipts"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ScheduledTasksScenarioTest",
+          "test": "singlePcOffersCreationAndEditsOnlyWhenSupported"
         }
       ]
     },

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -43,7 +44,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class ServerBrowseTab { Chats, Projects, History }
 
-@Composable internal fun QuickServerPicker(state: ScreenState, controller: MobileController, close: () -> Unit) {
+@Composable internal fun QuickServerPicker(
+    state: ScreenState, controller: MobileController, showTasks: (String, String?) -> Unit, close: () -> Unit
+) {
     val title = stringResource(R.string.ui_switch_chat)
     val focus = LocalFocusManager.current
     LaunchedEffect(Unit) { focus.clearFocus() }
@@ -51,16 +54,18 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (state.savedServers.size > 1) {
-                MultiServerPicker(state, controller, close)
+                MultiServerPicker(state, controller, showTasks, close)
             } else {
-                PickerHeader(close)
-                ChatList(state, { controller.select(it); close() }, controller::moreChats, controller::retry, Modifier.weight(1f))
+                PickerHeader(close, tasks = { showTasks(state.serverUrl, null) })
+                ChatList(state, { controller.select(it); close() }, controller::moreChats, controller::retry,
+                    Modifier.weight(1f), openTask = showTasks)
             }
         }
     }
 }
 
-@Composable private fun PickerHeader(close: () -> Unit, browseBack: (() -> Unit)? = null, search: (() -> Unit)? = null) {
+@Composable private fun PickerHeader(close: () -> Unit, browseBack: (() -> Unit)? = null,
+    search: (() -> Unit)? = null, tasks: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Surface(shape = CircleShape, color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
@@ -70,18 +75,25 @@ private enum class ServerBrowseTab { Chats, Projects, History }
                     Modifier.size(26.dp))
             }
         }
-        Row(Modifier.align(Alignment.Center).clip(CircleShape)
+        Row(Modifier.align(Alignment.Center).padding(horizontal = if (search == null) 48.dp else 96.dp).clip(CircleShape)
             .clickable(onClickLabel = stringResource(R.string.ui_close_switcher), onClick = close)
             .heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("chat-switcher"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Codex", style = MaterialTheme.typography.titleMedium)
+            Text("Codex", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
             ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(14.dp))
         }
-        if (search != null) {
+        if (search != null || tasks != null) {
             Surface(modifier = Modifier.align(Alignment.CenterEnd), shape = CircleShape, color = colors.surfaceContainer,
                 border = BorderStroke(1.dp, colors.outlineVariant)) {
-                IconButton(onClick = search, modifier = Modifier.testTag("quick-search-open")) {
-                    ChatIcon(ChatGlyph.Search, stringResource(R.string.ui_search_chats), Modifier.size(25.dp), strokeWidth = 2f)
+                Row {
+                    if (tasks != null) IconButton(onClick = tasks, modifier = Modifier.testTag("quick-scheduled-tasks")) {
+                        val label = stringResource(R.string.scheduled_tasks_title)
+                        ScheduledClock(Modifier.size(24.dp).semantics { contentDescription = label }, colors.onSurface)
+                    }
+                    if (search != null) IconButton(onClick = search, modifier = Modifier.testTag("quick-search-open")) {
+                        ChatIcon(ChatGlyph.Search, stringResource(R.string.ui_search_chats), Modifier.size(25.dp), strokeWidth = 2f)
+                    }
                 }
             }
         }
@@ -104,7 +116,8 @@ private enum class ServerBrowseTab { Chats, Projects, History }
             .focusRequester(focus).testTag("quick-chat-search"))
 }
 
-@Composable private fun ColumnScope.MultiServerPicker(state: ScreenState, controller: MobileController, close: () -> Unit) {
+@Composable private fun ColumnScope.MultiServerPicker(state: ScreenState, controller: MobileController,
+    showTasks: (String, String?) -> Unit, close: () -> Unit) {
     var browse by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -125,12 +138,12 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         if (origin == null) {
             Text(stringResource(R.string.quick_servers_choose_pc), modifier = Modifier.padding(16.dp))
         } else key(origin) {
-            ScopedServerBrowser(state, controller, origin, openChat, Modifier.weight(1f))
+            ScopedServerBrowser(state, controller, origin, openChat, showTasks, Modifier.weight(1f))
         }
     } else {
         if (searching) PickerSearch(query, { query = it }, ::clearSearch)
-        else PickerHeader(close, search = { searching = true })
-        QuickServerChats(state, controller, activeFilter, activeFilterScroll, { activeFilter = it }, query, openChat)
+        else PickerHeader(close, search = { searching = true }, tasks = { showTasks(activeFilter ?: state.serverUrl, null) })
+        QuickServerChats(state, controller, activeFilter, activeFilterScroll, { activeFilter = it }, query, openChat, showTasks)
         if (!searching) {
             Surface(onClick = { browse = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -149,13 +162,14 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
 }
 
-@Composable private fun ServerFilterRow(
+@Composable internal fun ServerFilterRow(
     state: ScreenState,
     selected: String?,
     scroll: LazyListState,
     showAll: Boolean,
     choose: (String?) -> Unit,
-    sources: Map<String, CrossServerActiveSource> = emptyMap()
+    sources: Map<String, CrossServerActiveSource> = emptyMap(),
+    tagPrefix: String = if (showAll) "quick-server" else "quick-browse"
 ) {
     LaunchedEffect(selected, state.savedServers) {
         val index = state.savedServers.indexOf(selected)
@@ -169,11 +183,11 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val chipWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
-            LazyRow(Modifier.fillMaxWidth().testTag(if (showAll) "quick-server-filters" else "quick-browse-servers"),
+            LazyRow(Modifier.fillMaxWidth().testTag(if (showAll) "quick-server-filters" else "$tagPrefix-servers"),
                 flingBehavior = rememberSnapFlingBehavior(scroll, snapPosition = SnapPosition.Start),
                 state = scroll, contentPadding = PaddingValues(end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.savedServers, key = { it }) { origin ->
-                    val tag = if (showAll) "quick-server-$origin" else "quick-browse-$origin"
+                    val tag = "$tagPrefix-$origin"
                     val status = if (showAll) sources[origin]?.status ?: CrossServerActiveStatus.Loading else null
                     // Give the last selected PC enough trailing space to align with
                     // the start of the strip, without leaving a fragment of its neighbor.
@@ -233,7 +247,8 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     filterScroll: LazyListState,
     choose: (String?) -> Unit,
     query: String,
-    openChat: (String, Chat) -> Unit
+    openChat: (String, Chat) -> Unit,
+    openTask: (String, String) -> Unit
 ) {
     val origins = state.savedServers
     val sources = remember(origins) { mutableStateMapOf<String, CrossServerActiveSource>() }
@@ -251,8 +266,8 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     val visible = origins.filter { selected == null || it == selected }.map { sources[it] ?: CrossServerActiveSource(it) }
     val loading = visible.any { it.status == CrossServerActiveStatus.Loading }
     val unavailable = visible.filter { it.status == CrossServerActiveStatus.Unavailable }
-    val (priority, recent) = quickServerChatRows(visible) { (origin, chat) ->
-        query.isBlank() || chat.title.contains(query, true) || chat.project?.contains(query, true) == true ||
+    val rows = groupQuickServerChatRows(visible) { (origin, chat) ->
+        chat.matchesCatalogQuery(query) ||
             state.serverLabel(origin).contains(query, true)
     }
     val sections = rememberChatSections(selected, query)
@@ -276,14 +291,15 @@ private enum class ServerBrowseTab { Chats, Projects, History }
             Text(stringResource(R.string.ui_search_chats_note), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        chatSections(sections, priority, recent, chat = { it.second },
-            rowKey = { (origin, chat) -> "$origin\u0000${chat.id}" }) { (origin, chat) ->
+        chatSections(sections, rows, openTask,
+            serverName = { if (selected == null) state.serverLabel(it) else null },
+            rowKey = { origin, chat -> "$origin\u0000${chat.id}" }) { origin, chat ->
             ChatRow(chat, origin == state.serverUrl && chat.id == state.selectedId, { openChat(origin, chat) },
                 serverName = if (selected == null) state.serverLabel(origin) else null,
                 testTag = "quick-chat-$origin-${chat.id}", enabled = !state.serverSwitchBusy)
         }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
-        if (priority.isEmpty() && recent.isEmpty() && !loading && unavailable.size < visible.size) item {
+        if (rows.priority.isEmpty() && rows.recent.isEmpty() && !loading && unavailable.size < visible.size) item {
             Text(stringResource(if (query.isBlank()) R.string.ui_chats_empty else R.string.ui_chats_no_matches),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
@@ -299,6 +315,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     controller: MobileController,
     origin: String,
     openChat: (String, Chat) -> Unit,
+    showTasks: (String, String?) -> Unit,
     modifier: Modifier
 ) {
     var tab by remember { mutableStateOf(ServerBrowseTab.Chats) }
@@ -311,6 +328,10 @@ private enum class ServerBrowseTab { Chats, Projects, History }
                     PickerChip(stringResource(label), tab == item, "quick-browse-tab-${item.name}", { tab = item; project = null })
                 }
             }
+            item(key = "Tasks") {
+                PickerChip(stringResource(R.string.scheduled_tasks_short), false, "quick-browse-tab-Tasks",
+                    { showTasks(origin, null) })
+            }
         }
         if (project != null) TextButton(onClick = { project = null }) {
             ChatIcon(ChatGlyph.Back, modifier = Modifier.padding(end = 6.dp))
@@ -319,6 +340,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
         }
         key(tab, project?.id) {
             ServerBrowsePage(state, controller, origin, tab, project, { project = it }, { openChat(origin, it) },
+                openTask = showTasks,
                 onProjectUnavailable = { id -> if (tab == ServerBrowseTab.Projects && project?.id == id) project = null },
                 modifier = Modifier.weight(1f))
         }
@@ -333,6 +355,7 @@ private enum class ServerBrowseTab { Chats, Projects, History }
     project: Project?,
     selectProject: (Project) -> Unit,
     selectChat: (Chat) -> Unit,
+    openTask: (String, String) -> Unit,
     onProjectUnavailable: (String) -> Unit,
     modifier: Modifier
 ) {
@@ -398,6 +421,6 @@ private enum class ServerBrowseTab { Chats, Projects, History }
             projectChats = null, activity = null)
         ChatList(pageState, { id ->
             if (!state.serverSwitchBusy) (chats?.priority.orEmpty() + chats?.recent.orEmpty()).find { it.id == id }?.let(selectChat)
-        }, { more(chats?.nextCursor) }, retry, modifier)
+        }, { more(chats?.nextCursor) }, retry, modifier, origin, openTask)
     }
 }

@@ -177,6 +177,14 @@ function gradle(tasks) {
   const [command, flags] = gradleInvocation(tasks, env);
   run(command, flags, { cwd, env });
 }
+// A selected method may be followed immediately by a baseline restore.
+const scenarioFrames = new Map([
+  ['ScheduledTasksScenarioTest#scheduledTasksStayOnTheirPcAndOpenTheExactRun',
+    ['scheduled-groups.png', 'scheduled-expanded.png', 'scheduled-detail.png', 'scheduled-tasks.png']],
+  ['ScheduledTasksScenarioTest#singlePcOffersCreationAndEditsOnlyWhenSupported', ['scheduled-create.png']],
+  ['CompactWorkScenarioTest#oneRowOpensTheOriginalStepsAndBothAgentsWithoutEagerReads',
+    ['history-compact.png', 'history-expanded.png']],
+]);
 async function instrumentation(className, extra = [], evidenceName = className, expectedTests = 1) {
   const started = Date.now();
   let output;
@@ -264,6 +272,10 @@ async function instrumentation(className, extra = [], evidenceName = className, 
         try { adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]); } catch { /* Preserve the actual assertion. */ }
       }
     }
+    if (className.split('#')[0] === 'CompactWorkScenarioTest') {
+      const name = 'history-compact-failure.png';
+      try { adbText(['pull', '/sdcard/Android/data/' + packageName + '/files/' + name, path.join(out, name)]); } catch { /* Preserve the original assertion. */ }
+    }
     if (className === 'HistoryReferenceScenarioTest') {
       for (const name of ['conversation-one-problem.png', 'conversation-two-problems.png', 'conversation-window-diagnostic.txt', 'conversation-window-hierarchy.xml']) {
         try { adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]); } catch { /* Keep the original test failure when a frame was not reached. */ }
@@ -271,6 +283,11 @@ async function instrumentation(className, extra = [], evidenceName = className, 
     }
     console.error(output.replaceAll(enrollmentSecret || '__unused__', '[redacted]').slice(-12000));
     throw new Error(`${className} failed. See ${path.relative(root, out)}/${evidenceName}.txt`);
+  }
+  for (const [method, names] of scenarioFrames) {
+    if (method !== className && !method.startsWith(className + '#')) continue;
+    for (const name of names)
+      adbText(['pull', '/sdcard/Android/data/' + packageName + '/files/' + name, path.join(out, name)]);
   }
   console.log(`PASS ${className} (${Date.now() - started} ms)`);
   return Date.now() - started;
@@ -873,6 +890,7 @@ try {
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   await waitDeviceRateWindow('before history reference acceptance');
+  await instrumentationSuite('CompactWorkScenarioTest');
   await instrumentationSuite('HistoryDesktopActivityScenarioTest');
   for (const name of ['history-running.png', 'history-steps.png', 'history-completed.png', 'history-summary.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -956,6 +974,7 @@ try {
     'AppUpdateScenarioTest', 'CompleteHistoryScenarioTest']) {
     await instrumentationSuite(suite);
   }
+  await instrumentationSuite('ScheduledTasksScenarioTest');
   await instrumentationSuite('VisualizationPreviewScenarioTest');
   for (const name of ['quick-all.png', 'quick-pc.png', 'quick-chat.png', 'quick-menu.png', 'quick-copy.png', 'quick-switched.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);

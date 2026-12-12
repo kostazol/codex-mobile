@@ -15,6 +15,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     private readonly TimeProvider clock;
     private readonly NativeProjectIndex projects;
     private readonly INativeReadOwner? desktop;
+    public NativeScheduledTasks? Scheduler { get; init; }
     private readonly object gate = new();
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, (ThreadPage Page, long At)> cache = new(StringComparer.Ordinal);
@@ -125,6 +126,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 next = nextText is null ? null : CatalogCodec.Encode(new { cursor = nextText, excluded });
             }
             var ids = priority.Select(thread => thread.Id).ToHashSet(StringComparer.Ordinal); recent = recent.Where(thread => !ids.Contains(thread.Id)).ToArray();
+            if (Scheduler is not null)
+            {
+                var decoratedRows = await Scheduler.DecorateAsync(scope.Epoch, [.. priority, .. recent], lifetime.Token).ConfigureAwait(false);
+                priority = decoratedRows[..priority.Length];
+                recent = decoratedRows[priority.Length..];
+            }
             var page = new ThreadPage(1, priority, recent, next, "observed", CatalogCodec.Revision(new { priority = priority.Select(CatalogCodec.Row).ToArray(), recent = recent.Select(CatalogCodec.Row).ToArray(), nextCursor = next, activityCoverage = "observed" }), clock.GetUtcNow().ToUnixTimeMilliseconds());
             context.Check(scope);
             lock (gate)

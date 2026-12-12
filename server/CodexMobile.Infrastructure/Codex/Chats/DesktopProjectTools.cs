@@ -42,7 +42,7 @@ public interface IDesktopThreadActivityTool
 }
 
 /// <summary>Audited app tools with bounded local requests and explicit admission.</summary>
-public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) : IDesktopProjectTools, IDesktopArchiveTools, IDesktopThreadActivityTool
+public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory transport) : IDesktopProjectTools, IDesktopArchiveTools, IDesktopThreadActivityTool
 {
     public const int MaximumFrameBytes = 1024 * 1024;
     private const int HistoryPageLimit = 50;
@@ -303,6 +303,18 @@ public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) :
     private async Task<JsonElement> CallAsync(string tool, string threadId, string turnId, string operationId, object arguments, Func<Task>? admit, CancellationToken ct)
     {
         if (!Identifier(threadId) || !Identifier(turnId) || !Guid.TryParse(operationId, out _)) throw ApiFault.InvalidRequest();
+        var prefix = tool switch
+        {
+            "set_thread_archived" => "mobile-archive-",
+            "automation_update" or "create_thread" => "mobile-schedule-",
+            _ => "mobile-project-"
+        };
+        return await ExchangeAsync("tools/call", new { arguments, callerSource = "codex", callId = prefix + operationId,
+            hostId = "local", @namespace = "codex_app", threadId, tool, turnId }, admit, ct).ConfigureAwait(false);
+    }
+
+    private async Task<JsonElement> ExchangeAsync(string method, object parameters, Func<Task>? admit, CancellationToken ct)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(8));
         var dispatched = false;
         try
@@ -311,8 +323,7 @@ public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) :
             var id = Guid.NewGuid().ToString();
             var payload = JsonSerializer.SerializeToUtf8Bytes(new
             {
-                id, jsonrpc = "2.0", method = "tools/call",
-                @params = new { arguments, callerSource = "codex", callId = (tool == "set_thread_archived" ? "mobile-archive-" : "mobile-project-") + operationId, hostId = "local", @namespace = "codex_app", threadId, tool, turnId }
+                id, jsonrpc = "2.0", method, @params = parameters
             }, ApiJson.Wire);
             if (payload.Length > MaximumFrameBytes) throw Unavailable();
             var frame = new byte[payload.Length + 4]; BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length); payload.CopyTo(frame, 4);
@@ -331,7 +342,7 @@ public sealed class DesktopProjectTools(IDesktopIpcTransportFactory transport) :
             return Field(reply, "result").Clone();
         }
         catch (Exception) when (admit is not null && dispatched) { throw Unknown(); }
-        catch (ApiFault failure) when (!dispatched && failure.Code is "source_changed" or "server_closing" or "device_revoked" or "access_expired") { throw; }
+        catch (ApiFault failure) when (!dispatched && failure.Code is "automation_changed" or "automations_unavailable" or "source_changed" or "server_closing" or "device_revoked" or "access_expired") { throw; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { throw Unavailable(); }
     }
