@@ -1,11 +1,21 @@
 package dev.codex.mobile
 
 import android.content.ActivityNotFoundException
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -15,14 +25,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,10 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 
 internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { null }
 
@@ -60,16 +63,8 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     val model = LocalAppUpdater.current ?: return
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    AppUpdateSettings(state, model::setToken, model::setAutomatic, { model.check() }) {
-        model.startInstall()?.let { intent ->
-            try {
-                context.startActivity(intent)
-            } catch (_: ActivityNotFoundException) {
-                model.systemIntentFailed()
-            } catch (_: SecurityException) {
-                model.systemIntentFailed()
-            }
-        }
+    AppUpdateSettings(state, model::setToken, model::setAutomatic, model::setPreload, model::check) {
+        model.installFrom(context)
     }
 }
 
@@ -77,6 +72,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     state: AppUpdateUiState,
     setToken: (String?) -> Unit,
     setAutomatic: (Boolean) -> Unit,
+    setPreload: (Boolean) -> Unit,
     check: () -> Unit,
     install: () -> Unit,
 ) {
@@ -93,24 +89,28 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         }
         if (state.loaded) {
             SettingsGroup(R.string.app_update_channel) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.app_update_automatic), Modifier.weight(1f))
-                    Switch(state.automatic, setAutomatic, enabled = idle, modifier = Modifier.testTag("app-update-automatic"))
-                }
+                UpdateSwitch(R.string.app_update_automatic, state.automatic, idle, "app-update-automatic", setAutomatic)
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                UpdateSwitch(R.string.app_update_preload, state.preload, idle && state.automatic, "app-update-preload", setPreload)
             }
         }
+        Text(stringResource(R.string.app_update_preload_hint), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         AppUpdateStatus(state)
         if (release != null) {
             Button(onClick = install, enabled = idle, modifier = Modifier.fillMaxWidth().testTag("app-update-install")) {
-                Text(stringResource(if (state.installPermissionNeeded) R.string.app_update_install_again else R.string.app_update_install))
+                Text(stringResource(when {
+                    state.installPermissionNeeded -> R.string.app_update_install_again
+                    state.ready -> R.string.app_update_install_ready
+                    else -> R.string.app_update_install
+                }))
             }
         }
-        if (state.loaded) {
-            OutlinedButton(onClick = check, enabled = idle, modifier = Modifier.fillMaxWidth().testTag("app-update-check")) {
+        if (state.loaded || state.problem != null) {
+            OutlinedButton(onClick = check, enabled = state.work == null, modifier = Modifier.fillMaxWidth().testTag("app-update-check")) {
                 Text(stringResource(R.string.app_update_check))
             }
-            if (state.privateChannel) {
+            if (state.loaded && state.privateChannel) {
                 OutlinedButton(onClick = { editingToken = true }, enabled = idle,
                     modifier = Modifier.fillMaxWidth().testTag("app-update-edit-token")) {
                     Text(stringResource(if (state.configured) R.string.app_update_change_token else R.string.app_update_add_token))
@@ -141,6 +141,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         state.work == AppUpdateWork.Confirmation -> stringResource(R.string.app_update_confirm)
         state.installCancelled -> stringResource(R.string.app_update_cancelled)
         state.installPermissionNeeded -> stringResource(R.string.app_update_install_permission)
+        release != null && state.ready -> stringResource(R.string.app_update_verified, release.version)
         release != null -> stringResource(R.string.app_update_available, release.version)
         state.checked && error == null -> stringResource(R.string.app_update_current)
         else -> null
@@ -184,18 +185,81 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     )
 }
 
-@Composable internal fun AppUpdateNotice(host: SnackbarHostState, openUpdates: () -> Unit) {
+private fun AppUpdateViewModel.installFrom(context: android.content.Context) {
+    startInstall()?.let { intent ->
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            systemIntentFailed()
+        } catch (_: SecurityException) {
+            systemIntentFailed()
+        }
+    }
+}
+
+@Composable private fun UpdateSwitch(title: Int, checked: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .testTag(tag).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable private fun DownloadIcon() {
+    val tint = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.size(21.dp)) {
+        val scale = size.width / 24f
+        fun line(x: Int, y: Int, toX: Int, toY: Int) = drawLine(tint,
+            Offset(x * scale, y * scale), Offset(toX * scale, toY * scale), scale * 1.9f, StrokeCap.Round)
+        line(12, 3, 12, 15)
+        line(7, 10, 12, 15)
+        line(17, 10, 12, 15)
+        line(4, 17, 4, 20)
+        line(4, 20, 20, 20)
+        line(20, 20, 20, 17)
+    }
+}
+
+/** Non-modal, below the chat switcher. Only explicit taps can request Android installation. */
+@Composable internal fun AppUpdateNotice() {
     val model = LocalAppUpdater.current ?: return
     val state by model.state.collectAsStateWithLifecycle()
     val release = state.available ?: return
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val message = stringResource(R.string.app_update_available, release.version)
-    val action = stringResource(R.string.app_updates_title)
-    LaunchedEffect(model, lifecycle, release.tag) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (model.claimNotice(release.tag) &&
-                host.showSnackbar(message, actionLabel = action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                openUpdates()
+    if (!state.automatic || state.deferred || state.work != null) return
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val title = when {
+        state.problem == AppUpdateProblem.Install -> R.string.app_update_install_error
+        state.ready -> R.string.app_update_ready
+        state.problem != null -> R.string.app_update_download_failed
+        else -> R.string.app_update_new
+    }
+    val version = stringResource(R.string.app_update_notice_version, release.version)
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .padding(start = 12.dp, end = 12.dp, top = 76.dp), contentAlignment = Alignment.TopCenter) {
+        Surface(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().testTag("app-update-notice")
+            .semantics { liveRegion = LiveRegionMode.Polite }, shape = RoundedCornerShape(22.dp),
+            color = colors.surfaceContainerHigh, border = BorderStroke(1.dp, colors.outlineVariant), shadowElevation = 6.dp) {
+            Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                DownloadIcon()
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
+                    Text(version, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Button(onClick = { if (state.ready) model.installFrom(context) else model.download() },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag(if (state.ready) "app-update-notice-install" else "app-update-notice-download")) {
+                    Text(stringResource(if (state.ready) R.string.app_update_install_ready else R.string.app_update_download),
+                        style = MaterialTheme.typography.labelLarge)
+                }
+                IconButton(onClick = model::deferNotice, modifier = Modifier.testTag("app-update-notice-later")) {
+                    ChatIcon(ChatGlyph.Close, stringResource(R.string.app_update_later), modifier = Modifier.size(18.dp),
+                        tint = colors.onSurfaceVariant)
+                }
             }
         }
     }

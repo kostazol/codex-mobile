@@ -1,5 +1,19 @@
 # Local operation
 
+## Android GitHub preloading, 2026-12-12
+
+The previous prompt sent the user to Settings before downloading anything.
+The Android candidate now preloads a verified APK by default and offers
+installation on entry. WorkManager requests a six-hour interval with a
+connected network and adequate storage. Turning off downloads preserves
+foreground discovery. The isolated UI scenarios use synthetic releases
+and installer callbacks. No APK was published or installed on a phone.
+The public 0.11.91 APK matched its checksum, package and signing identity.
+Use a higher version name and code for the next release.
+
+Run `node scripts/mobile.mjs validation run --base 52396031beefba5a0dc49ce0f4dd41eac7e892dc`
+in the isolated checkout. No PC server action is required.
+
 ## Scheduled tasks and compact history, 2026-12-12
 
 The previous installed source is `7506cc864f53f826b7dcebbf901bf6cf04742c6d`.

@@ -1,15 +1,22 @@
 package dev.codex.mobile
 
+import android.app.Application
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,24 +25,36 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 class AppUpdateScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val folder = TemporaryFolder()
 
     @Test fun discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction() {
         val application = compose.activity.application
         val savedPrivateToken = "github_pat_fixture"
-        var stored = AppUpdatePreferences(token = savedPrivateToken)
+        var stored = AppUpdatePreferences(token = savedPrivateToken, preload = false)
         val preferences = object : AppUpdatePreferenceStore {
             override suspend fun load() = stored
             override suspend fun save(preferences: AppUpdatePreferences) { stored = preferences }
@@ -69,6 +88,9 @@ class AppUpdateScenarioTest {
         val confirmation = Intent("dev.codex.mobile.fixture.UPDATE_CONFIRMATION")
         val dismissInstaller = CompletableDeferred<Unit>()
         val installation = object : AppUpdateInstallation {
+            override suspend fun verify(file: File, release: AppUpdateRelease) {
+                assertArrayEquals(apkBytes, file.readBytes())
+            }
             override fun permissionGranted() = true
             override fun permissionSettings() = error("Installation permission is already available")
             override fun install(file: File, release: AppUpdateRelease) = flow {
@@ -78,7 +100,8 @@ class AppUpdateScenarioTest {
                 emit(AppUpdateInstallEvent.Cancelled)
             }
         }
-        val model = AppUpdateViewModel(application, preferences, releases, installation, installedVersion = "0.11.87")
+        val model = AppUpdateViewModel(application, preferences, releases, installation, installedVersion = "0.11.87",
+            cacheDir = folder.newFolder())
         compose.setFixtureContent {
             ChatTheme("system") {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -91,19 +114,22 @@ class AppUpdateScenarioTest {
         }
 
         compose.runOnIdle { model.foreground() }
+        compose.waitUntil(5_000) { model.state.value.let { it.available == release && it.work == null } }
         compose.onNodeWithTag("settings-app-updates").assertIsDisplayed()
             .assertTextContains(application.getString(R.string.app_update_available, release.version)).performClick()
         compose.onNodeWithTag("app-update-version").assertIsDisplayed()
         compose.onNodeWithTag("app-update-edit-token").assertDoesNotExist()
         compose.onNodeWithTag("app-update-automatic").assertIsOn().performClick()
+        compose.waitUntil(5_000) { model.state.value.let { !it.automatic && it.work == null } }
         compose.onNodeWithTag("app-update-automatic").assertIsOff()
         compose.runOnIdle {
             model.foreground()
-            assertEquals(AppUpdatePreferences(token = savedPrivateToken, automatic = false), stored)
+            assertEquals(AppUpdatePreferences(token = savedPrivateToken, automatic = false, preload = false), stored)
             assertEquals(1, checks)
             assertEquals(0, downloads)
         }
         compose.onNodeWithTag("app-update-check").assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { model.state.value.work == null && checks == 2 }
         compose.runOnIdle { assertEquals(2, checks) }
         compose.onNodeWithTag("app-update-install").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { model.confirmation.value == confirmation }
@@ -117,5 +143,234 @@ class AppUpdateScenarioTest {
         compose.waitUntil(5_000) { model.state.value.work == null }
         compose.onNodeWithTag("app-update-status").assertTextEquals(application.getString(R.string.app_update_cancelled))
         compose.onNodeWithTag("app-update-install").assertIsEnabled()
+    }
+
+    private class Updates(private val application: Application, private val cache: File) :
+        AppUpdatePreferenceStore, AppUpdateReleases, AppUpdateInstallation {
+        @Volatile var stored = AppUpdatePreferences()
+        @Volatile var published = true
+        @Volatile var offline = false
+        override val repository = "fixture/codex-mobile"
+        override val privateChannel = false
+        private val bytes = "synthetic release for the isolated updater".toByteArray()
+        val candidate = AppUpdateRelease(
+            "v0.12.0-preview.1", "0.12.0",
+            AppUpdateAsset(20, bytes.size.toLong(), "codex-mobile-0.12.0.apk", sha256(bytes)),
+            AppUpdateAsset(21, 100, "codex-mobile-0.12.0.apk.sha256", null),
+            privateRepository = false,
+        )
+        val checks = AtomicInteger()
+        val schedules = mutableListOf<Boolean>()
+        val downloads = AtomicInteger()
+        val verifications = AtomicInteger()
+        val permissionChecks = AtomicInteger()
+        val installations = AtomicInteger()
+        val allowVerification = CompletableDeferred<Unit>()
+        val confirmation = Intent("dev.codex.mobile.fixture.PRELOADED_CONFIRMATION")
+        val cancel = CompletableDeferred<Unit>()
+
+        fun newModel() = AppUpdateViewModel(application, this, this, this, installedVersion = "0.11.87", cacheDir = cache,
+            schedule = { schedules.add(it) })
+        override suspend fun load() = stored
+        override suspend fun save(preferences: AppUpdatePreferences) { stored = preferences }
+        override suspend fun latest(token: String?, currentVersion: String): AppUpdateRelease? {
+            assertNull(token)
+            checks.incrementAndGet()
+            if (offline) throw AppUpdateException(AppUpdateProblem.Network)
+            return candidate.takeIf { published }
+        }
+        override suspend fun download(token: String?, release: AppUpdateRelease, destination: File) {
+            downloads.incrementAndGet()
+            assertNull(token)
+            assertEquals(candidate, release)
+            if (offline) throw AppUpdateException(AppUpdateProblem.Network)
+            destination.writeBytes(bytes)
+        }
+        override suspend fun verify(file: File, release: AppUpdateRelease) {
+            assertEquals(candidate, release)
+            assertArrayEquals(bytes, file.readBytes())
+            verifications.incrementAndGet()
+            allowVerification.await()
+        }
+        override fun permissionGranted(): Boolean {
+            permissionChecks.incrementAndGet()
+            return true
+        }
+        override fun permissionSettings() = error("Fixture already has permission")
+        override fun install(file: File, release: AppUpdateRelease) = flow<AppUpdateInstallEvent> {
+            assertEquals(candidate, release)
+            assertArrayEquals(bytes, file.readBytes())
+            emit(AppUpdateInstallEvent.Confirm(confirmation))
+            cancel.await()
+            emit(AppUpdateInstallEvent.Cancelled)
+        }.also { installations.incrementAndGet() }
+        fun assertNoHandoff() {
+            assertEquals(0, permissionChecks.get())
+            assertEquals(0, installations.get())
+        }
+    }
+
+    @Test fun preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline() {
+        val updates = Updates(compose.activity.application, folder.newFolder())
+        val chat = ComposerReferenceFixture()
+        chat.api.models = listOf(ComposerModel("reference-model-1", "GPT-5.4", efforts = listOf("medium"), defaultEffort = "medium"))
+        var model by mutableStateOf(updates.newModel())
+        var theme by mutableStateOf("dark")
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(base.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru-RU")) }
+        val resources = base.createConfigurationContext(config).resources
+        val notes = Chat("reference-chat", "Синхронизация заметок", 1, "idle", project = "notes-mobile")
+        val messages = listOf(
+            Message("ask", "user", "Проверь, что заметки сохраняются без сети."),
+            Message("answer", "assistant", "Отключил сеть и создал заметку. После перезапуска текст остался на месте."),
+            Message("followup", "user", "А что происходит после подключения?"),
+            Message("result", "assistant", "Заметка появилась на втором устройстве. После повторной синхронизации дубликатов нет.")
+        )
+        val page = TimelinePage(1, notes.id, "sync", messages.map { TimelineEvent(it.id, "message", message = it) },
+            revision = "outline", observedAt = 1, grouped = true)
+        val history = HistoryPage(1, notes.id, listOf(Turn("sync", "completed", messages = messages, outline = page)),
+            revision = "history", observedAt = 1)
+        try {
+            compose.waitUntil(5_000) { chat.controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by chat.controller.state.collectAsState()
+                CompositionLocalProvider(LocalAppUpdater provides model, LocalResources provides resources,
+                    LocalConfiguration provides config, LocalDensity provides Density(LocalDensity.current.density, 1.1f)) {
+                    ChatTheme(theme) {
+                        key(model) {
+                            MobileScreen(state.copy(selectedChatSummary = notes, history = history, theme = theme, draft = "",
+                                timelines = mapOf(page.turnId to TimelineWindow(page, page, current = true))), chat.controller)
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { model.foreground() }
+            compose.waitUntil(5_000) { updates.verifications.get() > 0 }
+            assertTrue(model.state.value.preload)
+            assertFalse(model.state.value.ready)
+            compose.onNodeWithTag("app-update-notice-install").assertDoesNotExist()
+            updates.assertNoHandoff()
+            updates.allowVerification.complete(Unit)
+            waitForReady(model)
+            compose.waitUntil(5_000) { chat.controller.state.value.composer != null }
+            assertEquals(1, updates.downloads.get())
+            updates.assertNoHandoff()
+            capture("app-update-ready.png")
+
+            click("app-update-notice-later")
+            compose.onNodeWithTag("app-update-notice").assertDoesNotExist()
+            compose.runOnIdle { theme = "light" }
+            val back = resources.getString(R.string.ui_back_chats)
+            compose.onNodeWithContentDescription(back).assertIsDisplayed().assertIsEnabled().performClick()
+            click("drawer-settings")
+            compose.onNodeWithTag("settings-app-updates").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithTag("app-update-automatic").assertIsDisplayed().assertIsOn()
+            compose.onNodeWithTag("app-update-preload").assertIsDisplayed().assertIsOn()
+            compose.onNodeWithTag("app-update-install").assertIsDisplayed().assertIsEnabled()
+            capture("app-update-settings.png")
+            click("settings-back")
+            compose.onNodeWithContentDescription(back).assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithTag("chat-switcher").assertIsDisplayed()
+            compose.onNodeWithTag("app-update-notice").assertDoesNotExist()
+
+            updates.offline = true
+            compose.runOnIdle { model.foreground() }
+            waitForReady(model)
+            click("app-update-notice-later")
+            compose.onNodeWithTag("app-update-notice").assertDoesNotExist()
+            val verifiedBefore = updates.verifications.get()
+            // A new updater has no in-memory release or file handle. Only the private cache survives.
+            compose.runOnIdle { model = updates.newModel(); model.foreground() }
+            waitForReady(model)
+            assertTrue(updates.verifications.get() > verifiedBefore)
+            assertEquals(1, updates.checks.get())
+            assertNull(model.state.value.problem)
+            assertEquals(1, updates.downloads.get())
+            updates.assertNoHandoff()
+
+            click("app-update-notice-install")
+            compose.waitUntil(5_000) { model.confirmation.value == updates.confirmation }
+            assertTrue(updates.permissionChecks.get() > 0)
+            assertEquals(1, updates.installations.get())
+            compose.runOnIdle {
+                assertTrue(model.takeConfirmation(updates.confirmation))
+                assertFalse(model.takeConfirmation(updates.confirmation))
+                updates.cancel.complete(Unit)
+            }
+            compose.waitUntil(5_000) { model.state.value.let { it.work == null && it.installCancelled } }
+            assertNull(model.confirmation.value)
+            assertEquals(1, updates.installations.get())
+            assertEquals(1, updates.downloads.get())
+        } finally {
+            updates.allowVerification.complete(Unit)
+            updates.cancel.complete(Unit)
+            compose.runOnIdle { chat.close() }
+        }
+    }
+
+    @Test fun optingOutKeepsAutomaticDiscoveryWithoutDownloading() {
+        val directory = folder.newFolder()
+        val updates = Updates(compose.activity.application, directory)
+        updates.published = false
+        updates.allowVerification.complete(Unit)
+        var model by mutableStateOf(updates.newModel())
+        var settings by mutableStateOf(true)
+        compose.setFixtureContent {
+            ChatTheme("light") {
+                CompositionLocalProvider(LocalAppUpdater provides model) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        if (settings) AppUpdateSettingsRoute() else AppUpdateNotice()
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { model.foreground() }
+        compose.waitUntil(5_000) { model.state.value.let { it.checked && it.work == null } }
+        compose.onNodeWithTag("app-update-preload").assertIsDisplayed().assertIsEnabled().assertIsOn().performClick()
+        compose.waitUntil(5_000) { model.state.value.let { !it.preload && it.work == null } }
+        compose.onNodeWithTag("app-update-preload").assertIsOff()
+        compose.onNodeWithTag("app-update-automatic").assertIsOn()
+        assertEquals(AppUpdatePreferences(automatic = true, preload = false), updates.stored)
+        assertEquals(listOf(true, false), updates.schedules)
+
+        updates.published = true
+        compose.runOnIdle { settings = false; model = updates.newModel(); model.foreground() }
+        compose.waitUntil(5_000) { model.state.value.let { it.available == updates.candidate && it.work == null } }
+        assertFalse(model.state.value.preload)
+        assertFalse(model.state.value.ready)
+        assertEquals(0, updates.downloads.get())
+        updates.assertNoHandoff()
+        compose.onNodeWithTag("app-update-notice-install").assertDoesNotExist()
+        click("app-update-notice-download")
+        waitForReady(model)
+        assertEquals(1, updates.downloads.get())
+        assertFalse(updates.stored.preload)
+        updates.assertNoHandoff()
+
+        // Losing the cache between drawing the notice and tapping must not silently redownload.
+        assertTrue(directory.resolve("update.apk").delete())
+        click("app-update-notice-install")
+        compose.waitUntil(5_000) { model.state.value.let { it.work == null && !it.ready } }
+        assertEquals(AppUpdateProblem.InvalidRelease, model.state.value.problem)
+        assertEquals(1, updates.downloads.get())
+        assertEquals(0, updates.installations.get())
+        compose.onNodeWithTag("app-update-notice").assertDoesNotExist()
+    }
+
+    private fun waitForReady(model: AppUpdateViewModel) {
+        compose.waitUntil(5_000) { model.state.value.let { it.ready && it.work == null } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("app-update-notice-install").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("app-update-notice").assertIsDisplayed()
+        compose.onNodeWithTag("app-update-notice-install").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("app-update-notice-later").assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun click(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.waitForIdle(500)
+        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), name)))
     }
 }

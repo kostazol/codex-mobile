@@ -6,6 +6,27 @@ source activity while preserving the existing Desktop owner's control.
 
 ## Requirements
 
+### Requirement: Verified Android update preload
+
+Android SHALL check the configured GitHub release channel and enable
+preloading by default. A separate setting SHALL disable automatic downloads
+while preserving foreground discovery and manual checks. These settings
+SHALL apply across computers and preserve existing opt-outs.
+
+#### Scenario: An update becomes ready while away
+- **WHEN** a background check finds a newer published APK for this application
+- **THEN** it checks both the release checksum and the downloaded bytes, Android package, version code and signing identity before advertising installation
+- **AND** the app shows the version, an install action and a dismiss action on entry without starting an installer in the background.
+
+#### Scenario: A user defers installation
+- **WHEN** the user closes the notice or cancels Android confirmation
+- **THEN** the app retains the verified download for another visit, including offline use
+- **AND** it rechecks the bytes and identity before use and rejects incomplete, stale or mismatched files.
+
+#### Scenario: The user disables background downloads
+- **WHEN** automatic checks remain enabled and a new release is found
+- **THEN** Android offers a manual download and leaves installation to an explicit action and Android confirmation.
+
 ### Requirement: Scheduled conversations stay on their originating PC
 
 Android SHALL group known runs by saved connection and task ID, keeping

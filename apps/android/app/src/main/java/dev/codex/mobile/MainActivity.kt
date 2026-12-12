@@ -195,7 +195,6 @@ class MainActivity : ComponentActivity() {
         scheduledTasks = ScheduledTasksRoute(origin, id)
     }
     val multipleServers = state.savedServers.size > 1
-    val updateSnackbar = remember { SnackbarHostState() }
     val openChats = { quickPicker = false; keyboard?.hide(); scope.launch { drawer.open() }; Unit }
     LaunchedEffect(state.createdChatId) {
         if (state.createdChatId != null) {
@@ -228,7 +227,7 @@ class MainActivity : ComponentActivity() {
         }
         return
     }
-    if (state.session == null) { PairScreen(state, controller); return }
+    if (state.session == null) { PairScreen(state, controller); AppUpdateNotice(); return }
     val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !drawerVisible && !quickPicker }
     val serverGeneration = state.serverSelectionGeneration
     if (questionThread != null) DisposableEffect(controller, questionThread, serverGeneration) {
@@ -266,15 +265,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }) {
-        if (!settings && !drawerVisible && !quickPicker && !recordingActive) {
-            AppUpdateNotice(updateSnackbar) {
-                keyboard?.hide()
-                openSettings(SettingsPage.Overview)
-                openSettings(SettingsPage.Updates)
-            }
-        }
         Scaffold(modifier = Modifier.testTag("chat-canvas").then(if (quickPicker) Modifier.clearAndSetSemantics { } else Modifier), containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(updateSnackbar) }, topBar = {
+            topBar = {
             val canvas = MaterialTheme.colorScheme.background
             val headerFrame = Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(canvas, canvas.copy(alpha = .88f), Color.Transparent)))
@@ -366,6 +358,10 @@ class MainActivity : ComponentActivity() {
         if (quickPicker && (state.selectedId != null || multipleServers)) {
             QuickServerPicker(state, controller, showTasks, close = { quickPicker = false })
         }
+    }
+    if (!settings && !drawerVisible && !quickPicker && !recordingActive && !overflow && !serverPicker &&
+        scheduledTasks == null && !state.sessionStatusVisible && !state.subagentsVisible) {
+        AppUpdateNotice()
     }
     scheduledTasks?.let { route ->
         ScheduledTasksBrowser(state, controller, route, close = { scheduledTasks = null }) { origin, chat ->

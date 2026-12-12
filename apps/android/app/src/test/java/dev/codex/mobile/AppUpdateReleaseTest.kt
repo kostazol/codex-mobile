@@ -1,5 +1,7 @@
 package dev.codex.mobile
 
+import android.content.Intent
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -10,9 +12,11 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class AppUpdateReleaseTest {
     @get:Rule val folder = TemporaryFolder()
@@ -170,6 +174,232 @@ class AppUpdateReleaseTest {
             }
         }
         assertFailure { untrusted.download(token, candidate, folder.newFile()) }
+    }
+
+    @Test fun existingUpdatePreferencesEnablePreloadWithoutChangingTokenOrAutomaticChecks() {
+        val existing = WireJson.decodeFromString<AppUpdatePreferences>("""{"token":"$token","automatic":false}""")
+        assertEquals(token, existing.token)
+        assertFalse(existing.automatic)
+        assertTrue(existing.preload)
+        assertTrue(WireJson.decodeFromString<AppUpdatePreferences>("{}").preload)
+        val disabled = existing.copy(preload = false)
+        assertEquals(disabled, WireJson.decodeFromString<AppUpdatePreferences>(WireJson.encodeToString(disabled)))
+    }
+
+    @Test(timeout = 10_000) fun verifiedPreloadSurvivesRestartAndReusesBytesWithoutAnotherDownload() = runBlocking {
+        val source = PreloadFixture()
+        val candidate = preloadRelease()
+        val file = source.cache().prepare(candidate, token)
+        assertArrayEquals(apk, file.readBytes())
+        assertFalse(source.metadata.readText().contains(token))
+        assertTrue(source.verified.contains(candidate))
+
+        val restored = source.cache()
+        source.verified.clear()
+        assertEquals(candidate, restored.restore())
+        assertTrue(source.verified.contains(candidate))
+        assertArrayEquals(apk, restored.prepare(candidate, token).readBytes())
+        assertEquals(listOf(candidate), source.downloads)
+
+        restored.clear()
+        assertFalse(file.exists())
+        assertFalse(source.metadata.exists())
+        assertNull(source.cache().restore())
+    }
+
+    @Test(timeout = 10_000) fun replacingAnAssetUnderTheSameTagRequiresANewDownload() = runBlocking {
+        val source = PreloadFixture()
+        val first = preloadRelease()
+        source.cache().prepare(first, token)
+        val republished = first.copy(apk = first.apk.copy(id = 200))
+        source.cache().prepare(republished, token)
+        assertEquals(republished, source.cache().restore())
+
+        source.payload = modifiedApk()
+        val replacement = preloadRelease(source.payload, id = 300)
+        assertEquals(first.tag, replacement.tag)
+        assertArrayEquals(source.payload, source.cache().prepare(replacement, token).readBytes())
+        assertEquals(replacement, source.cache().restore())
+        assertEquals(listOf(first, republished, replacement), source.downloads)
+    }
+
+    @Test(timeout = 10_000) fun tamperedOrTruncatedPreloadsAreRemoved() = runBlocking {
+        val source = PreloadFixture()
+        val candidate = preloadRelease()
+        for (invalid in listOf(modifiedApk(), apk.copyOf(apk.size - 1))) {
+            val file = source.cache().prepare(candidate, token)
+            file.writeBytes(invalid)
+            source.assertDiscarded(file)
+        }
+        assertEquals(2, source.downloads.size)
+    }
+
+    @Test(timeout = 10_000) fun corruptDownloadsAndWrongSignersNeverBecomeReady() = runBlocking {
+        val source = PreloadFixture()
+        val candidate = preloadRelease()
+        for (invalid in listOf(modifiedApk(), apk.copyOf(apk.size - 1))) {
+            source.payload = invalid
+            assertFailure { source.cache().prepare(candidate, token) }
+            assertNull(source.cache().restore())
+        }
+        source.payload = apk
+        source.trusted = false
+        assertFailure { source.cache().prepare(candidate, token) }
+        assertFalse(source.metadata.exists())
+
+        source.trusted = true
+        val file = source.cache().prepare(candidate, token)
+        source.trusted = false
+        source.assertDiscarded(file)
+    }
+
+    @Test(timeout = 10_000) fun partialMalformedAndStalePreloadsAreDiscarded() = runBlocking {
+        val source = PreloadFixture()
+        val candidate = preloadRelease()
+        val orphan = source.cache().prepare(candidate, token)
+        assertTrue(source.metadata.delete())
+        source.assertDiscarded(orphan)
+        val missing = source.cache().prepare(candidate, token)
+        assertTrue(missing.delete())
+        source.assertDiscarded(missing)
+        val broken = source.cache().prepare(candidate, token)
+        source.metadata.writeText("""{"version":""")
+        source.assertDiscarded(broken)
+        val mismatched = source.cache().prepare(candidate, token)
+        source.metadata.writeText(source.metadata.readText().replace(candidate.tag, "v0.11.101-preview.1"))
+        source.assertDiscarded(mismatched)
+        val partials = listOf("pending-download.apk", "pending-receipt.part").map { name ->
+            source.metadata.resolveSibling(name).apply { writeBytes(apk) }
+        }
+        assertNull(source.cache().restore())
+        partials.forEach { assertFalse(it.exists()) }
+        for (installed in listOf(candidate.version, "0.11.101")) {
+            val stale = source.cache().prepare(candidate, token)
+            source.assertDiscarded(stale, installed)
+        }
+    }
+
+    @Test(timeout = 10_000) fun preloadsCannotCrossRepositories() = runBlocking {
+        val directory = folder.newFolder()
+        val first = PreloadFixture(directory)
+        val candidate = preloadRelease()
+        first.cache().prepare(candidate, token)
+        val other = PreloadFixture(directory, repository = "another/codex-mobile")
+        assertNull(other.cache().restore())
+        assertArrayEquals(apk, other.cache().prepare(candidate, token).readBytes())
+        assertEquals(listOf(candidate), other.downloads)
+        assertEquals(candidate, other.cache().restore())
+        val public = PreloadFixture(directory, repository = other.repository, privateChannel = false)
+        assertNull(public.cache().restore())
+        assertFailure { public.cache().prepare(candidate, null) }
+        assertTrue(public.downloads.isEmpty())
+    }
+
+    @Test(timeout = 10_000) fun backgroundPreloadRequiresBothPreferencesAndPrivateReleaseAccess() = runBlocking {
+        val source = PreloadFixture()
+        val enabled = AppUpdatePreferences(token = token)
+        val candidate = preloadRelease()
+        var checks = 0
+        source.catalog = { checks++; candidate }
+        for (settings in listOf(enabled.copy(automatic = false), enabled.copy(preload = false), enabled.copy(token = null))) {
+            preloadAppUpdate(settings, source, source.cache(), "0.11.87")
+        }
+        assertEquals(0, checks)
+        assertTrue(source.downloads.isEmpty())
+        assertNull(source.cache().restore())
+
+        repeat(2) { preloadAppUpdate(enabled, source, source.cache(), "0.11.87") }
+        assertEquals(2, checks)
+        assertEquals(listOf(candidate), source.downloads)
+        assertEquals(candidate, source.cache().restore())
+    }
+
+    @Test(timeout = 10_000) fun offlinePreloadKeepsReadyBytesButWithdrawalAndRejectedCredentialsClearThem() = runBlocking {
+        val source = PreloadFixture()
+        val enabled = AppUpdatePreferences(token = token)
+        val candidate = preloadRelease()
+        val file = source.cache().prepare(candidate, token)
+        suspend fun refresh() = preloadAppUpdate(enabled, source, source.cache(), "0.11.87")
+
+        source.catalog = { throw AppUpdateException(AppUpdateProblem.Network) }
+        assertFailure(AppUpdateProblem.Network) { refresh() }
+        assertEquals(candidate, source.cache().restore())
+        assertArrayEquals(apk, file.readBytes())
+
+        source.catalog = { null }
+        refresh()
+        assertFalse(file.exists())
+        assertFalse(source.metadata.exists())
+        source.assertDiscarded(file)
+
+        source.catalog = { candidate }
+        refresh()
+        assertEquals(candidate, source.cache().restore())
+        source.catalog = { throw AppUpdateException(AppUpdateProblem.Credentials) }
+        assertFailure(AppUpdateProblem.Credentials) { refresh() }
+        assertFalse(file.exists())
+        assertFalse(source.metadata.exists())
+        source.assertDiscarded(file)
+        assertEquals(listOf(candidate, candidate), source.downloads)
+    }
+
+    private fun modifiedApk() = apk.copyOf().apply { this[0] = (this[0] + 1).toByte() }
+
+    private fun preloadRelease(bytes: ByteArray = apk, id: Long = 100): AppUpdateRelease {
+        val name = "codex-mobile-0.11.100.apk"
+        val hash = sha256(bytes)
+        val manifest = "$hash  $name\n".toByteArray()
+        return AppUpdateRelease(
+            "v0.11.100-preview.1", "0.11.100",
+            AppUpdateAsset(id, bytes.size.toLong(), name, hash),
+            AppUpdateAsset(id + 1, manifest.size.toLong(), "$name.sha256", sha256(manifest)),
+            privateRepository = true,
+        )
+    }
+
+    private inner class PreloadFixture(
+        private val directory: File = folder.newFolder(),
+        override val repository: String = repositoryName,
+        override val privateChannel: Boolean = true,
+    ) : AppUpdateReleases, AppUpdateInstallation {
+        val metadata get() = directory.resolve("release.json")
+        val downloads = mutableListOf<AppUpdateRelease>()
+        val verified = mutableListOf<AppUpdateRelease>()
+        var payload = apk
+        var trusted = true
+        var catalog: (() -> AppUpdateRelease?)? = null
+
+        fun cache(installed: String = "0.11.87") = AppUpdateCache(directory, this, this, installed)
+
+        suspend fun assertDiscarded(file: File, installed: String = "0.11.87") {
+            assertNull(cache(installed).restore())
+            assertFalse(file.exists())
+            assertFalse(metadata.exists())
+        }
+
+        override suspend fun latest(token: String?, currentVersion: String): AppUpdateRelease? {
+            val check = checkNotNull(catalog) { "Cache operations must not query the release catalog" }
+            assertEquals(this@AppUpdateReleaseTest.token, token)
+            assertEquals("0.11.87", currentVersion)
+            return check()
+        }
+
+        override suspend fun download(token: String?, release: AppUpdateRelease, destination: File) {
+            assertEquals(this@AppUpdateReleaseTest.token, token)
+            downloads.add(release)
+            destination.writeBytes(payload)
+        }
+
+        override suspend fun verify(file: File, release: AppUpdateRelease) {
+            assertTrue(file.isFile)
+            verified.add(release)
+            if (!trusted) throw AppUpdateException(AppUpdateProblem.InvalidRelease)
+        }
+
+        override fun permissionGranted(): Boolean = error("Preloading must not ask for install permission")
+        override fun permissionSettings(): Intent = error("Preloading must not open Android settings")
+        override fun install(file: File, release: AppUpdateRelease): Flow<AppUpdateInstallEvent> =
+            error("Preloading must not start installation")
     }
 
     private suspend fun assertFailure(problem: AppUpdateProblem = AppUpdateProblem.InvalidRelease, operation: suspend () -> Any?) {

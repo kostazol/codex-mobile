@@ -179,6 +179,8 @@ function gradle(tasks) {
 }
 // A selected method may be followed immediately by a baseline restore.
 const scenarioFrames = new Map([
+  ['AppUpdateScenarioTest#preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline',
+    ['app-update-ready.png', 'app-update-settings.png']],
   ['ScheduledTasksScenarioTest#scheduledTasksStayOnTheirPcAndOpenTheExactRun',
     ['scheduled-groups.png', 'scheduled-expanded.png', 'scheduled-detail.png', 'scheduled-tasks.png']],
   ['ScheduledTasksScenarioTest#singlePcOffersCreationAndEditsOnlyWhenSupported', ['scheduled-create.png']],

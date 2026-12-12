@@ -24,7 +24,9 @@ internal enum class AppUpdateProblem { ChannelUnavailable, Credentials, Network,
 
 internal class AppUpdateException(val problem: AppUpdateProblem) : IOException(problem.name)
 
+@Serializable
 internal data class AppUpdateAsset(val id: Long, val size: Long, val name: String, val sha256: String?)
+@Serializable
 internal data class AppUpdateRelease(
     val tag: String,
     val version: String,
@@ -60,6 +62,16 @@ private data class ReleaseVersion(val major: Int, val minor: Int, val patch: Int
 private fun versionOrder(tag: String): ReleaseVersion? {
     val parts = releaseTag.matchEntire(tag)?.groupValues ?: return null
     return ReleaseVersion(parts[1].toInt(), parts[2].toInt(), parts[3].toInt(), parts[4].toIntOrNull() ?: Int.MAX_VALUE)
+}
+
+internal fun AppUpdateRelease.validFor(installedVersion: String): Boolean {
+    val installed = versionOrder("v$installedVersion") ?: return false
+    val offered = versionOrder(tag) ?: return false
+    val name = "codex-mobile-$version.apk"
+    return offered > installed && version == tag.removePrefix("v").substringBefore("-") &&
+        apk.id > 0 && apk.size in 1..MAX_APK && apk.name == name &&
+        apk.sha256?.matches(Regex("[a-f0-9]{64}")) == true &&
+        checksum.id > 0 && checksum.id != apk.id && checksum.size in 1..MAX_CHECKSUM && checksum.name == "$name.sha256"
 }
 
 @Serializable

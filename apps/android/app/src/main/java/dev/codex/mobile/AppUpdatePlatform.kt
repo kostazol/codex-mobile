@@ -27,7 +27,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 
 @Serializable
-internal data class AppUpdatePreferences(val token: String? = null, val automatic: Boolean = true) {
+internal data class AppUpdatePreferences(val token: String? = null, val automatic: Boolean = true, val preload: Boolean = true) {
     override fun toString() = "AppUpdatePreferences"
 }
 
@@ -78,6 +78,7 @@ internal sealed interface AppUpdateInstallEvent {
 }
 
 internal interface AppUpdateInstallation {
+    suspend fun verify(file: File, release: AppUpdateRelease)
     fun permissionGranted(): Boolean
     fun permissionSettings(): Intent
     fun install(file: File, release: AppUpdateRelease): Flow<AppUpdateInstallEvent>
@@ -85,7 +86,11 @@ internal interface AppUpdateInstallation {
 
 internal class AndroidAppUpdateInstallation(private val context: Context) : AppUpdateInstallation {
     private val packageManager = context.packageManager
-    private val installer = packageManager.packageInstaller
+    private val installer get() = packageManager.packageInstaller
+
+    override suspend fun verify(file: File, release: AppUpdateRelease) = withContext(Dispatchers.IO) {
+        verifyIdentity(file, release.version)
+    }
 
     override fun permissionGranted(): Boolean = packageManager.canRequestPackageInstalls()
 
@@ -100,7 +105,7 @@ internal class AndroidAppUpdateInstallation(private val context: Context) : AppU
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
         }
-        withContext(Dispatchers.IO) { verifyIdentity(file, release.version) }
+        verify(file, release)
         val id = installer.createSession(params)
         try {
             val action = "${context.packageName}.APP_UPDATE_RESULT.$id"

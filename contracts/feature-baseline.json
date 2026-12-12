@@ -3861,7 +3861,7 @@
     },
     {
       "id": "settings.app-updates",
-      "behavior": "Android checks the private preview channel during foreground use when configured, offers an explicit update action and delegates installation confirmation to Android. Release metadata, exact downloaded bytes and Android package identity are verified before installation.",
+      "behavior": "Android checks the configured public or private GitHub APK channel. Installation-wide automatic checks and background preload default to on. Only a verified APK offers installation, which always requires a user action and Android confirmation. The user can defer, check manually or disable preload without disabling discovery.",
       "checks": [
         {
           "layer": "jvm",
@@ -3872,6 +3872,61 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.AppUpdateScenarioTest",
           "test": "discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "existingUpdatePreferencesEnablePreloadWithoutChangingTokenOrAutomaticChecks"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "verifiedPreloadSurvivesRestartAndReusesBytesWithoutAnotherDownload"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "corruptDownloadsAndWrongSignersNeverBecomeReady"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "tamperedOrTruncatedPreloadsAreRemoved"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "partialMalformedAndStalePreloadsAreDiscarded"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "replacingAnAssetUnderTheSameTagRequiresANewDownload"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "preloadsCannotCrossRepositories"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "backgroundPreloadRequiresBothPreferencesAndPrivateReleaseAccess"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "offlinePreloadKeepsReadyBytesButWithdrawalAndRejectedCredentialsClearThem"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AppUpdateScenarioTest",
+          "test": "preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AppUpdateScenarioTest",
+          "test": "optingOutKeepsAutomaticDiscoveryWithoutDownloading"
         }
       ]
     },

@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR 080 — Separate Android update preparation from installation
+
+The previous Android flow checked GitHub on entry, briefly offered a link
+to Settings and downloaded a temporary APK only after an install request.
+The owner wants a ready-to-install notice on entry with optional preloading.
+Keep the existing release selection, download policy and installer. Share
+one private cache and one lock between foreground work and a unique
+WorkManager job. Publish the receipt last and recheck the APK on reuse.
+A cached release survives a process restart and installer cancellation,
+subject to Android cache eviction. An accepted installation or obsolete
+release invalidates it. The worker never requests installation permission
+or opens an installer. A direct user action remains mandatory.
+
 ## ADR 079 — Group work and scheduled runs by their actual source
 
 The owner prefers the low detail of Desktop history. Adjacent action groups

@@ -14,6 +14,13 @@ drafts and the permanent device pairing. See the
 
 ## Use the current versions
 
+- Open **Settings → App updates** for the GitHub APK channel. Automatic
+  checks and background downloads start enabled. Turning off background
+  downloads keeps automatic discovery and the manual download button.
+  Downloads may use mobile data. An in-app notice offers **Install** once
+  the APK is verified. Close it to defer until the next visit. Android asks
+  for confirmation and may require permission to install from this source.
+
 - This repository contains the Android and Windows source. Build a preview
   locally or use an APK and Windows package from your deployment's release
   channel. See [local operation](docs/handoff.md) for configuration.
