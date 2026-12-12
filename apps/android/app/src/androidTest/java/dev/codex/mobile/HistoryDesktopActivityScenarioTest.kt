@@ -156,9 +156,17 @@ class HistoryDesktopActivityScenarioTest {
         compose.onNodeWithText("cua_repl", substring = true).assertDoesNotExist()
         capture("history-completed.png")
 
-        list.performScrollToNode(hasTestTag(api.commands.key))
+        // A visible node can still be under the floating header. Anchor the
+        // complete row in the reverse list and tap away from the latest button.
+        val commandIndex = expanded.asReversed().indexOfFirst { it.key == api.commands.key }
+        assertTrue(commandIndex >= 0)
+        list.performScrollToIndex(commandIndex)
+        val commands = compose.onNodeWithTag(api.commands.key)
+        val bounds = commands.fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.top >= compose.onNodeWithTag("remote-header").fetchSemanticsNode().boundsInRoot.bottom)
+        assertTrue(bounds.bottom <= compose.onNodeWithTag("composer-shell").fetchSemanticsNode().boundsInRoot.top)
         assertEquals(listOf(api.previous.id), api.reads.toList())
-        compose.onNodeWithTag(api.commands.key).assertIsDisplayed().assertIsEnabled().performClick()
+        commands.assertIsDisplayed().assertIsEnabled().performTouchInput { click(center.copy(x = width * .25f)) }
         waitForBody(api.commands)
         list.performScrollToNode(hasTestTag("activity-item-test"))
         compose.onNodeWithTag("activity-item-test").assertIsDisplayed().assertTextContains("npm test", substring = true)
