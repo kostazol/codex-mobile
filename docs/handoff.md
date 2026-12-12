@@ -1,5 +1,16 @@
 # Local operation
 
+## Assistant visualization recovery, 2026-12-13
+
+The 0.11.92 server passed raw directives to the Android fallback and treated
+linked screenshots as unavailable workspace files. The server now projects
+authenticated HTML and image attachments for the source thread. The existing
+APK already supports both. Seven of the initial ten regression cases failed
+on the release source. The focused HTTP, projection and citation run passed
+44 tests after the fix. Desktop's own widget rendering is independent.
+Run `node scripts/mobile.mjs validation run --base 5cff95b4bcdc773f47d3a7e89e6fc7fc5f09ed07`
+before the local server update. Check the original threads after activation.
+
 ## Codex Mobile 0.11.92 preview 1
 
 This release pairs Android 0.11.92 (106) with Windows Bridge

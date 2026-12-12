@@ -6,7 +6,8 @@ using CodexMobile.Infrastructure.Codex.Catalog;
 namespace CodexMobile.Infrastructure.Codex.History;
 
 public sealed record AttachmentContext([property: JsonIgnore] string? Cwd = null, [property: JsonIgnore] string? UploadsDirectory = null,
-    [property: JsonIgnore] string? CodexHome = null, [property: JsonIgnore] string? DesktopTempDirectory = null)
+    [property: JsonIgnore] string? CodexHome = null, [property: JsonIgnore] string? DesktopTempDirectory = null,
+    [property: JsonIgnore] string? ThreadId = null)
 { public override string ToString() => nameof(AttachmentContext); }
 
 internal static class AttachmentPaths

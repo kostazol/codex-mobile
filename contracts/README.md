@@ -702,11 +702,21 @@ state exclusions and exact-item authorization still govern access. User text,
 code examples and malformed directives remain readable source text. This is a
 presentation correction; it adds no route or phone-supplied filesystem authority.
 
-For a PC source that supplies a standalone visualization with an openable
-`codex-visualization:<digest>` link, Android presents a labeled preview button.
+The PC source converts a standalone assistant `visualize` directive (default
+or wide) into an opaque `codex-visualization:<digest>` link to its HTML attachment.
+Android presents a labeled preview button.
 The button opens the authenticated HTML attachment in a dedicated local viewer.
 Visualization scripts and controls run in an isolated frame without app
 credentials or external resource loading. Download saves the original bytes.
+
+An explicit Markdown link to a PNG, JPEG, GIF or WebP screenshot in the same
+thread's visualization storage keeps its label and original link target.
+The image descriptor uses the existing preview, metadata and download routes.
+Both artifact types must be direct children of
+`visualizations/YYYY/MM/DD/<source-thread-id>` under the configured Codex home.
+Each request resolves the native item again and checks the dated path and
+single-link file identity. Image reads also check the signature. These links
+give the client no directory listing or ability to submit a local path.
 
 Ordinary files open with scripts disabled. For an openable `.html` or `.htm`
 file with a server-provided link, Android offers a separate interactive preview

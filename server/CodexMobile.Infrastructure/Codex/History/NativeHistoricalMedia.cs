@@ -20,7 +20,7 @@ public sealed class NativeHistoricalMedia(NativeSourceContext context, MediaRoot
         => Start(epoch, async (scope, ct) =>
         {
             var (attachment, cwd) = await ResolveAsync(id, turnId, itemId, attachmentId, scope, verify, ct).ConfigureAwait(false);
-            var content = await HistoricalMediaReader.ReadAsync(attachment, roots, cwd, ct).ConfigureAwait(false);
+            var content = await HistoricalMediaReader.ReadAsync(attachment, roots, cwd, id, ct).ConfigureAwait(false);
             await context.RequireAsync(scope, ct).ConfigureAwait(false);
             return new AttachmentContent(content.Data, content.Name, content.MimeType);
         }, cancellationToken);
@@ -40,7 +40,7 @@ public sealed class NativeHistoricalMedia(NativeSourceContext context, MediaRoot
                 await verifyTransfer(ct).ConfigureAwait(false);
                 context.Check(scope);
             }
-            await HistoricalMediaReader.UseDownloadAsync(attachment, roots, cwd, VerifyOpened, VerifyTransfer, () => context.Check(scope), use, ct).ConfigureAwait(false);
+            await HistoricalMediaReader.UseDownloadAsync(attachment, roots, cwd, id, VerifyOpened, VerifyTransfer, () => context.Check(scope), use, ct).ConfigureAwait(false);
             return true;
         }, cancellationToken);
 

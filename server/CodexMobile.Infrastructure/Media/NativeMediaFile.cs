@@ -55,16 +55,13 @@ internal static partial class NativeMediaFile
         if (StatLinux(handle.DangerousGetHandle().ToInt32(), "", 0x1000, required, out var info) != 0 || (info.Mask & required) != required || (info.Mode & 0xf000) != 0x8000) throw new IOException("Private upload metadata is unavailable.");
         return new(((ulong)info.DeviceMajor << 32) | info.DeviceMinor, info.Inode, 0, checked((long)info.Size), info.Modified, info.ModifiedFraction, info.Changed, info.ChangedFraction);
     }
-    internal static void RequirePrivateWritableFile(SafeFileHandle handle)
+    internal static void RequireSingleLink(SafeFileHandle handle)
     {
-        // Historical readonly attachments may have hardlinks. Private upload
-        // allocations never create them: an existing multi-link inode must not
-        // turn a private UUID-path into a write to another file outside storage.
         if (OperatingSystem.IsWindows())
         {
-            if (!GetWindowsInformation(handle, out var info) || info.Links != 1) throw new IOException("Linked uploads cannot be written.");
+            if (!GetWindowsInformation(handle, out var info) || info.Links != 1) throw new IOException("Linked media is unavailable for this operation.");
         }
-        else if (StatLinux(handle.DangerousGetHandle().ToInt32(), "", 0x1000, 4, out var info) != 0 || (info.Mask & 4) == 0 || info.Links != 1) throw new IOException("Linked uploads cannot be written.");
+        else if (StatLinux(handle.DangerousGetHandle().ToInt32(), "", 0x1000, 4, out var info) != 0 || (info.Mask & 4) == 0 || info.Links != 1) throw new IOException("Linked media is unavailable for this operation.");
     }
     internal static void DeleteChild(SafeFileHandle parent, string full, string name)
     {

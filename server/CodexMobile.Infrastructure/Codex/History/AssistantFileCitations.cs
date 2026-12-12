@@ -11,9 +11,9 @@ internal static class AssistantFileCitations
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(1);
     private static readonly Regex DirectivePattern = new(Directive, RegexOptions.CultureInvariant, Timeout);
 
-    internal static string Render(string text, string? cwd, IReadOnlySet<string>? allowed = null)
+    internal static string Render(string text, string? cwd, IReadOnlySet<string>? allowed = null, bool maskCode = false)
     {
-        if (!text.Contains(Marker, StringComparison.Ordinal)) return text;
+        if (!text.Contains(Marker, StringComparison.Ordinal) && !(maskCode && (text.Contains('`') || text.Contains("~~~", StringComparison.Ordinal)))) return text;
         var output = new StringBuilder(text.Length);
         var limit = Math.Min(text.Length, 262144);
         var index = 0;
@@ -31,14 +31,22 @@ internal static class AssistantFileCitations
                     var closing = new Regex("(?m)^ {0,3}" + Regex.Escape(new string(text[index], count)) + Regex.Escape(text[index].ToString()) + "*[ \\t]*\\r?$", RegexOptions.CultureInvariant, Timeout);
                     var close = line >= 0 && line < limit ? closing.Match(text, line + 1, limit - line - 1) : Match.Empty;
                     var end = close.Success ? close.Index + close.Length : text.Length;
-                    output.Append(text, index, end - index); index = end; continue;
+                    if (maskCode) output.Append(' ', end - index);
+                    else output.Append(text, index, end - index);
+                    index = end; continue;
+                }
+                if (text[index] == '~')
+                {
+                    output.Append(text, index, count); index += count; continue;
                 }
                 if (text[index] == '`')
                 {
                     var marker = new string(text[index], count);
                     var close = text.IndexOf(marker, index + count, StringComparison.Ordinal);
                     var end = close >= 0 && close + count <= limit ? close + count : count >= 3 ? text.Length : index + count;
-                    output.Append(text, index, end - index); index = end; continue;
+                    if (maskCode) output.Append(' ', end - index);
+                    else output.Append(text, index, end - index);
+                    index = end; continue;
                 }
             }
             if (text.AsSpan(index).StartsWith(Marker, StringComparison.Ordinal))

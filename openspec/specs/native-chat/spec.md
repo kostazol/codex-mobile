@@ -1133,12 +1133,23 @@ be presented as the request when their matching attachment structure is verified
   user-authored text, code examples and malformed directives remain literal.
 
 #### Scenario: Open a source-backed visualization
-- **WHEN** a compatible PC source gives a standalone Codex visualization an
-  openable HTML attachment descriptor
-- **THEN** Android presents a labeled preview button that opens a local viewer.
+- **WHEN** an assistant publishes a standalone Codex visualization for an
+  HTML file in the source thread's dated visualization directory
+- **THEN** the PC server projects an opaque openable link for that item.
+  Both the default and wide layouts use the same attachment routes.
+- **AND** Android presents a labeled preview button that opens a local viewer.
 - **AND** the viewer supports locally supplied visualization controls in a
   frame isolated from app credentials and external resources.
 - **AND** Download saves the original HTML bytes.
+
+#### Scenario: Open a screenshot linked from an assistant message
+- **WHEN** the assistant links to a supported screenshot directly inside the
+  source thread's dated visualization directory outside the workspace
+- **THEN** the original Markdown label opens preview and download actions.
+- **AND** the server rechecks the exact source item, thread, directory, file
+  identity and image signature before serving the attachment.
+- **AND** literal examples, other threads, linked files and unrelated private
+  state do not grant access.
 
 #### Scenario: Explicitly run an interactive preview of a linked HTML file
 - **WHEN** a reader opens an ordinary file from a server-authorized link

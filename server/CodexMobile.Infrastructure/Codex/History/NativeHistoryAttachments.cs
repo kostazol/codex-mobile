@@ -18,7 +18,7 @@ public sealed class NativeHistoryAttachments(NativeSourceContext context, MediaR
         if (scope.Version < version) throw ApiFault.SourceChanged();
         if (version != scope.Version) { version = scope.Version; contexts.Clear(); }
     }
-    private AttachmentContext Base(string? cwd = null) => new(cwd, roots.UploadsDirectory, roots.CodexHome, roots.DesktopTempDirectory);
+    private AttachmentContext Base(string id, string? cwd = null) => new(cwd, roots.UploadsDirectory, roots.CodexHome, roots.DesktopTempDirectory, id);
     private static bool NeedsMetadata(JsonElement[] rows)
     {
         foreach (var row in rows)
@@ -35,7 +35,7 @@ public sealed class NativeHistoryAttachments(NativeSourceContext context, MediaR
     {
         lock (gate)
         {
-            Select(scope); if (!force && !NeedsMetadata(rows)) return Base();
+            Select(scope); if (!force && !NeedsMetadata(rows)) return Base(id);
             if (!force && contexts.TryGetValue(id, out var old) && clock.GetElapsedTime(old.At) < TimeSpan.FromSeconds(30)) return old.Context;
         }
         AttachmentContext value;
@@ -43,10 +43,10 @@ public sealed class NativeHistoryAttachments(NativeSourceContext context, MediaR
         {
             var source = await context.ReadAsync(scope, "thread/read", new { threadId = id, includeTurns = false }, ct).ConfigureAwait(false); var thread = Field(source, "thread");
             if (Text(Field(thread, "id")) != id || Bytes(thread) > 1048576) throw new ApiFault(502, "subagent_source_invalid", "Codex supplied unavailable or oversized thread metadata.");
-            value = Base(Text(Field(thread, "cwd")));
+            value = Base(id, Text(Field(thread, "cwd")));
         }
         catch (Exception error) when (!force && error is not OperationCanceledException && error is not ApiFault { Code: "source_changed" })
-        { context.Check(scope); value = Base(); }
+        { context.Check(scope); value = Base(id); }
         lock (gate)
         {
             Select(scope);

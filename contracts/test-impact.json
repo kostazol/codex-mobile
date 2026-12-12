@@ -1049,6 +1049,7 @@
         "server/**/LazyGroupProjectionTests.cs",
         "server/**/DesktopActivityProjectionTests.cs",
         "server/**/CitationAttachmentTests.cs",
+        "server/**/VisualizationAttachmentTests.cs",
         "server/**/CompleteHistoryExpectations.cs"
       ],
       "target": "server",
@@ -1059,6 +1060,7 @@
       "csharp": [
         "CompleteHistoryMessageTests",
         "CitationAttachmentTests",
+        "VisualizationAttachmentTests",
         "HistoricalAttachmentApiTests",
         "HistoricalMediaTests",
         "HistoryProjectionTests",

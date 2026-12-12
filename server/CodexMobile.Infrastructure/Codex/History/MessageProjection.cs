@@ -55,8 +55,13 @@ public static class MessageProjection
         var text = user ? string.Join("\n", content.Where(part => Text(Field(part, "type")) == "text" && Text(Field(part, "text")) is not null && !content.Any(mention => Text(Field(mention, "type")) == "mention" && Text(Field(part, "text")) == "Attached file: " + String(Field(mention, "name")) + "\n" + String(Field(mention, "path")) && media.Any(value => value.Descriptor.Kind == "file" && value.Source.Value == Text(Field(mention, "path")))))
             .Select(part => AttachmentText.Parse(Text(Field(part, "text"))!, candidates, value => AttachmentPaths.ManagedText(value, context), evidence).Text)) : String(UsageProjection.Truthy(Field(item, "text")) ? Field(item, "text") : JsonSerializer.SerializeToElement(""));
         var replies = user ? Replies(text) : null;
-        if (type == "agentMessage") text = AssistantFileCitations.Render(text, context.Cwd,
-            media.Take(8).Where(value => value.Descriptor.LinkTarget is not null).Select(value => value.Descriptor.LinkTarget!).ToHashSet(StringComparer.Ordinal));
+        if (type == "agentMessage")
+        {
+            var allowed = media.Take(8).Where(value => value.Descriptor.LinkTarget is not null)
+                .Select(value => value.Descriptor.LinkTarget!).ToHashSet(StringComparer.Ordinal);
+            text = AssistantVisualizations.Render(text, allowed);
+            text = AssistantFileCitations.Render(text, context.Cwd, allowed);
+        }
         // Structured cards retain their existing limits. If they would lose text,
         // keep the complete source envelope as the ordinary readable message.
         if (replies?.Any(reply => reply.Truncated) == true) replies = null;

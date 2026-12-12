@@ -13,12 +13,15 @@ internal sealed class StableMediaFile : IDisposable
     private readonly List<MediaFileIdentity> identities = [];
     private readonly string root;
     private readonly string file;
-    private readonly bool writable, create;
-    private StableMediaFile(string root, string file, bool writable = false, bool create = false) { this.root = root; this.file = file; this.writable = writable; this.create = create; }
-    internal long Length => identities[^1].Length;
-    internal static StableMediaFile Open(string root, string file, bool writable = false, bool create = false)
+    private readonly bool writable, create, requireSingleLink;
+    private StableMediaFile(string root, string file, bool writable = false, bool create = false, bool requireSingleLink = false)
     {
-        var result = new StableMediaFile(root, file, writable, create);
+        this.root = root; this.file = file; this.writable = writable; this.create = create; this.requireSingleLink = requireSingleLink;
+    }
+    internal long Length => identities[^1].Length;
+    internal static StableMediaFile Open(string root, string file, bool writable = false, bool create = false, bool requireSingleLink = false)
+    {
+        var result = new StableMediaFile(root, file, writable, create, requireSingleLink);
         try { result.Walk(); return result; } catch { result.Dispose(); throw; }
     }
     internal static void Remove(string root, string file) { using var parent = new StableMediaFile(root, file); parent.Walk(remove: true); }
@@ -35,7 +38,7 @@ internal sealed class StableMediaFile : IDisposable
             current = Path.Combine(current, components[index]);
             if (!directory && remove) { NativeMediaFile.DeleteChild(handles[^1], current, components[index]); return; }
             Add(!directory && create ? NativeMediaFile.CreateOrOpenChild(handles[^1], current, components[index]) : NativeMediaFile.OpenChild(handles[^1], current, components[index], directory, writable && !directory), directory);
-            if (!directory && writable) NativeMediaFile.RequirePrivateWritableFile(handles[^1]);
+            if (!directory && (writable || requireSingleLink)) NativeMediaFile.RequireSingleLink(handles[^1]);
             if (OperatingSystem.IsWindows() && current.Equals(root, StringComparison.OrdinalIgnoreCase)
                 && !NativeMediaFile.FinalWindowsPath(handles[^1]).Equals(root, StringComparison.OrdinalIgnoreCase)) throw new IOException("Media root is not canonical.");
         }
@@ -94,7 +97,7 @@ internal sealed class StableMediaFile : IDisposable
     internal void RequireSameObject() => VerifyVisible(requireSameData: false);
     private void VerifyVisible(bool requireSameData = true)
     {
-        using var visible = Open(root, file);
+        using var visible = Open(root, file, requireSingleLink: requireSingleLink);
         if (identities.Count != visible.identities.Count || !identities.Zip(visible.identities).All(pair => pair.First.SameObject(pair.Second))) throw new IOException("Media changed while reading.");
         if (requireSameData && identities[^1] != visible.identities[^1]) throw new IOException("Media changed while reading.");
     }

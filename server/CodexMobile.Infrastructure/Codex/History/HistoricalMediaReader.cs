@@ -31,7 +31,10 @@ public static class HistoricalMediaReader
         && !AttachmentText.Controls(value) && !value[(OperatingSystem.IsWindows() ? Math.Min(2, value.Length) : 0)..].Contains(':')
         && !value.Split(['/', '\\']).Contains("..");
 
-    public static async Task<MediaContent> ReadAsync(NativeAttachment attachment, MediaRoots roots, string? cwd = null, CancellationToken cancellationToken = default)
+    public static Task<MediaContent> ReadAsync(NativeAttachment attachment, MediaRoots roots, string? cwd = null, CancellationToken cancellationToken = default)
+        => ReadAsync(attachment, roots, cwd, null, cancellationToken);
+
+    internal static async Task<MediaContent> ReadAsync(NativeAttachment attachment, MediaRoots roots, string? cwd, string? threadId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var descriptor = attachment.Descriptor; var source = attachment.Source;
@@ -52,7 +55,7 @@ public static class HistoricalMediaReader
         {
             try
             {
-                using var opened = Open(attachment, roots, cwd);
+                using var opened = Open(attachment, roots, cwd, threadId);
                 if (opened.Length > MaximumBytes) throw TooLarge();
                 data = await opened.ReadAsync(MaximumBytes, cancellationToken).ConfigureAwait(false);
             }
@@ -60,6 +63,7 @@ public static class HistoricalMediaReader
         }
         cancellationToken.ThrowIfCancellationRequested();
         if (data.Length > MaximumBytes) throw TooLarge();
+        if (source.Type == "visualization" && descriptor.Kind == "file") return new(data, descriptor.Name, "text/html");
         var image = ImageMime(data);
         if (descriptor.Kind == "image" && image is null) throw new ApiFault(415, "attachment_format_unsupported", "This image is not a supported PNG, JPEG, GIF or WebP file.");
         var mime = descriptor.Kind == "image" ? image! : data.AsSpan().StartsWith("%PDF-"u8) ? "application/pdf" : "application/octet-stream";
@@ -70,7 +74,7 @@ public static class HistoricalMediaReader
         return new(data, descriptor.Name, mime);
     }
 
-    internal static async Task UseDownloadAsync(NativeAttachment attachment, MediaRoots roots, string? cwd,
+    internal static async Task UseDownloadAsync(NativeAttachment attachment, MediaRoots roots, string? cwd, string threadId,
         Func<Task> verify, Func<Task> verifyTransfer, Action checkScope, Func<AttachmentDownload, CancellationToken, Task> use, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -86,7 +90,7 @@ public static class HistoricalMediaReader
 
         try
         {
-            using var opened = Open(attachment, roots, cwd);
+            using var opened = Open(attachment, roots, cwd, threadId);
             if (descriptor.Kind == "image")
             {
                 var signature = new byte[(int)Math.Min(24, opened.Length)];
@@ -108,10 +112,17 @@ public static class HistoricalMediaReader
 
     private static bool FileFailure(Exception error) => error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception;
 
-    private static StableMediaFile Open(NativeAttachment attachment, MediaRoots roots, string? cwd)
+    private static StableMediaFile Open(NativeAttachment attachment, MediaRoots roots, string? cwd, string? threadId)
     {
         var descriptor = attachment.Descriptor;
         var source = attachment.Source;
+        if (source.Type == "visualization")
+        {
+            if (descriptor.Kind is not ("file" or "image") || AssistantVisualizations.Root(roots.CodexHome) is not { } visualizationRoot ||
+                AssistantVisualizations.ResolvePath(source.Value, roots.CodexHome, threadId, image: descriptor.Kind == "image") is not { } visualizationFile)
+                throw Unavailable();
+            return StableMediaFile.Open(visualizationRoot, visualizationFile, requireSingleLink: true);
+        }
         if (source.Type != "file" || !SafeLocalPath(source.Value)) throw Unavailable();
         var file = Path.GetFullPath(source.Value); var candidates = new List<string> { Root(roots.UploadsDirectory) };
         if (attachment.ImageView && descriptor.Kind == "image" && cwd is not null && SafeLocalPath(cwd)) candidates.Add(Root(cwd));
