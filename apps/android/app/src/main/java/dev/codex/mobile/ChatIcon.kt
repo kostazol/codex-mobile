@@ -111,7 +111,15 @@ enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin,
                 ChatGlyph.ChevronDown -> path(6f to 9f, 12f to 15f, 18f to 9f)
                 ChatGlyph.ChevronRight -> path(9f to 6f, 15f to 12f, 9f to 18f)
                 ChatGlyph.More -> { listOf(5f, 12f, 19f).forEach { drawCircle(tint, 1.3f, Offset(it, 12f)) } }
-                ChatGlyph.Folder -> path(3f to 6f, 10f to 6f, 12f to 9f, 21f to 9f, 21f to 20f, 3f to 20f, 3f to 6f)
+                ChatGlyph.Folder -> {
+                    drawPath(Path().apply {
+                        moveTo(3f, 7f); quadraticTo(3f, 4f, 6f, 4f); lineTo(9f, 4f)
+                        lineTo(12f, 6.5f); lineTo(18f, 6.5f); quadraticTo(21f, 6.5f, 21f, 9.5f)
+                        lineTo(21f, 17f); quadraticTo(21f, 20f, 18f, 20f); lineTo(6f, 20f)
+                        quadraticTo(3f, 20f, 3f, 17f); close()
+                    }, tint, style = stroke)
+                    line(3f, 11f, 21f, 11f)
+                }
             }
         }
     }

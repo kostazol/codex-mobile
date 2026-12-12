@@ -148,8 +148,7 @@
     <string name="ui_delivery_review">Требуется проверка доставки</string>
     <string name="ui_status_unavailable">Статус недоступен</string>
     <string name="ui_chat">Чат</string>
-    <string name="ui_priority">Приоритетные</string>
-    <string name="ui_recent">Недавние</string>
+    <string name="ui_priority">Приоритет</string>
     <string name="ui_light">Светлая</string>
     <string name="ui_dark">Тёмная</string>
     <string name="ui_system">Системная</string>

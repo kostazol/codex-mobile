@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -299,8 +300,10 @@ class QuickServerPickerScenarioTest {
     private fun swipeToChip(row: String, tag: String) {
         repeat(4) {
             compose.onNodeWithTag(row).performTouchInput { swipeLeft() }
-            if (compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return
+            // LazyRow may precompose a chip that is still outside its clipped viewport.
+            if (compose.onNodeWithTag(tag).isDisplayed()) return
         }
+        compose.onNodeWithTag(tag).assertIsDisplayed()
     }
 
     private fun assertCurrent(controller: MobileController, pc: Pc) = compose.runOnIdle {

@@ -1,5 +1,16 @@
 # Local operation
 
+## Android quick chat switcher, 2026-12-12
+
+The [Android reference and test notes](reference/chat-switcher-20261212.md)
+cover the full-height list, PC filters, compact rows and local calendar groups.
+The original two-PC layout reproduced the repeated PC label and four-line
+rows. The replacement passed the Russian layout and English month grouping
+checks on an API 35 emulator. The source change leaves the PC server and
+stored sessions untouched. No release or physical phone test is included.
+For the release gate, run
+`node scripts/mobile.mjs validation run --base 5758b5cda9cef546b040ee3c3fed718232732d53`.
+
 ## Tested App Server and copyable versions
 
 The Windows package marks the verified managed App Server `0.177.1` x64 as

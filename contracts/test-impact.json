@@ -395,12 +395,14 @@
         "SessionBoundaryStateTest",
         "LogoutRecoveryTest",
         "SavedServerNamesTest",
+        "QuickServerPickerDatesTest",
         "CrossServerActiveCatalogTest",
         "CrossServerAuthorizationTest"
       ],
       "native": [
         "ServerConnectionsScenarioTest",
-        "QuickServerPickerScenarioTest"
+        "QuickServerPickerScenarioTest",
+        "QuickServerPickerLayoutScenarioTest"
       ]
     },
     "application-observation": {

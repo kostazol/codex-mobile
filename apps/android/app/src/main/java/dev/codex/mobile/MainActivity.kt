@@ -42,8 +42,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -187,9 +185,6 @@ class MainActivity : ComponentActivity() {
     var quickPicker by remember { mutableStateOf(false) }
     var serverPicker by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
-    var contentTop by remember { mutableFloatStateOf(0f) }
-    var composerTop by remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val drawerVisible = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
     val scope = rememberCoroutineScope()
@@ -266,7 +261,7 @@ class MainActivity : ComponentActivity() {
                 openSettings(SettingsPage.Updates)
             }
         }
-        Scaffold(modifier = Modifier.testTag("chat-canvas"), containerColor = MaterialTheme.colorScheme.background,
+        Scaffold(modifier = Modifier.testTag("chat-canvas").then(if (quickPicker) Modifier.clearAndSetSemantics { } else Modifier), containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(updateSnackbar) }, topBar = {
             val canvas = MaterialTheme.colorScheme.background
             val headerFrame = Modifier.fillMaxWidth()
@@ -337,8 +332,7 @@ class MainActivity : ComponentActivity() {
             val floatingHeader = !settings && state.selectedId != null
             val appliedPadding = if (floatingHeader) PaddingValues(bottom = padding.calculateBottomPadding()) else padding
             val headerInset = if (floatingHeader) padding.calculateTopPadding() else 0.dp
-            BoxWithConstraints(Modifier.padding(appliedPadding).consumeWindowInsets(appliedPadding).fillMaxSize().onGloballyPositioned { contentTop = it.boundsInRoot().top + with(density) { headerInset.toPx() } }) {
-                Box(Modifier.fillMaxSize().then(if (quickPicker) Modifier.clearAndSetSemantics { } else Modifier)) {
+            Box(Modifier.padding(appliedPadding).consumeWindowInsets(appliedPadding).fillMaxSize()) {
                 when {
                     settingsPage != null -> SettingsScreen(
                         settingsPage, inspectedComputer, state, controller, notificationProfiles,
@@ -352,26 +346,13 @@ class MainActivity : ComponentActivity() {
                             openSettings(SettingsPage.NotificationComputer)
                         }
                     )
-                    state.selectedId != null -> key(state.selectedId) { HistoryScreen(state, controller, headerInset) { composerTop = it } }
+                    state.selectedId != null -> key(state.selectedId) { HistoryScreen(state, controller, headerInset) }
                     else -> ChatList(state, controller::select, controller::moreChats, controller::retry)
                 }
-                }
-                if (quickPicker && (state.selectedId != null || multipleServers)) {
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .25f)).clickable { quickPicker = false })
-                    val pickerHeight = if (state.selectedId != null && composerTop > contentTop) with(density) { (composerTop - contentTop).toDp() } else maxHeight
-                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp,
-                         modifier = Modifier.align(Alignment.TopCenter).padding(start = 8.dp, end = 8.dp, top = headerInset + 4.dp, bottom = 4.dp).fillMaxWidth().heightIn(max = (pickerHeight - headerInset - 8.dp).coerceAtLeast(96.dp)).testTag("quick-chat-picker")) {
-                        Column {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.ui_switch_chat), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { quickPicker = false }, modifier = Modifier.testTag("quick-chat-close")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_switcher)) }
-                            }
-                            if (multipleServers) QuickServerPicker(state, controller, { quickPicker = false }, Modifier.weight(1f))
-                            else ChatList(state, { controller.select(it); quickPicker = false }, controller::moreChats, controller::retry, Modifier.weight(1f))
-                        }
-                    }
-                }
             }
+        }
+        if (quickPicker && (state.selectedId != null || multipleServers)) {
+            QuickServerPicker(state, controller, close = { quickPicker = false })
         }
     }
     if (serverPicker) ServerPicker(state, controller::switchServer, onDismiss = { serverPicker = false })
@@ -438,6 +419,7 @@ class MainActivity : ComponentActivity() {
 @Composable internal fun ChatList(state: ScreenState, select: (String) -> Unit, more: () -> Unit, retry: () -> Unit, modifier: Modifier = Modifier) {
     val list = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
+    val sections = rememberChatSections(state.serverUrl, query)
     val listDescription = semanticCount(R.plurals.semantic_chats, state.catalog?.let { it.priority.size + it.recent.size } ?: 0)
     val matching: (Chat) -> Boolean = { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.project?.contains(query, ignoreCase = true) == true }
     LaunchedEffect(list, state.catalog?.nextCursor, query) {
@@ -445,22 +427,19 @@ class MainActivity : ComponentActivity() {
             .distinctUntilChanged().filter { it }.collect { more() }
     }
     Box(modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().testTag("chat-list").semantics { stateDescription = listDescription }, state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("chat-list").semantics { stateDescription = listDescription }, state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
             TextField(query, { query = it }, placeholder = { Text(stringResource(R.string.ui_search_chats)) }, leadingIcon = { ChatIcon(ChatGlyph.Search, tint = MaterialTheme.colorScheme.onSurfaceVariant) }, singleLine = true,
-                shape = RoundedCornerShape(28.dp), colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("chat-search"))
+                shape = RoundedCornerShape(28.dp), colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("chat-search"))
         }
         if (query.isNotBlank()) item { Text(stringResource(R.string.ui_search_chats_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
         if (state.catalog != null && !state.catalogCurrent) item { Text(if (state.listError != null || state.freshness == "Offline · saved view") stringResource(R.string.ui_chats_offline) else stringResource(R.string.ui_chats_checking), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
         state.listError?.let { item { ErrorCard(it, retry) } }
         val priority = state.catalog?.priority.orEmpty().filter(matching)
         val recent = state.catalog?.recent.orEmpty().filter(matching)
-        if (priority.isNotEmpty()) {
-            item { SectionLabel(stringResource(R.string.ui_priority)) }
-            items(priority, key = { it.id }) { ChatRow(displayChatSummary(state, it), it.id == state.selectedId, select) }
+        chatSections(sections, priority, recent, chat = { it }, rowKey = { "chat:${it.id}" }) {
+            ChatRow(displayChatSummary(state, it), it.id == state.selectedId, select)
         }
-        item { SectionLabel(stringResource(R.string.ui_recent)) }
-        items(recent, key = { it.id }) { ChatRow(displayChatSummary(state, it), it.id == state.selectedId, select) }
         if (state.catalog?.nextCursor != null) item { TextButton(onClick = more, enabled = !state.listBusy, modifier = Modifier.fillMaxWidth().testTag("load-more-chats")) { Text(stringResource(R.string.ui_more_chats)) } }
         if (state.catalog != null && priority.isEmpty() && recent.isEmpty()) item { Text(if (query.isBlank()) stringResource(R.string.ui_chats_empty) else stringResource(R.string.ui_chats_no_matches), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
         if (state.catalog?.activityCoverage == "observed") item { Text(stringResource(R.string.ui_live_status_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
@@ -525,31 +504,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable internal fun ChatRow(chat: Chat, selected: Boolean, select: (String) -> Unit,
-    serverName: String? = null, testTag: String = "chat-${chat.id}", enabled: Boolean = true) {
-    val workingLabel = stringResource(R.string.ui_working)
-    val dark = MaterialTheme.colorScheme.background.red < .5f
-    Surface(shape = RoundedCornerShape(12.dp), color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent, modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { select(chat.id) }.testTag(testTag)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(chat.title, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (serverName != null) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(serverName, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                chat.project?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            when (chat.phase) {
-                "running" -> CircularProgressIndicator(Modifier.size(14.dp).testTag("chat-status-${chat.id}").semantics { stateDescription = workingLabel }, strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                "waiting" -> Text(stringResource(R.string.ui_needs_attention), style = MaterialTheme.typography.labelSmall, color = if (dark) Color(0xFFD5AA74) else Color(0xFF956227), modifier = Modifier.testTag("chat-status-${chat.id}"))
-                else -> Unit
-            }
-            if (chat.queued) Text(stringResource(R.string.ui_queued), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp, onComposerTop: (Float) -> Unit) {
+@Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp) {
     val chatId = state.selectedId
     val serverGeneration = state.serverSelectionGeneration
     // A retired server can have the same chat ID as the current one.
@@ -681,7 +636,7 @@ class MainActivity : ComponentActivity() {
                 }, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
             }
         }
-        Box(Modifier.heightIn(max = footerHeight).onGloballyPositioned { onComposerTop(it.boundsInRoot().top) }) {
+        Box(Modifier.heightIn(max = footerHeight)) {
             Column {
                 // Measure the editor first. Supporting controls share the remaining
                 // viewport below the floating header, including with the IME open.

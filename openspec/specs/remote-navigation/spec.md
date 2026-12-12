@@ -472,11 +472,29 @@ cadence. This preference applies to the installation across saved PCs.
 
 ### Requirement: Active chats across saved PCs on Android
 
-With multiple saved PCs, the quick chat switcher SHALL open on All and combine
-priority and recent rows from paired PCs in separate sections with server name
-labels. Its horizontally scrollable filter row SHALL apply to both sections.
+The chat title SHALL open a full-height switcher without discarding the
+conversation or its draft. With multiple saved PCs, the switcher SHALL open on
+All and combine priority and recent rows from paired PCs. Its horizontally
+scrollable PC filter SHALL apply to both priority and recent chats.
 The full catalog, older chat pages and projects SHALL use an explicit PC scope.
-One saved PC SHALL keep the ordinary picker.
+One saved PC SHALL keep ordinary catalog search and paging without a PC filter.
+
+#### Scenario: Scan compact chat rows
+
+- **WHEN** All shows a chat with a long title, computer name and project
+- **THEN** the title occupies one line with room for status indicators.
+  The PC and project share the next line, with independent truncation.
+- **AND** selecting a PC removes repeated PC labels and retains the project.
+  Search matches loaded titles, projects and PC names before the ten-row limit.
+
+#### Scenario: Find chats by local activity date
+
+- **WHEN** a chat list shows priority and recent rows
+- **THEN** priority comes first. Recent groups use the phone's calendar for
+  Today, Yesterday, 2–7 days ago, 8–30 days ago and earlier months. Missing
+  timestamps fall under Older. Only nonempty sections have headings.
+- **AND** each heading collapses or expands its own rows without changing the
+  active chat. A new search can reveal matches in previously collapsed sections.
 
 #### Scenario: Browse active chats across three or more PCs
 

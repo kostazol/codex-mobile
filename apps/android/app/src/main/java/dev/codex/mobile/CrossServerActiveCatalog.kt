@@ -21,7 +21,10 @@ data class CrossServerActiveSource(
 
 internal data class QuickServerChatRows(val active: List<Pair<String, Chat>>, val recent: List<Pair<String, Chat>>)
 
-internal fun quickServerChatRows(sources: List<CrossServerActiveSource>): QuickServerChatRows {
+internal fun quickServerChatRows(
+    sources: List<CrossServerActiveSource>,
+    matches: (Pair<String, Chat>) -> Boolean = { true }
+): QuickServerChatRows {
     val available = sources.filter { it.status == CrossServerActiveStatus.Available }
     val active = available.flatMap { source -> source.chats.map { source.origin to it } }
         .sortedBy { (_, chat) -> when (chat.phase) { "waiting" -> 0; "running" -> 1; else -> 2 } }
@@ -31,8 +34,9 @@ internal fun quickServerChatRows(sources: List<CrossServerActiveSource>): QuickS
         .sortedByDescending { (_, chat) -> chat.updatedAt }
         .distinctBy { (origin, chat) -> origin to chat.id }
         .filterNot { (origin, chat) -> (origin to chat.id) in activeKeys }
+        .filter(matches)
         .take(10)
-    return QuickServerChatRows(active, recent)
+    return QuickServerChatRows(active.filter(matches), recent)
 }
 
 /** Reads first-page chat metadata while the switcher is visible. The caller owns the observation lifetime. */

@@ -270,7 +270,7 @@ class HistoryReferenceScenarioTest {
         var state by mutableStateOf(ScreenState(selectedId = "reference-chat", session = fixture.api.session.copy(capabilities = fixture.api.session.capabilities.copy(timeline = true)),
             history = HistoryPage(1, "reference-chat", listOf(turn), revision = "h", observedAt = 1), timelines = mapOf(turn.id to TimelineWindow(page = outline, current = true))))
         try {
-            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) {} } } }
+            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
             val list = compose.onNodeWithTag("history-list")
             list.performScrollToNode(hasTestTag(group.key))
             val header = compose.onNodeWithTag(group.key).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -512,7 +512,7 @@ class HistoryReferenceScenarioTest {
             })
         val tag = "previous:turn-5:result"
         try {
-            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) {} } } }
+            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
             val list = compose.onNodeWithTag("history-list")
             list.performScrollToIndex(conversationRows(state).asReversed().indexOfFirst { it.key == tag })
             // Place the actual disclosure away from either content boundary.
@@ -563,7 +563,7 @@ class HistoryReferenceScenarioTest {
             history = HistoryPage(1, "reference-chat", listOf(earlier, latest), revision = "h", observedAt = 1),
             timelines = mapOf("latest" to TimelineWindow(page = page, olderBusy = true))))
         try {
-            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) {} } } }
+            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
             val loading = compose.onNodeWithTag("history-earlier-loading").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val content = compose.onNodeWithTag("timeline-event-visible").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(loading.bottom <= content.top)
@@ -592,7 +592,7 @@ class HistoryReferenceScenarioTest {
             history = HistoryPage(1, "reference-chat", listOf(turn), revision = "h", observedAt = 1), historyPosition = HistoryPosition(followLatest = false, anchorKey = "event:old:old-final"),
             timelines = mapOf("old" to TimelineWindow(page = page))))
         try {
-            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) {} } } }
+            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
             val before = compose.onNodeWithTag("timeline-event-old-final").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             capture("history-reader-tail-before.png")
             compose.runOnIdle { state = state.copy(history = state.history!!.copy(turns = listOf(turn, Turn("new", "inProgress", messages = listOf(Message("new-summary", "assistant", "New tail still loading")))))) }

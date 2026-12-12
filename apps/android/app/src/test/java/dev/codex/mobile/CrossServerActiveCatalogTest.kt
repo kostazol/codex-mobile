@@ -60,6 +60,20 @@ class CrossServerActiveCatalogTest {
         assertEquals(setOf("b"), filtered.recent.map { (origin, _) -> origin }.toSet())
     }
 
+    @Test fun searchAcrossLoadedPagesPrecedesTheLimitAndKeepsPriorityAuthoritative() {
+        val active = Chat("active", "Current title", 25, "running")
+        val old = Chat("old", "Archive", 2, "idle", project = "Find me")
+        val first = CrossServerActiveSource("a", listOf(active), CrossServerActiveStatus.Available,
+            recent = (10..19).map { Chat("recent-$it", "Other", it.toLong(), "idle") })
+        val second = CrossServerActiveSource("b", status = CrossServerActiveStatus.Available, recent = listOf(old))
+        val stale = first.copy(recent = first.recent + active.copy(title = "Find me", phase = "idle"))
+        val results = quickServerChatRows(listOf(stale, second)) { (_, chat) ->
+            chat.title == "Find me" || chat.project == "Find me"
+        }
+        assertEquals(emptyList<Pair<String, Chat>>(), results.active)
+        assertEquals(listOf("b" to old), results.recent)
+    }
+
     @Test fun aSlowOriginDoesNotDelayAnotherAndTimesOut() = runTest {
         val results = mutableMapOf<String, CrossServerActiveSource>()
         val catalog = CrossServerActiveCatalog { origin ->

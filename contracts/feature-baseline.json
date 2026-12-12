@@ -3346,8 +3346,28 @@
     },
     {
       "id": "navigation.cross-server-active",
-      "behavior": "With multiple saved PCs, Android opens the quick switcher on All and labels active and recent chats by their server name. The horizontally scrollable PC filters apply to both sections independently of the open chat and browser scope. Up to ten newest first-page recent rows appear below active rows, including while all PCs are idle. A chat in priority appears once for its own saved PC. An unavailable PC leaves reachable PCs usable. The full catalog, earlier pages and projects use an explicit PC scope. Opening a row loads its own source's chat and history even when another PC uses the same chat ID.",
+      "behavior": "With multiple saved PCs, Android opens the quick switcher on All. Each title occupies one line. The PC shares the project line on All and is omitted within a PC. The horizontally scrollable PC filters apply to priority and recent chats independently of the open chat and browser scope. Up to ten newest matching first-page recent rows appear in collapsible local calendar groups below priority, including while all PCs are idle. A chat in priority appears once for its own saved PC. An unavailable PC leaves reachable PCs usable. The full catalog, earlier pages and projects use an explicit PC scope. Opening a row loads its own source's chat and history even when another PC uses the same chat ID.",
       "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.QuickServerPickerDatesTest",
+          "test": "recentGroupsIncludeTheirLastCalendarDayAndTolerateClockSkew"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CrossServerActiveCatalogTest",
+          "test": "searchAcrossLoadedPagesPrecedesTheLimitAndKeepsPriorityAuthoritative"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuickServerPickerLayoutScenarioTest",
+          "test": "russianPickerKeepsCompactRowsAndCollapsibleLocalDates"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuickServerPickerLayoutScenarioTest",
+          "test": "singlePcLightThemeKeepsSearchAndSeparateCalendarMonths"
+        },
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.CrossServerActiveCatalogTest",

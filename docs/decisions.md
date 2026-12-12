@@ -1,5 +1,21 @@
 # Architecture decisions
 
+## ADR 076 — Use the available screen for quick chat switching
+
+The inset panel left a second header above the list and reserved space for
+an inactive composer. Stacked PC and project labels plus wrapping titles made
+an attention row four lines high. The owner requested the compact Android
+Codex layout on 2026-12-12. Keep the title as the entry point, cover the
+mounted conversation and give each chat one title and at most one context line.
+The PC filter supplies the computer name when a single source is visible.
+Show availability only from the current catalog read. The wire contract has
+no unread flag, so the attention indicator describes waiting for input.
+
+Split Recent by the phone's local calendar using the existing millisecond
+timestamp. Keep the first-page cap after filtering and priority exclusion.
+Full browsing still uses an explicitly chosen PC. The implementation and
+verification scope are recorded in the [switcher reference](reference/chat-switcher-20261212.md).
+
 ## ADR 074 — Durable outcomes, fair recovery and explicit platform lifetimes
 
 Keep the existing C# layer boundaries, thin Windows Bridge and native Android

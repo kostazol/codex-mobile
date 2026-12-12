@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="quick_servers_all">All</string>
-    <string name="quick_servers_active">Active chats</string>
+    <string name="quick_yesterday">Yesterday</string>
+    <string name="quick_previous_week">Previous 7 Days</string>
+    <string name="quick_previous_month">Previous 30 Days</string>
+    <string name="quick_older">Older</string>
+    <string name="quick_pc_available">Connected</string>
+    <string name="quick_pc_checking">Checking connection</string>
+    <string name="quick_pc_offline">Unavailable</string>
     <string name="quick_servers_browse">Browse a PC</string>
     <string name="quick_servers_choose_pc">Choose a PC to see its chats, projects and history.</string>
     <string name="quick_servers_history">History</string>
     <string name="quick_servers_unavailable">%1$s · unavailable</string>
     <string name="quick_servers_browse_failed">Could not load the list on %1$s.</string>
-    <string name="quick_servers_no_active">No active chats.</string>
 </resources>

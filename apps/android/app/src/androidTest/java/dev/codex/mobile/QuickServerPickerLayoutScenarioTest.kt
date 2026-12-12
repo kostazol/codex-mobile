@@ -1,0 +1,193 @@
+package dev.codex.mobile
+
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class QuickServerPickerLayoutScenarioTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private class Pc(key: String, val name: String, priority: List<Chat>, recent: List<Chat>) {
+        val origin = "https://$key.example.invalid"
+        private val reference = ComposerReferenceApi()
+        private val session = reference.session.copy(serverId = "$key-server", accountEpoch = "$key-account",
+            deviceId = "$key-device", accessToken = "$key-access", refreshToken = "$key-refresh")
+        val saved = SavedState(serverUrl = origin, serverName = name, session = session)
+        val api = object : MobileApi by reference {
+            override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(
+                ChatPage(1, priority, recent, revision = "list-$key", observedAt = System.currentTimeMillis(), activityCoverage = "complete")
+            )
+        }
+        fun row(chat: Chat) = "quick-chat-$origin-${chat.id}"
+    }
+
+    @Test fun russianPickerKeepsCompactRowsAndCollapsibleLocalDates() = runBlocking<Unit> {
+        val zone = ZoneId.systemDefault()
+        val midnight = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        val priority = Chat("design", "Подготовить макеты для ревью", midnight, "waiting", project = "design-system")
+        val release = Chat("release", "Проверить сборку приложения и подготовить обновление для Android",
+            midnight + 5, "idle", project = "mobile-release-automation")
+        val current = Chat("sync", "Исправить синхронизацию заметок", midnight + 1, "idle", project = "notes")
+        val work = Pc("work", "STUDIO-WORKSTATION", listOf(priority), listOf(
+            release,
+            Chat("search", "Обновить поиск по проектам", midnight + 3, "idle", project = "workspace"),
+            Chat("map", "Добавить карту маршрута", midnight + 2, "idle", project = "city-guide"),
+            current,
+            Chat("icons", "Проверить иконки в тёмной теме", midnight - 1, "idle", project = "design-system")
+        ))
+        val homeChat = Chat("photos", "Собрать альбом из поездки", midnight + 4, "idle", project = "photo-library")
+        val home = Pc("home", "Дом", emptyList(), listOf(homeChat))
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val configuration = Configuration(base.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("ru-RU"))
+            fontScale = 1.15f
+        }
+        val resources = base.createConfigurationContext(configuration).resources
+        val disk = EncryptedStore(object : ContextWrapper(base) {
+            override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "quick-picker-layout").apply { mkdirs() }
+        })
+        disk.save(work.saved.copy(selectedId = current.id, selectedChatSummary = current, inactiveServers = listOf(home.saved)))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val peers = listOf(work, home).associateBy { it.origin }
+        val controller = MobileController({ peers.getValue(it).api }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                CompositionLocalProvider(LocalResources provides resources, LocalConfiguration provides configuration,
+                    LocalDensity provides Density(LocalDensity.current.density, configuration.fontScale)) {
+                    val state by controller.state.collectAsState()
+                    ChatTheme("dark") { MobileScreen(state, controller) }
+                }
+            }
+            compose.waitUntil(5000) { controller.state.value.history != null }
+            click("chat-switcher")
+            val row = work.row(release)
+            compose.waitUntil(5000) { listOf(row, home.row(homeChat)).all { tag ->
+                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            } }
+            compose.onNodeWithTag("quick-server-all").assertIsSelected()
+            capture("quick-all.png")
+            val filter = "quick-server-${work.origin}"
+            click(filter)
+            compose.onNodeWithTag(filter).assertIsSelected()
+            compose.onNodeWithTag(row).assertIsDisplayed()
+            capture("quick-pc.png")
+            compose.onNodeWithTag(row).assertTextContains(release.project!!)
+            compose.onNode(hasText(work.name) and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag(home.row(homeChat)).assertDoesNotExist()
+            click("quick-server-all")
+            val title = line(row, release.title, ellipsized = true)
+            val pc = line(row, work.name)
+            val project = line(row, release.project!!)
+            assertTrue(title.bottom <= pc.top)
+            assertTrue(pc.right <= project.left)
+            assertEquals(pc.center.y, project.center.y, 2f)
+            toggle("Приоритет")
+            compose.onNodeWithTag(work.row(priority)).assertDoesNotExist()
+            compose.onNodeWithTag(row).assertIsDisplayed()
+            toggle("Приоритет")
+            compose.onNodeWithTag(work.row(priority)).assertIsDisplayed()
+            toggle("Сегодня")
+            compose.onNodeWithTag(row).assertDoesNotExist()
+            compose.onNodeWithText("Вчера").assertIsDisplayed()
+            toggle("Сегодня")
+            compose.onNodeWithTag(row).assertIsDisplayed()
+            click("quick-search-open")
+            val search = compose.onNodeWithTag("quick-chat-search")
+            search.performTextReplacement("PHOTO-LIBRARY")
+            compose.onNodeWithTag(home.row(homeChat)).assertIsDisplayed()
+            compose.onNodeWithTag(row).assertDoesNotExist()
+            search.performTextReplacement("STUDIO")
+            compose.onNodeWithTag(home.row(homeChat)).assertDoesNotExist()
+            compose.onNodeWithTag(row).assertIsDisplayed()
+            click("quick-search-close")
+            compose.onNodeWithTag(home.row(homeChat)).assertIsDisplayed()
+            click("quick-chat-close")
+            compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
+            assertEquals(work.origin, controller.state.value.serverUrl)
+            assertEquals(current.id, controller.state.value.selectedId)
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
+    @Test fun singlePcLightThemeKeepsSearchAndSeparateCalendarMonths() {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun stamp(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val year = today.year - 1
+        val active = Chat("quick-servers-active", "Waiting for review", stamp(today), "waiting", queued = true)
+        val recent = listOf(
+            Chat("quick-servers-recent", "Recent change", stamp(today), "idle", project = "Notes"),
+            Chat("later", "Second project", stamp(LocalDate.of(year, 8, 1)), "idle", project = "Mobile"),
+            Chat("earlier", "First project", stamp(LocalDate.of(year, 7, 1)), "idle", project = "Web")
+        )
+        val state = ScreenState(catalogCurrent = true, catalog = ChatPage(1, listOf(active), recent,
+            revision = "light", observedAt = stamp(today), activityCoverage = "complete"))
+        var opened: String? = null
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(base.resources.configuration).apply { setLocale(Locale.US) }
+        val resources = base.createConfigurationContext(config).resources
+        compose.setFixtureContent {
+            CompositionLocalProvider(LocalResources provides resources, LocalConfiguration provides config) {
+                ChatTheme("light") {
+                    androidx.compose.material3.Surface { ChatList(state, { opened = it }, {}, {}) }
+                }
+            }
+        }
+        compose.onNodeWithTag("chat-${active.id}").assertTextContains(active.title)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Needs attention, Queued"))
+        compose.onNodeWithText("Today").assertIsDisplayed()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("July $year"))
+        toggle("July $year")
+        compose.onNodeWithTag("chat-earlier").assertDoesNotExist()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasText("August $year"))
+        compose.onNodeWithTag("chat-later").assertIsDisplayed()
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-search"))
+        compose.onNodeWithTag("chat-search").performTextReplacement("web")
+        compose.onNodeWithTag("chat-later").assertDoesNotExist()
+        click("chat-earlier")
+        assertEquals("earlier", opened)
+    }
+
+    private fun line(row: String, text: String, ellipsized: Boolean = false): androidx.compose.ui.geometry.Rect {
+        val node = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        if (ellipsized) assertTrue(layouts.single().isLineEllipsized(0))
+        return node.fetchSemanticsNode().boundsInRoot
+    }
+
+    private fun click(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
+    private fun toggle(label: String) = compose.onNodeWithText(label).assertIsDisplayed().assertIsEnabled().performClick()
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.waitForIdle(500)
+        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), name)))
+    }
+}

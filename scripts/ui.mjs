@@ -949,9 +949,12 @@ try {
   adbText(['pull', `/sdcard/Android/data/${packageName}/files/conversation.png`, path.join(out, 'conversation.png')]);
   await waitDeviceRateWindow('before saved server, settings and complete history acceptance');
   for (const suite of ['PushNotificationOverviewScenarioTest', 'ServerConnectionsScenarioTest',
-    'QuickServerPickerScenarioTest', 'ChatStatusScenarioTest', 'AppUpdateScenarioTest', 'CompleteHistoryScenarioTest']) {
+    'QuickServerPickerScenarioTest', 'QuickServerPickerLayoutScenarioTest', 'ChatStatusScenarioTest',
+    'AppUpdateScenarioTest', 'CompleteHistoryScenarioTest']) {
     await instrumentationSuite(suite);
   }
+  for (const name of ['quick-all.png', 'quick-pc.png'])
+    adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   await writeFile(path.join(out, 'logcat.txt'), adbText(['logcat', '-d', '-t', '1500'], 15000));
   const candidateLogcat = adbText(['logcat', '-d', '-s', 'AtomicFile:E', '*:S'], 15000);
   await writeFile(path.join(out, 'private-state-logcat.txt'), candidateLogcat);
