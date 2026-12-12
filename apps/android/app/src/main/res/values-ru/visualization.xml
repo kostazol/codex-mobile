@@ -2,4 +2,5 @@
 <resources>
     <string name="ui_visualization_open">Посмотреть макет</string>
     <string name="ui_visualization_open_failed">Не удалось показать визуализацию.</string>
+    <string name="ui_html_preview_note">При просмотре макета скрипты файла запускаются в изолированном окне.</string>
 </resources>

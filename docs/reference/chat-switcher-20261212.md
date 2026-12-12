@@ -44,3 +44,22 @@ status accessibility and single-source search. The existing five-PC scenario
 covers duplicate chat IDs, an unavailable PC, paging and per-PC drafts.
 The UI tests use synthetic catalogs. Phone and live-account acceptance are
 separate from this evidence.
+
+## Follow-up checks
+
+The comparison also covers the conversation, header menu, copy submenu and a
+different conversation opened from the title. The synthetic PC supplies a
+grouped outline for every turn, as required by the Android history reader.
+
+An ordinary Markdown link to a workspace HTML file did not supply the
+source-backed visualization descriptor. The current public C# reader returns
+`application/octet-stream` for that file. Android previously offered only
+the external application for this response. The extra interactive action
+keeps ordinary previews inert until tapped. It opens the local isolated
+viewer for this attachment and byte array. System Back restores the file.
+The dedicated visualization action remains unchanged.
+
+The original pairing scenario correctly failed when it looked for the old
+literal Recent heading. It still checks that label on a baseline install.
+The current path checks the first recent section label against the frozen
+fixture timestamp in the emulator's calendar, and its first visible chat.

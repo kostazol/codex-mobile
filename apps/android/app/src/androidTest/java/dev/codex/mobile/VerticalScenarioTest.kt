@@ -71,7 +71,24 @@ class VerticalScenarioTest {
             throw AssertionError("Pairing did not reach chats: " + screen.replace(secret, "[redacted]"), error)
         }
         compose.onNodeWithText("Priority").assertIsDisplayed()
-        compose.onNodeWithText("Recent").assertIsDisplayed()
+        if (isBaseline()) {
+            compose.onNodeWithText("Recent").assertIsDisplayed()
+        } else {
+            // The first non-priority row in the frozen fixture is chat-03.
+            val date = java.time.Instant.ofEpochMilli(1_790_000_000_000L - 2 * 60_000L)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val today = java.time.LocalDate.now()
+            val heading = when (java.time.temporal.ChronoUnit.DAYS.between(date, today)) {
+                in Long.MIN_VALUE..0L -> "Today"
+                1L -> "Yesterday"
+                in 2L..7L -> "Previous 7 Days"
+                in 8L..30L -> "Previous 30 Days"
+                else -> date.format(java.time.format.DateTimeFormatter.ofPattern(
+                    if (date.year == today.year) "MMMM" else "MMMM yyyy", java.util.Locale.US))
+            }
+            compose.onNodeWithTag("quick-servers-recent").assertIsDisplayed().assertTextContains(heading)
+            compose.onNodeWithTag("chat-chat-03").assertIsDisplayed().assertTextContains("Example chat 3")
+        }
         val openStarted = SystemClock.elapsedRealtime()
         compose.onNodeWithTag("chat-chat-01").performClick()
         compose.waitUntil(15000) { compose.historyReady(10) }

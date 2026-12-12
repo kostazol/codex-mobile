@@ -1096,8 +1096,18 @@ be presented as the request when their matching attachment structure is verified
 - **THEN** Android presents a labeled preview button that opens a local viewer.
 - **AND** the viewer supports locally supplied visualization controls in a
   frame isolated from app credentials and external resources.
-- **AND** Download saves the original HTML bytes and other HTML attachments
-  retain the inert preview.
+- **AND** Download saves the original HTML bytes.
+
+#### Scenario: Explicitly run an interactive preview of a linked HTML file
+- **WHEN** a reader opens an ordinary file from a server-authorized link
+- **THEN** the file preview starts with scripts disabled.
+- **AND** Android offers a separate interactive preview button only for an
+  openable `.html` or `.htm` file with a nonempty `text/html` or
+  `application/octet-stream` response of at most 8 MiB.
+- **AND** only tapping that button runs local controls in the isolated
+  visualization viewer with external resources blocked.
+- **AND** system Back restores the file preview. Reopening the file starts
+  with scripts disabled again. Download preserves the original bytes.
 
 #### Scenario: Refresh a saved projection that lacks media metadata
 - **WHEN** saved history or timeline data predates the current attachment or

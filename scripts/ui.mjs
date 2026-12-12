@@ -953,7 +953,8 @@ try {
     'AppUpdateScenarioTest', 'CompleteHistoryScenarioTest']) {
     await instrumentationSuite(suite);
   }
-  for (const name of ['quick-all.png', 'quick-pc.png'])
+  await instrumentationSuite('VisualizationPreviewScenarioTest');
+  for (const name of ['quick-all.png', 'quick-pc.png', 'quick-chat.png', 'quick-menu.png', 'quick-copy.png', 'quick-switched.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   await writeFile(path.join(out, 'logcat.txt'), adbText(['logcat', '-d', '-t', '1500'], 15000));
   const candidateLogcat = adbText(['logcat', '-d', '-s', 'AtomicFile:E', '*:S'], 15000);

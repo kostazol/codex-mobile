@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## ADR 077 — Require a separate action for interactive HTML files
+
+The PC server sends ordinary workspace HTML as `application/octet-stream`.
+Readers need to try local controls while retaining a safe way to inspect the
+file. Keep the initial preview inert and offer an explicit action for eligible
+HTML links under the existing 8 MiB preview limit. Reuse the isolated viewer
+with external resources blocked. System Back returns to the file and reopening
+requires fresh consent. Keep the direct visualization button and Download
+behavior unchanged.
+
 ## ADR 076 — Use the available screen for quick chat switching
 
 The inset panel left a second header above the list and reserved space for

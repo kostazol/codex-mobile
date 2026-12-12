@@ -8,6 +8,14 @@ The original two-PC layout reproduced the repeated PC label and four-line
 rows. The replacement passed the Russian layout and English month grouping
 checks on an API 35 emulator. The source change leaves the PC server and
 stored sessions untouched. No release or physical phone test is included.
+
+The follow-up covers the header, overflow and copy commands and the new
+opt-in viewer for ordinary HTML workspace links. The first HTML file
+reproduced the missing action. Its server media type is generic binary.
+Local API 35 tests now check explicit activation, isolated interaction,
+system Back, reopening and refusal for unrelated files. No server update
+or publication is part of this change.
+
 For the release gate, run
 `node scripts/mobile.mjs validation run --base 5758b5cda9cef546b040ee3c3fed718232732d53`.
 

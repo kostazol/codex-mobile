@@ -648,7 +648,14 @@ For a PC source that supplies a standalone visualization with an openable
 The button opens the authenticated HTML attachment in a dedicated local viewer.
 Visualization scripts and controls run in an isolated frame without app
 credentials or external resource loading. Download saves the original bytes.
-Other HTML attachments keep the inert preview.
+
+Ordinary files open with scripts disabled. For an openable `.html` or `.htm`
+file with a server-provided link, Android offers a separate interactive preview
+button after an authenticated, nonempty response of at most 8 MiB. It accepts
+`text/html` and the PC server's generic `application/octet-stream`. Only a tap
+on that button loads the bytes in the same isolated viewer without external
+resources. System Back restores the file preview. Reopening the file requires
+a fresh tap to run scripts. Download still saves the original bytes.
 
 The C# DTOs and route handlers define the current PC API. The TypeScript DTOs and
 response schemas support the frozen test oracle and its synthetic fixtures, which

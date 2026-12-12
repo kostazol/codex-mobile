@@ -2649,6 +2649,27 @@
       ]
     },
     {
+      "id": "history.interactive-html",
+      "behavior": "Source-backed visualizations open directly in the isolated viewer. Ordinary HTML files start with scripts disabled. Eligible workspace links offer a separate interactive preview. Back restores the file and reopening requires another explicit tap.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.VisualizationPreviewScenarioTest",
+          "test": "visualizationLinkOpensThreeInteractiveDesignsInTheApp"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.VisualizationPreviewScenarioTest",
+          "test": "ordinaryHtmlKeepsTheFilePreviewWithoutRunningScripts"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.VisualizationPreviewScenarioTest",
+          "test": "workspaceHtmlRequiresExplicitPreviewAndBackRestoresTheFile"
+        }
+      ]
+    },
+    {
       "id": "history.file-download",
       "behavior": "An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved.",
       "checks": [

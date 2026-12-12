@@ -104,6 +104,16 @@ import kotlinx.coroutines.withContext
             }
 }
 
+// Workspace links can arrive as generic binary media. Opt in only for this exact
+// link and body. Ordinary previews never start a WebView just from the extension.
+private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?): Boolean {
+    if (!canOpen || kind != "file" || linkTarget.isNullOrBlank() || isVisualization()) return false
+    if (!name.endsWith(".html", true) && !name.endsWith(".htm", true)) return false
+    if (body == null || body.bytes.size !in 1..MAX_MESSAGE_MEDIA_BYTES) return false
+    return body.isVisualizationHtml() ||
+        body.mimeType?.substringBefore(';')?.trim()?.equals("application/octet-stream", ignoreCase = true) == true
+}
+
 @Composable internal fun MessageAttachmentPreview(state: MessageMediaUiState, controller: MessageMediaUiActions) {
     val uiResources = LocalResources.current
     val execution = LocalMobileExecution.current
@@ -116,13 +126,21 @@ import kotlinx.coroutines.withContext
     val media = state.messageMedia[target]
     val visualization = attachment.isVisualization()
     val body = media?.body
-    val visualizationBody = body?.takeIf { visualization && attachment.canOpen && it.isVisualizationHtml() }
+    val canPreviewHtml = attachment.supportsInteractivePreview(body)
+    var htmlOpened by remember(state.owner.connection, target, attachment, body) { mutableStateOf(false) }
+    val showingHtml = canPreviewHtml && htmlOpened
+    val visualizationBody = body?.takeIf { showingHtml || visualization && attachment.canOpen && it.isVisualizationHtml() }
     val decoded by decodedImage(body?.takeUnless { visualization }?.let { previewImageBody(attachment, it) })
     var visualizationFailed by remember(target, body) { mutableStateOf(false) }
     var transform by remember(target, media?.body) { mutableStateOf(ImagePreviewTransform()) }
     var opening by remember(target) { mutableStateOf(false) }
     var openError by remember(target) { mutableStateOf<String?>(null) }
-    Dialog(onDismissRequest = controller::closeMessagePreview, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = {
+        if (showingHtml) {
+            htmlOpened = false
+            visualizationFailed = false
+        } else controller.closeMessagePreview()
+    }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).testTag("message-media-preview"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +159,7 @@ import kotlinx.coroutines.withContext
                             modifier = Modifier.fillMaxSize().testTag("message-visualization"),
                             onRenderFailure = { visualizationFailed = true }
                         )
-                        visualization && body != null -> Text(
+                        (visualization || showingHtml) && body != null -> Text(
                             stringResource(R.string.ui_visualization_open_failed),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -152,14 +170,20 @@ import kotlinx.coroutines.withContext
                         else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             ChatIcon(ChatGlyph.File, modifier = Modifier.size(40.dp))
                             Text(media?.error ?: attachment.unavailableReason.takeIf { !attachment.canOpen }
-                                ?: if (attachment.kind == "image") stringResource(R.string.ui_image_open_app) else stringResource(R.string.ui_file_open_note), style = MaterialTheme.typography.bodyMedium)
+                                ?: if (attachment.kind == "image") stringResource(R.string.ui_image_open_app) else stringResource(if (canPreviewHtml) R.string.ui_html_preview_note else R.string.ui_file_open_note), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
                 openError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("message-media-open-error")) }
                 if ((body == null || visualizationFailed) && media?.busy != true) OutlinedButton(onClick = { controller.retryMessageMedia(target.turnId, target.messageId, target.attachmentId) },
                     enabled = attachment.canOpen && state.mediaActive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-retry")) { Text(stringResource(R.string.ui_retry_loading)) }
-                if (!visualization) Button(onClick = {
+                if (canPreviewHtml && !showingHtml) {
+                    Button(onClick = { htmlOpened = true }, enabled = state.mediaActive && !opening && media?.busy != true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-html-open")) {
+                        Text(stringResource(R.string.ui_visualization_open))
+                    }
+                }
+                if (!visualization && !showingHtml) Button(onClick = {
                     val body = media?.body ?: return@Button
                     val identity = state.owner.connection.let { "${it.serverId}:${it.accountEpoch}" }
                     opening = true; openError = null
@@ -175,10 +199,12 @@ import kotlinx.coroutines.withContext
                             openError = uiResources.getString(R.string.ui_file_open_failed)
                         } finally { opening = false }
                     }
-                }, enabled = media?.body != null && !opening && state.mediaActive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-open")) {
+                }, enabled = media?.body != null && !opening && state.mediaActive,
+                    colors = if (canPreviewHtml) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-open")) {
                     Text(if (opening) stringResource(R.string.ui_opening) else stringResource(R.string.ui_open_app))
                 }
-                if (download != null && attachment.canOpen) {
+                if (!showingHtml && download != null && attachment.canOpen) {
                     OutlinedButton(onClick = { download.start(target.turnId, target.messageId, attachment) },
                         enabled = !download.busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-save")) {

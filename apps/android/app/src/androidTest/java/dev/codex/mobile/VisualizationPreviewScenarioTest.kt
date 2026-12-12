@@ -15,9 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -102,6 +104,71 @@ class VisualizationPreviewScenarioTest {
         compose.onNodeWithTag("message-file-text").assertTextEquals(html)
     }
 
+    @Test fun workspaceHtmlRequiresExplicitPreviewAndBackRestoresTheFile() {
+        val name = "switcher-preview.html"
+        val mime = "application/octet-stream"
+        try {
+            showAttachment(name, "C:/workspace/$name", carouselHtml, mime = mime)
+            openWorkspaceFile(name)
+            openInteractiveHtml()
+            awaitText("Devices on the home screen")
+            tapControl("Next design")
+            awaitText("Compact tray window")
+            tapControl("Open device details")
+            awaitText("Device details shown")
+
+            device.pressBack()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-visualization").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
+            compose.onNodeWithTag("message-media-open").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("message-html-open").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("message-media-close").assertIsEnabled().performClick()
+            openWorkspaceFile(name)
+            compose.onNodeWithTag("message-html-open").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("message-media-close").assertIsEnabled().performClick()
+
+            showAttachment("notes.txt", "C:/workspace/notes.txt", carouselHtml, mime = mime)
+            openWorkspaceFile("notes.txt")
+            compose.onNodeWithTag("message-html-open").assertDoesNotExist()
+            compose.onNodeWithTag("message-media-close").assertIsEnabled().performClick()
+        } catch (failure: Throwable) {
+            captureSyntheticPreview("workspace-html-synthetic-failure")
+            throw failure
+        }
+
+        if (InstrumentationRegistry.getArguments().getString("switcherPreview") != "yes") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val command = instrumentation.uiAutomation.executeShellCommand("cat /data/local/tmp/switcher-preview.html")
+        val bytes = ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+        val html = bytes.toString(Charsets.UTF_8)
+        assertTrue("The staged switcher preview should contain both controls", html.contains("Чат") && html.contains("Меню"))
+        showAttachment(name, "C:/workspace/$name", html, mime = mime)
+        openWorkspaceFile(name)
+        openInteractiveHtml()
+        awaitText("Чат")
+        tapControl("Меню")
+        awaitText("Меню чата")
+        tapControl("Список")
+        awaitText("Все ПК")
+        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), "quick-webview.png")))
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        instrumentation.sendStatus(2, Bundle().apply { putString("switcherPreviewSha256", digest) })
+    }
+
+    private fun openWorkspaceFile(name: String) {
+        compose.onNodeWithTag("message-visualization-open").assertDoesNotExist()
+        compose.onNodeWithText(name).assertIsDisplayed().performTouchInput { click(center) }
+        compose.onNodeWithTag("file-link-preview").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
+        compose.onNodeWithTag("message-visualization").assertDoesNotExist()
+        compose.onNodeWithTag("message-media-open").assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun openInteractiveHtml() {
+        compose.onNodeWithTag("message-html-open").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("message-visualization").assertIsDisplayed()
+    }
+
     private fun visualizationOpenButton(name: String): SemanticsNodeInteraction {
         val label = if (compose.activity.resources.configuration.locales[0]?.language == "ru") {
             "Посмотреть макет"
@@ -114,11 +181,12 @@ class VisualizationPreviewScenarioTest {
         return button
     }
 
-    private fun showAttachment(name: String, link: String, html: String, messageText: String = "[$name](<$link>)") {
+    private fun showAttachment(name: String, link: String, html: String, messageText: String = "[$name](<$link>)",
+        mime: String = "text/html; charset=utf-8") {
         val target = MessageMediaTarget("fixture-chat", "fixture-turn", "fixture-answer", "fixture-attachment")
         val attachment = MessageAttachment(target.attachmentId, target.messageId, name, "file", canOpen = true, linkTarget = link)
         val message = Message(target.messageId, "assistant", messageText, attachments = listOf(attachment))
-        val body = MessageMediaBody(html.toByteArray(Charsets.UTF_8), "text/html; charset=utf-8")
+        val body = MessageMediaBody(html.toByteArray(Charsets.UTF_8), mime)
         var preview by mutableStateOf<MessageMediaTarget?>(null)
         val owner = MessageMediaUiOwner(UiConnection("https://visualization.invalid", "fixture-server", "fixture-account"),
             target.threadId, null, true, "fixture-device")

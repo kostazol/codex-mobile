@@ -2,4 +2,5 @@
 <resources>
     <string name="ui_visualization_open">View interactive preview</string>
     <string name="ui_visualization_open_failed">This visualization could not be displayed.</string>
+    <string name="ui_html_preview_note">Interactive preview runs the scripts in this file in an isolated window.</string>
 </resources>

@@ -32,12 +32,41 @@ class QuickServerPickerLayoutScenarioTest {
         val origin = "https://$key.example.invalid"
         private val reference = ComposerReferenceApi()
         private val session = reference.session.copy(serverId = "$key-server", accountEpoch = "$key-account",
-            deviceId = "$key-device", accessToken = "$key-access", refreshToken = "$key-refresh")
+            deviceId = "$key-device", accessToken = "$key-access", refreshToken = "$key-refresh",
+            capabilities = reference.session.capabilities.copy(createThreads = true, renameThreads = true, sessionStatus = true, timeline = true))
         val saved = SavedState(serverUrl = origin, serverName = name, session = session)
         val api = object : MobileApi by reference {
             override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
             override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(
                 ChatPage(1, priority, recent, revision = "list-$key", observedAt = System.currentTimeMillis(), activityCoverage = "complete")
+            )
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                val turns = when (id) {
+                    "sync" -> listOf(
+                        Turn("report", "completed", messages = listOf(
+                            Message("report", "user", "После поездки в метро на телефоне появились две копии одной заметки. Проверь синхронизацию."),
+                            Message("cause", "assistant", "Повторил ошибку. Когда связь возвращается, приложение отправляет ту же заметку ещё раз с новым идентификатором.")
+                        )),
+                        Turn("fix", "completed", messages = listOf(
+                            Message("request", "user", "Исправь и добавь тест на обрыв связи."),
+                            Message("result", "assistant", "Теперь при повторной отправке сохраняется исходный идентификатор. Проверил на тесте с обрывом связи. На обоих устройствах осталась одна заметка.")
+                        ))
+                    )
+                    "release" -> listOf(Turn("build", "completed", messages = listOf(
+                        Message("build-result", "assistant", "Сборка для Android прошла успешно.")
+                    )))
+                    else -> emptyList()
+                }
+                val now = System.currentTimeMillis()
+                val history = turns.map { turn ->
+                    val events = turn.messages.map { TimelineEvent(it.id, "message", message = it) }
+                    turn.copy(outline = TimelinePage(1, id, turn.id, events, revision = "outline-${turn.id}", observedAt = now, grouped = true))
+                }
+                return Reply(HistoryPage(1, id, history, revision = "history-$id", observedAt = now))
+            }
+            override suspend fun sessionStatus(token: String, id: String) = SessionStatusPage(
+                threadId = id, context = ContextUsage(), observedAt = System.currentTimeMillis(),
+                limits = listOf(LimitBucket("codex", "Codex", primary = LimitWindow(76.0, 300)))
             )
         }
         fun row(chat: Chat) = "quick-chat-$origin-${chat.id}"
@@ -49,7 +78,7 @@ class QuickServerPickerLayoutScenarioTest {
         val priority = Chat("design", "Подготовить макеты для ревью", midnight, "waiting", project = "design-system")
         val release = Chat("release", "Проверить сборку приложения и подготовить обновление для Android",
             midnight + 5, "idle", project = "mobile-release-automation")
-        val current = Chat("sync", "Исправить синхронизацию заметок", midnight + 1, "idle", project = "notes")
+        val current = Chat("sync", "Исправить синхронизацию заметок", midnight + 1, "idle", project = "notes", projectId = "notes-project")
         val work = Pc("work", "STUDIO-WORKSTATION", listOf(priority), listOf(
             release,
             Chat("search", "Обновить поиск по проектам", midnight + 3, "idle", project = "workspace"),
@@ -128,6 +157,43 @@ class QuickServerPickerLayoutScenarioTest {
             compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
             assertEquals(work.origin, controller.state.value.serverUrl)
             assertEquals(current.id, controller.state.value.selectedId)
+            compose.onNodeWithTag("chat-switcher").assertIsDisplayed().assertIsEnabled()
+                .assertTextContains(current.title).assertTextContains(work.name, substring = true)
+                .assertTextContains(current.project!!, substring = true)
+            compose.onNodeWithTag("header-context", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("header-overflow").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("history-message-result").assertIsDisplayed()
+            compose.onNodeWithTag("history-message-request").assertIsDisplayed()
+            capture("quick-chat.png")
+
+            click("header-overflow")
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithTag("status-limits-summary", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("menu-new-chat").assertIsDisplayed().assertIsEnabled().assertTextContains("Новый чат")
+            compose.onNodeWithTag("menu-rename-chat").assertIsDisplayed().assertIsEnabled().assertTextContains("Переименовать чат")
+            compose.onNodeWithTag("menu-copy-session").assertIsDisplayed().assertIsEnabled().assertTextContains("Копировать…")
+            capture("quick-menu.png")
+            click("menu-copy-session")
+            for (tag in listOf("menu-copy-session-id", "menu-copy-deep-link", "menu-copy-working-directory")) {
+                compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
+            }
+            capture("quick-copy.png")
+            click("menu-copy-back")
+            compose.onNodeWithTag("menu-rename-chat").assertIsDisplayed()
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("menu-new-chat").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("chat-switcher").assertTextContains(current.title)
+            click("chat-switcher")
+            compose.waitUntil(5000) { compose.onAllNodesWithTag(row).fetchSemanticsNodes().isNotEmpty() }
+            click(row)
+            compose.waitUntil(5000) { controller.state.value.history?.threadId == release.id }
+            compose.onNodeWithTag("quick-chat-picker").assertDoesNotExist()
+            compose.onNodeWithTag("chat-switcher").assertIsDisplayed().assertTextContains(release.title)
+            compose.onNodeWithTag("history-message-build-result").assertIsDisplayed()
+            assertEquals(work.origin, controller.state.value.serverUrl)
+            assertEquals(release.id, controller.state.value.selectedId)
+            capture("quick-switched.png")
         } finally {
             compose.runOnIdle { controller.background() }
             scope.coroutineContext.job.cancelAndJoin()
