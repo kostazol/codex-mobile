@@ -1,5 +1,18 @@
 # Local operation
 
+## Codex Mobile 0.11.92 preview 1
+
+This release pairs Android 0.11.92 (106) with Windows Bridge
+0.11.92-preview.1. It includes the chat switcher, explicit HTML preview,
+compact history, scheduled task management and verified Android preloads.
+Use **Settings → App updates** to check manually or turn off background
+downloads. Android asks for confirmation before installing an update.
+The public APK uses the established signing certificate and neutral push
+configuration. The public upgrade baseline is 0.11.91 (104).
+
+Run `node scripts/mobile.mjs deliver status` in the release checkout for
+the current publication record. Local activation has its own readback.
+
 ## Android GitHub preloading, 2026-12-12
 
 The previous prompt sent the user to Settings before downloading anything.
