@@ -166,6 +166,14 @@ class VisualizationPreviewScenarioTest {
 
     private fun openInteractiveHtml() {
         compose.onNodeWithTag("message-html-open").assertIsDisplayed().assertIsEnabled().performClick()
+        // The spinner and the WebView share a tag. Keep the Compose test clock
+        // moving while the document is prepared off the UI thread, before
+        // handing control to UiAutomator (which cannot advance Compose frames).
+        val loading = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo)
+        compose.waitUntil(15000) {
+            compose.onAllNodes(loading, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("message-visualization").assertIsDisplayed()
     }
 
