@@ -22,6 +22,48 @@ export function diagnosticChatTitle({ runId, purpose, createdAt = new Date().toI
   return title;
 }
 
+export function diagnosticDesktopComposerGreeting(runId) {
+  requireThat(uuid(runId), 'diagnostic_run_id_invalid');
+  const label = 'SHARED_DIRECT_' + runId.replaceAll('-', '').toUpperCase() + '_DESKTOP';
+  return "Hello from the Desktop compatibility test. This chat's test label is " + label + '.';
+}
+
+export function countDiagnosticComposerInputs(items, { text, origin, operationId }) {
+  requireThat(Array.isArray(items) && typeof text === 'string' && text.length > 0
+    && ['desktop-app-tool', 'native-user', 'mobile'].includes(origin)
+    && (origin !== 'mobile' || uuid(operationId)), 'diagnostic_composer_input_invalid');
+  return items.filter(item => {
+    if (item?.type === 'userMessage' && Array.isArray(item.content)) {
+      const parts = item.content.filter(part => part?.type === 'text');
+      if (!parts.every(part => typeof part.text === 'string') || parts.map(part => part.text).join('') !== text) return false;
+      requireThat(origin !== 'mobile' || item.clientId === operationId, 'diagnostic_mobile_input_identity_changed');
+      return true;
+    }
+    return origin === 'desktop-app-tool' && item?.type === 'functionCallOutput' && item.name === 'send_message_to_thread'
+      && typeof item.output === 'string' && item.output.includes(`<input>${text}</input>`);
+  }).length;
+}
+
+export function assertDiagnosticComposerFollowup({
+  threadId, firstTurnId, nextTurnId, firstSelection, selection, observedSelection, turns, queue,
+}) {
+  for (const key of ['model', 'effort']) {
+    requireThat(typeof firstSelection?.[key] === 'string' && firstSelection[key].length > 0
+      && typeof selection?.[key] === 'string' && selection[key].length > 0
+      && firstSelection[key] !== selection[key], 'diagnostic_composer_selection_not_changed');
+    requireThat(observedSelection?.[key] === selection[key], 'native_model_or_effort_mismatch');
+  }
+  requireThat(uuid(threadId) && uuid(firstTurnId) && uuid(nextTurnId) && firstTurnId.toLowerCase() !== nextTurnId.toLowerCase()
+    && turns?.nextCursor === null && Array.isArray(turns.data) && turns.data.length === 2
+    && turns.data[0]?.id === nextTurnId && turns.data[1]?.id === firstTurnId
+    && turns.data.every(turn => turn.status === 'completed')
+    && queue?.threadId === threadId && queue.source === 'codex' && queue.truncated === false
+    && queue.orderComplete !== false && queue.isRecoveryPreview !== true && typeof queue.revision === 'string'
+    && Array.isArray(queue.items) && queue.items.length === 0
+    && (queue.legacyItems === undefined || (Array.isArray(queue.legacyItems) && queue.legacyItems.length === 0)),
+  'mobile_followup_not_exact_next_turn');
+}
+
 /** Exclusive, append-only metadata journal. Existing runs are reconciled, never recreated. */
 export async function createDiagnosticChatJournal(file) {
   requireThat(typeof file === 'string' && path.isAbsolute(file), 'diagnostic_journal_path_invalid');

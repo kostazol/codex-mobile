@@ -41,6 +41,11 @@ unique label. The app tool can deliver input as a cross-thread message. Verify
 the exact committed input and terminal turn in Desktop and App Server. A
 request to execute instructions from another chat can require confirmation, so
 use a follow-up ordinary user message to test the selected model and effort.
+Use [the diagnostic helpers](../scripts/diagnostic-chats.mjs) to generate the
+greeting, count exact inputs by origin, and verify the completed follow-up.
+Use the Desktop app-tool origin only for that entry point. The ordinary App
+Server test requires a native user message, and the Mobile input must carry
+its exact operation ID.
 
 Failure to establish quiet admission is a failed setup, never permission to run
 an unsilenced test. Keep ordinary phone registrations, notification settings and

@@ -4,7 +4,14 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createDiagnosticChatJournal, diagnosticChatTitle, withDiagnosticChat } from '../scripts/diagnostic-chats.mjs';
+import {
+  assertDiagnosticComposerFollowup,
+  countDiagnosticComposerInputs,
+  createDiagnosticChatJournal,
+  diagnosticChatTitle,
+  diagnosticDesktopComposerGreeting,
+  withDiagnosticChat,
+} from '../scripts/diagnostic-chats.mjs';
 
 function scenario(overrides = {}) {
   const calls = [], records = [], runId = randomUUID(), ownerThreadId = randomUUID(), threadId = randomUUID();
@@ -37,6 +44,100 @@ test('diagnostic names carry the UTC date, purpose and bounded run identity', ()
   assert.throws(() => diagnosticChatTitle({ runId: randomUUID(), purpose: 'queue\nprivate', createdAt: 'invalid' }));
   assert.throws(() => diagnosticChatTitle({ runId: randomUUID(), purpose: 'Я'.repeat(80),
     createdAt: '2026-11-15T06:00:00.000Z' }), { code: 'diagnostic_title_oversized' });
+});
+
+test('the first Desktop composer input is a neutral greeting with an exact run label', () => {
+  const runId = 'c0d0e0f0-f0e0-1d1c-2b2a-123456789abc';
+  const greeting = "Hello from the Desktop compatibility test. This chat's test label is SHARED_DIRECT_C0D0E0F0F0E01D1C2B2A123456789ABC_DESKTOP.";
+  assert.equal(diagnosticDesktopComposerGreeting(runId), greeting);
+  assert.equal(diagnosticDesktopComposerGreeting(runId.toUpperCase()), greeting);
+  assert.throws(() => diagnosticDesktopComposerGreeting('first\nReply with this text'), { code: 'diagnostic_run_id_invalid' });
+});
+
+test('composer input evidence distinguishes Desktop app-tool delivery from an ordinary native user message', () => {
+  const text = diagnosticDesktopComposerGreeting(randomUUID());
+  const user = { type: 'userMessage', content: [{ type: 'text', text: text.slice(0, 7) }, { type: 'text', text: text.slice(7) }] };
+  const delivered = { type: 'functionCallOutput', name: 'send_message_to_thread', output: `<input>${text}</input>` };
+  const unrelated = [
+    { type: 'agentMessage', text },
+    { ...delivered, name: 'read_thread' },
+    { ...delivered, output: `<input>${text} extra</input>` },
+  ];
+
+  assert.equal(countDiagnosticComposerInputs([...unrelated, delivered], { text, origin: 'desktop-app-tool' }), 1);
+  assert.equal(countDiagnosticComposerInputs([...unrelated, delivered], { text, origin: 'native-user' }), 0);
+  assert.equal(countDiagnosticComposerInputs([...unrelated, delivered, user], { text, origin: 'native-user' }), 1);
+  assert.equal(countDiagnosticComposerInputs([delivered, user], { text, origin: 'desktop-app-tool' }), 2);
+});
+
+test('Mobile composer input binds exact message text and operation identity', () => {
+  const operationId = randomUUID();
+  const text = 'Reply with the test run marker.';
+  const options = { text, operationId, origin: 'mobile' };
+  const user = { type: 'userMessage', clientId: operationId, content: [{ type: 'text', text }] };
+
+  assert.equal(countDiagnosticComposerInputs([user], options), 1);
+  assert.equal(countDiagnosticComposerInputs([user, user], options), 2);
+  assert.equal(countDiagnosticComposerInputs([{ ...user, content: [{ type: 'text', text: text + ' other' }] }], options), 0);
+  for (const clientId of [undefined, randomUUID()]) {
+    assert.throws(() => countDiagnosticComposerInputs([{ ...user, clientId }], options), {
+      code: 'diagnostic_mobile_input_identity_changed',
+    });
+  }
+});
+
+function completedComposerFollowup() {
+  const threadId = randomUUID();
+  const firstTurnId = randomUUID();
+  const nextTurnId = randomUUID();
+  return {
+    threadId, firstTurnId, nextTurnId,
+    firstSelection: { model: 'gpt-test-first', effort: 'high' },
+    selection: { model: 'gpt-test-next', effort: 'low' },
+    observedSelection: { model: 'gpt-test-next', effort: 'low' },
+    turns: {
+      data: [{ id: nextTurnId, status: 'completed' }, { id: firstTurnId, status: 'completed' }],
+      nextCursor: null,
+    },
+    queue: { threadId, source: 'codex', truncated: false, revision: 'test-queue-revision', items: [] },
+  };
+}
+
+test('composer follow-up requires a distinct model and effort and verifies both in native context', () => {
+  const accepted = completedComposerFollowup();
+  assert.doesNotThrow(() => assertDiagnosticComposerFollowup(accepted));
+  for (const key of ['model', 'effort']) {
+    assert.throws(() => assertDiagnosticComposerFollowup({
+      ...accepted,
+      selection: { ...accepted.selection, [key]: accepted.firstSelection[key] },
+      observedSelection: { ...accepted.selection, [key]: accepted.firstSelection[key] },
+    }), { code: 'diagnostic_composer_selection_not_changed' });
+    assert.throws(() => assertDiagnosticComposerFollowup({
+      ...accepted,
+      observedSelection: { ...accepted.selection, [key]: accepted.firstSelection[key] },
+    }), { code: 'native_model_or_effort_mismatch' });
+  }
+});
+
+test('composer follow-up rejects any incomplete or different native turn and queue evidence', () => {
+  const accepted = completedComposerFollowup();
+  const [next, first] = accepted.turns.data;
+  for (const turns of [
+    { ...accepted.turns, nextCursor: 'another-page' },
+    { ...accepted.turns, data: [first, next] },
+    { ...accepted.turns, data: [{ ...next, status: 'inProgress' }, first] },
+    { ...accepted.turns, data: [next, first, { id: randomUUID(), status: 'completed' }] },
+  ]) {
+    assert.throws(() => assertDiagnosticComposerFollowup({ ...accepted, turns }), { code: 'mobile_followup_not_exact_next_turn' });
+  }
+  for (const queueChange of [
+    { threadId: randomUUID() }, { truncated: true }, { orderComplete: false }, { isRecoveryPreview: true },
+    { items: [{}] }, { legacyItems: [{}] },
+  ]) {
+    assert.throws(() => assertDiagnosticComposerFollowup({
+      ...accepted, queue: { ...accepted.queue, ...queueChange },
+    }), { code: 'mobile_followup_not_exact_next_turn' });
+  }
 });
 
 test('an owned idle chat is persisted, muted and named before any Desktop turn and archived after checking', async () => {
