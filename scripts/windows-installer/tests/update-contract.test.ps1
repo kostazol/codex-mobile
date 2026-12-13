@@ -308,13 +308,13 @@ try {
     foreach ($scenario in 'applied', 'applied-stop-timeout-settles', 'applied-stop-timeout-stale', 'applied-stale-backend-at-start',
         'bridge-stop-timeout-live', 'bridge-stop-timeout-exit-error', 'bridge-stop-timeout-replacement',
         'bridge-stop-timeout-owner', 'bridge-stop-timeout-listener',
-        'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-tested-selection-split',
-        'applied-offline', 'applied-waiting-source', 'applied-deferred-start', 'applied-controller-appears', 'applied-stale-owner-records',
+        'applied-newer-baseline', 'applied-reconciled', 'applied-reconciled-same-release', 'applied-untested', 'applied-older-untested', 'applied-tested-selection-split',
+        'applied-offline', 'applied-waiting-source', 'applied-controller-appears', 'applied-stale-owner-records',
         'applied-stale-owner-with-idle-tray', 'applied-reused-owner-pid',
         'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement',
         'applied-backend-recovered', 'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused',
         'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-mixed-owner-pid', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token',
-        'explicit-reconcile-split', 'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
+        'busy', 'rollback', 'downgrade', 'pairing-window', 'unknown-bridge-window', 'launcher-active', 'unknown-launcher', 'launcher-status-oversized',
         'reconcile-busy', 'reconcile-running-mismatch', 'reconcile-selection-changed', 'reconcile-rollback',
         'recovery-app-moved', 'recovery-runtime-moved', 'recovery-candidate-partial', 'recovery-candidate-complete',
         'recovery-launcher-moved', 'recovery-launcher-candidate', 'recovery-launcher-reconciled', 'recovery-launcher-untested',
@@ -355,7 +355,9 @@ try {
         $splitSelection = $scenario.EndsWith('-split')
         $sameRelease = $scenario -ceq 'applied-reconciled-same-release'
         $oldPin = @{ schema = 1; version = '0.173.0'; sha256 = 'a' * 64 }
-        $untested = if ($scenario.EndsWith('-untested')) { @{ version = '0.175.0'; sha256 = 'c' * 64; binary = $nativeExecutable } }
+        $untested = if ($scenario.EndsWith('-untested')) {
+            @{ version = $(if ($scenario -ceq 'applied-older-untested') { '0.172.1' } else { '0.175.0' }); sha256 = 'c' * 64; binary = $nativeExecutable }
+        }
         $newPin = if ($reconciliation -or $untested -or $splitSelection) { @{ schema = 1; version = '0.174.0'; sha256 = 'b' * 64 } }
         $installedPackagePin = if ($sameRelease) { $newPin } else { $oldPin }
         Save-FixtureFile (Join-Path $installPath 'app\app-server-compatibility.json') ($installedPackagePin | ConvertTo-Json -Compress)
@@ -405,7 +407,7 @@ try {
         $mixedOwner = $scenario -ceq 'bridge-mixed-owner-pid'
         $withOwnerRecords = $idleTray -or $reusedPid -or $mixedOwner -or $scenario -in 'applied-stale-owner-records',
             'bridge-snapshot-owner', 'bridge-live-owner-record', 'bridge-recovery-guard-present', 'bridge-invalid-admin-token'
-        $offline = ($withOwnerRecords -and -not $idleTray) -or $scenario -in 'applied-offline', 'applied-deferred-start', 'recovery-launcher-offline', 'recovery-launcher-deferred'
+        $offline = ($withOwnerRecords -and -not $idleTray) -or $scenario -in 'applied-offline', 'recovery-launcher-offline', 'recovery-launcher-deferred'
         if ($withOwnerRecords) {
             $recordedPid = if ($scenario -ceq 'bridge-live-owner-record' -or $reusedPid -or $mixedOwner) { $PID } else { [int]::MaxValue }
             $leaseRecord = if ($scenario -ceq 'bridge-snapshot-owner') {
@@ -435,7 +437,7 @@ try {
                 $ownerHashes[$entry.Key] = Get-UpdateHash $ownerFile
             }
         }
-        $deferred = $scenario -in 'applied-deferred-start', 'applied-stop-timeout-stale', 'recovery-launcher-deferred'
+        $deferred = $scenario -ceq 'recovery-launcher-deferred'
         $controllerAppears = $scenario -ceq 'applied-controller-appears'
         $stallQuit = $scenario -in 'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement'
         $alreadyClosing = $scenario -ceq 'applied-quit-already-closing'
@@ -559,7 +561,6 @@ try {
         $warnings = @()
         try {
             Invoke-InstalledBridgeUpdate $installed $payload -NativePin $newPin `
-                -RequireAppServerRequalification:($scenario -ceq 'explicit-reconcile-split') -DeferStart:$deferred `
                 3>&1 | ForEach-Object { if ($_ -is [Management.Automation.WarningRecord]) { $warnings += $_.Message } else { $_ } }
         }
         catch { $failure = $_.Exception.Message }
@@ -568,7 +569,7 @@ try {
         Assert-FixtureLauncherEvidence $desktopOwner $ownerHash $evidenceWritten
         Require (-not (Test-Path -LiteralPath (Join-Path $launcherFolder 'desktop-owner.json'))) 'The stable owner receipt moved into the launcher package.'
         if ($scenario -like 'applied*' -or $scenario -in 'pairing-window', 'launcher-active') {
-            Require (-not $failure -and $mock.stop -eq [int](-not $offline -and -not $staleAtStart) -and $mock.boot -eq [int](-not $deferred)) "Apply did not complete: $failure"
+            Require (-not $failure -and $mock.stop -eq [int](-not $offline -and -not $staleAtStart) -and $mock.boot -eq 1) "Apply did not complete: $failure"
             if ($stopTimeout -or $staleAtStart) {
                 Require ($mock.staleStorageReads -eq 0 -and $warnings.Count -eq 0) 'Setup diagnosed an exited backend or reported an unverified rollback.'
                 Require ($mock.quit -le 1) 'Setup issued duplicate quit commands.'
@@ -620,7 +621,7 @@ try {
             $receipt = @(Get-ChildItem -LiteralPath $installPath -Filter 'completed.json' -Recurse)
             Require ($receipt.Count -eq 1) 'The verified update did not persist its completion receipt.'
             $completion = Read-UpdateJson $receipt[0].FullName 32768
-            Require ($completion.ready -eq (-not $deferred -and -not $mock.waiting) -and $completion.deferredStart -eq $deferred) 'Wrong readiness in the page replacement receipt.'
+            Require ($completion.ready -eq (-not $mock.waiting) -and -not $completion.deferredStart) 'Wrong readiness in the package replacement receipt.'
             $rollbackConfig = Join-Path $receipt[0].DirectoryName 'previous\shared-launcher\launcher.json'
             Require ((Get-UpdateHash $rollbackConfig) -ceq $priorLauncherHash) 'The update did not retain the exact launcher configuration for rollback.'
             Assert-FixtureLauncherEvidence (Join-Path (Split-Path -Parent $rollbackConfig) 'status.json') $statusHash $evidenceWritten
@@ -660,7 +661,6 @@ try {
                     { $_ -in 'busy', 'reconcile-busy' } { 'Fixture native owner is active.' }
                     'reconcile-running-mismatch' { 'Fixture running App Server did not match.' }
                     'reconcile-selection-changed' { 'The managed App Server selection changed or did not match the requested release.' }
-                    'explicit-reconcile-split' { 'Fixture requires an exact running and selected match.' }
                     'unknown-launcher' { 'Fixture launcher owns the active gateway.' }
                     'launcher-status-oversized' { 'The installed launcher status is too large to preserve.' }
                     'unknown-bridge-window' { 'Additional installed Bridge processes or inaccessible process paths (PIDs 13004).' }

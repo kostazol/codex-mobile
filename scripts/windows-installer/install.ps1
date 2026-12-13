@@ -425,6 +425,47 @@ function Assert-ExpectedAppServerPin($Pin) {
     }
 }
 
+function Write-ManagedAppServerCompatibility($Current, $Pin) {
+    if ($Pin -and $Current.version -ceq $Pin.version -and $Current.sha256 -cne $Pin.sha256) {
+        throw 'The selected App Server executable differs from the tested release.'
+    }
+    Write-Host "App Server $($Current.version) is managed by Codex."
+    if ($Pin -and $Current.version -cne $Pin.version) {
+        Write-Warning "App Server $($Current.version) has not been tested with this Bridge. The tested version is $($Pin.version)."
+    }
+}
+
+function Invoke-RequestedSetupUpdate([switch]$ExistingBridge, [switch]$Bridge, [string]$PreparedDirectory, [string]$PayloadDirectory = $PSScriptRoot) {
+    if ($Bridge -and -not $ExistingBridge) { throw 'Bridge Setup must already be installed for this Windows user.' }
+    if (-not $Bridge) {
+        . (Join-Path $PSScriptRoot 'desktop.ps1')
+        . (Join-Path $PSScriptRoot 'update.ps1')
+        if ($ExistingBridge) {
+            $current = Read-SetupAppServerSelection $codexHome
+            if (-not $current) { throw 'Managed App Server is missing. Install it through Codex before updating this Bridge.' }
+            Write-ManagedAppServerCompatibility $current (Read-SetupAppServerPin $PayloadDirectory -Optional)
+            return
+        }
+        $pin = Read-SetupAppServerPin $PayloadDirectory
+        Assert-ExpectedAppServerPin $pin
+        Assert-WindowsRuntimePrerequisites -PayloadDirectory $PayloadDirectory
+        if ($PreparedDirectory) { $PreparedDirectory = Resolve-PreparedAppServerDirectory $PreparedDirectory }
+    }
+
+    [void][IO.Directory]::CreateDirectory($base)
+    $lock = Open-SetupLock
+    try {
+        if ((Test-Path -LiteralPath $installPath) -ne $ExistingBridge.IsPresent) {
+            throw 'The installed profile changed while Setup was open. Run Setup again.'
+        }
+        if ($Bridge) {
+            $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory
+            Invoke-SetupBridgeUpdate
+        } else { Invoke-SetupAppServerInstall -Pin $pin -PayloadDirectory $PayloadDirectory -PreparedDirectory $PreparedDirectory }
+    }
+    finally { $lock.Dispose() }
+}
+
 function Invoke-ExistingPairingChoice {
     $lock = Open-SetupLock
     try {
@@ -501,15 +542,18 @@ function Install-WindowsBridge {
     }
     finally { $identity.Dispose() }
 
-    $preparedDirectory = $null
-    if ($PreparedAppServerDirectory) {
+    $codexHome = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'
+    if ($PrepareAppServer) {
         . (Join-Path $PSScriptRoot 'desktop.ps1')
         . (Join-Path $PSScriptRoot 'update.ps1')
-        $preparedDirectory = Resolve-PreparedAppServerDirectory $PreparedAppServerDirectory
-    }
-    if ($PrepareAppServer) {
         $preparationPin = Read-SetupAppServerPin $PSScriptRoot
         Assert-ExpectedAppServerPin $preparationPin
+        $current = Read-SetupAppServerSelection $codexHome
+        if ($current) {
+            Write-ManagedAppServerCompatibility $current $preparationPin
+            return
+        }
+        $preparedDirectory = Resolve-PreparedAppServerDirectory $PreparedAppServerDirectory
         $cancel = $null
         try {
             if ($preparationCancelWasSpecified) {
@@ -525,7 +569,6 @@ function Install-WindowsBridge {
     $desktopFolder = [Environment]::GetFolderPath('DesktopDirectory')
     $startupFolder = [Environment]::GetFolderPath('Startup')
     $programsFolder = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
-    $codexHome = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'
     $nativeExecutable = Join-Path $codexHome 'packages\app-server-daemon\current\bin\codex.exe'
     $base = Join-Path $localAppData 'CodexMobile'
     $installPath = Join-Path $base 'Windows'
@@ -537,38 +580,18 @@ function Install-WindowsBridge {
     Assert-SafePath $installPath
 
     $existingAtStart = Test-Path -LiteralPath $installPath
-    $operation = if ($Update -and $UpdateAppServer) { 'Bridge and App Server update' }
-        elseif ($Update) { 'Bridge update' }
-        elseif ($UpdateAppServer) { 'App Server update' }
+    $operation = if ($Update) { 'Bridge update' }
+        elseif ($UpdateAppServer -and $existingAtStart) { 'App Server check' }
+        elseif ($UpdateAppServer) { 'Bridge installation with App Server prerequisite' }
         elseif ($existingAtStart) { 'repair' }
         else { 'installation' }
     Write-Host "Setup operation: $operation. Existing Bridge: $existingAtStart. Windows: $([Environment]::OSVersion.Version). PowerShell: $($PSVersionTable.PSVersion)."
     if (($Update -or ($UpdateAppServer -and $existingAtStart)) -and
         ($originWasSpecified -or $portWasSpecified -or $MobileAddress -or $AllowedPeers -or $ConfigureFirewall -or $LocalCodexLb)) {
-        throw 'Use installed update flags with -NonInteractive and the expected App Server pin when applicable.'
+        throw 'Use the installed update flags separately from installation and address options.'
     }
     if ($Update -or $UpdateAppServer) {
-        if ($Update -and -not $existingAtStart) { throw 'Bridge Setup must already be installed for this Windows user.' }
-        if ($UpdateAppServer) {
-            . (Join-Path $PSScriptRoot 'desktop.ps1')
-            . (Join-Path $PSScriptRoot 'update.ps1')
-            $pin = Read-SetupAppServerPin $PSScriptRoot
-            Assert-ExpectedAppServerPin $pin
-            Write-Host "Requested App Server release: $($pin.version)."
-            if (-not $existingAtStart) { Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot }
-        }
-        [IO.Directory]::CreateDirectory($base) | Out-Null
-        $lock = Open-SetupLock
-        try {
-            if ((Test-Path -LiteralPath $installPath) -ne $existingAtStart) { throw 'The installed profile changed while Setup was open. Run Setup again.' }
-            if ($existingAtStart) { $state = (Read-InstalledSetupProfile -ResolveStateDirectory).stateDirectory }
-            if ($UpdateAppServer) {
-                if ($existingAtStart) { Set-SetupLaunchShortcuts -CheckOnly }
-                Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge:$Update -PreparedDirectory $preparedDirectory
-                if ($existingAtStart) { Set-SetupLaunchShortcuts }
-            } else { Invoke-SetupBridgeUpdate }
-        }
-        finally { $lock.Dispose() }
+        Invoke-RequestedSetupUpdate -ExistingBridge:$existingAtStart -Bridge:$Update -PreparedDirectory $PreparedAppServerDirectory
         if ($existingAtStart) { return }
     }
     if ($existingAtStart -and $LocalCodexLb -and -not (Test-LocalCodexLbRuntime $installPath)) {
@@ -584,7 +607,6 @@ function Install-WindowsBridge {
     $previousPin = if ($existingAtStart) { Read-InstalledAppServerPin $installPath $descriptor } else { $null }
     $qualification = Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $nativeExecutable `
         -NativePin (Read-SetupAppServerPin $PSScriptRoot -Optional) -PreviousNativePin $previousPin -CodexProfileDirectory $codexHome
-    $selectionAhead = $previousPin -and [version]$qualification.nativeVersion -gt [version]$previousPin.version
     if (-not $NonInteractive -and -not (Test-Path -LiteralPath $settingsPath)) {
         if (-not $Origin) { $Origin = Read-Host 'Phone HTTPS origin for this PC (Enter to ask when pairing)' }
         if (-not $MobileAddress -and -not $AllowedPeers) {
@@ -615,8 +637,7 @@ function Install-WindowsBridge {
             $installed = Read-InstalledSetup
             $saved = $installed.launch
             $settings = $installed.settings
-            $installedSha = if ($selectionAhead) { $previousPin.sha256 } else { $qualification.testedNativePin.sha256 }
-            Assert-InstalledRepairCompatibility $settings @{ nativeSha256 = $installedSha }
+            Assert-InstalledRepairCompatibility $settings @{ nativeSha256 = $previousPin.sha256 }
             if (($Origin -and $phoneOrigin -ne $saved.origin) -or ($portWasSpecified -and $Port -ne $settings.port) -or
                 ($listener -and -not (Test-MatchingListener $listener $settings.mobileListener))) {
                 throw 'Setup repairs the original profile. Use its pairing shortcut and Bridge settings for an existing installation.'

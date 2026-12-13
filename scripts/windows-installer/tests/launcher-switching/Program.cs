@@ -174,6 +174,7 @@ internal static class Program
         var file = Path.Combine(Directory.CreateDirectory(Path.Combine(release.FullName, "bin")).FullName, "codex.exe");
         var nextFile = Path.Combine(Directory.CreateDirectory(Path.Combine(next.FullName, "bin")).FullName, "codex.exe");
         var tested = new Version(0, 175, 0);
+        var laterTested = new Version(0, 177, 0);
         var testedDigest = new string('a', 64);
         try
         {
@@ -184,14 +185,18 @@ internal static class Program
                 "The launcher did not resolve the concrete managed release.");
             Check(actual.IsUntested(tested, testedDigest, requireTestedPackage: false),
                 "A newer managed App Server did not produce a warning-only result.");
+            // Bridge follows the owner's managed selection regardless of which version is newer.
+            Check(actual.IsUntested(laterTested, testedDigest, requireTestedPackage: false),
+                "An earlier managed App Server did not produce a warning-only result.");
             Check(!actual.IsUntested(actual.Version, actual.Sha256, requireTestedPackage: true),
                 "An exact tested App Server was treated as untested.");
             Check(!actual.IsUntested(testedVersion: null, actual.Sha256, requireTestedPackage: false),
                 "A legacy exact digest was rejected.");
             RefusePackage(() => actual.IsUntested(tested, testedDigest, requireTestedPackage: true));
+            RefusePackage(() => actual.IsUntested(laterTested, testedDigest, requireTestedPackage: true));
             RefusePackage(() => actual.IsUntested(actual.Version, testedDigest, requireTestedPackage: false));
             RefusePackage(() => actual.IsUntested(tested, actual.Sha256, requireTestedPackage: false));
-            RefusePackage(() => actual.IsUntested(new Version(0, 177, 0), testedDigest, requireTestedPackage: false));
+            RefusePackage(() => actual.IsUntested(testedVersion: null, testedDigest, requireTestedPackage: false));
             Check(ManagedAppServerPackage.ParseVersion("0.0176.0") is null &&
                 ManagedAppServerPackage.ParseVersion("0.176.0-beta.1") is null,
                 "A noncanonical release version was accepted.");

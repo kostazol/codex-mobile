@@ -1,5 +1,17 @@
 # Local operation
 
+## Managed App Server compatibility notices, 2026-12-13
+
+Bridge offers its own update and reports the observed App Server version.
+A verified managed release with a different version stays selected and carries
+an untested-version notice. Setup and the shared launcher still verify the
+managed package identity and the execution boundary. A legacy combined
+request applies the Bridge update. First installation can provision the
+managed App Server when the package is missing.
+
+Build the Windows Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.6`.
+
 ## Windows Setup shutdown acknowledgement, 2026-12-13
 
 Setup `0.11.93-preview.3` aborted a combined update after the installed
@@ -269,9 +281,8 @@ the current evidence. Verify installation on the affected Windows machine.
 
 Bridge checks the configured release channel while running in the Windows tray.
 The **Download updates in the background** setting defaults to enabled and
-persists separately from the Bridge profile. Bridge caches verified Setup
-packages and stages an offered App Server release in an isolated Codex home.
-The user selects the update and confirms it in Setup.
+persists separately from the Bridge profile. Bridge caches the verified Setup
+package for its own update, which the user confirms in Setup.
 
 ## Windows Setup shutdown readback
 

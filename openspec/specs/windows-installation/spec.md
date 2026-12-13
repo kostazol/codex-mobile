@@ -11,7 +11,8 @@ another Windows user with independent state and phone pairing.
 
 A supported Windows installation SHALL allow its owning Windows user to apply
 a qualified Bridge release while preserving the separately stored private
-state, paired devices, settings and Windows sign-in policy.
+state, paired devices, settings, Windows sign-in policy and the existing
+managed App Server package selection.
 
 #### Scenario: Update from the configured release channel
 
@@ -44,9 +45,8 @@ state, paired devices, settings and Windows sign-in policy.
   outside the supported Bridge and backend hosts started after both recorded
   file times, allowing for timestamp precision. Setup preserves that process
   and rechecks the evidence under the recovery guard.
-- **AND** Setup checks readiness after both packages have been replaced in a
-  combined update. A Bridge-only update verifies the installed Bridge and
-  its storage. Setup reports when it is still waiting for the App Server.
+- **AND** Setup verifies the installed Bridge and its storage. Setup reports
+  when it is still waiting for the App Server.
 
 #### Scenario: Close components required for a confirmed update
 
@@ -93,10 +93,10 @@ state, paired devices, settings and Windows sign-in policy.
   from the original owner. Setup reports a refusal before any shutdown as
   such, without reporting an unverified rollback.
 
-#### Scenario: Preserve the independent App Server during a Bridge-only update
+#### Scenario: Preserve the independent App Server during a Bridge update
 
-- **WHEN** the owner chooses a Bridge-only update with a qualified independent
-  App Server running
+- **WHEN** the owner chooses a Bridge update with a verified independent App
+  Server running
 - **THEN** Setup replaces the Bridge package and leaves the App Server process
   and selected native package in place.
 - **AND** Setup updates the shared Desktop launcher, preserves its settings,
@@ -111,10 +111,10 @@ state, paired devices, settings and Windows sign-in policy.
   keeping the descriptor, App Server pin, and other settings
 - **AND** the previous launcher retains its original qualification for rollback.
 
-#### Scenario: Qualify an App Server update that already occurred
+#### Scenario: Qualify an App Server package already selected on the PC
 
 - **WHEN** the selected and running managed App Server matches the exact newer
-  version and digest qualified by a Bridge-only Setup
+  version and digest qualified by a Bridge Setup
 - **THEN** Setup verifies the normal update boundary and stages the newer
   qualification with the Bridge and launcher package. The managed App Server
   process and package selection remain in place.
@@ -133,49 +133,42 @@ state, paired devices, settings and Windows sign-in policy.
 - **AND** the user can select and copy text from the version details.
 - **AND** an unavailable version observation differs from a confirmed stopped daemon.
 
-#### Scenario: Continue using a newer managed App Server
+#### Scenario: Continue using an untested managed App Server
 
-- **WHEN** a newer managed Windows x64 App Server is selected and its package
-  identity can be verified against the local managed layout
+- **WHEN** a managed Windows x64 App Server version differs from the tested
+  pin and its package identity can be verified against the local managed layout
 - **THEN** Bridge startup, restart and normal operations remain available.
   The shared Desktop launcher retains its normal preflight and the confirmation
   and activity checks required for the selected action
 - **AND** Setup can install, repair or update Bridge while preserving the
   selected package and any independent running daemon. The tested pin records
-  the last verified qualification, and the newer version remains a warning
+  the last verified qualification, and the observed version remains a warning
   until its exact release is qualified.
 
-#### Scenario: Offer an App Server update for a verified Bridge release
+#### Scenario: Offer Bridge updates independently of the App Server baseline
 
-- **WHEN** a published Bridge release includes verified metadata for a newer
-  managed App Server and the owner explicitly chooses the update
-- **THEN** Bridge downloads the verified Setup and passes the selected operation.
-  The existing Bridge-only path continues to accept releases with no App Server metadata
-- **AND** Setup keeps an already installed exact pin, refuses automatic downgrades and
-  changes the native package only at a verified idle boundary. Unknown activity or
-  an unverifiable owner preserves the current processes and shows the reason for refusal.
+- **WHEN** a verified Bridge release is available to an existing installation
+- **THEN** Bridge offers **Update Bridge** independently of any App Server
+  compatibility metadata. The App Server display provides version details and
+  compatibility warnings. Existing Setup offers the Bridge update, repair and
+  address change.
+- **AND** Setup preserves a selected managed App Server release and its update
+  policy for earlier, matching and later versions of the tested pin. A legacy
+  invocation requesting both updates applies the Bridge update within that
+  boundary. Native-only requests preserve the existing selection.
+- **AND** Setup can reconcile a recorded native package transaction from an
+  earlier release using its verified recovery evidence.
 
 #### Scenario: Prepare a Bridge update in the background
 
 - **WHEN** an installed Bridge with a configured release channel starts or
   reaches its next scheduled check, even when its window is hidden
-- **THEN** Bridge checks for releases and exposes verified update actions.
+- **THEN** Bridge checks for releases and exposes the verified Bridge update.
   With background downloads enabled, it downloads and verifies the available
   Setup once for the exact release and keeps it ready for the selected update
 - **AND** an explicit update reuses the verified local package and opens Setup
   for confirmation. Incomplete or invalid bytes require a verified download
   before Setup opens.
-
-#### Scenario: Prepare an offered App Server update
-
-- **WHEN** a verified release offers a newer managed App Server and background
-  downloads are enabled
-- **THEN** Bridge prepares the exact pinned native release in an isolated
-  cache. Setup validates the prepared files before using them for the selected
-  native update
-- **AND** Setup keeps the ordinary download path available when preparation
-  is unavailable. The managed package selection changes during the confirmed
-  update.
 
 #### Scenario: Download an update on demand
 
@@ -212,7 +205,9 @@ in shared mode.
   Codex Desktop package and a free port
 - **THEN** Setup initializes an independent Bridge profile and reads back
   the Start menu shortcut, exact logon registration and live Bridge supervision.
-- **AND** Setup uses the qualified managed App Server or installs its exact pin.
+- **AND** Setup preserves an existing managed App Server selection. When the
+  package is missing, the first installation can offer to install the exact
+  verified pin after confirmation.
 
 #### Scenario: Open Bridge from the Windows Start menu
 

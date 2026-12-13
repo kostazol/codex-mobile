@@ -33,12 +33,11 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /checkUpdates\.Click[^\n]+CheckForUpdatesAsync\(\)/);
   assert.match(window, /CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;/);
   assert.doesNotMatch(window, /CanUseConnectionActions =>[^\n]+checkingUpdates/);
-  const releaseCheck = window.split('private async Task CheckForUpdatesAsync')[1].split('private async Task InstallUpdateAsync')[0];
+  const releaseCheck = window.split('private async Task CheckForUpdatesAsync')[1].split('private async Task InstallBridgeUpdateAsync')[0];
   assert.match(releaseCheck, /checkingUpdates = true;/);
   assert.doesNotMatch(releaseCheck, /updating = true;/);
-  assert.match(window, /installBridge\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Bridge\)/);
-  assert.match(window, /installAppServer\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.AppServer\)/);
-  assert.match(window, /installBoth\.Click[^\n]+InstallUpdateAsync\(UpdateChoice\.Both\)/);
+  assert.match(window, /installBridge\.Click[^\n]+InstallBridgeUpdateAsync\(\)/);
+  assert.doesNotMatch(window, /installAppServer|installBoth/);
   assert.match(window, /BridgeUpdatePreferences\.Load\(settingsFile\)/);
   assert.match(window, /BridgeUpdatePreferences\.Save\(settingsFile, enabled\)/);
   assert.match(window, /releaseTimer\.Tick[^\n]+CheckForUpdatesAsync\(reportResult: false\)/);
@@ -46,19 +45,14 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /await cache\.GetOrDownloadAsync\(release, request\.Token\);/);
   assert.match(window, /await updateCache\.GetOrDownloadAsync\(release, deadline\.Token\);/);
   assert.match(releaseCheck, /if \(IsDisposed \|\| stopping \|\| updating\) return;/);
-  const setupHandoff = window.split('private async Task InstallUpdateAsync')[1].split('private static async Task<string> PrepareAppServerAsync')[0];
+  const setupHandoff = window.split('private async Task InstallBridgeUpdateAsync')[1].split('private static bool IsUpdateFailure')[0];
   assert.match(setupHandoff, /var setup = new ProcessStartInfo\(executable\)\s*\{[^}]*UseShellExecute = false,[^}]*CreateNoWindow = true[^}]*\}/);
   assert.match(setupHandoff, /ArgumentList\.Add\("-ShowUpdateUi"\)/);
-  assert.match(setupHandoff, /AddAppServerPin\(setup, release\.AppServer!\)/);
-  assert.match(setupHandoff, /ArgumentList\.Add\("-PreparedAppServerDirectory"\)/);
+  assert.match(setupHandoff, /ArgumentList\.Add\("-Update"\)/);
   assert.doesNotMatch(setupHandoff, /MessageBoxButtons\.YesNo|ArgumentList\.Add\("-NonInteractive"\)/);
-  const nativePreparation = window.split('private static async Task<string> PrepareAppServerAsync')[1].split('private static bool IsUpdateFailure')[0];
-  assert.match(nativePreparation, /ArgumentList\.Add\("-PrepareAppServer"\)/);
-  assert.match(nativePreparation, /ArgumentList\.Add\("-PreparationCancelEvent"\)/);
-  assert.match(nativePreparation, /deadline\.Token\.Register\(\(\) => cancellation\.Set\(\)\)/);
-  assert.match(nativePreparation, /ArgumentList\.Add\("-NonInteractive"\)/);
-  assert.match(nativePreparation, /ArgumentList\.Add\("-ExpectedAppServerSha256"\)/);
-  assert.doesNotMatch(nativePreparation, /ArgumentList\.Add\("-UpdateAppServer"\)/);
+  // App Server version observations inform the warning. Only Bridge is downloaded and handed to Setup for updating.
+  assert.match(window, /observed\.UntestedVersion\(tested\.Version\)/);
+  assert.doesNotMatch(window, /"-(?:PrepareAppServer|PreparedAppServerDirectory|UpdateAppServer|ExpectedAppServerSha256)"/);
 });
 
 test('Windows overview covers Desktop modes, update choices, DPI layout and placement', { skip: !win, timeout: 120000 }, async () => {

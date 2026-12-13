@@ -70,11 +70,10 @@ separately.
 - The tested managed App Server for this release is **0.177.4 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
-  and checks the tested binary against its exact SHA-256. Setup can use a newer
-  Windows x64 release from the same managed package after verifying the selected
-  binary and reports that its version is untested. A Bridge-only update also
-  accepts the installation's previous qualified binary or the supported legacy
-  0.172.0 build.
+  and checks the tested binary against its exact SHA-256. Setup can use an
+  earlier or later Windows x64 release from the same managed package after
+  verifying the selected binary. Bridge reports its compatibility with the
+  tested release and preserves the installed package.
   [Release compatibility manifest](../config/app-server-compatibility.json)
 
 For a Windows profile intentionally using the custom `codex-lb` provider
@@ -156,8 +155,8 @@ account that owns Bridge, and select **Update Bridge**. Use this once for a
 previous installation that has no update button.
 
 Later, open **Updates** in Bridge to see installed and available versions.
-Choose **Check now** to refresh the release channel. Use the offered action
-for Bridge, App Server or both.
+Choose **Check now** to refresh the release channel, then use **Update Bridge**
+when a newer Bridge is available.
 Public channels support anonymous reads. For a private channel, sign in through
 Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
 the Setup asset against the release manifest and GitHub's asset metadata before
@@ -173,12 +172,8 @@ A live or unrecognized owner blocks the update with the exact reason in the
 log.
 
 Bridge checks the update channel in the tray. **Download updates in the
-background** keeps a verified Setup ready and prepares the pinned App Server
-package when a native update is offered. Setup verifies the prepared release
-before applying it. The OpenAI installer can still read release metadata
-when selecting that package. With the option off, Bridge downloads a missing
-Setup when you choose an update, and Setup prepares a missing native package
-as part of the confirmed operation.
+background** keeps a verified Bridge Setup ready. With the option off, Bridge
+downloads a missing Setup when you choose **Update Bridge**.
 
 After you confirm the selected operation, Setup checks for affected work and
 closes the components it needs to replace. It shows progress and the result
@@ -194,14 +189,12 @@ PID. A live or unverified owner blocks replacement and Setup preserves the
 ownership files, recovery guard, and staged packages for diagnosis.
 A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
 Use **Open log** for stage timing, process ownership and failure details.
-A Bridge-only update leaves the independent App Server
-running on its existing package. If the installed shared launcher is serving
-Desktop, Setup closes that verified Desktop session before replacing it.
-If App Server was stopped, a Bridge-only update can finish with Bridge
-waiting for App Server. A combined update verifies readiness after replacing
-both packages.
+A Bridge update preserves the selected App Server package and any independent
+running App Server. If the installed shared launcher is serving Desktop,
+Setup closes that verified Desktop session before replacing the launcher.
+If App Server was stopped, the update can finish with Bridge waiting for it.
 When the selected and running App Server already matches the newer binary
-qualified by Setup, the Bridge-only update records that exact qualification in
+qualified by Setup, the Bridge update records that exact qualification in
 the staged launcher. Setup retains the previous qualification with its rollback
 package.
 Setup verifies the bundled x64 .NET runtime when the installed server is an
@@ -215,28 +208,21 @@ the installed Bridge, its tested App Server pin, the package selected on disk
 and the version that the shared daemon reports.
 Bridge displays a warning when a reported version differs from the tested pin.
 It also shows a tray notification for a newly observed untested version. Bridge
-startup, restart and normal use remain available with a newer managed release.
-The shared Desktop launcher continues through its usual preflight. Setup keeps
-the qualified version and SHA-256 until the newer binary matches a tested pin.
+startup, restart and normal use remain available when the managed package and
+the shared Desktop launcher's usual preflight pass their checks.
 
-A published Windows release can include an App Server pin with its exact
-version and Windows x64 executable SHA-256. Bridge offers the paired update
-when a newer Bridge release verifies a newer pin. It offers App Server alone
-when the pin matches the installed Bridge. Applying a different pin requires
-an explicitly confirmed Setup invocation and a verified idle boundary.
-Finish Desktop work before confirming that Setup may close it. Setup can keep
-an already selected pin and reports when it cannot establish ownership or a
-rollback path.
-
-The managed package is downloaded through an exact, pinned version of OpenAI's
-daemon-only installer. Codex Desktop uses the registered Microsoft Store
-application and the shared launcher. These controls manage Bridge and the
-shared App Server package.
+A published Bridge release can carry its App Server compatibility baseline,
+including the tested version and the Windows x64 executable's SHA-256. An
+existing App Server keeps its selected version and its update policy, whether
+its version is older or newer than that baseline. The **App Server** section
+reports compatibility and provides version details. The **Bridge** section
+offers Bridge updates independently.
 
 If Setup closes during replacement, run the same Setup again and select
 **Update Bridge**. Setup can restore the recorded previous package when it
 verifies the files and confirms the Bridge is stopped. It reconciles the
-recorded update before continuing with the selected operation.
+recorded update before continuing with the selected operation. Setup can also
+recover an interrupted native package transaction recorded by an earlier release.
 If an older Setup reported `control_timeout_or_cancelled` during Bridge
 shutdown and a missing `instance.lock` during rollback, keep the update
 directory named in the log. Run a Setup build that includes shutdown
@@ -266,6 +252,8 @@ the Bridge CLI help without installing or registering components.
 
 Use `-Update` for the same guarded update of an existing installation.
 Add `-NonInteractive` to return the result directly to a calling program.
+A legacy invocation with `-Update -UpdateAppServer` applies the Bridge update
+while preserving the existing managed App Server package.
 
 Status and startup readback use the installed CLI and settings referenced in
 `%LOCALAPPDATA%\CodexMobile\Windows\launch.json`. See the [Bridge CLI guide](windows-tray.md#cli-for-operational-checks).

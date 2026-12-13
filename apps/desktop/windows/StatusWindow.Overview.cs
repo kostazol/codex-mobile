@@ -39,7 +39,6 @@ internal sealed partial class StatusWindow
     private readonly Label bridgeVersion = Label("", 9.5f);
     private readonly Label serverVersion = Label("", 9.5f);
     private readonly Label nextBridge = Label("", 9.5f, true);
-    private readonly Label nextServer = Label("", 9.5f, true);
     private readonly Button versions = IconButton("\uE946", UiText.Text("Version details", "Сведения о версиях"));
     private readonly Label warning = Label("", 9.5f);
     private readonly Label downloadStatus = Label("", 9.5f);
@@ -47,7 +46,7 @@ internal sealed partial class StatusWindow
     private readonly Button quit = Button(UiText.Text("Quit", "Выйти"), quiet: true, glyph: "\uE7E8");
     private readonly Button hide = Button(UiText.Text("Hide to tray", "Скрыть в трей"), glyph: "\uE8B7");
     private readonly Button[] folds = [Button(""), Button(""), Button("")];
-    private bool built, arranging, showStart, showBridge, showServer, showBoth;
+    private bool built, arranging, showStart, showBridge;
     private int P(int value) => BridgeUi.Px(this, value);
 
     private void BuildOverview(HostSettings settings, LoginStartup startup, Func<Task> exit)
@@ -58,7 +57,7 @@ internal sealed partial class StatusWindow
         devices.Controls.Add(phones);
         network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort, login]);
         releases.Controls.AddRange([updatesTitle, checkUpdates, bridgeIcon, bridgeCaption, bridgeVersion, nextBridge, serverIcon, serverCaption, versions,
-            serverVersion, nextServer, warning, installBridge, installAppServer, installBoth, downloadStatus, downloadUpdates]);
+            serverVersion, warning, installBridge, downloadStatus, downloadUpdates]);
         body.Controls.AddRange([hero, statusDot, status, originCaption, phoneAddress, copyPhone, folds[0], devices, folds[1], network, folds[2], releases]);
         canvas.Controls.Add(body);
         footer.Controls.AddRange([quit, closingHint, hide]);
@@ -75,7 +74,7 @@ internal sealed partial class StatusWindow
                 control.TabIndex = group.Controls.GetChildIndex(control);
             }
         }
-        foreach (var item in new[] { localAddress, portValue, bridgeVersion, serverVersion, nextBridge, nextServer })
+        foreach (var item in new[] { localAddress, portValue, bridgeVersion, serverVersion, nextBridge })
             item.TextAlign = ContentAlignment.MiddleRight;
         foreach (var button in new[] { copyPhone, copyLocal, editPort, versions })
             hints.SetToolTip(button, button.AccessibleName);
@@ -148,7 +147,7 @@ internal sealed partial class StatusWindow
         closingHint.ForeColor = originCaption.ForeColor = downloadStatus.ForeColor = Muted;
         localIcon.ForeColor = portIcon.ForeColor = bridgeIcon.ForeColor = serverIcon.ForeColor = Muted;
         warning.ForeColor = Amber;
-        nextBridge.ForeColor = nextServer.ForeColor = checkUpdates.ForeColor = editPort.ForeColor = versions.ForeColor = Accent;
+        nextBridge.ForeColor = checkUpdates.ForeColor = editPort.ForeColor = versions.ForeColor = Accent;
         phones.ApplyTheme();
         RenderOverview();
         Invalidate(true);
@@ -224,28 +223,18 @@ internal sealed partial class StatusWindow
     private void RenderReleases()
     {
         var release = candidate;
-        showBridge = release is not null && CanInstall(release, UpdateChoice.Bridge);
-        showServer = release is not null && CanInstall(release, UpdateChoice.AppServer);
-        showBoth = release is not null && CanInstall(release, UpdateChoice.Both);
-        int count = (showBridge ? 1 : 0) + (showServer || showBoth ? 1 : 0);
-        updatesTitle.Text = UiText.Text("Updates", "Обновления") + (count > 0 ? "  ·  " + count : "");
+        showBridge = release is not null && CanInstallBridge(release);
+        updatesTitle.Text = UiText.Text("Updates", "Обновления") + (showBridge ? "  ·  1" : "");
         folds[2].Text = updatesTitle.Text + (untested is null ? "" : "   ⚠") + "    ▾";
         bridgeVersion.Text = installedVersion ?? Unknown;
         serverVersion.Text = appServer.InstalledVersion ?? Unknown;
         nextBridge.Text = showBridge ? "→  " + release!.Version : "";
-        nextServer.Text = showBoth || showServer ? "→  " + release!.AppServer!.Version : "";
-        serverIcon.Visible = serverCaption.Visible = serverVersion.Visible = nextServer.Visible = versions.Visible = showManagedVersions;
+        serverIcon.Visible = serverCaption.Visible = serverVersion.Visible = versions.Visible = showManagedVersions;
         checkUpdates.Visible = downloadUpdates.Visible = hasUpdateChannel;
         installBridge.Visible = showBridge;
-        installAppServer.Visible = showServer;
-        installBoth.Visible = showBoth;
-        installBridge.Text = showBoth ? UiText.Text("Bridge only", "Только Bridge") : UiText.Text("Update Bridge", "Обновить Bridge");
-        installAppServer.Text = showBoth ? UiText.Text("App Server only", "Только App Server") : UiText.Text("Update App Server", "Обновить App Server");
-        BridgeUi.Style(installBridge, !showBoth);
-        BridgeUi.Style(installAppServer, !showBoth);
         var text = DownloadStatus();
         if (checkFailed) text = UiText.Text("Update check failed. Try again.", "Не удалось проверить обновления. Повторите проверку.");
-        else if (count == 0 && releaseChecked && !checkingUpdates) text = UiText.Text("No verified updates available", "Нет доступных проверенных обновлений");
+        else if (!showBridge && releaseChecked && !checkingUpdates) text = UiText.Text("No verified updates available", "Нет доступных проверенных обновлений");
         downloadStatus.Text = hasUpdateChannel ? text : "";
         downloadStatus.ForeColor = checkFailed || backgroundDownloadFailed ? Amber : Muted;
     }

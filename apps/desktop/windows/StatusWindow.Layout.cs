@@ -174,28 +174,32 @@ internal sealed partial class StatusWindow
         updatesTitle.SetBounds(pad, P(8), wrap ? w : w - action, row);
         checkUpdates.SetBounds(right - action, wrap ? updatesTitle.Bottom : updatesTitle.Top, action, row);
         int y = checkUpdates.Bottom + P(1);
-        int next = Math.Max(Measure(nextBridge), Measure(nextServer));
+        int next = showBridge ? Measure(nextBridge) : 0;
         int current = Math.Max(Measure(bridgeVersion), Measure(serverVersion));
         int icon = P(25);
         int caption = icon + Math.Max(Measure(bridgeCaption), Measure(serverCaption) + P(28));
         bool stack = caption + current + next + P(12) > w;
-        void VersionRow(Label glyph, Label name, Label installed, Label target, Button? info)
+        void VersionRow(Label glyph, Label name, Label installed, Label? target, Button? info)
         {
             glyph.SetBounds(pad, y, icon, stack ? P(25) : row);
             name.SetBounds(pad + icon, y, Measure(name), glyph.Height);
             info?.SetBounds(name.Right, y, P(26), name.Height);
             if (stack) y += name.Height;
             int split = Math.Min(w, current + P(3));
-            int x = stack ? pad : right - next - split - P(5);
+            int targetWidth = target is null ? 0 : next;
+            int x = stack ? pad : right - targetWidth - split - P(5);
             installed.TextAlign = stack ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
             installed.SetBounds(x, y, split, stack ? P(24) : row);
-            if (stack && next + split > w) y += installed.Height;
-            target.TextAlign = stack ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-            target.SetBounds(right - next, y, next, installed.Height);
+            if (target is not null)
+            {
+                if (stack && targetWidth + split > w) y += installed.Height;
+                target.TextAlign = stack ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+                target.SetBounds(right - targetWidth, y, targetWidth, installed.Height);
+            }
             y += installed.Height;
         }
         VersionRow(bridgeIcon, bridgeCaption, bridgeVersion, nextBridge, null);
-        if (showManagedVersions) VersionRow(serverIcon, serverCaption, serverVersion, nextServer, versions);
+        if (showManagedVersions) VersionRow(serverIcon, serverCaption, serverVersion, null, versions);
         void Note(Label item)
         {
             item.Visible = item.Text.Length > 0;
@@ -204,16 +208,12 @@ internal sealed partial class StatusWindow
             y = item.Bottom;
         }
         Note(warning);
-        int x = right;
-        foreach (var (button, offered) in new[] { (installBoth, showBoth), (installAppServer, showServer), (installBridge, showBridge) })
+        if (showBridge)
         {
-            if (!offered) continue;
-            int size = Math.Min(w, ButtonWidth(button));
-            if (x - size < pad) { y += row + P(5); x = right; }
-            button.SetBounds(x - size, y + P(2), size, row);
-            x = button.Left - P(6);
+            int size = Math.Min(w, ButtonWidth(installBridge));
+            installBridge.SetBounds(right - size, y + P(2), size, row);
+            y += row + P(7);
         }
-        if (x < right) y += row + P(7);
         Note(downloadStatus);
         if (hasUpdateChannel)
         {

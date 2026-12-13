@@ -67,8 +67,8 @@ internal sealed record ManagedAppServerPackage(AppServerSelection Selection, str
             throw new InvalidDataException("The tested App Server identity is invalid.");
         var sameDigest = SameDigest(Sha256, testedSha256);
         if (sameDigest && (testedVersion is null || Version == testedVersion)) return false;
-        if (!sameDigest && !requireTestedPackage && testedVersion is not null && Version > testedVersion) return true;
-        throw new InvalidDataException("The selected App Server does not match the tested identity or a newer managed release.");
+        if (!sameDigest && !requireTestedPackage && testedVersion is not null && Version != testedVersion) return true;
+        throw new InvalidDataException("The selected App Server did not satisfy the required version and executable identity.");
     }
 
     internal static Version? ParseVersion(string? text) =>

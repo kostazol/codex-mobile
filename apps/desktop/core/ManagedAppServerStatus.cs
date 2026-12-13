@@ -19,19 +19,6 @@ public sealed partial record ManagedAppServerStatus(string? InstalledVersion, st
         return RunningVersion != testedVersion ? RunningVersion : null;
     }
 
-    internal bool CanUpdateTo(string testedVersion) =>
-        CompareToTested(InstalledVersion, testedVersion) is < 0 &&
-        (RunningVersion is null || CompareToTested(RunningVersion, testedVersion) is <= 0);
-
-    public (bool Bridge, bool AppServer, bool Both) AvailableUpdates(BridgeReleaseCandidate release,
-        string? installedBridge, AppServerCompatibility? installedCompatibility)
-    {
-        var newerBridge = installedBridge is not null &&
-            BridgeReleaseClient.TryCompareVersions(release.Version, installedBridge, out var comparison) && comparison > 0;
-        var newerAppServer = release.AppServer is { } tested && CanUpdateTo(tested.Version);
-        return (newerBridge, newerAppServer && release.AppServer == installedCompatibility, newerBridge && newerAppServer);
-    }
-
     public static async Task<ManagedAppServerStatus> ReadAsync(HostSettings settings, CancellationToken ct = default)
     {
         if (!OperatingSystem.IsWindows() || !settings.NativeEnabled) return Unknown;

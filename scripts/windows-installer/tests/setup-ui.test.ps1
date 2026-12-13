@@ -113,6 +113,31 @@ public static class SetupUiFixture
                 throw new InvalidOperationException("Cancelling Setup dispatched a child, created a log or reported success.");
         }
 
+        var choicesMethod = type.GetMethod("Choices", BindingFlags.Static | BindingFlags.NonPublic);
+        var installedFixture = Path.Combine(Path.GetDirectoryName(payload), "installed");
+        var homeFixture = Path.Combine(Path.GetDirectoryName(payload), "native");
+        var pin = Path.Combine(payload, "app", "app-server-compatibility.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(pin));
+        File.WriteAllText(pin, "{}");
+        var firstInstall = (Array)choicesMethod.Invoke(null, new object[] { payload, new string[0], installedFixture, homeFixture });
+        if (firstInstall.Length != 1 || string.Join(" ", ActionArguments(firstInstall.GetValue(0))) != "-UpdateAppServer")
+            throw new InvalidOperationException("Fresh Setup did not offer to install the missing App Server prerequisite.");
+        var selection = Path.Combine(homeFixture, "packages", "app-server-daemon", "current", "bin", "codex.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(selection));
+        File.WriteAllText(selection, "installed native executable");
+        firstInstall = (Array)choicesMethod.Invoke(null, new object[] { payload, new string[0], installedFixture, homeFixture });
+        if (firstInstall.Length != 1 || ActionArguments(firstInstall.GetValue(0)).Length != 0)
+            throw new InvalidOperationException("Fresh Setup offered to replace an already installed App Server.");
+        Directory.CreateDirectory(installedFixture);
+        var installedActions = (Array)choicesMethod.Invoke(null, new object[] { payload, new string[0], installedFixture, homeFixture });
+        if (installedActions.Length != 3 || string.Join(" ", ActionArguments(installedActions.GetValue(0))) != "-Update" ||
+            ActionArguments(installedActions.GetValue(1)).Length != 0 || ActionArguments(installedActions.GetValue(2)).Length != 0)
+            throw new InvalidOperationException("Existing Setup offered an App Server replacement operation.");
+        var expectedUpdateName = installedActions.GetValue(0).ToString();
+        var paired = (Array)choicesMethod.Invoke(null, new object[] { payload, new[] { "-Update", "-UpdateAppServer" }, installedFixture, homeFixture });
+        if (paired.Length != 1 || paired.GetValue(0).ToString() != expectedUpdateName)
+            throw new InvalidOperationException("Legacy paired launcher flags offered an App Server update.");
+
         var update = new[] { "-Update", "-UpdateAppServer", "-ExpectedAppServerVersion", "0.175.0", "-ExpectedAppServerSha256", "fixture" };
         string logPath;
         using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
@@ -155,6 +180,11 @@ public static class SetupUiFixture
                 type.GetField("logPath", Instance).GetValue(form) != null || File.ReadAllText(unavailable) != "retained")
                 throw new InvalidOperationException("An unavailable log directory changed the installer result or its diagnostic output.");
         }
+    }
+
+    private static string[] ActionArguments(object action)
+    {
+        return (string[])action.GetType().GetField("Arguments", Instance).GetValue(action);
     }
 
     private static string Confirm(Type type, Form form)

@@ -12,7 +12,7 @@ import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
 import { beginDeliveryRequest, bindDeliveryCandidate, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
 import { distributionPaths } from '../scripts/distribution.mjs';
 import { impactDirectory, safeImpactDirectory } from '../scripts/impact-proof.mjs';
-import { hash } from '../scripts/impact-util.mjs';
+import { hash, stable } from '../scripts/impact-util.mjs';
 
 const source = 'a'.repeat(40);
 const sourceSha256 = 'c'.repeat(64);
@@ -62,7 +62,7 @@ test('Bridge freeze binds clean admitted source and freezes the exact manifest c
   await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, frozen, candidate), /Frozen Bridge asset changed/);
 });
 
-test('paired Bridge release preserves the existing manifest and binds the exact App Server sidecar', async t => {
+test('a Bridge release verifies its embedded App Server pin and advertises only the installer', async t => {
   const { root, directory, receiptPath, receipt } = await setupFixture(t);
   const appServer = { schema: 1, version: '0.173.0', sha256: 'a'.repeat(64) };
   await mkdir(path.join(root, 'config'));
@@ -74,14 +74,37 @@ test('paired Bridge release preserves the existing manifest and binds the exact 
   const frozen = await freezeBridgeSetup(root, directory, receiptPath, candidate);
   assert.deepEqual(await verifyFrozenBridgeSetup(root, directory, frozen, candidate), frozen.assets);
   assert.deepEqual(frozen.appServer, appServer);
-  const native = frozen.assets.find(asset => asset.name === bridgeAppServerCompatibility);
-  const nativeFile = path.join(root, native.file);
-  assert.deepEqual(JSON.parse(await readFile(nativeFile, 'utf8')), appServer);
+  assert.deepEqual(frozen.assets.map(asset => asset.name), [bridgeSetupName, bridgeSetupName + '.sha256', bridgeReleaseManifest]);
   const manifest = frozen.assets.find(asset => asset.name === bridgeReleaseManifest);
   assert.equal(Object.hasOwn(JSON.parse(await readFile(path.join(root, manifest.file), 'utf8')), 'appServer'), false);
+  await assert.rejects(() => lstat(path.join(root, path.dirname(manifest.file), bridgeAppServerCompatibility)), { code: 'ENOENT' });
+  await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, { ...frozen, appServer: { ...appServer, sha256: 'b'.repeat(64) } }, candidate), /compatibility differs from source/);
+});
+
+test('the frozen Bridge verifier still checks historical App Server sidecar bytes', async t => {
+  const { root, directory, receiptPath } = await setupFixture(t);
+  const appServer = { schema: 1, version: '0.173.0', sha256: 'a'.repeat(64) };
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config', bridgeAppServerCompatibility), JSON.stringify(appServer));
+  const candidate = { source, sourceSha256, tag };
+  const frozen = await freezeBridgeSetup(root, directory, receiptPath, candidate);
+  const manifest = frozen.assets.find(asset => asset.name === bridgeReleaseManifest);
+  const releaseBytes = await readFile(path.join(root, manifest.file));
+  const nativeBytes = Buffer.from(stable(appServer) + '\n');
+  const historical = path.join(path.dirname(path.join(root, manifest.file)), '..', hash(Buffer.concat([releaseBytes, nativeBytes])));
+  await mkdir(historical);
+  const assets = [];
+  for (const asset of [...frozen.assets, { name: bridgeAppServerCompatibility, sha256: hash(nativeBytes), sizeBytes: nativeBytes.length }]) {
+    const file = path.join(historical, asset.name);
+    await writeFile(file, asset.file ? await readFile(path.join(root, asset.file)) : nativeBytes);
+    assets.push({ ...asset, file: path.relative(root, file).split(path.sep).join('/') });
+  }
+  const bridge = { ...frozen, appServer, assets };
+  assert.deepEqual(await verifyFrozenBridgeSetup(root, directory, bridge, candidate), assets);
+  const nativeFile = path.join(historical, bridgeAppServerCompatibility);
   const tampered = (await readFile(nativeFile, 'utf8')).replace('0.173.0', '0.174.0');
   await writeFile(nativeFile, tampered);
-  await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, frozen, candidate), /Frozen Bridge asset changed/);
+  await assert.rejects(() => verifyFrozenBridgeSetup(root, directory, bridge, candidate), /Frozen Bridge asset changed/);
 });
 
 async function publicationFixture(t, { bridgeRequested, includeApk = true, privateChannel = true, ownerPushConfigured = false }) {

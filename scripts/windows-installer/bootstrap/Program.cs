@@ -291,7 +291,9 @@ internal static class Program
                 notice.MaximumSize = new Size(Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - notice.Margin.Horizontal), 0);
             Controls.Add(layout);
 
-            choice.Items.AddRange(Choices(staging, args));
+            var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
+            var codexHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            choice.Items.AddRange(Choices(staging, args, installed, codexHome));
             choice.SelectedIndexChanged += (_, __) => ShowChoice();
             choice.SelectedIndex = 0;
             choice.Visible = choice.Items.Count > 1;
@@ -305,22 +307,20 @@ internal static class Program
             FormClosing += (_, closing) => { if (running) closing.Cancel = true; };
         }
 
-        private static SetupAction[] Choices(string staging, string[] args)
+        private static SetupAction[] Choices(string staging, string[] args, string installed, string codexHome)
         {
-            var bridge = HasFlag(args, "-Update");
-            var native = HasFlag(args, "-UpdateAppServer");
             var update = Program.Text("Update", "Обновить");
-            if (bridge || native)
-            {
-                string name = bridge && native ? Program.Text("Update Bridge and App Server", "Обновить Bridge и App Server") :
-                    bridge ? Program.Text("Update Bridge", "Обновить Bridge") : Program.Text("Update App Server", "Обновить App Server");
-                return new[] { new SetupAction(name, update, args) };
-            }
+            if (HasFlag(args, "-Update"))
+                return new[] { new SetupAction(Program.Text("Update Bridge", "Обновить Bridge"), update, args) };
 
-            var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexMobile", "Windows");
-            var codexHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            var hasBridge = Directory.Exists(installed);
+            if (HasFlag(args, "-UpdateAppServer"))
+                return hasBridge
+                    ? new[] { new SetupAction(Program.Text("Check App Server", "Проверить App Server"), Program.Text("Check", "Проверить"), args) }
+                    : new[] { new SetupAction(Program.Text("Install Bridge and App Server", "Установить Bridge и App Server"), Program.Text("Install", "Установить"), args) };
+
             var hasPin = File.Exists(Path.Combine(staging, "app", "app-server-compatibility.json"));
-            if (!Directory.Exists(installed))
+            if (!hasBridge)
             {
                 bool installNative = hasPin && !File.Exists(Path.Combine(codexHome, "packages", "app-server-daemon", "current", "bin", "codex.exe"));
                 return new[] { new SetupAction(
@@ -332,13 +332,6 @@ internal static class Program
 
             var actions = new System.Collections.Generic.List<SetupAction>();
             actions.Add(new SetupAction(Program.Text("Update Bridge", "Обновить Bridge"), update, new[] { "-Update" }));
-            if (hasPin)
-            {
-                actions.Add(new SetupAction(Program.Text("Update Bridge and App Server", "Обновить Bridge и App Server"),
-                    update, new[] { "-Update", "-UpdateAppServer" }));
-                actions.Add(new SetupAction(Program.Text("Update App Server", "Обновить App Server"),
-                    update, new[] { "-UpdateAppServer" }));
-            }
             actions.Add(new SetupAction(Program.Text("Repair shortcuts and startup", "Восстановить ярлыки и автозапуск"),
                 Program.Text("Repair", "Восстановить"), new string[0]));
             actions.Add(new SetupAction(Program.Text("Change phone HTTPS address", "Изменить HTTPS-адрес для телефона"),
@@ -354,14 +347,14 @@ internal static class Program
                 ? Program.Text("Phone HTTPS address", "HTTPS-адрес для телефона")
                 : Program.Text("Phone HTTPS address (optional)", "HTTPS-адрес для телефона (необязательно)");
             string confirmation = "";
-            if (HasFlag(selected.Arguments, "-UpdateAppServer"))
-                confirmation = Program.Text(
-                    "Finish current work in Codex Desktop. Setup will gracefully close Desktop, Bridge and App Server when needed for this operation.",
-                    "Завершите текущую работу в Codex Desktop. Установщик штатно закроет Desktop, Bridge и App Server, если этого требует операция.");
-            else if (HasFlag(selected.Arguments, "-Update"))
+            if (HasFlag(selected.Arguments, "-Update"))
                 confirmation = Program.Text(
                     "Finish current work in Codex Desktop. Setup will stop Bridge and gracefully close Desktop if the shared launcher needs to exit.",
                     "Завершите текущую работу в Codex Desktop. Установщик остановит Bridge и штатно закроет Desktop, если требуется освободить общий лаунчер.");
+            else if (selected.ShowAddress && HasFlag(selected.Arguments, "-UpdateAppServer"))
+                confirmation = Program.Text(
+                    "Finish current work in Codex Desktop before the first App Server installation.",
+                    "Завершите текущую работу в Codex Desktop перед первой установкой App Server.");
             notice.Text = choice.Items.Count == 1
                 ? (confirmation.Length == 0 ? selected.Name : selected.Name + "\n\n" + confirmation)
                 : confirmation;

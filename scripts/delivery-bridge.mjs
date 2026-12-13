@@ -33,11 +33,11 @@ export async function readAppServerCompatibility(root) {
   return appServerCompatibility(JSON.parse(await readFile(file, 'utf8')));
 }
 
-async function frozenCompatibility(root, release) {
+async function verifiedAppServerCompatibility(root, release) {
   if (!Object.hasOwn(release, 'appServer')) return null;
   const pinned = await readAppServerCompatibility(root);
   ensure(stable(appServerCompatibility(release.appServer)) === stable(pinned), 'Bridge Setup App Server compatibility differs from source');
-  return Buffer.from(stable(pinned) + '\n');
+  return pinned;
 }
 
 function requirePackagedChannel(record, plan) {
@@ -101,19 +101,19 @@ export async function freezeBridgeSetup(root, directory, receiptFile, plan) {
     && await readFile(checksumPath, 'utf8') === checksum(digest), 'Bridge Setup or its checksum changed after build');
   const release = manifest({ source, tag, digest, sizeBytes: bytes.length });
   const releaseBytes = Buffer.from(stable(release) + '\n');
-  const nativeBytes = await frozenCompatibility(root, receipt);
-  const destination = path.join(directory, 'delivery', 'bridge', hash(nativeBytes ? Buffer.concat([releaseBytes, nativeBytes]) : releaseBytes));
+  const appServer = await verifiedAppServerCompatibility(root, receipt);
+  const destination = path.join(directory, 'delivery', 'bridge', hash(releaseBytes));
   await releasePath(root, destination);
   await mkdir(destination, { recursive: true });
   const assets = [];
+  // Older Bridge versions interpret an App Server sidecar as an update offer.
   const files = [[bridgeSetupName, bytes], [bridgeSetupName + '.sha256', Buffer.from(checksum(digest))], [bridgeReleaseManifest, releaseBytes]];
-  if (nativeBytes) files.push([bridgeAppServerCompatibility, nativeBytes]);
   for (const [name, content] of files) {
     const file = path.join(destination, name);
     await writeFrozen(root, file, content);
     assets.push({ name, file: path.relative(root, file).split(path.sep).join('/'), sha256: hash(content), sizeBytes: content.length });
   }
-  return { sha256: digest, sizeBytes: bytes.length, assets, ...(nativeBytes ? { appServer: receipt.appServer } : {}), ...(receipt.updateChannel ? { updateChannel: receipt.updateChannel,
+  return { sha256: digest, sizeBytes: bytes.length, assets, ...(appServer ? { appServer } : {}), ...(receipt.updateChannel ? { updateChannel: receipt.updateChannel,
     ownerPushConfigured: receipt.ownerPushConfigured, sourcePathsNormalized: receipt.sourcePathsNormalized } : {}) };
 }
 
@@ -124,14 +124,18 @@ export async function verifyFrozenBridgeSetup(root, directory, bridge, plan) {
   requirePackagedChannel(bridge, plan);
   const release = manifest({ source, tag, digest: bridge.sha256, sizeBytes: bridge.sizeBytes });
   const releaseBytes = Buffer.from(stable(release) + '\n');
-  const nativeBytes = await frozenCompatibility(root, bridge);
+  const appServer = await verifiedAppServerCompatibility(root, bridge);
+  ensure(Array.isArray(bridge.assets), 'Invalid frozen Bridge assets');
+  const historicalSidecar = bridge.assets.some(asset => asset?.name === bridgeAppServerCompatibility);
+  ensure(!historicalSidecar || appServer, 'Invalid frozen Bridge App Server sidecar');
+  const nativeBytes = historicalSidecar ? Buffer.from(stable(appServer) + '\n') : null;
   const destination = path.join(directory, 'delivery', 'bridge', hash(nativeBytes ? Buffer.concat([releaseBytes, nativeBytes]) : releaseBytes));
   const expected = [[bridgeSetupName, bridge.sha256, bridge.sizeBytes], [bridgeSetupName + '.sha256', hash(checksum(bridge.sha256)), Buffer.byteLength(checksum(bridge.sha256))], [bridgeReleaseManifest, hash(releaseBytes), releaseBytes.length]];
   if (nativeBytes) expected.push([bridgeAppServerCompatibility, hash(nativeBytes), nativeBytes.length]);
-  ensure(Array.isArray(bridge.assets) && bridge.assets.length === expected.length, 'Invalid frozen Bridge assets');
+  ensure(bridge.assets.length === expected.length, 'Invalid frozen Bridge assets');
   for (const [name, digest, sizeBytes] of expected) {
     const file = path.join(destination, name);
-    const asset = bridge.assets.find(value => value.name === name);
+    const asset = bridge.assets.find(value => value?.name === name);
     ensure(asset?.file === path.relative(root, file).split(path.sep).join('/') && asset.sha256 === digest && asset.sizeBytes === sizeBytes, 'Invalid frozen Bridge asset record');
     ensure(hash(await setupBytes(root, file, sizeBytes)) === digest, 'Frozen Bridge asset changed: ' + name);
   }

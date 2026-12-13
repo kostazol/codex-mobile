@@ -66,6 +66,8 @@ internal static class LayoutCheck
         };
         Call(phones,"UpdateList",list,"",true);
         Control Field(string name) => (Control)Get(form,name);
+        Button[] UpdateButtons() => Field("releases").Controls.OfType<Button>()
+            .Where(button => button.Visible && button != Field("checkUpdates") && button != Field("versions")).ToArray();
         Field("phoneAddress").Text = "https://mobile.example.com";
         Field("copyPhone").Enabled = true;
         Field("login").Text = culture=="ru-RU" ? "Запускать при входе в Windows" : "Start when I sign in to Windows";
@@ -122,9 +124,9 @@ internal static class LayoutCheck
         Assert(Field("status").Text == UiText.Phase(BridgePhase.Ready, true), "shared server status");
         Assert(Field("switchCodex").Visible && !Field("startCodex").Visible && form.Shared, "shared action");
         Assert(Field("switchCodex").Text == UiText.RestartDesktop && Field("switchCodex").Enabled, "direct restart");
-        Assert(Field("installBoth").Visible && Field("installBridge").Visible && !Field("installAppServer").Visible, "release pin");
+        Assert(UpdateButtons().SequenceEqual(new[] { Field("installBridge") }), "a newer release offers only Bridge");
         Assert(Field("desktopMode").Text.Contains(culture=="ru-RU" ? "Общий режим" : "Shared mode"), "shared banner");
-        foreach (var name in new[] { "copyPhone", "switchCodex", "restart", "copyLocal", "versions", "installBoth", "login", "downloadUpdates", "hide" })
+        foreach (var name in new[] { "copyPhone", "switchCodex", "restart", "copyLocal", "versions", "installBridge", "login", "downloadUpdates", "hide" })
         {
             var control = Field(name);
             var background = control.Parent is BridgeUi.Card card ? card.Fill : control.Parent!.BackColor;
@@ -150,14 +152,18 @@ internal static class LayoutCheck
         Render("closed");
         Set(form,"installedVersion","0.11.92-preview.1");
         Set(form,"installedCompatibility",new AppServerCompatibility("0.179.0",new string('b',64)));
+        Call(form,"UpdateVersionLabels","0.177.3");
         Call(form,"UpdateActions");
-        Assert(Field("installAppServer").Visible && !Field("installBoth").Visible && !Field("installBridge").Visible, "server update");
+        Assert(UpdateButtons().Length == 0 && Field("warning").Text == UiText.UntestedAppServer("0.177.3") &&
+            Field("serverVersion").Text == "0.177.3" && Field("versions").Visible && !Field("updatesTitle").Text.Contains('·'),
+            "an older App Server receives a compatibility warning without an update offer");
         Set(form,"installedVersion","0.11.91-preview.22");
         Set(form,"installedCompatibility",new AppServerCompatibility("0.177.3",new string('a',64)));
         Set(form,"appServer",new ManagedAppServerStatus("0.179.0","0.179.0"));
         Call(form,"UpdateVersionLabels","0.179.0");
         Call(form,"UpdateActions");
-        Assert(!Field("installBoth").Visible && Field("installBridge").Visible && Field("warning").Visible,"single update");
+        Assert(UpdateButtons().SequenceEqual(new[] { Field("installBridge") }) && Field("warning").Text == UiText.UntestedAppServer("0.179.0"),
+            "a newer untested App Server receives a warning and Bridge can still update");
         form.ClientSize = form.LogicalToDeviceUnits(new Size(675,580));
         Render("small");
         form.ClientSize = form.LogicalToDeviceUnits(new Size(500,500));

@@ -98,24 +98,17 @@ try {
     $sameVersionWrongHash = @{ version = $selection.version; sha256 = 'c' * 64 }
     Refuses { Get-SharedDesktopQualification @qualificationArgs -NativePin $sameVersionWrongHash -PreviousNativePin $installedPin } 'differs'
     Refuses { Get-SharedDesktopQualification -DescriptorPath $descriptor -NativeExecutable $currentBinary -NativePin $pin } 'differs'
-    Refuses { Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin } 'will not downgrade'
     $laterPin = @{ schema = 1; version = '0.176.0'; sha256 = 'f' * 64 }
-    Refuses { Get-SetupAppServerUpdatePlan $homeDir $laterPin $null -AllowUntestedCurrent } 'verify the previous'
-    $fromUntested = Get-SetupAppServerUpdatePlan $homeDir $laterPin $installedPin -AllowUntestedCurrent
-    Require ($fromUntested.action -ceq 'advance' -and $fromUntested.previousUntested -and
-        $fromUntested.previous.sha256 -ceq $selection.sha256) 'A later pinned update lost the verified prior package identity.'
+    $older = @(Get-SharedDesktopQualification @qualificationArgs -NativePin $laterPin 3>&1)
+    Require ($older.Count -eq 2 -and $older[0] -is [Management.Automation.WarningRecord] -and
+        $older[0].Message -like '*0.175.0 has not been tested*' -and
+        $older[1].untestedSelection.binary -ieq $binary -and $older[1].testedNativePin.sha256 -ceq $laterPin.sha256) `
+        'Fresh Setup did not warn and retain the older verified managed selection alongside the tested pin.'
+    $olderRepair = Get-SharedDesktopQualification @qualificationArgs -NativePin $pin -PreviousNativePin $laterPin 3>$null
+    Require ($olderRepair.nativeVersion -ceq '0.175.0' -and $olderRepair.testedNativePin.sha256 -ceq $laterPin.sha256) `
+        'Repair refused an older verified managed App Server relative to its installed launcher pin.'
     function Read-ManagedAppServerSelection { return $fixtureSelection }
-    $fixtureSelection = $previous
-    $plan = Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin
-    Require ($plan.action -ceq 'advance' -and $plan.previous.sha256 -ceq $previous.sha256) 'A verified non-legacy release did not advance.'
-    Refuses { Get-SetupAppServerUpdatePlan $homeDir $pin $null } 'verify the previous'
-    $fixtureSelection = $pin
-    Require ((Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin).action -ceq 'unchanged') 'An exact pin was not idempotent.'
-    Refuses { Get-SetupAppServerUpdatePlan $homeDir $previous $installedPin } 'will not downgrade'
-    $fixtureSelection = @{ version = $pin.version; sha256 = ('c' * 64) }
-    Refuses { Get-SetupAppServerUpdatePlan $homeDir $pin $installedPin } 'different App Server executable'
     $fixtureSelection = $null
-    Require ((Get-SetupAppServerUpdatePlan $homeDir $pin $null).action -ceq 'install') 'A missing native package did not produce an install plan.'
 
     $existingAtStart = $false
     $codexHome = $homeDir
@@ -137,96 +130,18 @@ try {
     Require (Confirm-InterruptedAppServerOutcome $history) 'A fully read back cold install did not reconcile.'
     Require (Test-Path -LiteralPath (Join-Path $history 'completed.json')) 'A completed recovery was not recorded.'
 
-    # Same selected bytes do not establish the running profile or launcher.
     $existingAtStart = $true
     $installPath = $area
     $base = $area
     $state = Join-Path $area 'bff'
-    [void][IO.Directory]::CreateDirectory($state)
-    function Restore-InterruptedBridgeUpdate { return $false }
-    function Confirm-ManagedAppServerRunning {
-        if (-not $script:fixtureVerifiedDaemon) { throw 'Fixture unmanaged socket' }
-    }
-    Refuses { Invoke-SetupAppServerUpdate -Pin $pin } 'launcher qualification'
-    function Read-InstalledSetup { return $fixtureInstalled }
-    function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory, $NativePin,
-        [Threading.Mutex]$ExistingLauncherLease, [switch]$RequireAppServerRequalification, [switch]$DeferStart) {
-        Require ($Installed -eq $fixtureInstalled -and $NativePin -eq $pin) 'The exact packaged pin was not passed to the guarded Bridge transaction.'
-        if ($fixtureSelection -eq $pin) {
-            Require (-not $ExistingLauncherLease -and $RequireAppServerRequalification -and -not $DeferStart) 'The already selected release should require exact requalification under its own Bridge update lease.'
-            $script:fixtureReconciliationInvoked = $true
-        } else {
-            Require ([object]::ReferenceEquals($ExistingLauncherLease, $script:fixtureLauncherLease) -and
-                -not $ExistingLauncherLease.SafeWaitHandle.IsClosed) 'The paired Bridge advance did not receive the actual live App Server update lease.'
-            Require $DeferStart 'The paired update would boot the old App Server before replacing it.'
-            $script:fixtureBridgeAdvanceInvoked = $true
-        }
-    }
-    $fixtureInstalled = @{}
-    $script:fixtureReconciliationInvoked = $false
-    $oldLauncherHash = Get-UpdateHash (Join-Path $launcherFolder 'launcher.json')
-    Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge
-    Require ($script:fixtureReconciliationInvoked) 'A paired update did not reconcile an already selected qualified package.'
-    Require ((Get-UpdateHash (Join-Path $launcherFolder 'launcher.json')) -ceq $oldLauncherHash) 'Paired dispatch changed the live qualification before the guarded transaction.'
-
-    function Get-SharedDesktopRegistration { return @{ stockStartupEnabled = $false } }
-    function Open-UpdateLauncherLease([switch]$AppServerUpdate) {
-        Require ($AppServerUpdate -and -not $script:fixtureLauncherLease) 'The App Server update tried to acquire another launcher lease.'
-        $script:fixtureLauncherLease = [Threading.Mutex]::new()
-        return $script:fixtureLauncherLease
-    }
-    function Assert-WindowsRuntimePrerequisites {}
-    function Get-SharedDesktopQualification { return @{} }
+    function Read-InstalledSetup { return @{ settings = @{ port = 18731 } } }
     function Assert-InstalledRepairCompatibility {}
-    function Invoke-BridgeCli {
-        if (-not $script:fixtureColdStart) { return @{ status = @{ backend = @{ phase = 'ready' } } } }
-    }
+    function Invoke-BridgeCli {}
+    function Assert-UpdateControllersAbsent {}
     function Assert-OwnedBridge {}
     function Read-UpdateStartup { return @{} }
     function Assert-UpdateStartup {}
-    function Find-UpdateUnexpectedProcesses {}
-    function Assert-UpdateControllersAbsent {}
-    function Assert-UpdateIdle([switch]$AppServerUpdate) { Require $AppServerUpdate 'The App Server idle guard was not applied.' }
-    function Save-QualifiedAppServerInstaller {}
-    function Close-SetupPairingWindows {}
-    function Close-SetupUpdateBlockers([switch]$AppServerUpdate, [switch]$AppServerStopped) {
-        Require ($AppServerUpdate -and $AppServerStopped) 'The cold paired update did not confirm both its operation and stopped App Server.'
-    }
-    function Test-SetupAppServerStopped { return $script:fixtureColdStart }
-    function Get-UpdateDaemon([switch]$AllowStopped) {
-        Require ($AllowStopped -and $script:fixtureColdStart) 'The cold paired update required the old App Server to be running.'
-        return $null
-    }
-    function Invoke-InstalledAppServerUpdate {
-        Require ($script:fixtureBridgeAdvanceInvoked -and -not $script:fixtureLauncherLease.SafeWaitHandle.IsClosed) 'App Server advance lost the paired Bridge or the launcher lease.'
-        $script:fixtureAppServerAdvanceInvoked = $true
-    }
-    $script:fixtureVerifiedDaemon = $false
-    $script:fixtureColdStart = $true
-    $script:fixtureBridgeAdvanceInvoked = $false
-    $script:fixtureAppServerAdvanceInvoked = $false
-    $fixtureSelection = $previous
-    $fixtureInstalled.settings = @{ port = 18731 }
-    Invoke-SetupAppServerUpdate -Pin $pin -UpdateBridge
-    Require ($script:fixtureAppServerAdvanceInvoked -and $script:fixtureLauncherLease.SafeWaitHandle.IsClosed) 'Paired Setup did not close its launcher lease after both advances.'
-
-    $fixtureSelection = $pin
-    $script:fixtureVerifiedDaemon = $false
-    [IO.File]::WriteAllText($pinFile, (@{ schema = 1; version = $pin.version; sha256 = $pin.sha256 } | ConvertTo-Json))
-    [IO.File]::WriteAllText((Join-Path $launcherFolder 'launcher.json'), (@{
-        descriptorPath = $descriptor; desktopVersion = '26.1120.6357.0'; nativeSha256 = $pin.sha256; nativeVersion = $pin.version
-    } | ConvertTo-Json))
-    $script:fixtureColdStart = $false
-    Refuses { Invoke-SetupAppServerUpdate -Pin $pin } 'unmanaged socket'
-    function Start-UpdatedBridge($Startup, [string]$PreviousHost) {
-        Require ($script:fixtureColdStart -and $PreviousHost -ceq '') 'Setup did not resume the confirmed stopped App Server without a live Bridge.'
-        $script:fixtureResumed = $true
-        $script:fixtureVerifiedDaemon = $true
-    }
-    $script:fixtureResumed = $false
-    $script:fixtureColdStart = $true
-    Invoke-SetupAppServerUpdate -Pin $pin
-    Require $script:fixtureResumed 'Setup required an already selected App Server to have been started before updating.'
+    function Test-SetupAppServerStopped { return $true }
 
     $startupFolder = Join-Path $area 'startup'
     $settingsPath = Join-Path $area 'bridge.settings.json'
@@ -260,7 +175,7 @@ try {
     Require (Confirm-InterruptedAppServerOutcome $interrupted -ThrowOnInspectionError) 'Setup could not reconcile the exact selected package with its previous launcher while offline.'
     Require (Test-Path -LiteralPath (Join-Path $interrupted 'completed.json')) 'Recovery did not persist verified completion.'
     Assert-NoInterruptedAppServerUpdate $area
-    Write-Output 'App Server Setup pin, downgrade, current-version and interrupted outcome checks passed.'
+    Write-Output 'App Server Setup qualification and interrupted outcome checks passed.'
 }
 finally {
     $actual = (Resolve-Path -LiteralPath $area).Path
