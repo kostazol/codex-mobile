@@ -492,6 +492,8 @@
         "apps/android/**/*.gradle.kts",
         "apps/android/gradle/**",
         "apps/android/gradlew*",
+        "apps/android/app/src/main/baseline-prof.txt",
+        "apps/android/app/src/main/startup-prof.txt",
         "apps/android/**/AndroidManifest.xml",
         "apps/android/**/proguard*",
         "apps/android/**/dependency*",
@@ -765,6 +767,8 @@
     },
     "performance": {
       "owns": [
+        "apps/android/app/src/main/baseline-prof.txt",
+        "apps/android/app/src/main/startup-prof.txt",
         "apps/android/performance/**",
         "contracts/performance-policy.json",
         "scripts/android-performance.mjs",

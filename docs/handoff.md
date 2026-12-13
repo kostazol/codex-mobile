@@ -1,5 +1,16 @@
 # Local operation
 
+## Android startup and reading profiles, 2026-12-14
+
+Android 0.11.95 (109) refreshes both generated profiles from the current
+startup and conversation-reading journeys. The previous profile carried the
+old Compose signature for `HistoryScreen`, which left the current history
+renderer without matching compiled profile coverage. Both collection journeys
+completed on the isolated API 35 emulator.
+
+Run `node scripts/mobile.mjs recheck apk --module performance` for current
+functional and controlled measurement evidence.
+
 ## Desktop 26.1209.5187.0 qualification, 2026-12-14
 
 The Windows Setup baseline advances to Desktop `26.1209.5187.0`.
