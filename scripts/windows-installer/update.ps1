@@ -108,6 +108,13 @@ function Get-UpdateProcess([int]$ProcessId, [string]$Image) {
     return $process
 }
 
+function Test-UpdateProcessExited([int]$ProcessId) {
+    try { $process = [Diagnostics.Process]::GetProcessById($ProcessId) }
+    catch [ArgumentException] { return $true }
+    try { return $process.HasExited }
+    finally { $process.Dispose() }
+}
+
 function Read-UpdateJson([string]$Path, [long]$Limit) {
     Assert-SafeFile $Path
     if ((Get-Item -LiteralPath $Path -Force).Length -gt $Limit) { throw 'An installed Bridge record is too large.' }
@@ -161,7 +168,9 @@ function Resolve-UpdateControllerBoundary($Status, $Startup) {
     if ($current) {
         if (-not $Status) { Write-Host "Bridge responded after initial discovery: $(Format-UpdateController $current)." }
         Assert-UpdateKnownControllers $current $observedStartup
-        if ($current.backend.processId) { Assert-UpdateStorage $current.backend.processId }
+        if ($current.backend.processId -and -not (Test-UpdateBackendMissing $current.backend.processId)) {
+            Assert-UpdateStorage $current.backend.processId
+        }
         return $current
     }
     Repair-StaleUpdateOwnership $Startup
@@ -316,8 +325,8 @@ function Assert-UpdateKnownControllers($Status, $Startup) {
     Assert-UpdateProcessSet $expected
 }
 
-function Assert-UpdateBackendStopped([switch]$AllowStale) {
-    if (Test-Path -LiteralPath (Join-Path $state '.instance-recovery')) {
+function Assert-UpdateBackendStopped([switch]$AllowStale, [switch]$RecoveryGuardHeld) {
+    if (-not $RecoveryGuardHeld -and (Test-Path -LiteralPath (Join-Path $state '.instance-recovery'))) {
         throw 'The Bridge state recovery guard is present. Setup preserved it and the ownership records.'
     }
     foreach ($name in 'admin.json', 'instance.lock') {
@@ -327,6 +336,13 @@ function Assert-UpdateBackendStopped([switch]$AllowStale) {
         }
     }
     Assert-FreePort $Port $installed.settings.mobileListener
+}
+
+function Test-UpdateBackendMissing([int]$BackendId) {
+    if ($BackendId -le 0 -or (Test-Path -LiteralPath (Join-Path $state 'instance.lock')) -or
+        (Test-Path -LiteralPath (Join-Path $state 'admin.json')) -or -not (Test-UpdateProcessExited $BackendId)) { return $false }
+    Assert-UpdateBackendStopped
+    return $true
 }
 
 function Assert-UpdateControllersAbsent {
@@ -464,36 +480,59 @@ function Read-UpdateDrainController($Status, [switch]$Discover) {
     throw 'The installed Bridge control channel or backend did not settle. See the preceding process details.'
 }
 
-function Complete-UpdateControllerQuit($Expected, $Startup, $Tray, $Supervisor) {
-    $trayExited = $Tray.WaitForExit(10000)
-    $supervisorExited = -not $Supervisor -or $Supervisor.WaitForExit($(if ($trayExited) { 10000 } else { 0 }))
-    if ($trayExited -and $supervisorExited) { return }
-    Write-Host "Bridge exit wait: tray PID $($Tray.Id) exited=$trayExited; supervisor PID $($Supervisor.Id) exited=$supervisorExited."
-
-    # Quit is irreversible for this controller. Only finish closing its drained
-    # processes after verifying the same controller, startup owner and free backend boundary.
+function Assert-UpdateDrainedControllers($Expected, $Startup, $Tray, $Supervisor, [int]$ExitedBackendId) {
     if (-not $Tray.HasExited) {
         $closing = Read-UpdateController
-        if (-not $closing -or $closing.hostInstance -cne $Expected.hostInstance -or $closing.hostPid -ne $Tray.Id -or
-            $closing.backend.processId -or $closing.backend.phase -cne 'stopped') {
+        if (-not $closing -or $closing.hostInstance -cne $Expected.hostInstance -or $closing.hostPid -ne $Tray.Id) {
             throw 'The closing Bridge controller could not be verified after waiting for exit.'
+        }
+        if ($closing.backend.processId) {
+            if ($closing.backend.processId -ne $ExitedBackendId -or -not (Test-UpdateProcessExited $ExitedBackendId)) {
+                throw 'The closing Bridge reports a running or changed backend.'
+            }
+        } elseif ($closing.backend.phase -cne 'stopped') {
+            throw 'The closing Bridge did not verify a stopped backend.'
         }
         if ($Supervisor -and -not $Supervisor.HasExited) {
             $registered = Read-UpdateStartup
             Assert-UpdateStartup $registered $Startup $closing
-            if ($registered.supervision.supervisorPid -ne $Supervisor.Id) { throw 'The Bridge startup supervisor changed during shutdown.' }
+            if ($registered.supervision.supervisorPid -ne $Supervisor.Id -or
+                $registered.supervision.supervisorInstance -cne $Startup.supervision.supervisorInstance) {
+                throw 'The Bridge startup supervisor changed during shutdown.'
+            }
         }
     } elseif (Read-UpdateController) { throw 'A replacement Bridge appeared after the old tray exited.' }
-
-    Assert-UpdateBackendStopped
     Assert-UpdateProcessSet @($Tray.Id, $Supervisor.Id)
-    # Stop supervision first so it cannot interpret the fallback exit as a crash.
-    foreach ($process in @($Supervisor, $Tray)) {
-        if (-not $process -or $process.HasExited) { continue }
-        Write-Host "Completing shutdown of drained Bridge process PID $($process.Id)."
-        $process.Kill()
-        if (-not $process.WaitForExit(5000)) { throw "Drained Bridge process PID $($process.Id) did not exit." }
+}
+
+function Complete-UpdateControllerQuit($Expected, $Startup, $Tray, $Supervisor, [int]$ExitedBackendId) {
+    $trayExited = $Tray.WaitForExit($(if ($ExitedBackendId) { 0 } else { 10000 }))
+    $supervisorExited = -not $Supervisor -or $Supervisor.WaitForExit($(if ($trayExited) { 10000 } else { 0 }))
+    if ($trayExited -and $supervisorExited) { return }
+    Write-Host "Bridge exit wait: tray PID $($Tray.Id) exited=$trayExited; supervisor PID $($Supervisor.Id) exited=$supervisorExited."
+
+    # Keep a recovering backend from acquiring state while the drained controllers are closed.
+    Assert-UpdateDrainedControllers $Expected $Startup $Tray $Supervisor $ExitedBackendId
+    Assert-UpdateBackendStopped
+    $guard = Join-Path $state '.instance-recovery'
+    $pending = Join-Path $state ('.setup-recovery-' + [guid]::NewGuid().ToString('N'))
+    Assert-SafePath $state
+    [void][IO.Directory]::CreateDirectory($pending)
+    $guardHeld = $false
+    try {
+        [IO.Directory]::Move($pending, $guard)
+        $guardHeld = $true
+        Assert-UpdateDrainedControllers $Expected $Startup $Tray $Supervisor $ExitedBackendId
+        Assert-UpdateBackendStopped -RecoveryGuardHeld
+        # Stop supervision first so it cannot interpret the fallback exit as a crash.
+        foreach ($process in @($Supervisor, $Tray)) {
+            if (-not $process -or $process.HasExited) { continue }
+            Write-Host "Completing shutdown of drained Bridge process PID $($process.Id)."
+            $process.Kill()
+            if (-not $process.WaitForExit(5000)) { throw "Drained Bridge process PID $($process.Id) did not exit." }
+        }
     }
+    finally { [IO.Directory]::Delete($(if ($guardHeld) { $guard } else { $pending })) }
 }
 
 function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
@@ -510,47 +549,100 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
     $tray = Get-UpdateProcess $observed.hostPid $bridgeImage
     $supervisor = $null
     $backend = $null
+    $missingBackend = $false
     try {
         if ($currentStartup.startup.enabled) { $supervisor = Get-UpdateProcess $currentStartup.supervision.supervisorPid $bridgeImage }
         if ($observed.backend.processId) {
-            $backend = Get-UpdateProcess $observed.backend.processId (Join-Path $runtime 'CodexMobile.Server.exe')
-            Assert-UpdateStorage $backend.Id
+            $missingBackend = Test-UpdateBackendMissing $observed.backend.processId
+            if (-not $missingBackend) {
+                $backend = Get-UpdateProcess $observed.backend.processId (Join-Path $runtime 'CodexMobile.Server.exe')
+                Assert-UpdateStorage $backend.Id
+            } else { Write-Host "Bridge tray still reports exited backend PID $($observed.backend.processId)." }
         } else {
             if ($observed.backend.phase -cnotin 'stopped', 'error', 'conflict') { throw 'The running Bridge backend was not verified.' }
             Assert-UpdateBackendStopped -AllowStale
         }
         if ($AppServerStopped) { Assert-AppServerOwnerAbsent }
         else { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 }
-        Assert-UpdateKnownControllers $observed $currentStartup
+        if ($missingBackend) { Assert-UpdateProcessSet @($tray.Id, $supervisor.Id) }
+        else { Assert-UpdateKnownControllers $observed $currentStartup }
         $current = Read-UpdateController
         if (-not $current -or $current.hostInstance -cne $observed.hostInstance -or $current.hostPid -ne $observed.hostPid -or
             $current.backend.processId -ne $observed.backend.processId -or
             ($backend -and $backend.HasExited) -or
-            (-not $backend -and $current.backend.phase -cnotin 'stopped', 'error', 'conflict')) {
+            ($missingBackend -and -not (Test-UpdateBackendMissing $current.backend.processId)) -or
+            (-not $backend -and -not $missingBackend -and $current.backend.phase -cnotin 'stopped', 'error', 'conflict')) {
             Write-Host "Bridge before verification: $(Format-UpdateController $observed). Current: $(Format-UpdateController $current)."
             throw 'Bridge changed while Setup verified its current processes. Retry Setup.'
         }
-        Write-Host "Requesting graceful stop for Bridge tray PID $($observed.hostPid)."
         if ($StopAttempted) { $StopAttempted.Value = $true }
-        $stop = Invoke-BridgeCli @('--expected-host', $observed.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'stop') -AllowClosing:(-not $backend)
-        if ($backend -and -not $backend.WaitForExit(10000)) { throw 'The old Bridge backend did not confirm shutdown.' }
-        Assert-UpdateBackendStopped -AllowStale:(-not $backend)
-        $stopped = (Invoke-BridgeCli @('--expected-host', $observed.hostInstance, 'status')).status
-        if ($stopped.hostInstance -cne $observed.hostInstance -or $stopped.hostPid -ne $observed.hostPid) {
-            throw 'The installed Bridge tray changed during shutdown.'
+        $stop = $null
+        if (-not $missingBackend) {
+            Write-Host "Requesting graceful stop for Bridge tray PID $($observed.hostPid)."
+            $stop = Invoke-BridgeCli @('--expected-host', $observed.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'stop') `
+                -AllowClosing:(-not $observed.backend.processId) -AllowUnconfirmed
         }
-        if ($stopped.backend.processId -or $stopped.backend.phase -cnotin 'stopped', 'error', 'conflict') {
-            throw 'The Bridge controller did not confirm that its backend stopped.'
+        $unconfirmed = $missingBackend -or $stop.error -cin 'control_timeout_or_cancelled', 'bridge_unavailable'
+        try {
+            if ($unconfirmed -and -not $missingBackend) {
+                Write-Host "Bridge stop acknowledgement was lost ($($stop.error)). Verifying the shutdown boundary."
+            }
+            if ($backend -and -not $backend.WaitForExit(10000)) { throw 'The old Bridge backend is still running.' }
+            if ($unconfirmed -and $backend -and $backend.ExitCode -ne 0) { throw 'The old Bridge backend did not exit cleanly.' }
+            $allowStaleRecords = -not $observed.backend.processId -and -not $unconfirmed
+            Assert-UpdateBackendStopped -AllowStale:$allowStaleRecords
+            $stopped = Read-UpdateController
+            if ($unconfirmed) {
+                for ($pass = 0; $pass -lt 4 -and $stopped.hostInstance -ceq $observed.hostInstance -and
+                    $stopped.hostPid -eq $tray.Id -and $stopped.backend.processId -eq $observed.backend.processId -and
+                    $stopped.backend.processId; $pass++) {
+                    Start-Sleep -Milliseconds 250
+                    $stopped = Read-UpdateController
+                }
+            }
+            if (-not $stopped -and $tray.WaitForExit(0) -and (-not $supervisor -or $supervisor.WaitForExit(0))) {
+                if ($allowStaleRecords) { Repair-StaleUpdateOwnership $Startup }
+                Assert-UpdateControllersAbsent
+                Write-Host 'Verified that the Bridge tray, backend and startup supervisor have exited.'
+                return
+            }
+            if (-not $stopped -or $stopped.hostInstance -cne $observed.hostInstance -or $stopped.hostPid -ne $tray.Id) {
+                throw 'The installed Bridge tray changed or did not respond during shutdown.'
+            }
+            $exitedBackendId = 0
+            if ($stopped.backend.processId) {
+                if ((-not $missingBackend -and $stop.error -cne 'control_timeout_or_cancelled') -or
+                    $stopped.backend.processId -ne $observed.backend.processId -or
+                    -not (Test-UpdateBackendMissing $stopped.backend.processId)) {
+                    throw 'The Bridge controller did not confirm that its backend stopped.'
+                }
+                $exitedBackendId = $stopped.backend.processId
+                Write-Host "Verified the old backend has exited despite stale tray status (PID $exitedBackendId)."
+            } elseif ($stopped.backend.phase -cnotin 'stopped', 'error', 'conflict') {
+                throw 'The Bridge controller did not confirm that its backend stopped.'
+            }
+            Assert-UpdateProcessSet @($tray.Id, $supervisor.Id)
+            Write-Host 'Bridge backend stopped. Waiting for the tray and any startup supervisor to exit.'
+            if ($QuitRequested) { $QuitRequested.Value = $true }
+            if (-not $exitedBackendId -and $stop.error -cne 'bridge_closing') {
+                $quit = Invoke-BridgeCli @('--expected-host', $observed.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'quit') `
+                    -AllowClosing -AllowUnconfirmed
+                if ($quit.error -cin 'control_timeout_or_cancelled', 'bridge_unavailable') {
+                    $unconfirmed = $true
+                    Write-Host "Bridge quit acknowledgement was lost ($($quit.error)). Verifying controller exit."
+                }
+            }
+            Complete-UpdateControllerQuit $stopped $currentStartup $tray $supervisor $exitedBackendId
+            if ($allowStaleRecords) { Repair-StaleUpdateOwnership $Startup }
+            Assert-UpdateControllersAbsent
+            Write-Host 'Verified that the Bridge tray, backend and startup supervisor have exited.'
         }
-        Write-Host 'Bridge backend stopped. Waiting for the tray and any startup supervisor to exit.'
-        if ($QuitRequested) { $QuitRequested.Value = $true }
-        if ($stop.error -cne 'bridge_closing') {
-            Invoke-BridgeCli @('--expected-host', $observed.hostInstance, '--operation', [guid]::NewGuid().ToString(), 'quit') -AllowClosing | Out-Null
+        catch {
+            if (-not $unconfirmed) { throw }
+            $failure = [InvalidOperationException]::new("Setup could not verify Bridge shutdown without a control acknowledgement. $($_.Exception.Message)", $_.Exception)
+            $failure.Data['bridgeShutdownUnverified'] = $true
+            throw $failure
         }
-        Complete-UpdateControllerQuit $stopped $Startup $tray $supervisor
-        if (-not $backend) { Repair-StaleUpdateOwnership $Startup }
-        Assert-UpdateControllersAbsent
-        Write-Host 'Verified that the Bridge tray, backend and startup supervisor have exited.'
     }
     finally {
         $tray.Dispose()
@@ -788,14 +880,16 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         }
         if (-not $reconcile) {
             $status = Resolve-UpdateControllerBoundary $status $startup
-            if (-not $DeferStart) {
-                if ($status.backend.phase -ceq 'ready') { Confirm-InstalledBridgeReleaseReady $status $nextRelease }
-                else {
-                    $sourceStopped = Test-SetupAppServerStopped -PayloadDirectory $PayloadDirectory
-                    Start-UpdatedBridge $startup '' -AllowWaitingForAppServer:$sourceStopped | Out-Null
+            if (-not (Test-UpdateBackendMissing $status.backend.processId)) {
+                if (-not $DeferStart) {
+                    if ($status.backend.phase -ceq 'ready') { Confirm-InstalledBridgeReleaseReady $status $nextRelease }
+                    else {
+                        $sourceStopped = Test-SetupAppServerStopped -PayloadDirectory $PayloadDirectory
+                        Start-UpdatedBridge $startup '' -AllowWaitingForAppServer:$sourceStopped | Out-Null
+                    }
                 }
+                return
             }
-            return
         }
     }
     $settingsHash = Get-UpdateHash $settingsPath
@@ -828,7 +922,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             if ($daemon) { Confirm-UnchangedManagedAppServer $selection $qualification $daemon $priorDaemonPin -VerifyReportedVersion:$reconcile }
             else { $null = Assert-CurrentAppServerSelection $selection }
         }
-        if ($sameRelease -and -not $reconcile) {
+        if ($sameRelease -and -not $reconcile -and -not (Test-UpdateBackendMissing $status.backend.processId)) {
             if (-not $DeferStart) {
                 if ($status.backend.phase -ceq 'ready') { Confirm-InstalledBridgeReleaseReady $status $nextRelease }
                 else { Start-UpdatedBridge $startup '' -AllowWaitingForAppServer:(-not $daemon) | Out-Null }
@@ -947,6 +1041,10 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     catch {
         $failure = $_
         if (-not $controllerStopAttempted -and -not $oldAppMoved -and -not $oldRuntimeMoved -and -not $oldLauncherMoved) { throw }
+        if ($failure.Exception.Data['bridgeShutdownUnverified']) {
+            Write-Warning "Setup stopped before switching packages. Preserve the update directory at $history."
+            throw
+        }
         try {
             if ($bootAttempted) {
                 $replacement = Invoke-BridgeCli @('status') -AllowUnavailable
@@ -966,7 +1064,12 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
                         throw 'The original controller outcome is ambiguous.'
                     }
                     Assert-UpdateStartup (Read-UpdateStartup) $startup $original.status
-                    if ($original.status.backend.processId) { Assert-UpdateStorage $original.status.backend.processId }
+                    if ($original.status.backend.processId) {
+                        if (Test-UpdateBackendMissing $original.status.backend.processId) {
+                            throw 'The original Bridge tray only reports an exited backend. Retry with this Setup to reconcile it.'
+                        }
+                        Assert-UpdateStorage $original.status.backend.processId
+                    }
                     if ($original.status.backend.phase -ceq 'stopped') {
                         if ($controllerQuitRequested) { throw 'The original Bridge is still closing. Setup preserved the installed package.' }
                         Invoke-BridgeCli @('--expected-host', $status.hostInstance, 'start') | Out-Null
@@ -1250,7 +1353,9 @@ function Invoke-SetupAppServerUpdate {
             $status = Read-UpdateController
             $readback = Read-UpdateStartup
             Assert-UpdateStartup $readback $startup $status
-            if ($status.backend.processId) { Assert-UpdateStorage $status.backend.processId }
+            if ($status.backend.processId -and -not (Test-UpdateBackendMissing $status.backend.processId)) {
+                Assert-UpdateStorage $status.backend.processId
+            }
         }
         try { Invoke-InstalledAppServerUpdate $plan $qualification $status $startup $installer $history }
         catch {
@@ -1341,6 +1446,10 @@ function Invoke-InstalledAppServerUpdate($Plan, $Qualification, $Status, $Startu
     catch {
         $failure = $_
         if ((-not $controllerStopAttempted -and -not $bridgeDrained) -or $failure.Exception.Data['processPending']) { throw }
+        if ($failure.Exception.Data['bridgeShutdownUnverified']) {
+            Write-Warning "Setup stopped before switching App Server packages. Preserve the update directory at $History."
+            throw
+        }
         try {
             $observed = Invoke-BridgeCli @('status') -AllowUnavailable
             if (-not $bridgeDrained -and $observed) {
@@ -1352,6 +1461,9 @@ function Invoke-InstalledAppServerUpdate($Plan, $Qualification, $Status, $Startu
                 }
                 $original = (Invoke-BridgeCli @('--expected-host', $Status.hostInstance, 'status')).status
                 Assert-UpdateStartup (Read-UpdateStartup) $Startup $original
+                if (-not $original.backend.processId -or (Test-UpdateBackendMissing $original.backend.processId)) {
+                    throw 'The original Bridge did not confirm a running backend. Retry with this Setup to reconcile it.'
+                }
                 $ready = Read-UpdateBackend 'readiness' $original.backend.processId
                 if ($original.backend.phase -cne 'ready' -or $ready.source -cne 'ready' -or $ready.storage -cne 'ready' -or
                     (Read-UpdatePairing $state) -cne $pairing) { throw 'The original Bridge has not confirmed recovery.' }

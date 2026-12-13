@@ -14,6 +14,10 @@ function Assert-UpdateIdle([switch]$AppServerUpdate, [string]$SelectedAppServerS
 }
 function Assert-OwnedBridge($Status) { Assert-UpdateKnownControllers $Status $null }
 function Find-UpdateUnexpectedProcesses { Assert-UpdateControllersAbsent }
+function Test-UpdateProcessExited([int]$ProcessId) {
+    Require ($ProcessId -eq 1200 -and $fixtureState.controller) 'Setup checked a PID outside the original Bridge fixture.'
+    return $false
+}
 function Assert-UpdateControllersAbsent { Require (-not $fixtureState.controller) 'A Bridge process is still running.' }
 function Assert-AppServerOwnerAbsent { Require (-not $fixtureState.running) 'An App Server is still running.' }
 function Get-UpdateDaemon($Qualification, [switch]$AllowStopped) {
@@ -37,6 +41,11 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [r
     Assert-UpdateKnownControllers $Status $Startup
     if ($StopAttempted) { $StopAttempted.Value = $true }
     if ($fixtureState.stopRefused) { throw 'Fixture Bridge refused the stop.' }
+    if ($fixtureState.stopUnverified) {
+        $failure = [InvalidOperationException]::new('Fixture Bridge shutdown is unverified.')
+        $failure.Data['bridgeShutdownUnverified'] = $true
+        throw $failure
+    }
     $fixtureState.stopped.Add($Status.hostInstance)
     $fixtureState.controller = $null
 }
@@ -85,7 +94,7 @@ $area = Join-Path $local ('fixture-paired-transaction-' + [guid]::NewGuid().ToSt
 [void][IO.Directory]::CreateDirectory($area)
 try {
     foreach ($scenario in 'applied', 'post-start-readback-failure', 'applied-untested', 'post-start-readback-failure-untested',
-        'applied-offline', 'post-start-readback-failure-offline', 'pre-drain-command-refused') {
+        'applied-offline', 'post-start-readback-failure-offline', 'pre-drain-command-refused', 'pre-drain-stop-unverified') {
         $fixture = Join-Path $area $scenario
         $History = Join-Path $fixture 'history'
         $state = Join-Path $fixture 'bff'
@@ -110,7 +119,8 @@ try {
         $failureExpected = $scenario.StartsWith('post-start-readback-failure')
         $offline = $scenario.EndsWith('-offline')
         $fixtureState = @{ selection = $previous; running = -not $offline; controller = $(if (-not $offline) { 'updated-bridge' }); boots = 0;
-            stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected; stopRefused = $scenario -ceq 'pre-drain-command-refused' }
+            stopped = [Collections.Generic.List[string]]::new(); failReadback = $failureExpected; stopRefused = $scenario -ceq 'pre-drain-command-refused'
+            stopUnverified = $scenario -ceq 'pre-drain-stop-unverified' }
         Write-NewJson $launcher $originalConfig
         Write-NewJson $settingsPath @{ schema = 2 }
         Write-NewJson $descriptor @{ schema = 1 }
@@ -136,6 +146,11 @@ try {
             Require ($fixtureState.controller -ceq 'updated-bridge' -and $fixtureState.boots -eq 0 -and $fixtureState.stopped.Count -eq 0) 'Setup changed Bridge after a refused drain.'
             Require ($fixtureState.selection.version -ceq $previous.version -and (Get-UpdateHash $launcher) -ceq $previousLauncher) 'Setup changed App Server after a refused drain.'
             Require ((Test-Path (Join-Path $History 'restored.json')) -and -not (Test-Path (Join-Path $History 'completed.json'))) 'Setup did not verify the original owner after refusal.'
+        } elseif ($fixtureState.stopUnverified) {
+            Require ($outcome -ceq 'Fixture Bridge shutdown is unverified.') "Unexpected result: $outcome"
+            Require ($fixtureState.controller -ceq 'updated-bridge' -and $fixtureState.boots -eq 0 -and $fixtureState.stopped.Count -eq 0) 'Setup replaced an unverified Bridge owner.'
+            Require ($fixtureState.selection.version -ceq $previous.version -and (Get-UpdateHash $launcher) -ceq $previousLauncher) 'Setup changed App Server after unverified shutdown.'
+            Require (-not (Get-ChildItem -LiteralPath $History -File)) 'Setup wrote a transaction receipt after unverified shutdown.'
         } elseif ($failureExpected) {
             Require ($outcome -like '*Fixture final App Server readback failed*') "Unexpected result: $outcome"
             $expectedStops = if ($offline) { 'fixture-boot-1' } else { 'updated-bridge,fixture-boot-1' }
@@ -149,7 +164,12 @@ try {
             Require ((Read-UpdateJson $launcher 32768).nativeVersion -ceq $target.version) 'The launcher did not bind the requested App Server.'
             Require (Test-Path (Join-Path $History 'completed.json')) 'Missing successful readback record.'
         }
-        Require ($warnings.Count -eq 0) "Setup reported an unverified outcome after a verified transaction in ${scenario}: $($warnings -join ', ')."
+        if ($fixtureState.stopUnverified) {
+            Require ($warnings.Count -eq 1 -and $warnings[0] -like 'Setup stopped before switching App Server packages.*') `
+                'Setup reported an attempted rollback before any App Server package had switched.'
+        } else {
+            Require ($warnings.Count -eq 0) "Setup reported an unverified outcome after a verified transaction in ${scenario}: $($warnings -join ', ')."
+        }
     }
     Write-Host 'App Server transaction verifies readiness and restores the previous executable and launcher after failed readback.'
 }

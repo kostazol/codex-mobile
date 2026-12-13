@@ -1,5 +1,22 @@
 # Local operation
 
+## Windows Setup shutdown acknowledgement, 2026-12-13
+
+Setup `0.11.93-preview.3` aborted a combined update after the installed
+Bridge CLI timed out waiting for `stop`. Its rollback followed the tray's
+old backend PID and failed reading the already absent `instance.lock`.
+The log places the failure before the package switch. The reason the
+installed tray held on to the old PID could not be established remotely.
+
+Setup now uses the process exit, ownership records, listeners and controller
+identity to reconcile shutdown. It can recover the same legacy tray on a
+later run and fences off state acquisition while closing the drained
+controllers. The Windows PowerShell transaction fixture exercises recovery
+and refuses live, replaced or otherwise unverified owners.
+
+Build the corrected Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.4`.
+
 ## Model and effort after a completed Desktop turn, 2026-12-13
 
 The shared Desktop app-tool test and the separate ordinary App Server user

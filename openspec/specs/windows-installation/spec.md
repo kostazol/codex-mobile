@@ -67,6 +67,22 @@ state, paired devices, settings and Windows sign-in policy.
   before closing them and checking that they exited. It preserves other
   processes and never sends a start command to a controller that is closing.
 
+#### Scenario: Reconcile a missing Bridge stop response
+
+- **WHEN** Setup sends a stop request to the verified Bridge and its response
+  times out, or an earlier Bridge tray still reports the PID of a backend
+  that exited during a preceding attempt
+- **THEN** Setup verifies that the exact original backend has exited, its
+  ownership files and recovery guard are absent, and the configured listeners
+  are free. It reconciles the outcome through observations after the single
+  stop request.
+- **AND** Setup verifies the same tray and, when enabled, its startup
+  supervisor before completing their shutdown. It verifies that the processes
+  have exited before changing package files.
+- **AND** if the backend is still live, another owner appears, or the boundary
+  is unverified, Setup refuses the update and preserves the ownership records,
+  recovery guard, and staged packages for diagnosis.
+
 #### Scenario: Bridge recovers its backend while Setup stages an update
 
 - **WHEN** the installed Bridge process remains the verified owner but its

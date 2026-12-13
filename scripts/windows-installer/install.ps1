@@ -158,12 +158,16 @@ function Assert-SetupPayload {
     Read-BridgeRelease (Join-Path $PSScriptRoot 'app') | Out-Null
 }
 
-function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable, [switch]$AllowClosing) {
+function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable, [switch]$AllowClosing, [switch]$AllowUnconfirmed) {
     $response = & $cli --settings $settingsPath @Command
+    $exitCode = $LASTEXITCODE
     $result = $response | ConvertFrom-Json
-    if ($LASTEXITCODE -eq 0 -and $result -and -not $result.error) { return $result }
-    if ($AllowUnavailable -and $LASTEXITCODE -eq 3 -and $result.error -eq 'bridge_unavailable') { return $null }
-    if ($AllowClosing -and $LASTEXITCODE -eq 4 -and $result.error -ceq 'bridge_closing') { return $result }
+    if ($exitCode -eq 0 -and $result -and -not $result.error) { return $result }
+    if ($AllowUnavailable -and $exitCode -eq 3 -and $result.error -ceq 'bridge_unavailable') { return $null }
+    if ($AllowClosing -and $exitCode -eq 4 -and $result.error -ceq 'bridge_closing') { return $result }
+    if ($AllowUnconfirmed -and $exitCode -eq 3 -and $Command.Count -eq 5 -and $Command[0] -ceq '--expected-host' -and
+        $Command[2] -ceq '--operation' -and $Command[4] -cin 'stop', 'quit' -and $result.operationId -ceq $Command[3] -and
+        $result.error -cin 'control_timeout_or_cancelled', 'bridge_unavailable') { return $result }
     throw "Bridge command '$($Command -join ' ')' failed ($($result.error))."
 }
 

@@ -186,6 +186,12 @@ in the same window. If Bridge recovers its backend while Setup stages files,
 Setup verifies and drains the current backend of the same installed Bridge.
 If the tray or startup supervisor stays after quit, Setup verifies the
 stopped backend and completes shutdown of the same Bridge processes.
+If the stop response times out, Setup checks whether the exact backend has
+exited and released its ownership files and listeners. It uses those checks
+and the verified tray and startup supervisor identities to finish shutdown.
+The same checks handle an earlier tray that still displays an exited backend's
+PID. A live or unverified owner blocks replacement and Setup preserves the
+ownership files, recovery guard, and staged packages for diagnosis.
 A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
 Use **Open log** for stage timing, process ownership and failure details.
 A Bridge-only update leaves the independent App Server
@@ -231,6 +237,11 @@ If Setup closes during replacement, run the same Setup again and select
 **Update Bridge**. Setup can restore the recorded previous package when it
 verifies the files and confirms the Bridge is stopped. It reconciles the
 recorded update before continuing with the selected operation.
+If an older Setup reported `control_timeout_or_cancelled` during Bridge
+shutdown and a missing `instance.lock` during rollback, keep the update
+directory named in the log. Run a Setup build that includes shutdown
+reconciliation in the same Windows account and select the intended update.
+Setup verifies the current owner and state before proceeding.
 
 ## Command-line setup
 
