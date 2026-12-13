@@ -580,8 +580,8 @@ function Test-DesktopVersionQualification {
         [void][IO.Directory]::CreateDirectory($executableDirectory)
         [IO.File]::WriteAllText($executable, 'Desktop fixture')
         $nativePin = @{ version = '0.173.0'; sha256 = (Get-FileHash -LiteralPath $executable).Hash.ToLowerInvariant() }
-        $testedVersion = '26.1123.13983.0'
-        foreach ($version in $testedVersion, '26.1203.1.0', '26.1001.1.0') {
+        $testedVersion = '26.1209.4107.0'
+        foreach ($version in $testedVersion, '26.1210.1.0', '26.1123.13983.0') {
             $result = @(Get-SharedDesktopQualification -DescriptorPath $json -NativeExecutable $executable -NativePin $nativePin 3>&1)
             if ($result.Count -ne 1 -or $result[0] -is [Management.Automation.WarningRecord]) {
                 throw "Setup reported a warning while qualifying Desktop $version."

@@ -62,12 +62,12 @@ separately.
   using [Microsoft's runtime downloads](https://dotnet.microsoft.com/download/dotnet/10.0).
   The SDK is only required on the build machine.
 - Install **Codex Desktop** from [Microsoft Store](https://apps.microsoft.com/detail/9PLM9XGG6VKS).
-  The shared launcher uses **26.1123.13983.0** as its tested Desktop baseline.
+  The shared launcher uses **26.1209.4107.0** as its tested Desktop baseline.
   Other installed versions can launch once the registered app alias and App
   Server preflight succeed.
   See [built-in browser availability](desktop-compatibility.md#built-in-browser-with-shared-desktop)
   when using a shared launch.
-- The tested managed App Server for this release is **0.177.1 x64**.
+- The tested managed App Server for this release is **0.177.4 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
   and checks the tested binary against its exact SHA-256. Setup can use a newer

@@ -347,8 +347,17 @@ for keeping read and write/consumption checks separate.
 
 ## Current verification record
 
-The Windows release pin qualifies managed App Server `0.177.1` x64. The
-installed executable matched the release's Windows x64 binary digest.
+On 13 December 2026, ChatGPT Desktop `26.1209.4107.0` connected to managed
+App Server `0.177.4` through installed Bridge `0.11.92-preview.4`. The
+managed executable matched the Windows x64 digest published by OpenAI.
+Desktop and Mobile observed the same native turn. The test read the active
+and settled priority catalog, committed an asynchronous answer, delivered
+only the selected row with Send Now, and used Stop on the exact native turn.
+The TEST chat was archived and its temporary pairing was revoked. The
+public HTTPS route returned the expected workspace attachment bytes.
+
+The previous Windows release pin qualified managed App Server `0.177.1` x64.
+The installed executable matched that release's Windows x64 binary digest.
 After the Bridge correction, a blocking Code Mode answer returned an accepted
 receipt through public HTTPS. The same operation returned the original
 receipt on retry, App Server retained one exact answer, and Desktop observed

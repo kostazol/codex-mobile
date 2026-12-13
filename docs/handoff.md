@@ -1,5 +1,19 @@
 # Local operation
 
+## Desktop 26.1209.4107.0 and App Server 0.177.4, 2026-12-13
+
+The Windows Setup qualifies the exact managed Windows x64 App Server
+`0.177.4` build and sets the tested Desktop baseline to `26.1209.4107.0`.
+The installed Bridge `0.11.92-preview.4` passed the live shared-turn,
+async-answer, Send Now, Stop and archive checks with those upstream versions.
+The Windows qualification update uses the existing Android `0.11.93`
+release (build 107).
+
+Run `node scripts/mobile.mjs deliver status` in the release checkout for the
+publication receipt. The Bridge-only Setup replaces the shared Desktop
+launcher at a verified idle boundary and retains the exact App Server
+selection and its running process.
+
 ## Windows overview repaint fix, 2026-12-13
 
 The overview now fills owner-drawn button and switch backgrounds before
