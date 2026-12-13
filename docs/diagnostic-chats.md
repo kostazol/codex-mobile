@@ -36,6 +36,12 @@ before each mutation. Keep credentials and message bodies out of that journal.
    tool on that exact ID. Do not use `create_thread` with a prompt: that starts
    work before the diagnostic ID can be registered.
 
+For a composer test using the Desktop app tool, send a neutral greeting with a
+unique label. The app tool can deliver input as a cross-thread message. Verify
+the exact committed input and terminal turn in Desktop and App Server. A
+request to execute instructions from another chat can require confirmation, so
+use a follow-up ordinary user message to test the selected model and effort.
+
 Failure to establish quiet admission is a failed setup, never permission to run
 an unsilenced test. Keep ordinary phone registrations, notification settings and
 the global Push outbox unchanged.

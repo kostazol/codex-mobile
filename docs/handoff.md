@@ -1,5 +1,20 @@
 # Local operation
 
+## Model and effort after a completed Desktop turn, 2026-12-13
+
+The shared Desktop app-tool test and the separate ordinary App Server user
+message test both passed on Desktop `26.1209.4107.0`, App Server `0.177.4`
+and installed Bridge `0.11.92-preview.4`. Each Mobile follow-up used a
+different model and effort in the next native turn of the same chat, without
+an approval prompt. The earlier test used a cross-thread instruction that
+prompted the assistant to ask for confirmation. A neutral greeting now
+establishes the Desktop app-tool turn before testing the composer.
+
+The server implementation passed without a change. The two exact-ID test
+chats were archived and both temporary pairings were revoked. Use the
+[shared App Server acceptance steps](desktop-compatibility.md#shared-app-server-acceptance)
+when the Desktop or App Server fingerprint changes.
+
 ## Desktop 26.1209.4107.0 and App Server 0.177.4, 2026-12-13
 
 The Windows Setup qualifies the exact managed Windows x64 App Server

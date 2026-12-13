@@ -269,6 +269,16 @@ present in native history. Send Now must deliver exactly the selected row to
 the active turn and preserve its neighbor. Stop must interrupt that same turn.
 Archive and temporary pairing revocation require separate readback.
 
+For the idle composer, wait for the first exact turn to finish and verify an
+empty question page and complete empty queue. Read the available model and
+effort from the Mobile composer, then select values that differ from the
+first turn. Send one Mobile message with a fresh operation ID. Require two
+distinct completed native turns in the same chat, one copy of the Mobile
+input, and the selected model and effort in the second turn's native context.
+Confirm that Desktop reads the same second turn. A direct App Server client
+can establish an ordinary native user message as a separate test, with
+Desktop observing the conversation.
+
 Repeat the public HTTPS project and workspace-file acceptance when changing
 the observation mode. A successful project list leaves chat-level membership
 unverified. Check the affected chat IDs in the recent switcher and in their
@@ -355,6 +365,14 @@ and settled priority catalog, committed an asynchronous answer, delivered
 only the selected row with Send Now, and used Stop on the exact native turn.
 The TEST chat was archived and its temporary pairing was revoked. The
 public HTTPS route returned the expected workspace attachment bytes.
+
+An idle composer retest used a neutral Desktop app-tool greeting. A second
+test started with an ordinary `userMessage` through the App Server API and
+verified that Desktop and Mobile both read it. Both tests completed the
+next Mobile turn in the same chat with a different model and effort. The
+exact turn context confirmed both settings and neither test required an
+approval. Both TEST chats were archived and their temporary pairings were
+revoked.
 
 The previous Windows release pin qualified managed App Server `0.177.1` x64.
 The installed executable matched that release's Windows x64 binary digest.
