@@ -50,23 +50,31 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     inspectedNotificationProfile: String?,
     openPage: (SettingsPage) -> Unit,
     inspectComputer: (String) -> Unit,
-    inspectNotificationProfile: (String) -> Unit
+    inspectNotificationProfile: (String) -> Unit,
+    settingsSearch: Boolean = false
 ) {
     val computerListScroll = rememberScrollState()
+    val overviewScroll = rememberScrollState()
+    var expanded by rememberSaveable { mutableStateOf<SettingsPage?>(SettingsPage.Notifications) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val showsComputers = page == SettingsPage.Computers || page == SettingsPage.Computer
-    val reachability = remember(controller, showsComputers, state.savedServers, state.serverSelectionGeneration) {
+    val origins = when (page) {
+        SettingsPage.Overview -> if (settingsSearch || expanded == SettingsPage.Notifications) state.savedServers
+            else listOf(state.serverUrl)
+        SettingsPage.Computers, SettingsPage.Computer -> state.savedServers
+        else -> emptyList()
+    }
+    val reachability = remember(controller, origins, state.serverSelectionGeneration) {
         mutableStateMapOf<String, ComputerReachability>()
     }
     LaunchedEffect(controller, state.savedServers, state.serverSelectionGeneration) {
         controller.refreshDictationServers()
     }
-    LaunchedEffect(controller, lifecycle, showsComputers, state.savedServers, state.serverSelectionGeneration) {
-        if (!showsComputers || state.savedServers.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(controller, lifecycle, origins, state.serverSelectionGeneration) {
+        if (origins.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             reachability.clear()
             while (isActive) {
-                controller.observeComputerReachability(state.savedServers) { origin, result ->
+                controller.observeComputerReachability(origins) { origin, result ->
                     reachability[origin] = result
                 }
                 delay(30_000)
@@ -75,7 +83,16 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     }
     key(if (page == SettingsPage.NotificationComputer) SettingsPage.Notifications else page) {
         when (page) {
-            SettingsPage.Overview -> SettingsOverview(state, openPage)
+            SettingsPage.Overview -> {
+                val notifications = rememberNotificationControls(state, notificationProfiles,
+                    monitorDelivery = !settingsSearch && expanded == SettingsPage.Notifications)
+                if (settingsSearch) SettingsSearch(state, notifications, reachability, openPage, inspectComputer)
+                else SettingsOverview(
+                    state, controller, notifications, reachability, overviewScroll, expanded,
+                    toggle = { expanded = if (expanded == it) null else it },
+                    openPage = openPage, openProfile = inspectNotificationProfile
+                )
+            }
             SettingsPage.Computers -> ComputerList(state, controller, computerListScroll, reachability, inspectComputer)
             SettingsPage.Computer -> if (inspectedComputer != null && inspectedComputer in state.savedServers) {
                 val profile = notificationProfiles.firstOrNull { it.serverUrl == inspectedComputer }
@@ -163,42 +180,6 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             ChatIcon(glyph, modifier = Modifier.size(19.dp))
         }
-    }
-}
-
-@Composable private fun SettingsOverview(state: ScreenState, openPage: (SettingsPage) -> Unit) {
-    val pc = state.serverLabel(state.serverUrl)
-    val dictationPc = preferredDictationServer(state.dictationServerStatuses)
-    val dictationSummary = when {
-        dictationPc != null -> stringResource(R.string.settings_dictation_pc, state.serverLabel(dictationPc))
-        state.dictationProvider.endpoint.isNotBlank() -> stringResource(R.string.settings_dictation_fallback)
-        else -> stringResource(R.string.settings_dictation_summary)
-    }
-    SettingsColumn {
-        SettingsGroup(R.string.ui_connection) {
-            SettingsRow(ChatGlyph.Monitor, R.string.settings_computers, stringResource(R.string.settings_active_pc, pc),
-                "settings-computers") { openPage(SettingsPage.Computers) }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(ChatGlyph.Bell, R.string.push_settings_title, stringResource(R.string.settings_notifications_all_pcs),
-                "settings-notifications") { openPage(SettingsPage.Notifications) }
-        }
-        SettingsGroup(R.string.settings_on_phone) {
-            SettingsRow(ChatGlyph.Mic, R.string.settings_dictation_tab, dictationSummary,
-                "settings-dictation") { openPage(SettingsPage.Dictation) }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(ChatGlyph.Moon, R.string.ui_appearance, stringResource(themeTitle(state.theme)),
-                "settings-appearance") { openPage(SettingsPage.Appearance) }
-            if (LocalAppUpdater.current != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                AppUpdateSettingsRow { openPage(SettingsPage.Updates) }
-            }
-        }
-        Text(
-            stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-            modifier = Modifier.align(Alignment.CenterHorizontally).testTag("settings-app-version"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -406,7 +387,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
     }
 }
 
-@StringRes private fun themeTitle(value: String) = when (value) {
+@StringRes internal fun themeTitle(value: String) = when (value) {
     "dark" -> R.string.ui_dark
     "light" -> R.string.ui_light
     else -> R.string.ui_system

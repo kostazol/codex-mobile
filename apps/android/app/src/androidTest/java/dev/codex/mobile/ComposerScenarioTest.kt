@@ -1,6 +1,8 @@
 package dev.codex.mobile
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
@@ -100,26 +102,43 @@ class ComposerScenarioTest {
             File(compose.activity.getExternalFilesDir(null), name.removeSuffix(".png") + "-system-bars.txt").writeText(evidence)
         }
     }
+    private fun assertSettingsBackContrast() {
+        val pixels = compose.onNodeWithContentDescription("Back to chats").assertIsDisplayed()
+            .captureToImage().toPixelMap()
+        val background = pixels[0, 0].luminance()
+        var contrastingPixels = 0
+        for (x in 0 until pixels.width) for (y in 0 until pixels.height) {
+            val ink = pixels[x, y].luminance()
+            if ((maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f) >= 3f) contrastingPixels++
+        }
+        assertTrue("The settings Back arrow must contrast with the current theme", contrastingPixels >= pixels.width / 2)
+    }
+
     private fun theme(value: String) {
         dismissKnownLauncherAnr("theme-$value")
         compose.onNodeWithContentDescription("Back to chats").performClick()
         compose.onNodeWithTag("drawer-settings").performClick()
+        assertSettingsBackContrast()
         @Suppress("DEPRECATION")
         val installed = compose.activity.packageManager.getPackageInfo(compose.activity.packageName, 0)
         compose.onNodeWithTag("settings-app-version").assertIsDisplayed().assertTextEquals(
             compose.activity.getString(R.string.settings_app_version, installed.versionName, installed.longVersionCode))
         if (value == "light") {
             screenshot("settings-version.png")
+            compose.onNodeWithTag("settings-section-dictation").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             compose.onNodeWithTag("settings-dictation").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             compose.onNodeWithTag("dictation-providers-title").assertIsDisplayed()
             compose.onNodeWithTag("settings-back").assertIsEnabled().performClick()
         }
+        compose.onNodeWithTag("settings-section-appearance").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("settings-quick-theme-$value").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("settings-appearance").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("theme-$value").performScrollTo().performClick()
+        compose.onNodeWithTag("theme-$value").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(5000) { saved().theme == value }
         compose.onNodeWithTag("settings-back").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("settings-quick-theme-$value").performScrollTo().assertIsDisplayed().assertIsSelected()
         compose.onNodeWithTag("settings-app-version").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back to chats").performClick()
+        compose.leaveSettingsForChat()
     }
     @Test fun familiarChatAppearanceAndRealComposerControls() {
         dismissKnownLauncherAnr("start")
@@ -141,6 +160,7 @@ class ComposerScenarioTest {
 
         compose.onNodeWithContentDescription("Back to chats").performClick()
         screenshot("chat-drawer.png")
+        compose.openOverviewHistory()
         compose.onNodeWithTag("chat-chat-03").performClick()
         compose.waitUntil(15000) { runCatching { compose.onNodeWithTag("composer-add").assertIsEnabled() }.isSuccess }
         compose.onNodeWithTag("draft-input").performClick()

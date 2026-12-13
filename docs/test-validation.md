@@ -123,6 +123,10 @@ These arguments apply to selected native journeys, which run the signed upgrade.
 The historical fixture seeds the old APK's encrypted state. The runner then
 stops that fixture and uses the current C# host for the candidate with the same
 synthetic account and paired device.
+Restoring Android state between selected methods leaves the fixture's device
+request count intact. Each project creation journey starts in its own rate
+window. The run records the boundary and keeps the normal limit and all
+submission and history assertions within each journey.
 Current-APK composer, queue, question and FCM profiles run separately against the
 same admitted candidate; their explicit diagnostic guards reject upgrade flags.
 Keep every selected profile and the native signed-upgrade journey in the plan.

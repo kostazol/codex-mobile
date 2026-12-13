@@ -227,6 +227,15 @@ class ScheduledTasksScenarioTest {
                 }
             }
             compose.waitUntil(5000) { controller.state.value.history?.revision == "history-${first.key}-notes" }
+            compose.onNodeWithContentDescription(resources.getString(R.string.ui_back_chats))
+                .assertIsDisplayed().assertIsEnabled().performClick()
+            click("drawer-scheduled-tasks")
+            waitFor("scheduled-create")
+            click("scheduled-back")
+            compose.closeOverview(resources)
+            compose.onNodeWithTag("draft-input").assertTextEquals(first.draft)
+            assertEquals(first.origin, controller.state.value.serverUrl)
+            assertTrue(first.requests.isEmpty())
             exercise(controller)
         } finally {
             compose.runOnIdle { controller.background() }

@@ -6,6 +6,37 @@ source activity while preserving the existing Desktop owner's control.
 
 ## Requirements
 
+### Requirement: Android overview and settings navigation
+
+Android SHALL show projects and recent conversations on the same overview.
+The overview SHALL keep the active PC, search, Settings, active chats,
+scheduled tasks and available creation actions accessible without a mode switch.
+
+#### Scenario: Open a project without leaving a draft
+- **WHEN** a user returns from a chat and expands a project
+- **THEN** Android shows up to three grouped rows from that project's filtered page and a link to the full folder.
+- **AND** All opens the complete project list. History opens the independently paged chat catalog.
+  Closing the overview without a selection preserves the conversation and draft.
+
+#### Scenario: Start a conversation from the overview
+- **WHEN** creation is available and the user taps the plus next to a named project
+- **THEN** the request uses the explicit project ID and the existing durable creation operation.
+- **AND** the separate Chat button lets the user choose a named project or No project before creation.
+
+#### Scenario: Inspect active work
+- **WHEN** a current conversation waits for a reply
+- **THEN** the overview can promote that conversation once, keeping scheduled runs together.
+  Saved observations alone do not trigger this prompt. The total is hidden when a PC is unavailable.
+- **AND** the multi-PC switcher offers the scoped catalog through a header folder action.
+  The selected PC filter is preserved without switching the chat owner.
+
+#### Scenario: Change a setting from the overview
+- **WHEN** the user opens Settings
+- **THEN** Notifications starts expanded. Opening another section collapses the previous one.
+  Search and shortcuts use the same controls and destinations as the detailed pages.
+- **AND** opening an inactive computer's delivery controls preserves the active chat computer.
+  Back returns through the detail, Settings and overview screens.
+
 ### Requirement: Verified Android update preload
 
 Android SHALL check the configured GitHub release channel and enable

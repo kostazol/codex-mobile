@@ -139,7 +139,7 @@ internal fun LazyListScope.chatSections(
     }
 }
 
-@Composable private fun ScheduledGroupHeader(
+@Composable internal fun ScheduledGroupHeader(
     entry: GroupedChatRow, serverName: String?, expanded: Boolean, toggle: () -> Unit
 ) {
     val chat = entry.chat
@@ -167,7 +167,7 @@ internal fun LazyListScope.chatSections(
     }
 }
 
-@Composable private fun chatStatusDescription(chat: Chat): String {
+@Composable internal fun chatStatusDescription(chat: Chat): String {
     val phase = when (chat.phase) {
         "running" -> stringResource(R.string.ui_working)
         "waiting" -> stringResource(R.string.ui_needs_attention)

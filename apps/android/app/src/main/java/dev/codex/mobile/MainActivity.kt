@@ -158,21 +158,28 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ConnectedScreen(state: ScreenState, controller: MobileController) {
-    var settingsPages by rememberSaveable { mutableStateOf(arrayListOf<SettingsPage>()) }
+    var page by rememberSaveable(state.selectedId) {
+        mutableStateOf(if (state.selectedId == null) OverviewPage.Home else OverviewPage.Chat)
+    }
+    val overview = page != OverviewPage.Chat
+    var settingsPages by rememberSaveable(state.selectedId) { mutableStateOf(arrayListOf<SettingsPage>()) }
+    var settingsSearch by rememberSaveable(state.selectedId) { mutableStateOf(false) }
     var inspectedComputer by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectedNotificationProfile by rememberSaveable { mutableStateOf<String?>(null) }
     val settingsPage = settingsPages.lastOrNull()
     val settings = settingsPage != null
     val notificationProfiles = when (settingsPage) {
-        SettingsPage.Computer, SettingsPage.Notifications, SettingsPage.NotificationComputer -> controller.notificationProfiles()
+        SettingsPage.Overview, SettingsPage.Computer, SettingsPage.Notifications,
+        SettingsPage.NotificationComputer -> controller.notificationProfiles()
         else -> emptyList()
     }
     fun openSettings(page: SettingsPage) {
+        settingsSearch = false
         val existing = settingsPages.indexOf(page)
         settingsPages = ArrayList(if (existing == -1) settingsPages + page else settingsPages.take(existing + 1))
     }
     fun backInSettings() {
-        settingsPages = ArrayList(settingsPages.dropLast(1))
+        if (settingsSearch) settingsSearch = false else settingsPages = ArrayList(settingsPages.dropLast(1))
     }
     LaunchedEffect(settingsPage, inspectedComputer, state.savedServers) {
         if (settingsPage == SettingsPage.Computer && inspectedComputer !in state.savedServers) backInSettings()
@@ -181,13 +188,9 @@ class MainActivity : ComponentActivity() {
         if (settingsPage == SettingsPage.NotificationComputer &&
             notificationProfiles.none { it.profileId == inspectedNotificationProfile }) backInSettings()
     }
-    var browseProjects by rememberSaveable { mutableStateOf(false) }
-    var quickPicker by remember { mutableStateOf(false) }
+    var quickPicker by remember(state.selectedId) { mutableStateOf(false) }
     var serverPicker by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val drawerVisible = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
-    val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     var scheduledTasks by remember { mutableStateOf<ScheduledTasksRoute?>(null) }
     val showTasks: (String, String?) -> Unit = { origin, id ->
@@ -195,14 +198,48 @@ class MainActivity : ComponentActivity() {
         scheduledTasks = ScheduledTasksRoute(origin, id)
     }
     val multipleServers = state.savedServers.size > 1
-    val openChats = { quickPicker = false; keyboard?.hide(); scope.launch { drawer.open() }; Unit }
-    LaunchedEffect(state.createdChatId) {
-        if (state.createdChatId != null) {
-            overflow = false; quickPicker = false; settingsPages = arrayListOf(); keyboard?.hide(); drawer.close(); controller.consumeCreatedChat()
+    fun openChats() {
+        quickPicker = false
+        keyboard?.hide()
+        page = OverviewPage.Home
+    }
+    fun closeNavigation() {
+        keyboard?.hide()
+        settingsPages = arrayListOf()
+        settingsSearch = false
+        quickPicker = false
+        page = OverviewPage.Chat
+    }
+    fun backFromOverview() {
+        keyboard?.hide()
+        when (page) {
+            OverviewPage.Folder, OverviewPage.SearchFolder -> {
+                controller.selectProject(null)
+                page = if (page == OverviewPage.SearchFolder) OverviewPage.Search else OverviewPage.Projects
+            }
+            OverviewPage.Home -> {
+                if (state.selectedId != null) closeNavigation()
+            }
+            else -> { page = OverviewPage.Home }
         }
     }
-    BackHandler(settings || drawerVisible || quickPicker || state.subagentsVisible || state.selectedId != null) {
-        when { state.sessionStatusVisible -> controller.closeSessionStatus(); state.subagentsVisible -> controller.closeSubagents(); quickPicker -> quickPicker = false; drawerVisible -> scope.launch { drawer.close() }; settings -> backInSettings(); state.parentChat != null -> controller.backToParent(); else -> controller.select(null) }
+    LaunchedEffect(state.createdChatId) {
+        if (state.createdChatId != null) {
+            overflow = false
+            closeNavigation()
+            controller.consumeCreatedChat()
+        }
+    }
+    BackHandler(settings || page != OverviewPage.Home || quickPicker || state.subagentsVisible || state.selectedId != null) {
+        when {
+            state.sessionStatusVisible -> controller.closeSessionStatus()
+            state.subagentsVisible -> controller.closeSubagents()
+            quickPicker -> quickPicker = false
+            settings -> backInSettings()
+            overview -> backFromOverview()
+            state.parentChat != null -> controller.backToParent()
+            else -> controller.select(null)
+        }
     }
     val view = LocalView.current
     val working = state.historyBusy || state.listBusy || state.olderBusy || state.queueBusy || state.queueMutating || state.sending || state.selectedChat?.phase == "running" || (state.selectedId == null && state.catalog?.priority?.any { it.phase == "running" } == true)
@@ -228,7 +265,7 @@ class MainActivity : ComponentActivity() {
         return
     }
     if (state.session == null) { PairScreen(state, controller); AppUpdateNotice(); return }
-    val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !drawerVisible && !quickPicker }
+    val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !overview && !quickPicker && scheduledTasks == null }
     val serverGeneration = state.serverSelectionGeneration
     if (questionThread != null) DisposableEffect(controller, questionThread, serverGeneration) {
         if (controller.state.value.serverSelectionGeneration == serverGeneration) controller.questionConversationVisible(questionThread, true)
@@ -236,49 +273,17 @@ class MainActivity : ComponentActivity() {
             if (controller.state.value.serverSelectionGeneration == serverGeneration) controller.questionConversationVisible(questionThread, false)
         }
     }
-    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen && !settings, drawerContent = {
-        ModalDrawerSheet(Modifier.fillMaxWidth().widthIn(max = 440.dp).testTag("navigation-drawer"), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-            if (drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open) {
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { scope.launch { drawer.close() } }) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_chats)) }
-                Text("Codex", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (state.savedServers.size > 1) TextButton(onClick = { serverPicker = true }, modifier = Modifier.testTag("drawer-servers")) {
-                    Text(stringResource(R.string.servers_title))
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !browseProjects, onClick = { browseProjects = false }, label = { Text(stringResource(R.string.ui_chats)) }, modifier = Modifier.weight(1f).testTag("drawer-chats"))
-                FilterChip(selected = browseProjects, onClick = { browseProjects = true; controller.refreshProjects() }, label = { Text(stringResource(R.string.ui_projects)) }, leadingIcon = { ChatIcon(ChatGlyph.Folder, modifier = Modifier.size(16.dp)) }, modifier = Modifier.weight(1f).testTag("drawer-projects"))
-            }
-            val selectChat: (String) -> Unit = { controller.select(it); settingsPages = arrayListOf(); scope.launch { drawer.close() } }
-            if (browseProjects) ProjectBrowser(state, controller, selectChat, showTasks, Modifier.weight(1f))
-            else ChatList(state, selectChat, controller::moreChats, controller::retry, Modifier.weight(1f), openTask = showTasks)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextButton(onClick = { showTasks(state.serverUrl, null) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("drawer-scheduled-tasks")) {
-                ScheduledClock(Modifier.size(24.dp), tint = LocalContentColor.current)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.scheduled_tasks_title))
-                Spacer(Modifier.weight(1f))
-            }
-            TextButton(onClick = { scope.launch { drawer.close() }; openSettings(SettingsPage.Overview) }, modifier = Modifier.fillMaxWidth().padding(8.dp).testTag("drawer-settings")) { ChatIcon(ChatGlyph.Settings); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.ui_settings)); Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }) {
-        Scaffold(modifier = Modifier.testTag("chat-canvas").then(if (quickPicker) Modifier.clearAndSetSemantics { } else Modifier), containerColor = MaterialTheme.colorScheme.background,
+    Box(Modifier.fillMaxSize().testTag("chat-canvas")) {
+        // Keep the conversation mounted under navigation so drafts, reading position and selection survive Back.
+        if (state.selectedId != null) Scaffold(
+            modifier = if (overview || settings || quickPicker) Modifier.clearAndSetSemantics { } else Modifier,
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
             val canvas = MaterialTheme.colorScheme.background
             val headerFrame = Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(canvas, canvas.copy(alpha = .88f), Color.Transparent)))
                 .statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp).testTag("remote-header")
-            if (settingsPage != null) {
-                val computerName = if (settingsPage == SettingsPage.NotificationComputer) {
-                    notificationProfiles.firstOrNull { it.profileId == inspectedNotificationProfile }
-                        ?.let { state.serverLabel(it.serverUrl) }
-                } else null
-                val header = if (computerName != null) headerFrame.heightIn(min = 48.dp) else headerFrame.height(48.dp)
-                SettingsHeader(settingsPage, computerName, ::backInSettings, header)
-            } else Row(headerFrame.height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(headerFrame.height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     IconButton(
                         onClick = {
@@ -287,18 +292,14 @@ class MainActivity : ComponentActivity() {
                         },
                         modifier = Modifier.size(48.dp).then(if (state.parentChat != null) Modifier.testTag("subagent-back") else Modifier)
                     ) {
-                        val description = when {
-                            state.parentChat != null -> R.string.ui_back_parent
-                            state.selectedId != null -> R.string.ui_back_chats
-                            else -> R.string.ui_open_chats
-                        }
-                        ChatIcon(if (state.selectedId != null) ChatGlyph.Back else ChatGlyph.Menu, stringResource(description))
+                        val description = if (state.parentChat != null) R.string.ui_back_parent else R.string.ui_back_chats
+                        ChatIcon(ChatGlyph.Back, stringResource(description))
                     }
                 }
-                Surface(onClick = { keyboard?.hide(); quickPicker = !quickPicker }, enabled = state.selectedId != null || multipleServers, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f).height(48.dp).testTag("chat-switcher")) {
+                Surface(onClick = { keyboard?.hide(); quickPicker = !quickPicker }, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f).height(48.dp).testTag("chat-switcher")) {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(state.selectedChat?.title ?: if (state.selectedId != null) stringResource(R.string.ui_conversation) else "Codex", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                            Text(state.selectedChat?.title ?: stringResource(R.string.ui_conversation), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                             if (multipleServers) ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp))
                         }
                         if (state.isSubagent) Text(stringResource(R.string.ui_subagent), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("subagent-header"))
@@ -317,7 +318,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Box {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        IconButton(onClick = { overflow = true; if (state.selectedId != null) controller.refreshSessionStatus() }, modifier = Modifier.size(48.dp).testTag("header-overflow")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_chat_options)) }
+                        IconButton(onClick = { overflow = true; controller.refreshSessionStatus() }, modifier = Modifier.size(48.dp).testTag("header-overflow")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_chat_options)) }
                     }
                     DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                         ChatOptionsMenuItems(state.chatMenuUi(),
@@ -333,12 +334,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { padding ->
-            val floatingHeader = !settings && state.selectedId != null
-            val appliedPadding = if (floatingHeader) PaddingValues(bottom = padding.calculateBottomPadding()) else padding
-            val headerInset = if (floatingHeader) padding.calculateTopPadding() else 0.dp
-            Box(Modifier.padding(appliedPadding).consumeWindowInsets(appliedPadding).fillMaxSize()) {
-                when {
-                    settingsPage != null -> SettingsScreen(
+            val insets = PaddingValues(bottom = padding.calculateBottomPadding())
+            Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
+                key(state.selectedId) { HistoryScreen(state, controller, padding.calculateTopPadding()) }
+            }
+        }
+        if (settingsPage != null) {
+            val computerName = if (settingsPage == SettingsPage.NotificationComputer) {
+                notificationProfiles.firstOrNull { it.profileId == inspectedNotificationProfile }
+                    ?.let { state.serverLabel(it.serverUrl) }
+            } else null
+            val home = settingsPage == SettingsPage.Overview
+            Surface(Modifier.fillMaxSize(),
+                color = if (home) overviewColors().background else MaterialTheme.colorScheme.background,
+                contentColor = if (home) overviewColors().text else MaterialTheme.colorScheme.onBackground) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    SettingsHeader(settingsPage, computerName, ::backInSettings, settingsSearch) { settingsSearch = true }
+                    SettingsScreen(
                         settingsPage, inspectedComputer, state, controller, notificationProfiles,
                         inspectedNotificationProfile, ::openSettings,
                         inspectComputer = { origin ->
@@ -348,18 +360,24 @@ class MainActivity : ComponentActivity() {
                         inspectNotificationProfile = { profileId ->
                             inspectedNotificationProfile = profileId
                             openSettings(SettingsPage.NotificationComputer)
-                        }
+                        },
+                        settingsSearch = settingsSearch
                     )
-                    state.selectedId != null -> key(state.selectedId) { HistoryScreen(state, controller, headerInset) }
-                    else -> ChatList(state, controller::select, controller::moreChats, controller::retry, openTask = showTasks)
                 }
             }
+        } else if (overview) {
+            OverviewNavigation(state, controller, page, navigate = { page = it }, back = ::backFromOverview,
+                select = { controller.select(it); closeNavigation() },
+                openSettings = { openSettings(SettingsPage.Overview) }, chooseServer = { serverPicker = true },
+                openActive = { quickPicker = true }, showTasks = showTasks,
+                covered = quickPicker || scheduledTasks != null || serverPicker)
         }
-        if (quickPicker && (state.selectedId != null || multipleServers)) {
-            QuickServerPicker(state, controller, showTasks, close = { quickPicker = false })
+        if (quickPicker) {
+            QuickServerPicker(state, controller, showTasks, close = { quickPicker = false }, opened = ::closeNavigation)
         }
     }
-    if (!settings && !drawerVisible && !quickPicker && !recordingActive && !overflow && !serverPicker &&
+    if (!settings && (page == OverviewPage.Chat || (state.selectedId == null && page == OverviewPage.Home)) &&
+        !quickPicker && !recordingActive && !overflow && !serverPicker &&
         scheduledTasks == null && !state.sessionStatusVisible && !state.subagentsVisible) {
         AppUpdateNotice()
     }
@@ -368,9 +386,7 @@ class MainActivity : ComponentActivity() {
             controller.openServerChat(origin, chat)
             if (origin == state.serverUrl) {
                 scheduledTasks = null
-                quickPicker = false
-                settingsPages = arrayListOf()
-                scope.launch { drawer.close() }
+                closeNavigation()
             }
         }
     }
@@ -383,32 +399,31 @@ class MainActivity : ComponentActivity() {
     MessageAttachmentPreview(state.messageMediaUi(includePreview = true), controller.messageMediaUiActions)
 }
 
-@Composable private fun SettingsHeader(page: SettingsPage, computerName: String?, onBack: () -> Unit, modifier: Modifier) {
-    val backSize = 48.dp
+@Composable private fun SettingsHeader(
+    page: SettingsPage, computerName: String?, onBack: () -> Unit, searching: Boolean, search: () -> Unit
+) {
     val overview = page == SettingsPage.Overview
-    Box(modifier) {
+    val colors = overviewColors()
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+        .heightIn(min = 48.dp).testTag("remote-header")) {
         Text(
-            computerName ?: stringResource(page.title),
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = backSize + 8.dp).semantics { heading() }
+            computerName ?: stringResource(if (searching) R.string.settings_search_title else page.title),
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 54.dp).semantics { heading() }
                 .then(if (computerName != null) Modifier.testTag("settings-notification-pc") else Modifier),
             textAlign = TextAlign.Center,
-            maxLines = if (computerName != null) 2 else 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
-            color = MaterialTheme.colorScheme.onSurface
+            style = MaterialTheme.typography.titleMedium,
+            color = if (overview) colors.text else MaterialTheme.colorScheme.onSurface
         )
-        Surface(
-            modifier = Modifier.align(Alignment.CenterStart),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(backSize).then(if (overview) Modifier else Modifier.testTag("settings-back"))
-            ) {
-                ChatIcon(ChatGlyph.Back, stringResource(if (overview) R.string.ui_back_chats else R.string.settings_back))
-            }
+        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)
+            .then(if (overview && !searching) Modifier else Modifier.testTag("settings-back"))) {
+            ChatIcon(ChatGlyph.Back, stringResource(if (overview && !searching) R.string.ui_back_chats else R.string.settings_back),
+                tint = if (overview) colors.text else MaterialTheme.colorScheme.onBackground)
+        }
+        if (overview && !searching) IconButton(onClick = search,
+            modifier = Modifier.align(Alignment.CenterEnd).testTag("settings-search-open")) {
+            ChatIcon(ChatGlyph.Search, stringResource(R.string.settings_search), tint = colors.text)
         }
     }
 }
@@ -474,58 +489,6 @@ class MainActivity : ComponentActivity() {
 @Composable internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(start = 10.dp, top = 12.dp, bottom = 8.dp))
-}
-
-@Composable private fun ProjectBrowser(state: ScreenState, controller: MobileController, selectChat: (String) -> Unit,
-    openTask: (String, String) -> Unit, modifier: Modifier = Modifier) {
-    if (state.session?.capabilities?.projects != true) {
-        Box(modifier.fillMaxWidth().padding(20.dp)) { Text(stringResource(R.string.ui_projects_update_pc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        return
-    }
-    Column(modifier.fillMaxWidth()) {
-        if (state.selectedProjectId != null) {
-            val name = if (state.selectedProjectId == PROJECTLESS_FILTER) stringResource(R.string.ui_no_project) else state.projects?.projects?.find { it.id == state.selectedProjectId }?.name ?: stringResource(R.string.ui_project)
-            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { controller.selectProject(null) }, modifier = Modifier.testTag("project-back")) { ChatIcon(ChatGlyph.Back, stringResource(R.string.ui_back_projects)) }
-                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = { controller.createProjectChat(state.selectedProjectId) },
-                    enabled = state.session.capabilities.createThreads && state.chatCreation?.busy != true,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("project-new-chat")) {
-                    ChatIcon(ChatGlyph.Plus, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.new_chat))
-                }
-            }
-            Box(Modifier.weight(1f).testTag("project-chat-list")) {
-                ChatList(state.copy(catalog = state.projectChats, catalogCurrent = state.projectChatsCurrent, listBusy = state.projectChatsBusy, listError = state.projectChatsError),
-                    selectChat, controller::moreProjectChats, controller::refreshProjectChats, openTask = openTask)
-            }
-        } else LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(12.dp)) {
-            item {
-                TextField(value = state.projectQuery, onValueChange = controller::searchProjects, placeholder = { Text(stringResource(R.string.ui_search_projects)) },
-                    leadingIcon = { ChatIcon(ChatGlyph.Search, modifier = Modifier.size(22.dp)) }, singleLine = true,
-                    trailingIcon = { if (state.projectQuery.isNotEmpty()) IconButton(onClick = { controller.searchProjects("") }, modifier = Modifier.testTag("clear-project-search")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_clear_project_search)) } },
-                    shape = RoundedCornerShape(28.dp), colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth().testTag("project-search"))
-            }
-            item { SectionLabel(stringResource(R.string.ui_work_project)) }
-            item {
-                TextButton(onClick = { controller.selectProject(PROJECTLESS_FILTER) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("project-none")) {
-                    Text(stringResource(R.string.ui_no_project), modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                    ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp))
-                }
-            }
-            state.projectsError?.let { item { ErrorCard(it, controller::refreshProjects) } }
-            items(state.projects?.projects.orEmpty(), key = { it.id }) { project ->
-                Row(Modifier.fillMaxWidth().clickable { controller.selectProject(project.id) }.heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp).testTag("project-${project.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChatIcon(ChatGlyph.Folder, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(project.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (state.projectsBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp)) }
-            if (state.projects != null && state.projects.projects.isEmpty() && !state.projectsBusy && state.projectsError == null) item { Text(if (state.projectQuery.isBlank()) stringResource(R.string.ui_projects_empty) else stringResource(R.string.ui_projects_no_matches), modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-            if (state.projects?.nextCursor != null) item { TextButton(onClick = controller::moreProjects, enabled = !state.projectsBusy, modifier = Modifier.fillMaxWidth().testTag("project-more")) { Text(stringResource(R.string.ui_more_projects)) } }
-        }
-    }
 }
 
 @Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp) {

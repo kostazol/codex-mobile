@@ -8,7 +8,7 @@
     <string name="quick_pc_available">На связи</string>
     <string name="quick_pc_checking">Проверка соединения</string>
     <string name="quick_pc_offline">Нет связи</string>
-    <string name="quick_servers_browse">Обзор на ПК</string>
+    <string name="quick_servers_browse">Чаты, проекты и история на ПК</string>
     <string name="quick_servers_choose_pc">Выберите ПК, чтобы увидеть его чаты, проекты и историю.</string>
     <string name="quick_servers_history">История</string>
     <string name="quick_servers_unavailable">%1$s · нет связи</string>

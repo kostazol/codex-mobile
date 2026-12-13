@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overview_title">Overview</string>
+    <string name="overview_back">Back to overview</string>
+    <string name="overview_waiting">Waiting for a reply</string>
+    <string name="overview_waiting_project">Waiting for a reply · %1$s</string>
+    <string name="overview_desktop_running">Connected · Codex running</string>
+    <string name="overview_desktop_stopped">Connected · Codex closed</string>
+    <string name="overview_new_in">New chat in %1$s</string>
+    <string name="overview_all_projects">All %1$d</string>
+    <string name="overview_all_chats">All project chats</string>
+    <string name="overview_recent">Recent</string>
+    <string name="overview_active">Active</string>
+    <string name="overview_active_count">Active %1$d</string>
+    <string name="overview_tasks">Tasks</string>
+    <string name="overview_chat">Chat</string>
+    <string name="overview_search">Find chats and projects</string>
+    <string name="overview_search_clear">Clear search</string>
+    <string name="overview_pick_project">Choose a project for the new chat</string>
+</resources>

@@ -1,5 +1,20 @@
 # Architecture decisions
 
+## ADR 081 — Keep project and chat entry points together on Android
+
+The previous drawer replaced the visible list when a user switched between
+Chats and Projects. The overview keeps both in view. All always opens the
+project catalog, even after creating a chat in a folder. An expanded row
+offers the direct path to that folder. Keep the conversation mounted behind
+navigation and hide its controls from accessibility until it is visible.
+The active chat screen uses a folder in the header to keep full-height lists.
+
+Settings uses one expanded section at a time, starting with Notifications.
+Reuse detail actions and their scope checks for inline shortcuts and search.
+Keep PC reachability, Desktop process state and notification delivery separate.
+The phone can show a saved catalog during refresh without reporting a new
+request for a reply.
+
 ## ADR 080 — Separate Android update preparation from installation
 
 The previous Android flow checked GitHub on entry, briefly offered a link

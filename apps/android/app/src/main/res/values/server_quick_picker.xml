@@ -8,7 +8,7 @@
     <string name="quick_pc_available">Connected</string>
     <string name="quick_pc_checking">Checking connection</string>
     <string name="quick_pc_offline">Unavailable</string>
-    <string name="quick_servers_browse">Browse a PC</string>
+    <string name="quick_servers_browse">Chats, projects and history on a PC</string>
     <string name="quick_servers_choose_pc">Choose a PC to see its chats, projects and history.</string>
     <string name="quick_servers_history">History</string>
     <string name="quick_servers_unavailable">%1$s · unavailable</string>

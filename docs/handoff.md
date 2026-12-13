@@ -25,7 +25,28 @@ remain unverified. Keep an active or unverified Desktop running.
 Run `node scripts/mobile.mjs validation run --base d85289f9b853e40a3a407b4789256cbf5700e48d`
 before the local Setup handoff. Recheck installed versions, the active
 owner and idle state before applying Setup. Preserve newer runtime fixes
-and existing pairing. No publication is requested.
+and existing pairing.
+## Android 0.11.93 preview 1, 2026-12-13
+
+Build 107 combines projects and recents on the overview. Open a row for
+its chats, use the separate plus for creation, and use the folder in the
+multi-PC switcher to browse another computer. Settings includes section
+shortcuts and search. Desktop activation still requires an explicit action.
+
+The signed upgrade starts from public build 106. This APK uses neutral
+push configuration. The release includes the preceding visualization
+source fix. No Windows installer is part of the Android release.
+The signed candidate passed 579 JVM tests, lint, 212 Node checks and
+1,952 server tests. In the first upgrade run the projectless history
+assertion timed out after an accepted send. The focused run passed both
+creation journeys, navigation, three-PC settings and HTML previews after
+separating the synthetic device rate windows. The APK bytes did not change.
+Review of the dark settings capture found a black Back arrow on the dark
+background. The corrected candidate sets foreground colors explicitly and
+checks the actual pixels in the theme journey. Use the complete signed-upgrade
+validation for release admission.
+Run `node scripts/mobile.mjs deliver status` in the release checkout for
+the delivery result. The emulator cannot establish physical phone behavior.
 
 ## Assistant visualization recovery, 2026-12-13
 

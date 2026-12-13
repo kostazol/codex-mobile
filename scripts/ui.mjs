@@ -611,6 +611,14 @@ try {
       run:async selected=>{
         if (selected.suite === 'OfflineScenarioTest') return checkWithoutFixtureTransport(() => instrumentation(selected.id));
         if (selected.suite === 'QuestionAnswerScenarioTest') return questionAnswerJourney(selected.id, ['-e', 'forceQuestionReadCredentialRollover', 'true']);
+        // The encrypted baseline restores the phone, not the server's per-device
+        // budget. Keep independent creation journeys in distinct rate windows.
+        // Each journey still exercises all creates, reads and sends under the real limit.
+        if (selected.suite === 'ProjectCreationScenarioTest') {
+          await waitDeviceRateWindow('before ' + selected.id);
+          await instrumentation(selected.id);
+          return;
+        }
         const extra = ['QuestionScenarioTest', 'ComposerScenarioTest', 'QueueScenarioTest'].includes(selected.suite) ? ['-e', 'recordedDictation', 'true'] : [];
         await instrumentation(selected.id, extra);
       }
@@ -619,7 +627,7 @@ try {
     for(const selected of impactSelection)if(!records.some(x=>x.suite==='dev.codex.mobile.'+selected.suite&&x.test===selected.test&&x.status==='passed'))throw Error('Missing/failed selected native test '+selected.id);
     if(records.some(x=>x.status!=='passed'))throw Error('Skipped or failed impact native check');
     if(await featureSourceDigest(root)!==buildEvidence.featureSourceSha256)throw Error('Source changed during impact native tests');
-    const result={passed:true,scope:'Selected impact tests with encrypted baseline restoration; not a full UI or performance pass',records,rawFiles:instrumentationFiles,selected:impactSelection.map(x=>x.id),verticalMs,upgradeChecked:Boolean(upgradeApk),...buildEvidence};
+    const result={passed:true,scope:'Selected impact tests with encrypted baseline restoration; not a full UI or performance pass',records,rawFiles:instrumentationFiles,selected:impactSelection.map(x=>x.id),rateWindowBoundaries,verticalMs,upgradeChecked:Boolean(upgradeApk),...buildEvidence};
     await writeFile(path.join(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
   } else if (performanceOnly) {
     console.log(JSON.stringify(await runAndroidPerformance({ mode: performanceMode, out, env, adbText, buildEvidence, artifactEvidence: performanceArtifacts, preparationRecords: featureRecords, readingOnly: performanceReadingOnly }), null, 2));
@@ -709,7 +717,7 @@ try {
     const composerMs = await composerSendJourney(stateDir);
     const reopenedMs = await instrumentation('LaunchReadyScenarioTest');
     await pullLauncherEvidence();
-    for (const name of ['chat-ready-to-send.png', 'chat-markdown-dark.png', 'chat-markdown-light.png', 'settings-version.png'])
+    for (const name of ['chat-ready-to-send.png', 'chat-markdown-dark.png', 'chat-markdown-light.png', 'settings-version.png', 'chat-drawer.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
     await writeFile(path.join(out, 'result.json'), JSON.stringify({ passed: true, scope: 'Native attachment ownership/Keystore recovery, SAF multi-file chunk upload above two MiB, byte-exact retention, send/history/recreation and recorded dictation over synthetic authenticated BFF; not full upgrade or acoustic acceptance', attachmentOwnershipMs, composerMs, reopenedMs, verticalMs, nativeLargeFileUpload: true, nativeLargeFileBytesExact: true, ...buildEvidence }, null, 2));
     await unlink(path.join(out, 'failure.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });

@@ -45,6 +45,16 @@ Use the current Android APK with the current C# PC server. The server exposes on
 wire contract for the pair. Stored pairing, drafts, command receipts and uploaded
 files retain their existing recovery rules.
 
+The Android overview reuses the active PC catalog and project endpoints.
+Combined search filters loaded chats locally and queries the PC for matching
+project names. The project preview uses the same explicit filter as its full
+folder. Creating from a row or the project picker uses the existing operation
+journal. While visible, the overview can read Desktop status and first-page
+activity for other saved PCs. These reads cannot launch Desktop or move the
+active chat. Settings checks PC reachability through the existing health
+probe for the visible computers. A notification change still requires the
+exact pairing and current intent.
+
 Android can keep several independently paired PC servers. The selected server
 owns foreground navigation and chat commands. Notifications lists delivery
 status for every saved connection and marks the PC active for chats. Delivery
