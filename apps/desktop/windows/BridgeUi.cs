@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace CodexMobile.Bridge;
@@ -37,6 +38,20 @@ internal static class BridgeUi
     internal static Color Warm => Shade(0xfff6e9, 0x403122, SystemColors.Window);
 
     public static int Px(Control control, int value) => control.LogicalToDeviceUnits(value);
+
+    internal const TextFormatFlags KeepPaintClip =
+        TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform;
+
+    internal static void SetCaptionTheme(Form form)
+    {
+        if (!form.IsHandleCreated || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+        const uint useImmersiveDarkMode = 20;
+        int enabled = Dark ? 1 : 0;
+        _ = DwmSetWindowAttribute(form.Handle, useImmersiveDarkMode, in enabled, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr window, uint attribute, in int value, uint size);
 
     public static Label Label(string text, float size = 10f, bool bold = false) => new()
     {
@@ -104,9 +119,24 @@ internal static class BridgeUi
         }
     }
 
+    internal static void SetChildBackgrounds(Control container, Color color)
+    {
+        foreach (Control child in container.Controls)
+            if (child is System.Windows.Forms.Label or ButtonBase) child.BackColor = color;
+    }
+
+    private static void FillControl(Control control, Graphics graphics)
+    {
+        // ButtonBase paints as opaque. Fully initialize the buffer on every
+        // WM_PAINT, including the pixels outside a rounded button.
+        using var brush = new SolidBrush(control.BackColor);
+        graphics.FillRectangle(brush, control.ClientRectangle);
+    }
+
     private sealed class ActionButton : Button
     {
         private readonly bool quiet;
+        private bool hovering;
         internal bool Primary { get; private set; }
         private readonly Font? iconFont;
         internal string? Glyph { get; }
@@ -121,6 +151,8 @@ internal static class BridgeUi
             Font = new Font("Segoe UI Semibold", 9.5f);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
+            UseVisualStyleBackColor = false;
+            BackColor = Surface;
             DoubleBuffered = true;
             Apply(primary);
         }
@@ -129,7 +161,20 @@ internal static class BridgeUi
         {
             Primary = primary;
             ForeColor = primary ? OnAccent : quiet ? Muted : Ink;
-            BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            hovering = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            hovering = false;
+            Invalidate();
         }
 
         protected override void Dispose(bool disposing)
@@ -140,8 +185,9 @@ internal static class BridgeUi
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            bool hover = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
-            var background = Primary ? Enabled ? Accent : Muted : hover ? Tint : quiet ? Color.Transparent : Surface;
+            FillControl(this, e.Graphics);
+            bool hover = Enabled && hovering;
+            var background = Primary ? Enabled ? Accent : Muted : hover ? Tint : quiet ? BackColor : Surface;
             Round(e.Graphics, ClientRectangle, Px(this, 7), background,
                 Focused || hover ? Accent : !quiet && !Primary ? Edge : null);
             var textBounds = ClientRectangle;
@@ -151,13 +197,13 @@ internal static class BridgeUi
                 var leading = IconWidth(this);
                 var left = (Width - leading - TextRenderer.MeasureText(Text, Font).Width) / 2;
                 TextRenderer.DrawText(e.Graphics, Glyph, iconFont, new Rectangle(left, 0, leading, Height), color,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | KeepPaintClip);
                 textBounds.X += leading;
                 textBounds.Width -= leading;
             }
             TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
-                TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | KeepPaintClip);
             if (Focused && ShowFocusCues)
                 ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -4), ForeColor, background);
         }
@@ -190,12 +236,15 @@ internal static class BridgeUi
             Cursor = Cursors.Hand;
             AutoSize = false;
             Font = new Font("Segoe UI", 9.5f);
+            UseVisualStyleBackColor = false;
+            BackColor = Surface;
             DoubleBuffered = true;
             SetStyle(ControlStyles.UserPaint, true);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            FillControl(this, e.Graphics);
             int w = Px(this, 36), h = Px(this, 20), inset = Px(this, 4);
             var track = new Rectangle(Width - w, (Height - h) / 2, w, h);
             Round(e.Graphics, track, h / 2, Checked ? Accent : Background, Checked ? Accent : Muted);
@@ -203,7 +252,7 @@ internal static class BridgeUi
                 h - 2 * inset, h - 2 * inset);
             Round(e.Graphics, thumb, h / 2, Checked ? OnAccent : Muted);
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(0, 0, track.Left - Px(this, 5), Height),
-                Enabled ? Ink : Muted, TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                Enabled ? Ink : Muted, TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | KeepPaintClip);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, ClientRectangle);
         }
     }

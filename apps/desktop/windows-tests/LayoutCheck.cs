@@ -21,11 +21,16 @@ internal static class LayoutCheck
     {
         Application.SetHighDpiMode(args.Contains("--unaware") ? HighDpiMode.DpiUnaware : HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        if (args.Contains("--visible"))
+        {
+            Exercise(args.Contains("--ru") ? "ru-RU" : "en-US", capture: false, visible: true);
+            return;
+        }
         foreach (var culture in new[] { "ru-RU", "en-US" }) Exercise(culture, args.Contains("--capture"));
         Console.WriteLine("PASS Windows overview modes, update choices, DPI layout and placement");
     }
 
-    private static void Exercise(string culture, bool capture)
+    private static void Exercise(string culture, bool capture, bool visible = false)
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "sandbox");
         var settings = new HostSettings
@@ -38,10 +43,9 @@ internal static class LayoutCheck
         var supervisor = new BackendSupervisor(settings, null!, null!);
         CultureInfo.CurrentUICulture = new CultureInfo(culture);
         using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings), SystemIcons.Information, () => Task.CompletedTask);
-        form.ShowInTaskbar=false;
-        form.StartPosition=FormStartPosition.Manual;
-        form.Location=new Point(-8000,-8000);
-        form.Opacity=0;
+        form.ShowInTaskbar = visible;
+        if (visible) form.Text = "Bridge Overview Test";
+        else form.Opacity = 0;
         form.Show();
         Set(form,"<HasSharedModeRestart>k__BackingField",true);
         form.UpdateSnapshot(new BridgeSnapshot(BridgePhase.Ready));
@@ -65,6 +69,21 @@ internal static class LayoutCheck
         Field("phoneAddress").Text = "https://mobile.example.com";
         Field("copyPhone").Enabled = true;
         Field("login").Text = culture=="ru-RU" ? "Запускать при входе в Windows" : "Start when I sign in to Windows";
+        if (visible)
+        {
+            form.AllowClose = true;
+            Directory.CreateDirectory(dir);
+            ((CheckBox)Field("login")).Checked = true;
+            ((CheckBox)Field("downloadUpdates")).Checked = true;
+            form.ShowDesktopConnection(new(DesktopMode.Shared, Running: true));
+            form.PerformLayout();
+            using var timeout = new System.Windows.Forms.Timer { Interval = 180000 };
+            timeout.Tick += (_, _) => form.Close();
+            timeout.Start();
+            Console.WriteLine($"Visible overview test at {form.DeviceDpi} DPI");
+            Application.Run(form);
+            return;
+        }
         void Assert(bool value,string label)
         {
             if (!value) throw new InvalidOperationException($"{culture} at {form.DeviceDpi} DPI: {label}");
@@ -105,6 +124,18 @@ internal static class LayoutCheck
         Assert(Field("switchCodex").Text == UiText.RestartDesktop && Field("switchCodex").Enabled, "direct restart");
         Assert(Field("installBoth").Visible && Field("installBridge").Visible && !Field("installAppServer").Visible, "release pin");
         Assert(Field("desktopMode").Text.Contains(culture=="ru-RU" ? "Общий режим" : "Shared mode"), "shared banner");
+        foreach (var name in new[] { "copyPhone", "switchCodex", "restart", "copyLocal", "versions", "installBoth", "login", "downloadUpdates", "hide" })
+        {
+            var control = Field(name);
+            var background = control.Parent is BridgeUi.Card card ? card.Fill : control.Parent!.BackColor;
+            using var bitmap = new Bitmap(control.Width, control.Height);
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.Clear(Color.Magenta);
+            using var paint = new PaintEventArgs(graphics, control.ClientRectangle);
+            Call(control, "OnPaint", paint);
+            Assert(bitmap.GetPixel(0, 0).ToArgb() == background.ToArgb(), $"repaint leaves stale pixels in {name}");
+            Assert(bitmap.GetPixel(0, control.Height - 1).ToArgb() == background.ToArgb(), $"repaint leaves stale pixels below {name}");
+        }
         var status = Field("status").Text;
         form.ShowDesktopConnection(new(DesktopMode.Ordinary, new Version(26,12,1,1), Running:true));
         Assert(Field("switchCodex").Text == UiText.RestartInSharedMode && Field("status").Text == status,"ordinary mode independent of server");

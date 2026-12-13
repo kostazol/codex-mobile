@@ -5,7 +5,7 @@ namespace CodexMobile.Bridge;
 
 internal sealed class PhoneRow : Panel
 {
-    private const TextFormatFlags Plain = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+    private const TextFormatFlags Plain = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | BridgeUi.KeepPaintClip;
     private const TextFormatFlags Wrap = Plain | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl;
     private readonly Button header = new() { FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, TabIndex = 0 };
     private readonly Label caption = BridgeUi.Label(UiText.Text("Device ID", "ID устройства"), 8.5f);

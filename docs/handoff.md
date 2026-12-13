@@ -1,5 +1,18 @@
 # Local operation
 
+## Windows overview repaint fix, 2026-12-13
+
+The overview now fills owner-drawn button and switch backgrounds before
+painting their text or icons. The failure was reproduced with a prefilled
+buffer in the 150% layout test. The regression covers the button corners and
+switch surfaces with the actual card colors. The English and Russian form
+passed at 96 and 144 DPI. `BridgeWindow.Tests.exe --visible --ru` opens the
+isolated fixture with synthetic devices and versions for a desktop check.
+
+Run `node scripts/mobile.mjs validation run --base d7a231729ac9f460c6a1eaac74079ea9d5b2490b`
+before the current local Setup. Use the Bridge-only transaction when the
+installed launcher can be replaced without interrupting an active Desktop.
+
 ## Windows Bridge overview, 2026-12-13
 
 The Windows status window shows Desktop mode, phones, connection and both

@@ -59,6 +59,7 @@ internal sealed class PhoneManagement : UserControl
     public void ApplyTheme()
     {
         BackColor = viewport.BackColor = list.BackColor = BridgeUi.Surface;
+        BridgeUi.SetChildBackgrounds(this, BridgeUi.Surface);
         heading.ForeColor = emptyTitle.ForeColor = BridgeUi.Ink;
         emptyIcon.ForeColor = BridgeUi.Success;
         emptyIcon.BackColor = BridgeUi.Tint;

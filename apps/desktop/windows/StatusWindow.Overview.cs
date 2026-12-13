@@ -70,7 +70,6 @@ internal sealed partial class StatusWindow
                 if (control is Label label)
                 {
                     label.AutoSize = false;
-                    label.BackColor = Color.Transparent;
                     label.AutoEllipsis = true;
                 }
                 control.TabIndex = group.Controls.GetChildIndex(control);
@@ -141,6 +140,11 @@ internal sealed partial class StatusWindow
             card.BackColor = Background;
         }
         footer.BackColor = Surface;
+        SetChildBackgrounds(body, Background);
+        SetChildBackgrounds(footer, Surface);
+        SetChildBackgrounds(network, network.Fill);
+        SetChildBackgrounds(releases, releases.Fill);
+        SetCaptionTheme(this);
         closingHint.ForeColor = originCaption.ForeColor = downloadStatus.ForeColor = Muted;
         localIcon.ForeColor = portIcon.ForeColor = bridgeIcon.ForeColor = serverIcon.ForeColor = Muted;
         warning.ForeColor = Amber;
@@ -164,6 +168,12 @@ internal sealed partial class StatusWindow
         if (wasDark != Dark) ApplyTheme();
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        SetCaptionTheme(this);
+    }
+
     private void RenderOverview()
     {
         if (!built || IsDisposed) return;
@@ -182,6 +192,7 @@ internal sealed partial class StatusWindow
         symbol.Text = Shared ? "\uE73E" : ordinary || unknown ? "\uE7BA" : "\uE7F4";
         hero.Fill = Shared ? Tint : ordinary || unknown ? Warm : Surface;
         hero.Border = Shared ? Success : ordinary || unknown ? Amber : Edge;
+        SetChildBackgrounds(hero, hero.Fill);
         symbol.ForeColor = desktopMode.ForeColor = Shared ? Success : ordinary || unknown ? Amber : Muted;
         hero.Invalidate();
         hints.SetToolTip(desktopMode, HasSharedModeRestart && running ? UiText.DesktopConnection(desktop) : desktopMode.Text);
