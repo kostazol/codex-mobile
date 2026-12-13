@@ -357,6 +357,17 @@ for keeping read and write/consumption checks separate.
 
 ## Current verification record
 
+On 14 December 2026, ChatGPT Desktop `26.1209.5187.0` connected to managed
+App Server `0.177.4` through installed Bridge `0.11.92-preview.4`. The
+managed binary matched the official Windows x64 release digest. Authenticated
+public HTTPS checks observed two waiting inputs, the same receipt on replay,
+three distinct completed FIFO turns and an empty final queue. A second quiet
+chat verified Desktop and Mobile observation of the same turn, priority catalog
+transitions, an asynchronous answer, selection-preserving Send Now and exact
+turn interruption. Both chats were archived, temporary device access was
+revoked and permanent pairing was preserved. A historical workspace download
+matched the original file's SHA-256. These checks cover shared mode.
+
 On 13 December 2026, ChatGPT Desktop `26.1209.4107.0` connected to managed
 App Server `0.177.4` through installed Bridge `0.11.92-preview.4`. The
 managed executable matched the Windows x64 digest published by OpenAI.

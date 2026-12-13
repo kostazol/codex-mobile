@@ -6,7 +6,7 @@ function Get-SharedDesktopRegistration {
         throw 'Install Codex Desktop from Microsoft Store at https://apps.microsoft.com/detail/9PLM9XGG6VKS and sign in as the Windows user running this installer.'
     }
     $package = $packages[0]
-    $testedVersion = '26.1209.4107.0'
+    $testedVersion = '26.1209.5187.0'
 
     $manifest = Get-AppxPackageManifest -Package $package.PackageFullName -ErrorAction Stop
     $app = $manifest.SelectSingleNode("/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application' and @Id='App']")

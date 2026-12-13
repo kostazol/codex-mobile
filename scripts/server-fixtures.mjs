@@ -110,7 +110,7 @@ const reviewedClasses = new Set([
   'NativeDesktopCompatibilityTests', 'NativeDesktopQueueAdmissionTests', 'NativeItemPagingTests', 'NativeMessageHttpTests', 'NativePushReaderTests',
   'NativeQueueWriterTests', 'NativeRpcTests', 'NativeRpcUserInputTests', 'NativeSessionHandoffTests', 'NativeTitleGenerationTests',
   'PersistenceTests', 'ProjectlessCreationTests', 'PushConfirmationSettlementTests', 'PushDiagnosticsTests',
-  'QueueClaimFairnessTests', 'RenameEffectSettlementTests', 'SharedNativeQuestionRouteTests', 'SourceLifecycleTests',
+  'QueueClaimFairnessTests', 'RenameEffectSettlementTests', 'SharedNativeQuestionRouteTests', 'SourceLifecycleTests', 'VisualizationAttachmentTests',
   ...receiptFixtureFamilies.flatMap(family => family.classes ?? []),
 ]);
 

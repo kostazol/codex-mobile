@@ -1,5 +1,21 @@
 # Local operation
 
+## Desktop 26.1209.5187.0 qualification, 2026-12-14
+
+The Windows Setup baseline advances to Desktop `26.1209.5187.0`.
+The managed App Server stays on the qualified `0.177.4` Windows x64 build.
+The installed Bridge passed shared-mode sending, FIFO replay, asynchronous
+answers, Send Now, exact turn Stop, archive and historical file download.
+The diagnostic clients were revoked. See the
+[Desktop compatibility record](desktop-compatibility.md#current-verification-record).
+
+The full recheck exposed a missing review entry for the self-contained
+`VisualizationAttachmentTests` class. Fixture selection now keeps the
+original ordered history families and test assertions.
+
+Build the Windows Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.7`.
+
 ## Managed App Server compatibility notices, 2026-12-13
 
 Bridge offers its own update and reports the observed App Server version.
