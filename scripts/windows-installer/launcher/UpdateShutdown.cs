@@ -25,6 +25,7 @@ internal static partial class Program
             var installed = launchers.Where(process => IsInstalledUpdateLauncher(process, launcherImage, self.SessionId, user)).ToArray();
             if (!nativeUpdate && installed.Length == 0) return 0;
             Require(installed.Length <= 1, "Setup found multiple installed shared launcher instances.");
+            var installedLauncher = installed.SingleOrDefault();
             if (freshInstall)
                 Require(!File.Exists(InstalledLauncherConfiguration) && !File.Exists(Path.Combine(ManagedWindowsRoot, "launch.json")),
                     "Setup found an existing Bridge installation.");
@@ -32,26 +33,33 @@ internal static partial class Program
                 _ = ReadInstalledUpdateQualification();
 
             var package = await FindDesktopAsync();
-            var owner = ObserveDesktopOwner(package, user);
-            var shouldCloseDesktop = owner is not null && (nativeUpdate || IsSharedDesktop(owner, launcherDirectory));
+            bool IsSharedOwner(DesktopOwner owner) => IsSharedDesktop(owner, launcherDirectory, installedLauncher);
+            DesktopOwner? ObserveUpdateDesktop() => ObserveDesktopOwner(package, user, nativeUpdate ? null : IsSharedOwner);
+            var owner = ObserveUpdateDesktop();
 
             if (daemonStopped)
                 await RequireAppServerStoppedAsync();
             else
                 await RequireUpdateNativeIdleAsync(nativeUpdate, pinKind == "packaged" ? pin : null, pinKind == "selected" ? pin : null);
 
-            var latest = ObserveDesktopOwner(package, user);
+            var latest = ObserveUpdateDesktop();
             Require(latest is null || latest == owner, "ChatGPT Desktop changed while Setup checked for active work. Retry the update.");
-            if (shouldCloseDesktop && latest is not null)
+            if (latest is not null)
             {
+                const string exitFailure = "ChatGPT Desktop did not confirm exit during Setup.";
+                using var desktop = Process.GetProcessById(latest.Id);
+                _ = desktop.SafeHandle;
+                Require(desktop.StartTime.ToUniversalTime() == latest.StartedAtUtc && desktop.SessionId == latest.SessionId,
+                    "ChatGPT Desktop changed before Setup could request shutdown. Retry the update.");
                 DesktopRestartManager.Shutdown(latest.Id, latest.StartedAtUtc, latest.SessionId);
-                await WaitForDesktopExitAsync(package, "ChatGPT Desktop did not confirm exit during Setup.");
+                if (nativeUpdate) await WaitForDesktopExitAsync(package, exitFailure);
+                else Require(await WaitForUpdateProcessExitAsync(desktop, 15), exitFailure);
             }
 
-            if (installed.SingleOrDefault() is { } launcher && !await WaitForUpdateProcessExitAsync(launcher, 4))
+            if (installedLauncher is { } launcher && !await WaitForUpdateProcessExitAsync(launcher, 4))
             {
-                var openDesktop = ObserveDesktopOwner(package, user);
-                Require(openDesktop is null || !IsSharedDesktop(openDesktop, launcherDirectory),
+                var openDesktop = ObserveUpdateDesktop();
+                Require(openDesktop is null || nativeUpdate && !IsSharedOwner(openDesktop),
                     "The installed shared launcher still serves an open ChatGPT Desktop session.");
                 if (!launcher.HasExited)
                     DesktopRestartManager.Shutdown(launcher.Id, launcher.StartTime.ToUniversalTime(), self.SessionId);
@@ -59,6 +67,7 @@ internal static partial class Program
             }
 
             if (nativeUpdate) Require(!DesktopRunning(package.InstallLocation), "ChatGPT Desktop opened during Setup.");
+            else Require(ObserveUpdateDesktop() is null, "A shared ChatGPT Desktop session opened during Setup.");
             return 0;
         }
         catch (Exception error) when (IsUpdateProbeFailure(error))

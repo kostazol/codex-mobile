@@ -6,6 +6,12 @@ internal static class DesktopRestartManager
 {
     private const int MoreData = 234;
 
+    internal static DesktopOwner[] FindOwnerCandidates(IReadOnlyDictionary<int, DesktopOwner> processes,
+        Func<DesktopOwner, bool>? inScope = null) =>
+        processes.Values.Where(owner => !processes.TryGetValue(owner.ParentId, out var parent) || parent.StartedAtUtc > owner.StartedAtUtc)
+            .Where(owner => inScope is null || inScope(owner))
+            .Take(2).ToArray();
+
     internal static void Shutdown(int processId, DateTime startedAtUtc, int sessionId)
     {
         var creation = startedAtUtc.ToFileTimeUtc();

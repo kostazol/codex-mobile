@@ -28,6 +28,7 @@ internal static class Program
                 Console.WriteLine("Managed App Server selection, warning and strict checks passed.");
                 return 0;
             }
+            CheckUpdateDesktopOwners();
             using var target = Fixture.Start(veto: false);
             using var neighbor = Fixture.Start(veto: true);
             Reject(() => DesktopRestartManager.Shutdown(target.Id, target.Started.AddSeconds(-1), target.Session));
@@ -48,6 +49,27 @@ internal static class Program
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+    private static void CheckUpdateDesktopOwners()
+    {
+        var started = DateTime.UtcNow;
+        var ordinary = new DesktopOwner(11, started, 3, 10);
+        var shared = new DesktopOwner(21, started, 3, 20);
+        var renderer = new DesktopOwner(22, started.AddSeconds(1), 3, shared.Id);
+        var processes = new[] { ordinary, shared, renderer }.ToDictionary(process => process.Id);
+
+        var bridge = DesktopRestartManager.FindOwnerCandidates(processes, owner => owner == shared);
+        Check(bridge.SequenceEqual([shared]), "A separate ordinary Desktop prevented selecting the shared Desktop.");
+
+        var withoutSharedOwner = DesktopRestartManager.FindOwnerCandidates(processes, owner => owner == renderer);
+        Check(withoutSharedOwner.Length == 0, "A child process was treated as a shared Desktop root.");
+
+        var ambiguousShared = DesktopRestartManager.FindOwnerCandidates(processes, owner => owner == shared || owner == ordinary);
+        Check(ambiguousShared.Length == 2, "Multiple eligible Desktop roots were treated as a unique owner.");
+
+        var appServer = DesktopRestartManager.FindOwnerCandidates(processes);
+        Check(appServer.Length == 2, "A host-wide check lost the evidence of multiple Desktop roots.");
     }
 
     private static void CheckOwnedRestart()

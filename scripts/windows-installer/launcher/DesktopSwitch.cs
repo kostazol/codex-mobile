@@ -40,7 +40,7 @@ internal static partial class Program
         Require(!IsSharedDesktop(owner, InstallDirectory), message);
     }
 
-    private static bool IsSharedDesktop(DesktopOwner owner, string launcherDirectory)
+    private static bool IsSharedDesktop(DesktopOwner owner, string launcherDirectory, Process? verifiedLauncher = null)
     {
         using var shared = ReadDesktopEvidence(DesktopOwnerPath);
         if (shared is not null)
@@ -75,6 +75,10 @@ internal static partial class Program
             }
         }
 
+        if (verifiedLauncher is not null)
+            return owner.ParentId == verifiedLauncher.Id && !verifiedLauncher.HasExited &&
+                verifiedLauncher.SessionId == owner.SessionId && verifiedLauncher.StartTime.ToUniversalTime() <= owner.StartedAtUtc;
+
         var launchers = Process.GetProcessesByName("SharedDesktopLauncher");
         try
         {
@@ -105,7 +109,8 @@ internal static partial class Program
         ObserveDesktopOwner(package, expectedUser)
         ?? throw new LauncherRefusal("Не удалось выделить один процесс обычного Codex Desktop.");
 
-    private static DesktopOwner? ObserveDesktopOwner(AppPackage package, SecurityIdentifier expectedUser)
+    private static DesktopOwner? ObserveDesktopOwner(AppPackage package, SecurityIdentifier expectedUser,
+        Func<DesktopOwner, bool>? inScope = null)
     {
         var executable = Path.Combine(package.InstallLocation, "app", "ChatGPT.exe");
         var familyPrefix = Path.Combine(Path.GetDirectoryName(package.InstallLocation)!, "OpenAI.Codex_");
@@ -138,9 +143,10 @@ internal static partial class Program
         }
         finally { foreach (var process in processes) process.Dispose(); }
 
-        var owners = rows.Values.Where(row => !rows.TryGetValue(row.ParentId, out var parent) || parent.StartedAtUtc > row.StartedAtUtc)
-            .Take(2).ToArray();
-        Require(owners.Length <= 1, "Не удалось выделить один процесс Codex Desktop в текущем сеансе.");
+        var owners = DesktopRestartManager.FindOwnerCandidates(rows, inScope);
+        Require(owners.Length <= 1, inScope is null
+            ? "Не удалось выделить один процесс Codex Desktop в текущем сеансе."
+            : "Setup found multiple Desktop processes that match the installed shared launcher.");
         return owners.SingleOrDefault();
     }
 

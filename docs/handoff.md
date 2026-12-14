@@ -1,5 +1,18 @@
 # Local operation
 
+## Bridge Setup with multiple Desktop roots, 2026-12-14
+
+Bridge-only Setup selects the Desktop served by the installed shared
+launcher and waits for that exact process to exit. Other Desktop roots
+can stay open. The App Server update still requires the full Desktop
+exit boundary.
+
+The Windows launcher regression reproduced the refusal with one shared
+Desktop and another ordinary Desktop in the same Windows session.
+Run `node scripts/mobile.mjs validation run --base 7ee43f50` for current
+evidence. Build Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.8`.
+
 ## Android Home five recent entries, 2026-12-14
 
 The local 0.11.96 test build (110) shows up to five Recent entries. When

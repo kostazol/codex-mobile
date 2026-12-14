@@ -57,6 +57,10 @@ managed App Server package selection.
   those processes and handles have exited
 - **AND** Setup shows progress and the outcome in one window. A remaining
   active or unverifiable owner is reported with the component and the reason.
+- **AND** a Bridge-only update selects a Desktop owner only when the installed
+  shared launcher serves it. Setup waits for that exact owner to exit and
+  preserves independently running Desktop sessions. Multiple eligible shared
+  owners block the update.
 - **AND** Setup reads the shutdown helper's exit code on Windows PowerShell
   5.1. A successful helper can complete without emitting a diagnostic.
 - **AND** after confirmation, Setup records progress, process ownership,

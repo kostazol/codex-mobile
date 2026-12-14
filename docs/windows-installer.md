@@ -192,6 +192,8 @@ Use **Open log** for stage timing, process ownership and failure details.
 A Bridge update preserves the selected App Server package and any independent
 running App Server. If the installed shared launcher is serving Desktop,
 Setup closes that verified Desktop session before replacing the launcher.
+Other Desktop sessions can remain open. Setup waits for the selected Desktop
+to exit and refuses to proceed if multiple roots match the shared launcher.
 If App Server was stopped, the update can finish with Bridge waiting for it.
 When the selected and running App Server already matches the newer binary
 qualified by Setup, the Bridge update records that exact qualification in
