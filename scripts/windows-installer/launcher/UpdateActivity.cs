@@ -41,30 +41,6 @@ internal static partial class Program
         }
     }
 
-    private static async Task<int> CheckUpdateIdleAsync(string installedLauncher, bool nativeUpdate = false,
-        string? packagedAppServerSha256 = null, string? selectedAppServerSha256 = null)
-    {
-        try
-        {
-            Require(IsInstalledLauncherConfiguration(installedLauncher),
-                "The update requires the current user's installed launcher.");
-            AppPackage? desktop = null;
-            if (nativeUpdate)
-            {
-                desktop = await FindDesktopAsync();
-                Require(!DesktopRunning(desktop.InstallLocation), "Close Codex Desktop before updating App Server.");
-            }
-            await RequireUpdateNativeIdleAsync(nativeUpdate, packagedAppServerSha256, selectedAppServerSha256);
-            if (desktop is not null) Require(!DesktopRunning(desktop.InstallLocation), "Codex Desktop opened during the update check.");
-            return 0;
-        }
-        catch (Exception error) when (IsUpdateProbeFailure(error))
-        {
-            Console.Error.WriteLine(UpdateFailureMessage(error));
-            return 1;
-        }
-    }
-
     private static Qualification ReadInstalledUpdateQualification()
     {
         var qualification = Read<Qualification>(InstalledLauncherConfiguration);
@@ -73,22 +49,18 @@ internal static partial class Program
         return qualification;
     }
 
-    private static async Task RequireUpdateNativeIdleAsync(bool nativeUpdate, string? packagedAppServerSha256,
-        string? selectedAppServerSha256, Action? verifySharedRestartOwner = null)
+    private static BridgeProfile ReadVerifiedProbeProfile(Qualification qualification, bool requireTestedPackage,
+        string? selectedAppServerSha256)
     {
-        var qualification = ReadInstalledUpdateQualification();
-        if (packagedAppServerSha256 is not null)
-        {
-            var pin = ReadPackagedAppServerPin(Path.Combine(InstallDirectory, ".."));
-            Require(pin.Sha256 == packagedAppServerSha256 &&
-                pin.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
-                "The packaged App Server pin is invalid.");
-            qualification = qualification with { NativeSha256 = pin.Sha256, NativeVersion = pin.Version };
-        }
-        var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: false,
-            requireTestedPackage: (nativeUpdate && selectedAppServerSha256 is null) || packagedAppServerSha256 is not null);
+        var profile = ReadBridge(qualification, _ => { }, requireBridgeOwner: false, requireTestedPackage: requireTestedPackage);
         if (selectedAppServerSha256 is not null)
             Require(profile.NativePackage.Sha256 == selectedAppServerSha256, "The selected App Server digest changed.");
+        return profile;
+    }
+
+    private static async Task RequireNativeIdleAsync(BridgeProfile profile, bool requirePendingWorkIdle,
+        Action? verifySharedRestartOwner = null)
+    {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
         using var connection = new HttpMessageInvoker(handler, disposeHandler: false);
@@ -126,7 +98,7 @@ internal static partial class Program
         foreach (var id in before)
         {
             await RequireIdleThreadAsync(id);
-            if (nativeUpdate)
+            if (requirePendingWorkIdle)
             {
                 using var queue = await RpcAsync(peer, ++sequence, "thread/queue/list", new { threadId = id, limit = 1 }, timeout.Token);
                 Require(IsEmptyUpdateQueue(queue.RootElement), "A loaded native thread has queued or unverified work.");
@@ -151,15 +123,6 @@ internal static partial class Program
     private static bool IsUpdateProbeFailure(Exception error) => error is IOException or InvalidDataException or ArgumentException or InvalidOperationException or
         JsonException or KeyNotFoundException or OperationCanceledException or WebSocketException or
         System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Net.Sockets.SocketException;
-
-    private static string UpdateFailureMessage(Exception error) => error switch
-    {
-        LauncherRefusal => error.Message,
-        InvalidDataException => error.Message,
-        OperationCanceledException => "The application did not respond before the installer timeout.",
-        System.ComponentModel.Win32Exception native => $"Windows did not confirm shutdown (Win32 {native.NativeErrorCode}).",
-        _ => "Setup could not verify the application owner or its current work."
-    };
 
     private static bool IsIdleUpdateThread(JsonElement thread, string id)
     {

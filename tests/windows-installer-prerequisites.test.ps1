@@ -36,6 +36,7 @@ try {
         'app\CodexMobileBridge.Cli' = '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'
         'runtime\CodexMobile.Server' = '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.0"},{"name":"Microsoft.AspNetCore.App","version":"10.0.0"}]}}'
         'shared-launcher\SharedDesktopLauncher' = '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'
+        'setup-inspector\CodexMobileSetupInspector' = '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'
     }
     foreach ($relative in $configs.Keys) {
         $file = Join-Path $payload ($relative + '.runtimeconfig.json')
@@ -46,6 +47,13 @@ try {
     Assert-Runtime ($external.Count -eq 3 -and $external['Microsoft.NETCore.App'] -eq [version]'10.0.0' -and
         $external['Microsoft.WindowsDesktop.App'] -eq [version]'10.0.12' -and
         $external['Microsoft.AspNetCore.App'] -eq [version]'10.0.0') 'Framework-dependent Setup lost a runtime requirement.'
+
+    $inspector = 'setup-inspector\CodexMobileSetupInspector'
+    $inspectorConfig = Join-Path $payload ($inspector + '.runtimeconfig.json')
+    [IO.File]::WriteAllText($inspectorConfig, $configs[$inspector].Replace('10.0.0', '10.0.13'))
+    $withInspector = Get-CodexMobileRuntimeRequirements $payload
+    Assert-Runtime ($withInspector['Microsoft.NETCore.App'] -eq [version]'10.0.13') 'Setup omitted the bundled inspector runtime requirement.'
+    [IO.File]::WriteAllText($inspectorConfig, $configs[$inspector])
 
     Write-RuntimeFixture $dotnet 'host\fxr\10.0.12\hostfxr.dll'
     Write-RuntimeFixture $dotnet 'shared\Microsoft.NETCore.App\10.0.12\coreclr.dll'
@@ -68,6 +76,7 @@ try {
 
     $standalone = Join-Path $root 'installed-standalone'
     Copy-Item -LiteralPath $payload -Destination $standalone -Recurse
+    [IO.File]::Delete((Join-Path $standalone ($inspector + '.runtimeconfig.json')))
     $serverConfig = Join-Path $standalone 'runtime\CodexMobile.Server.runtimeconfig.json'
     $validConfig = '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.15"},{"name":"Microsoft.AspNetCore.App","version":"10.0.15"}]}}'
     [IO.File]::WriteAllText($serverConfig, $validConfig)

@@ -190,10 +190,18 @@ ownership files, recovery guard, and staged packages for diagnosis.
 A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
 Use **Open log** for stage timing, process ownership and failure details.
 A Bridge update preserves the selected App Server package and any independent
-running App Server. If the installed shared launcher is serving Desktop,
-Setup closes that verified Desktop session before replacing the launcher.
-Other Desktop sessions can remain open. Setup waits for the selected Desktop
-to exit and refuses to proceed if multiple roots match the shared launcher.
+running App Server. A separate inspection utility bundled with Setup checks
+the installed profile and work before replacing the Bridge.
+When the packaged launcher files match the installed launcher and its
+qualification and settings can stay in place, Setup leaves the launcher
+running and the shared Desktop stays open. Bridge still drains its work
+before switching packages. Rollback and interrupted recovery also leave
+the retained launcher in place.
+
+If the launcher package or its qualification changes, Setup closes the
+verified shared Desktop session before replacing the launcher. Other Desktop
+sessions can remain open. Setup waits for the selected Desktop to exit and
+refuses to proceed if multiple roots match the shared launcher.
 If App Server was stopped, the update can finish with Bridge waiting for it.
 When the selected and running App Server already matches the newer binary
 qualified by Setup, the Bridge update records that exact qualification in

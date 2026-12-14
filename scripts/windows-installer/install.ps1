@@ -150,6 +150,8 @@ function Write-NewJson([string]$Path, $Value) {
 function Assert-SetupPayload {
     foreach ($relative in 'app\CodexMobileBridge.exe', 'app\CodexMobileBridge.Cli.exe',
         'runtime\CodexMobile.Server.exe', 'shared-launcher\SharedDesktopLauncher.exe',
+        'setup-inspector\CodexMobileSetupInspector.exe', 'setup-inspector\CodexMobileSetupInspector.dll',
+        'setup-inspector\CodexMobileSetupInspector.deps.json', 'setup-inspector\CodexMobileSetupInspector.runtimeconfig.json',
         'desktop.ps1', 'app-server-cache.ps1', 'firewall.ps1', 'prerequisites.ps1', 'shutdown.ps1', 'update.ps1', 'push-public.json') {
         Assert-SafeFile (Join-Path $PSScriptRoot $relative)
     }
@@ -507,6 +509,7 @@ function Test-LocalCodexLbRuntime([string]$Root) {
 function Install-WindowsBridge {
     Assert-SetupPayload
     . (Join-Path $PSScriptRoot 'prerequisites.ps1')
+    . (Join-Path $PSScriptRoot 'shutdown.ps1')
     if (($Update -or $UpdateAppServer) -and $ValidateOnly) { throw 'Payload validation does not apply updates.' }
     if ($pinWasSpecified -and -not $UpdateAppServer -and -not $PrepareAppServer) {
         throw 'The expected pin requires an App Server operation.'
@@ -527,6 +530,8 @@ function Install-WindowsBridge {
         Assert-WindowsRuntimePrerequisites -PayloadDirectory $PSScriptRoot
         & (Join-Path $PSScriptRoot 'app\CodexMobileBridge.Cli.exe') --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'The Bridge CLI did not run with the installed .NET 10 runtimes.' }
+        $inspection = Invoke-SetupShutdownInspection $PSScriptRoot '--help'
+        if (-not $inspection.succeeded) { throw 'The Setup inspection utility did not run with the installed .NET 10 runtimes.' }
         Write-Host 'Codex Mobile Setup payload validated.'
         return
     }
@@ -703,17 +708,7 @@ function Install-WindowsBridge {
             }
             $status = Wait-Bridge
             if ($status.backend.phase -eq 'ready') {
-                $probeLauncher = Join-Path $launcherFolder 'SharedDesktopLauncher.exe'
-                $probeArguments = '--preflight'
-                if ($existing -and $selectionAhead) {
-                    $probeLauncher = Join-Path $PSScriptRoot 'shared-launcher\SharedDesktopLauncher.exe'
-                    $probeArguments = '--preflight "{0}"' -f (Join-Path $launcherFolder 'launcher.json')
-                }
-                $probe = Start-Process -FilePath $probeLauncher -ArgumentList $probeArguments -WindowStyle Hidden -Wait -PassThru
-                try {
-                    if ($probe.ExitCode -ne 0) { throw 'The shared Desktop launcher could not verify the managed App Server. See shared-launcher\preflight-status.json.' }
-                }
-                finally { $probe.Dispose() }
+                Assert-SetupDesktopPreflight -PayloadDirectory $PSScriptRoot
             }
             $pairLink = Set-PairingShortcut @pairingShortcutOptions
             Set-SetupLaunchShortcuts

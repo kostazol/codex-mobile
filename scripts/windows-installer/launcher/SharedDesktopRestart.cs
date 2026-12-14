@@ -58,8 +58,9 @@ internal static partial class Program
                         await PreflightAsync(probe, bridge, connection);
                     try
                     {
-                        await RequireUpdateNativeIdleAsync(nativeUpdate: true, packagedAppServerSha256: null,
-                            selectedAppServerSha256: bridge.NativePackage.Sha256,
+                        var probeProfile = ReadVerifiedProbeProfile(ReadInstalledUpdateQualification(),
+                            requireTestedPackage: false, selectedAppServerSha256: bridge.NativePackage.Sha256);
+                        await RequireNativeIdleAsync(probeProfile, requirePendingWorkIdle: true,
                             verifySharedRestartOwner: () => RequireUnchangedBridge(qualification, bridge));
                     }
                     catch (Exception error) when (IsUpdateProbeFailure(error))

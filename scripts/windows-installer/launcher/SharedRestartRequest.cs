@@ -2,8 +2,6 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-internal sealed record DesktopOwner(int Id, DateTime StartedAtUtc, int SessionId, int ParentId);
-
 // Only the launcher holding the original process handle may run this sequence.
 // The confirmation authorizes one exact owner. Losing any evidence aborts the request.
 internal static class SharedRestartRequest

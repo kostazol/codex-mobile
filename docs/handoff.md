@@ -1,5 +1,18 @@
 # Local operation
 
+## Bridge Setup with a retained shared Desktop, 2026-12-14
+
+Setup uses the bundled `CodexMobileSetupInspector` to check the update
+boundary. The shared launcher build is reproducible across Setup staging
+directories. Setup leaves a matching launcher and its verified configuration
+in place during a Bridge update, rollback and interrupted recovery.
+
+The first update from a previously bundled launcher follows the existing
+safe replacement path when its bytes differ. Run
+`node scripts/mobile.mjs validation run --base 52bd912` for current evidence.
+Build Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.9`.
+
 ## Bridge Setup with multiple Desktop roots, 2026-12-14
 
 Bridge-only Setup selects the Desktop served by the installed shared

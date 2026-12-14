@@ -5,8 +5,8 @@ $installer = Split-Path -Parent $PSScriptRoot
 $framework = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $payload = Join-Path $temp ('Codex Mobile shutdown test-' + [guid]::NewGuid().ToString('N'))
-$inspectorFolder = Join-Path $payload 'shared-launcher'
-$inspector = Join-Path $inspectorFolder 'SharedDesktopLauncher.exe'
+$inspectorFolder = Join-Path $payload 'setup-inspector'
+$inspector = Join-Path $inspectorFolder 'CodexMobileSetupInspector.exe'
 $launcherFolder = Join-Path $payload 'installed copy\shared-launcher'
 [void][IO.Directory]::CreateDirectory($inspectorFolder)
 try {
@@ -43,6 +43,11 @@ internal static class Fixture
     $received = Get-Content -LiteralPath (Join-Path $inspectorFolder 'arguments.txt')
     $expected = @('--close-update-blockers', (Join-Path $launcherFolder 'launcher.json'), 'app-server', 'stopped', 'none', '-')
     if (($received -join "`n") -cne ($expected -join "`n")) { throw 'Setup changed the launched helper arguments.' }
+
+    Assert-SetupDesktopPreflight -PayloadDirectory $payload
+    $received = Get-Content -LiteralPath (Join-Path $inspectorFolder 'arguments.txt')
+    $expected = @('--preflight', (Join-Path $launcherFolder 'launcher.json'))
+    if (($received -join '|') -cne ($expected -join '|')) { throw 'Setup did not pass the installed launcher configuration to preflight.' }
 
     [IO.File]::WriteAllText((Join-Path $inspectorFolder 'refuse'), '')
     $failure = $null

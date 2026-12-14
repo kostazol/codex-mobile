@@ -1,5 +1,5 @@
 function Invoke-SetupShutdownInspection([string]$PayloadDirectory, [string]$Arguments) {
-    $inspector = Join-Path $PayloadDirectory 'shared-launcher\SharedDesktopLauncher.exe'
+    $inspector = Join-Path $PayloadDirectory 'setup-inspector\CodexMobileSetupInspector.exe'
     $start = [Diagnostics.ProcessStartInfo]::new($inspector, $Arguments)
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -7,7 +7,7 @@ function Invoke-SetupShutdownInspection([string]$PayloadDirectory, [string]$Argu
     # Keep the handle from launch. Windows PowerShell can return a detached
     # Start-Process object with an empty ExitCode after a bounded wait.
     $process = [Diagnostics.Process]::Start($start)
-    if (-not $process) { throw 'Setup could not start the shared Desktop launcher check.' }
+    if (-not $process) { throw 'Setup could not start its inspection utility.' }
     try {
         $diagnostic = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(90000)) {
@@ -19,6 +19,15 @@ function Invoke-SetupShutdownInspection([string]$PayloadDirectory, [string]$Argu
         return @{ succeeded = $exitCode -eq 0; exitCode = $exitCode; message = $message }
     }
     finally { $process.Dispose() }
+}
+
+function Assert-SetupDesktopPreflight([string]$PayloadDirectory = $PSScriptRoot) {
+    $configuration = Join-Path $launcherFolder 'launcher.json'
+    $result = Invoke-SetupShutdownInspection $PayloadDirectory ('--preflight "{0}"' -f $configuration)
+    if (-not $result.succeeded) {
+        if ($result.message) { throw $result.message }
+        throw 'Setup could not verify the shared App Server. See shared-launcher\preflight-status.json.'
+    }
 }
 
 function Test-SetupAppServerStopped([string]$PayloadDirectory = $PSScriptRoot) {
@@ -64,7 +73,7 @@ function Close-SetupUpdateBlockers {
     Write-Host "Update blocker check exit code: $($result.exitCode)."
     if (-not $result.succeeded) {
         if ($result.message) { throw $result.message }
-        throw "The shared Desktop launcher check exited with code $($result.exitCode) while verifying or closing the update processes."
+        throw "The Setup inspection utility exited with code $($result.exitCode) while verifying or closing the update processes."
     }
 }
 

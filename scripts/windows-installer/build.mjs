@@ -19,6 +19,7 @@ const applications = [
   ['apps/desktop/windows/CodexMobile.Bridge.csproj', 'app', 'CodexMobileBridge'],
   ['apps/desktop/cli/CodexMobile.Bridge.Cli.csproj', 'app', 'CodexMobileBridge.Cli'],
   ['scripts/windows-installer/launcher/SharedDesktopLauncher.csproj', 'shared-launcher', 'SharedDesktopLauncher'],
+  ['scripts/windows-installer/inspector/CodexMobileSetupInspector.csproj', 'setup-inspector', 'CodexMobileSetupInspector'],
   ['server/CodexMobile.Server/CodexMobile.Server.csproj', 'runtime', 'CodexMobile.Server'],
 ];
 
@@ -58,9 +59,16 @@ export async function buildWindowsInstaller({ version } = {}) {
   await mkdir(outputRoot, { recursive: true });
   const build = await mkdtemp(path.join(outputRoot, 'build-'));
   const destination = path.join(outputRoot, path.basename(build).replace(/^build-/, 'setup-'));
-  const publish = (project, output) => run(dotnet, ['publish', project, '-c', 'Release', '--runtime', runtime,
-    '--self-contained', 'false', '--artifacts-path', path.join(build, 'dotnet'), '--output', output,
-    `-p:PathMap=${root}=/_`, '-p:EnableSourceLink=false', '-p:EnableSourceControlManagerQueries=false'], { env });
+  const artifactsPath = path.join(build, 'dotnet');
+  const sourcePathMap = `${root}=/_`;
+  // The installed launcher can stay online across Setup releases when its files match.
+  // Map the random artifacts directory before its enclosing source directory.
+  const pathMapPrefix = directory => directory.replace(/[,=]/g, '$&$&');
+  const launcherPathMap = `${pathMapPrefix(artifactsPath)}=/_/setup-build,${pathMapPrefix(root)}=/_`
+    .replace(/[%,;]/g, character => `%${character.charCodeAt(0).toString(16)}`);
+  const publish = (project, output, pathMap) => run(dotnet, ['publish', project, '-c', 'Release', '--runtime', runtime,
+    '--self-contained', 'false', '--artifacts-path', artifactsPath, '--output', output,
+    `-p:PathMap=${pathMap}`, '-p:EnableSourceLink=false', '-p:EnableSourceControlManagerQueries=false'], { env });
   try {
     const payload = path.join(build, 'payload');
     const zip = path.join(build, 'payload.zip');
@@ -76,7 +84,7 @@ export async function buildWindowsInstaller({ version } = {}) {
     // The CLI starts the tray by its sibling executable path, as in desktop-build.
     for (const [project, directory, name] of applications) {
       const output = path.join(payload, directory);
-      publish(project, output);
+      publish(project, output, directory === 'shared-launcher' ? launcherPathMap : sourcePathMap);
       const config = JSON.parse(await readFile(path.join(output, `${name}.runtimeconfig.json`), 'utf8')).runtimeOptions;
       if (!await exists(path.join(output, `${name}.exe`)) || config?.includedFrameworks ||
           !(config?.framework || config?.frameworks?.length)) {

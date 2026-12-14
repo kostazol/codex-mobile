@@ -57,12 +57,14 @@ managed App Server package selection.
   those processes and handles have exited
 - **AND** Setup shows progress and the outcome in one window. A remaining
   active or unverifiable owner is reported with the component and the reason.
-- **AND** a Bridge-only update selects a Desktop owner only when the installed
-  shared launcher serves it. Setup waits for that exact owner to exit and
-  preserves independently running Desktop sessions. Multiple eligible shared
-  owners block the update.
-- **AND** Setup reads the shutdown helper's exit code on Windows PowerShell
-  5.1. A successful helper can complete without emitting a diagnostic.
+- **AND** when a Bridge update requires replacing the shared launcher, Setup
+  selects only a Desktop owner served by that launcher. Setup waits for the
+  exact owner to exit and preserves independently running Desktop sessions.
+  Multiple eligible shared owners block the update.
+- **AND** a dedicated utility bundled with Setup verifies the update boundary
+  and reports the result independently of the installed launcher. Setup reads
+  its exit code on Windows PowerShell 5.1, including successful checks that
+  emit no diagnostic.
 - **AND** after confirmation, Setup records progress, process ownership,
   command outcomes and failure details in a per-run local log. The result
   window links to the log when available.
@@ -103,9 +105,22 @@ managed App Server package selection.
   Server running
 - **THEN** Setup replaces the Bridge package and leaves the App Server process
   and selected native package in place.
-- **AND** Setup updates the shared Desktop launcher, preserves its settings,
-  and retains the previous launcher with the rollback package. It closes the
-  verified shared Desktop connection if that launcher holds the package.
+- **AND** if the launcher or its required qualification changes, Setup updates
+  the launcher, preserves its profile, and retains the previous launcher with
+  the rollback package. It closes the verified shared Desktop connection
+  when that launcher holds the package.
+
+#### Scenario: Preserve the shared Desktop with an unchanged launcher
+
+- **WHEN** a Bridge update packages byte-identical launcher files and can
+  keep the installed launcher qualification and configuration
+- **THEN** Setup verifies the affected work boundary, drains and updates the
+  Bridge, and leaves the installed launcher files, its settings and any
+  verified shared Desktop connection in place.
+- **AND** Setup verifies that the retained launcher files and settings match
+  after the update. Rollback and interrupted update recovery verify their
+  recorded identity and restore the Bridge without closing the shared
+  Desktop or moving the retained launcher.
 
 #### Scenario: Advance the shared Desktop qualification in a Bridge update
 

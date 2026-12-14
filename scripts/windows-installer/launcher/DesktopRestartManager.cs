@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
+internal sealed record DesktopOwner(int Id, DateTime StartedAtUtc, int SessionId, int ParentId);
+
 internal static class DesktopRestartManager
 {
     private const int MoreData = 234;

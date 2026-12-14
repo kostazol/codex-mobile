@@ -57,8 +57,12 @@ function Assert-CodexMobileStandaloneServer([string]$Directory, $Options) {
 function Get-CodexMobileRuntimeRequirements([string]$PayloadDirectory, [switch]$AllowInstalledStandaloneRuntime) {
     $requirements = @{}
     $serverIsStandalone = $false
-    foreach ($name in 'app\CodexMobileBridge', 'app\CodexMobileBridge.Cli', 'runtime\CodexMobile.Server',
-        'shared-launcher\SharedDesktopLauncher') {
+    $components = @('app\CodexMobileBridge', 'app\CodexMobileBridge.Cli', 'runtime\CodexMobile.Server',
+        'shared-launcher\SharedDesktopLauncher')
+    if (-not $AllowInstalledStandaloneRuntime) {
+        $components += 'setup-inspector\CodexMobileSetupInspector'
+    }
+    foreach ($name in $components) {
         $file = Join-Path $PayloadDirectory ($name + '.runtimeconfig.json')
         $options = (Get-Content -Raw -LiteralPath $file | ConvertFrom-Json).runtimeOptions
         $frameworks = @($options.frameworks; $options.framework) | Where-Object { $null -ne $_ }
