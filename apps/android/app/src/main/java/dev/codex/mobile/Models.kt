@@ -64,6 +64,11 @@ data class MessageMediaState(val busy: Boolean = false, val body: MessageMediaBo
     val activity: List<ActivityItem> = emptyList(), val activityTruncated: Boolean = false, val outline: TimelinePage? = null)
 @Serializable data class Project(val id: String, val name: String)
 @Serializable data class ProjectPage(val schemaVersion: Int, val projects: List<Project>, val nextCursor: String? = null, val revision: String, val observedAt: Long)
+internal const val MAX_PINNED_PROJECTS = 400
+private val pinnedProjectId = Regex("[a-zA-Z0-9_-]{1,128}")
+
+internal fun Project.canPin(): Boolean =
+    id != PROJECTLESS_FILTER && pinnedProjectId.matches(id) && name.length <= 160 && name.isNotBlank()
 @Serializable data class ActivityPage(val schemaVersion: Int, val threadId: String, val turnId: String? = null, val phase: String,
     val items: List<ActivityItem>, val truncated: Boolean = false, val revision: String, val observedAt: Long,
     val progress: ActivityProgress? = null, val participants: List<ActivityParticipant> = emptyList(), val participantsTruncated: Boolean = false,
@@ -225,7 +230,8 @@ data class BranchState(val pending: PendingBranch, val busy: Boolean = false, va
     val pendingQueueMutations: Map<String, PendingQueueMutation> = emptyMap(),
     val timelines: Map<String, TimelineSnapshot> = emptyMap(),
     val inactiveServers: List<SavedState> = emptyList(),
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pinnedProjects: List<Project> = emptyList()
 )
 
 internal fun SavedState.serverOrigins(): List<String> =
@@ -325,7 +331,8 @@ internal fun privateStateForWrite(value: SavedState, now: Long): SavedState {
 private fun preservesPrivateIntent(value: SavedState, retained: SavedState): Boolean {
     // Admission must refuse an oversized/invalid intent, never acknowledge a lossy write.
     return !(value.schemaVersion != 1 || value.inactiveServers.any { it.inactiveServers.isNotEmpty() } ||
-        retained.session != value.session || retained.pendingRefreshId != value.pendingRefreshId || retained.serverName != value.serverName ||
+        retained.session != value.session || retained.pendingRefreshId != value.pendingRefreshId ||
+        retained.serverName != value.serverName || retained.pinnedProjects != value.pinnedProjects ||
         retained.drafts != value.drafts || retained.attachments != value.attachments ||
         retained.pendingCommands != value.pendingCommands || retained.pendingAnswers != value.pendingAnswers ||
         retained.pendingQueueMutations != value.pendingQueueMutations || retained.pendingGoals != value.pendingGoals ||
@@ -404,6 +411,7 @@ private fun boundServerState(value: SavedState, now: Long): SavedState {
     val recentComposerIds = value.composerSelections.keys.toList().takeLast(20).toSet()
     val retained = value.copy(theme = theme, inactiveServers = emptyList(),
         serverName = value.serverName?.trim()?.takeIf { it.isNotEmpty() && validServerName(it) },
+        pinnedProjects = value.pinnedProjects.asSequence().filter(Project::canPin).distinctBy { it.id }.take(MAX_PINNED_PROJECTS).toList(),
         pendingBranch = value.pendingBranch?.takeIf { it.sourceId.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && it.request.operationId.length in 1..128 && it.request.turnId.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && it.request.messageId.length in 1..512 },
         snapshots = emptyMap(), activities = emptyMap(), projectCatalogs = emptyMap(), timelines = emptyMap(),
         projects = value.projects?.takeIf { it.schemaVersion == 1 && now - it.observedAt in 0..86_400_000 },

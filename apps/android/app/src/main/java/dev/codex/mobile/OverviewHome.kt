@@ -3,12 +3,12 @@ package dev.codex.mobile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -70,8 +71,6 @@ import kotlinx.coroutines.isActive
     val summary = remember(state.catalog, current, state.selectedId, state.activityCurrent,
         state.activity?.threadId, state.activity?.phase, sources) { overviewSummary(state, sources) }
     val sections = rememberChatSections(state.serverUrl, "")
-    val projects = state.projects?.takeIf { state.projectQuery.isEmpty() }
-    val count = projects?.takeIf { it.nextCursor == null && state.projectsError == null }?.projects?.size
     val running = desktop.status?.takeIf { it.supported && !desktop.error && !desktop.uncertain && !desktop.requested }?.running
     val connection = when {
         state.listError != null -> R.string.quick_pc_offline
@@ -82,54 +81,78 @@ import kotlinx.coroutines.isActive
     }
     Column(Modifier.fillMaxSize()) {
         OverviewTop(state, connection, current, close, chooseServer, { navigate(OverviewPage.Search) }, openSettings)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val projectArea = maxHeight * .55f
+            val recentOffset = if (maxHeight >= 340.dp && maxHeight >= maxWidth) projectArea else 0.dp
+            val titleHeight = with(LocalDensity.current) { (MaterialTheme.typography.titleSmall.lineHeight * 2f).toDp() }
+            val rowHeight = maxOf(48.dp, titleHeight)
+            val projectLimit = overviewProjectCapacity(projectArea, rowHeight)
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                if (state.catalog != null && !current) {
-                    val offline = state.listError != null || state.freshness == "Offline · saved view"
-                    OverviewNote(stringResource(if (offline) R.string.ui_chats_offline else R.string.ui_chats_checking))
-                }
-                state.listError?.let { ErrorCard(it, controller::retry) }
-                summary.prompt?.let { prompt -> WaitingPrompt(prompt) { select(prompt.id) } }
-                if (canList) {
-                    OverviewHeading(stringResource(R.string.ui_projects),
-                        if (count != null && count > 0) stringResource(R.string.overview_all_projects, count)
-                        else stringResource(R.string.quick_servers_all), "drawer-projects") {
-                        navigate(OverviewPage.Projects)
+                Column(Modifier.fillMaxWidth().heightIn(min = recentOffset)) {
+                    if (state.catalog != null && !current) {
+                        val offline = state.listError != null || state.freshness == "Offline · saved view"
+                        OverviewNote(stringResource(if (offline) R.string.ui_chats_offline else R.string.ui_chats_checking))
                     }
-                    val entries = projects?.projects.orEmpty().take(3)
-                    if (entries.isNotEmpty()) OverviewCard {
-                        entries.forEachIndexed { index, project ->
-                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = colors.border)
-                            val open = expanded == project.id && state.selectedProjectId == project.id
-                            ProjectPreview(project, summary.projectStatus[project.id], open, { toggle(project.id) },
-                                if (canCreate && state.chatCreation == null) ({ controller.createProjectChat(project.id) }) else null)
-                            if (open) Column(Modifier.padding(start = 26.dp, end = 4.dp)) {
-                                state.projectChatsError?.let { ErrorCard(it, controller::refreshProjectChats) }
-                                if (state.projectChats == null && state.projectChatsBusy) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp), color = colors.accent)
-                                }
-                                val rows = overviewProjectRows(state)
-                                if (state.projectChats != null && rows.isEmpty()) OverviewNote(stringResource(R.string.ui_chats_empty))
-                                if (state.projectChats != null && !state.projectChatsCurrent && rows.isNotEmpty())
-                                    OverviewNote(stringResource(if (state.projectChatsError != null) R.string.ui_chats_offline else R.string.ui_chats_checking))
-                                OverviewRows(rows, sections, true, state.projectChatsCurrent, select, showTasks)
-                                TextButton(onClick = { navigate(OverviewPage.Folder) },
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("overview-all-${project.id}")) {
-                                    Text(stringResource(R.string.overview_all_chats), color = colors.accent, fontSize = 13.sp)
-                                    Spacer(Modifier.width(5.dp))
-                                    ChatIcon(ChatGlyph.Forward, modifier = Modifier.size(15.dp), tint = colors.accent)
+                    state.listError?.let { ErrorCard(it, controller::retry) }
+                    if (canList) {
+                        val page = state.projects?.takeIf { state.projectQuery.isEmpty() }
+                        val count = page?.takeIf { it.nextCursor == null && state.projectsError == null }?.projects?.size
+                        OverviewHeading(stringResource(R.string.ui_projects),
+                            if (count != null && count > 0) stringResource(R.string.overview_all_projects, count)
+                            else stringResource(R.string.quick_servers_all), "drawer-projects") {
+                            navigate(OverviewPage.Projects)
+                        }
+                        val ordered = remember(page, state.catalog, state.pinnedProjects, state.projectsError) {
+                            overviewProjects(state)
+                        }
+                        val visible = ordered.take(projectLimit)
+                        val openProject = ordered.firstOrNull { it.id == expanded && expanded == state.selectedProjectId }
+                        val entries = if (openProject != null && openProject !in visible)
+                            visible.dropLast(1) + openProject else visible
+                        if (entries.isNotEmpty()) OverviewCard {
+                            entries.forEachIndexed { index, project ->
+                                key(project.id) {
+                                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = colors.border)
+                                    val pinned = state.pinnedProjects.any { it.id == project.id }
+                                    val open = openProject?.id == project.id
+                                    ProjectPreview(project, summary.projectStatus[project.id], open, rowHeight,
+                                        { toggle(project.id) }, pinned,
+                                        if (pinned || (project.canPin() && state.pinnedProjects.size < MAX_PINNED_PROJECTS))
+                                            ({ controller.setProjectPinned(project, !pinned, state.serverSelectionGeneration) }) else null,
+                                        if (canCreate && state.chatCreation == null) ({ controller.createProjectChat(project.id) }) else null)
+                                    if (open) Column(Modifier.padding(start = 26.dp, end = 4.dp)) {
+                                        state.projectChatsError?.let { ErrorCard(it, controller::refreshProjectChats) }
+                                        if (state.projectChats == null && state.projectChatsBusy) {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp), color = colors.accent)
+                                        }
+                                        val rows = overviewProjectRows(state)
+                                        if (state.projectChats != null && rows.isEmpty()) OverviewNote(stringResource(R.string.ui_chats_empty))
+                                        if (state.projectChats != null && !state.projectChatsCurrent && rows.isNotEmpty())
+                                            OverviewNote(stringResource(if (state.projectChatsError != null) R.string.ui_chats_offline else R.string.ui_chats_checking))
+                                        OverviewRows(rows, sections, true, state.projectChatsCurrent, select, showTasks)
+                                        TextButton(onClick = { navigate(OverviewPage.Folder) },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("overview-all-${project.id}")) {
+                                            Text(stringResource(R.string.overview_all_chats), color = colors.accent, fontSize = 13.sp)
+                                            Spacer(Modifier.width(5.dp))
+                                            ChatIcon(ChatGlyph.Forward, modifier = Modifier.size(15.dp), tint = colors.accent)
+                                        }
+                                    }
                                 }
                             }
+                        } else if (state.projectsBusy) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = colors.accent)
+                        } else if (state.projectsError == null && page != null) {
+                            OverviewNote(stringResource(if (page.projects.isEmpty()) R.string.ui_projects_empty else R.string.overview_pin_hint))
                         }
-                    } else if (state.projectsBusy) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = colors.accent)
-                    } else if (state.projectsError == null && projects != null) {
-                        OverviewNote(stringResource(R.string.ui_projects_empty))
+                        state.projectsError?.let { ErrorCard(it, controller::refreshProjects) }
                     }
-                    state.projectsError?.let { ErrorCard(it, controller::refreshProjects) }
                 }
                 OverviewHeading(stringResource(R.string.overview_recent), stringResource(R.string.quick_servers_history),
                     "drawer-chats") { navigate(OverviewPage.History) }
+                summary.prompt?.let { prompt ->
+                    WaitingPrompt(prompt) { select(prompt.id) }
+                    if (summary.recent.isNotEmpty()) Spacer(Modifier.height(6.dp))
+                }
                 if (summary.recent.isNotEmpty()) OverviewCard {
                     OverviewRows(summary.recent, sections, false, current, select, showTasks)
                 } else if (state.catalog != null && summary.prompt == null) OverviewNote(stringResource(R.string.ui_chats_empty))
@@ -235,18 +258,23 @@ import kotlinx.coroutines.isActive
     Text(text, Modifier.padding(12.dp), color = overviewColors().muted, style = MaterialTheme.typography.bodySmall)
 }
 
-@Composable private fun ProjectPreview(project: Project, status: Chat?, expanded: Boolean, toggle: () -> Unit, create: (() -> Unit)?) {
+@Composable private fun ProjectPreview(
+    project: Project, status: Chat?, expanded: Boolean, rowHeight: Dp, toggle: () -> Unit,
+    pinned: Boolean, togglePin: (() -> Unit)?, create: (() -> Unit)?
+) {
     val colors = overviewColors()
     val action = stringResource(if (expanded) R.string.ui_collapse_named else R.string.ui_expand_named, project.name)
     Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)
         .background(if (expanded) colors.tint else colors.surface, RoundedCornerShape(14.dp)),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = action, onClick = toggle)
-            .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp).testTag("overview-project-${project.id}"),
+        Row(Modifier.weight(1f).combinedClickable(role = Role.Button, onClickLabel = action, onClick = toggle,
+            onLongClickLabel = projectPinLabel(project, pinned), onLongClick = togglePin)
+            .heightIn(min = rowHeight).padding(start = 8.dp, end = 4.dp).testTag("overview-project-${project.id}"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(33.dp).background(if (expanded) colors.symbol else colors.background, RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center) {
-                ChatIcon(ChatGlyph.Folder, modifier = Modifier.size(18.dp), tint = if (expanded) colors.accent else colors.muted)
+                ChatIcon(if (pinned) ChatGlyph.Pin else ChatGlyph.Folder, modifier = Modifier.size(18.dp),
+                    tint = if (pinned || expanded) colors.accent else colors.muted)
             }
             Text(project.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2,
                 color = if (expanded) colors.accent else colors.text, overflow = TextOverflow.Ellipsis)

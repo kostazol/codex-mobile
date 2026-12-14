@@ -59,6 +59,44 @@ class NavigationActivityScenarioTest {
         assertScreenCanvas("oled-settings-search.png", Color.BLACK)
     }
 
+    @Test fun recentChatsAreInThumbReachAndPinsChangeProjectOrder() {
+        waitTag("draft-input")
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        val home = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed()
+        waitTag("overview-project-project-alpha")
+        waitTag("overview-project-project-beta")
+        waitTag("chat-chat-02")
+        val bounds = home.fetchSemanticsNode().boundsInRoot
+        val prompt = compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertIsEnabled()
+        val promptBounds = prompt.fetchSemanticsNode().boundsInRoot
+        val footer = compose.onNodeWithTag("chat-switcher").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The whole first recent chat must start below the one-handed threshold",
+            promptBounds.top >= bounds.top + bounds.height * .53f)
+        assertTrue("The first recent chat must fit above the bottom controls", promptBounds.bottom <= footer.top)
+        capture("overview-thumb-reach.png")
+
+        fun row(id: String) = compose.onNodeWithTag("overview-project-$id").assertIsDisplayed()
+        fun y(id: String) = row(id).fetchSemanticsNode().boundsInRoot.top
+        val byPosition = listOf("project-alpha", "project-beta").sortedBy(::y)
+        val first = byPosition.first()
+        val pinned = byPosition.last()
+        compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("project-pin-$pinned")
+        val pin = compose.onNodeWithTag("project-pin-$pinned")
+        pin.assertIsDisplayed().assertIsEnabled().assertIsOff().performClick().assertIsOn()
+        compose.waitUntil(10000) { saved().pinnedProjects.firstOrNull()?.id == pinned }
+        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("overview-project-$pinned")
+        assertTrue("Pinned project must move ahead of the previously first project", y(pinned) < y(first))
+        capture("overview-pinned-project.png")
+        row(pinned).assertIsEnabled().performTouchInput { longClick() }
+        compose.waitUntil(10000) { saved().pinnedProjects.isEmpty() }
+        assertTrue("Unpin restores project activity order", y(first) < y(pinned))
+        prompt.assertIsEnabled().performClick()
+        waitTag("draft-input")
+        compose.waitUntil(10000) { saved().selectedId == "chat-02" }
+    }
+
     private fun outline(turnId: String): TimelinePage {
         compose.waitUntil(15000) {
             controller.state.value.timelines[turnId]?.let { it.current && it.page?.grouped == true } == true

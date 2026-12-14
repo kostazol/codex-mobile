@@ -332,6 +332,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val history = saved.snapshots[selected]?.page
         mutable.value = ScreenState(ready = true, session = saved.session, serverUrl = saved.serverUrl, catalog = saved.catalog,
             savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration,
+            pinnedProjects = saved.pinnedProjects,
             dictationProvider = dictationProviderSettings.toUiState(),
             pairError = pairError, serverSwitchError = switchError,
             branch = saved.pendingBranch?.let { BranchState(it, uncertain = true) },
@@ -1093,6 +1094,22 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     fun keepAwake(enabled: Boolean) { saved = saved.copy(keepAwake = enabled); mutable.value = mutable.value.copy(keepAwake = enabled); scheduleSave() }
     fun theme(value: String) { if (value !in setOf("dark", "light", "system")) return; saved = saved.copy(theme = value); mutable.value = mutable.value.copy(theme = value); scheduleSave() }
+
+    internal fun setProjectPinned(project: Project, pinned: Boolean, serverSelectionGeneration: Int) {
+        val current = state.value
+        if (!canChangeServer() || current.serverSelectionGeneration != serverSelectionGeneration ||
+            current.session?.capabilities?.projects != true) return
+        val pins = saved.pinnedProjects
+        val updated = if (pinned) {
+            if (!project.canPin() || pins.size >= MAX_PINNED_PROJECTS || pins.any { it.id == project.id }) return
+            listOf(project) + pins
+        } else pins.filterNot { it.id == project.id }
+        if (updated == pins) return
+        saved = saved.copy(pinnedProjects = updated)
+        mutable.value = current.copy(pinnedProjects = updated)
+        scheduleSave()
+    }
+
     fun composerError(message: String?) {
         desktopHandoffError = null
         mutable.value = mutable.value.copy(composerError = message, composerErrorIsLoad = false, composerHandoffWaiting = false)

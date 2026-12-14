@@ -8,6 +8,9 @@
     <string name="overview_desktop_stopped">На связи · Codex закрыт</string>
     <string name="overview_new_in">Новый чат в проекте «%1$s»</string>
     <string name="overview_all_projects">Все %1$d</string>
+    <string name="overview_pin_project">Закрепить «%1$s» на главной</string>
+    <string name="overview_unpin_project">Открепить «%1$s» с главной</string>
+    <string name="overview_pin_hint">Закрепите проект из списка «Все», чтобы он появился здесь.</string>
     <string name="overview_all_chats">Все чаты проекта</string>
     <string name="overview_recent">Недавние</string>
     <string name="overview_active">Активные</string>

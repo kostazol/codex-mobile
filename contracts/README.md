@@ -1030,6 +1030,12 @@ An exact `404 project_unavailable` for the still-selected named project clears
 that selection and reloads the current server's project catalog. The client
 keeps the paired profiles, drafts and pending operations.
 
+Android Home groups the loaded chat summaries by their explicit project ID
+and uses their latest `updatedAt` to fill space after pinned projects. The
+phone stores pinned IDs and display names in the active saved PC profile, so
+pins from later catalog pages remain visible. A known current project name
+takes precedence over the stored name. This uses the existing catalog APIs.
+
 The activity route has a 64 KiB limit and returns the most recent twenty source
 items, in chronological order, with explicit truncation. History also carries
 bounded per-turn activity. Only reasoning.summary and allowlisted visible tool

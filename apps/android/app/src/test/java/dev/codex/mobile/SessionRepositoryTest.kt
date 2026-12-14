@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -31,6 +32,60 @@ private open class RepositoryApi(val session: Session) : MobileApi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionRepositoryTest {
+    @Test fun projectPinsSurviveRestoreAndStayWithTheirSavedComputer() = runTest {
+        val work = "https://work.example.invalid"
+        val home = "https://home.example.invalid"
+        val workSession = repositorySession("work").copy(capabilities = Capabilities(projects = true))
+        val homeSession = repositorySession("home").copy(capabilities = Capabilities(projects = true))
+        val apis = mapOf(work to RepositoryApi(workSession), home to RepositoryApi(homeSession))
+        val legacy = SavedState(serverUrl = work, session = workSession, selectedId = "work-chat",
+            drafts = mapOf("work-chat" to "Keep this draft"),
+            inactiveServers = listOf(SavedState(serverUrl = home, session = homeSession)))
+        val legacyJson = encodePrivateState(legacy)
+        assertFalse(legacyJson.contains("pinnedProjects"))
+        val store = object : RepositoryStore(decodePrivateState(legacyJson)) {
+            override suspend fun save(value: SavedState) {
+                saved = decodePrivateState(encodePrivateState(privateStateForWrite(value, 1000)))
+            }
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val controller = MobileController(apis::getValue, store, backgroundScope, dispatcher, now = { 1000 })
+        runCurrent()
+        val workGeneration = controller.state.value.serverSelectionGeneration
+        val workProject = Project("shared-id", "Work project")
+        val anotherWorkProject = Project("another-id", "Another work project")
+        controller.setProjectPinned(workProject, true, workGeneration)
+        controller.setProjectPinned(anotherWorkProject, true, workGeneration)
+        assertEquals(listOf(anotherWorkProject, workProject), controller.state.value.pinnedProjects)
+        controller.switchServer(home)
+        runCurrent()
+        assertEquals(home, controller.state.value.serverUrl)
+        controller.setProjectPinned(workProject, true, workGeneration)
+        assertTrue(controller.state.value.pinnedProjects.isEmpty())
+        val homeProject = Project("shared-id", "Home project")
+        controller.setProjectPinned(homeProject, true, controller.state.value.serverSelectionGeneration)
+        advanceTimeBy(121)
+        runCurrent()
+        assertEquals(listOf(homeProject), store.saved.pinnedProjects)
+        assertEquals(homeSession, store.saved.session)
+
+        val restored = MobileController(apis::getValue, store, backgroundScope, dispatcher, now = { 1000 })
+        runCurrent()
+        assertEquals(listOf(homeProject), restored.state.value.pinnedProjects)
+        restored.logout()
+        runCurrent()
+        restored.switchServer(work)
+        runCurrent()
+        assertEquals(listOf(anotherWorkProject, workProject), restored.state.value.pinnedProjects)
+        assertEquals(workSession, store.saved.session)
+        assertEquals("Keep this draft", restored.state.value.draft)
+        assertEquals(listOf(work), restored.state.value.savedServers)
+        restored.setProjectPinned(anotherWorkProject, false, restored.state.value.serverSelectionGeneration)
+        advanceTimeBy(121)
+        runCurrent()
+        assertEquals(listOf(workProject), store.saved.pinnedProjects)
+    }
+
     @Test fun threeConnectionsKeepTheirOwnDraftsAndReceiptsAcrossSwitchRestartAndLogout() = runTest {
         val a = "https://a.example.invalid"
         val b = "https://b.example.invalid"

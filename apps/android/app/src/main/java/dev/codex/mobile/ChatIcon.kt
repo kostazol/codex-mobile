@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon, Terminal, Web, Compact, Palette, BellOff, Download, Pulse, Question, Forward }
+enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin, Close, Copy, HistoryCopy, Code, Search, File, Image, Check, Settings, Back, Retry, ChevronDown, ChevronRight, More, Folder, Pin, Shield, Goal, Queue, Pause, Play, Trash, Robot, Branch, Edit, RotateClockwise, Monitor, Bell, Moon, Terminal, Web, Compact, Palette, BellOff, Download, Pulse, Question, Forward }
 
 /** Small independent outline glyphs; no downloaded icon font or remote UI assets. */
 @Composable fun ChatIcon(glyph: ChatGlyph, description: String? = null, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, strokeWidth: Float = 1.8f) {
@@ -170,6 +170,11 @@ enum class ChatGlyph { Menu, NewChat, Plus, Mic, Send, Stop, Attachment, Plugin,
                 ChatGlyph.ChevronDown -> path(6f to 9f, 12f to 15f, 18f to 9f)
                 ChatGlyph.ChevronRight -> path(9f to 6f, 15f to 12f, 9f to 18f)
                 ChatGlyph.More -> { listOf(5f, 12f, 19f).forEach { drawCircle(tint, 1.3f, Offset(it, 12f)) } }
+                ChatGlyph.Pin -> {
+                    path(8f to 4f, 16f to 4f, 15f to 11f, 18f to 14f, 18f to 16f,
+                        6f to 16f, 6f to 14f, 9f to 11f, 8f to 4f)
+                    line(12f, 16f, 12f, 21f)
+                }
                 ChatGlyph.Folder -> {
                     drawPath(Path().apply {
                         moveTo(3f, 7f); quadraticTo(3f, 4f, 6f, 4f); lineTo(9f, 4f)

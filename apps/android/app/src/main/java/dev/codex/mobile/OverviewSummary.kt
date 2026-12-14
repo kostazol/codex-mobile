@@ -1,5 +1,8 @@
 package dev.codex.mobile
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
 internal data class OverviewSummary(
     val prompt: Chat?,
     val recent: List<GroupedChatRow>,
@@ -33,4 +36,31 @@ internal fun overviewProjectRows(state: ScreenState): List<GroupedChatRow> {
     val grouped = groupChatRows(state.serverUrl, page.priority.map { displayChatSummary(state, it) },
         page.recent.map { displayChatSummary(state, it) })
     return (grouped.priority + grouped.recent).take(3)
+}
+
+internal fun overviewProjects(state: ScreenState): List<Project> {
+    val page = state.projects?.takeIf { state.projectQuery.isEmpty() }
+    val known = page?.projects.orEmpty().associateBy { it.id }
+    val complete = page != null && page.nextCursor == null && state.projectsError == null
+    val pinned = state.pinnedProjects.mapNotNull { project ->
+        known[project.id] ?: project.takeUnless { complete }
+    }
+    val catalog = state.catalog
+    val recent = (catalog?.priority.orEmpty() + catalog?.recent.orEmpty())
+        .filter { it.updatedAt > 0 }
+        .sortedByDescending { it.updatedAt }
+        .mapNotNull { chat ->
+            val id = chat.projectId?.takeIf { it.isNotBlank() && it != PROJECTLESS_FILTER } ?: return@mapNotNull null
+            known[id] ?: chat.project?.takeIf { !complete && it.isNotBlank() }?.let { Project(id, it) }
+        }
+    return (pinned + recent).distinctBy { it.id }
+}
+
+internal fun overviewProjectCapacity(area: Dp, rowHeight: Dp): Int {
+    val heading = 48.dp
+    val topPadding = 6.dp
+    val rowPadding = 4.dp
+    val divider = 1.dp
+    val rows = (area - heading - topPadding + divider) / (rowHeight + rowPadding + divider)
+    return rows.toInt().coerceAtLeast(1)
 }

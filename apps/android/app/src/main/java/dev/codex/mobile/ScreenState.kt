@@ -27,6 +27,7 @@ data class ScreenState(
     val dictationServerStatuses: Map<String, DictationServerStatus> = emptyMap(),
     val dictationCapabilitiesBusy: Boolean = false, val dictationProvider: DictationProviderUiState = DictationProviderUiState(),
     val projects: ProjectPage? = null, val projectsBusy: Boolean = false, val projectsError: String? = null, val projectQuery: String = "",
+    val pinnedProjects: List<Project> = emptyList(),
     val selectedProjectId: String? = null, val projectChats: ChatPage? = null, val projectChatsBusy: Boolean = false,
     val projectChatsError: String? = null, val projectChatsCurrent: Boolean = false,
     val activity: ActivityPage? = null, val activityBusy: Boolean = false, val activityError: String? = null, val activityCurrent: Boolean = false,

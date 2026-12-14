@@ -1,5 +1,13 @@
 # Local operation
 
+## Android Home project pins and lower Recent section, 2026-12-14
+
+Home fits complete project rows into the space above Recent. The waiting
+conversation starts Recent when present. Pin projects in the full Projects
+list or use a long press on Home. Pins are stored per saved PC and the
+remaining rows use the latest chat activity available in the local catalog.
+Run `node scripts/mobile.mjs validation run` for current impact evidence.
+
 ## Android dark screen background, 2026-12-14
 
 Home and Settings use the same black dark-theme background as Projects.

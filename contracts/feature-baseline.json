@@ -3859,6 +3859,32 @@
       ]
     },
     {
+      "id": "navigation.home-projects-and-reach",
+      "behavior": "The Android overview puts Recent and the first waiting conversation below the projects on a tall portrait screen. Project capacity follows available height and text size. Home displays per-PC pins first, then distinct projects by the latest available chat update. Pinning from Projects and unpinning on Home preserve the original chat and folder routes.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OverviewSummaryTest",
+          "test": "homeShowsPinsThenRecentProjectActivityByExactId"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OverviewSummaryTest",
+          "test": "projectSlotsFitTheAvailableHeightAndTextSize"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "projectPinsSurviveRestoreAndStayWithTheirSavedComputer"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.NavigationActivityScenarioTest",
+          "test": "recentChatsAreInThumbReachAndPinsChangeProjectOrder"
+        }
+      ]
+    },
+    {
       "id": "navigation.dark-canvas",
       "behavior": "Home, Projects, Settings and Settings search share the black window canvas in the dark theme. Overview cards and the bottom action bar have a raised charcoal fill. This replaces the separate gray background of Home and Settings.",
       "checks": [

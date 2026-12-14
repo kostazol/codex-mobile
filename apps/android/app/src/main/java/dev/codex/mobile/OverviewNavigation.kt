@@ -103,7 +103,7 @@ internal enum class OverviewPage { Chat, Home, Projects, Folder, Search, SearchF
                             ProjectSearchField(state.projectQuery, controller::searchProjects)
                             LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(12.dp)) {
                                 item { SectionLabel(stringResource(if (creating) R.string.overview_pick_project else R.string.ui_work_project)) }
-                                projectResults(state, controller, includeProjectless = true) { id ->
+                                projectResults(state, controller, includeProjectless = true, showPins = !creating) { id ->
                                     if (creating) {
                                         focus.clearFocus()
                                         controller.createProjectChat(id)
@@ -135,7 +135,8 @@ internal enum class OverviewPage { Chat, Home, Projects, Folder, Search, SearchF
     select: (String) -> Unit, showTasks: (String, String) -> Unit
 ) {
     val name = if (id == PROJECTLESS_FILTER) stringResource(R.string.ui_no_project)
-        else state.projects?.projects?.find { it.id == id }?.name ?: stringResource(R.string.ui_project)
+        else (state.projects?.projects?.find { it.id == id } ?: overviewProjects(state).find { it.id == id })
+            ?.name ?: stringResource(R.string.ui_project)
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back, modifier = Modifier.testTag("project-back")) {
             ChatIcon(ChatGlyph.Back, stringResource(R.string.ui_back_projects))
@@ -176,7 +177,8 @@ internal enum class OverviewPage { Chat, Home, Projects, Folder, Search, SearchF
 }
 
 private fun LazyListScope.projectResults(
-    state: ScreenState, controller: MobileController, includeProjectless: Boolean, pick: (String) -> Unit
+    state: ScreenState, controller: MobileController, includeProjectless: Boolean, showPins: Boolean = false,
+    pick: (String) -> Unit
 ) {
     if (includeProjectless) item(key = "project-none") {
         TextButton(onClick = { pick(PROJECTLESS_FILTER) },
@@ -187,12 +189,25 @@ private fun LazyListScope.projectResults(
     }
     state.projectsError?.let { item { ErrorCard(it, controller::refreshProjects) } }
     items(state.projects?.projects.orEmpty(), key = { "project:${it.id}" }) { project ->
-        Row(Modifier.fillMaxWidth().clickable { pick(project.id) }.heightIn(min = 54.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp).testTag("project-${project.id}"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ChatIcon(ChatGlyph.Folder, tint = overviewColors().accent)
-            Text(project.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val colors = overviewColors()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clickable { pick(project.id) }.heightIn(min = 54.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp).testTag("project-${project.id}"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ChatIcon(ChatGlyph.Folder, tint = colors.accent)
+                Text(project.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (showPins) {
+                val pinned = state.pinnedProjects.any { it.id == project.id }
+                IconToggleButton(checked = pinned,
+                    enabled = pinned || (project.canPin() && state.pinnedProjects.size < MAX_PINNED_PROJECTS),
+                    onCheckedChange = { controller.setProjectPinned(project, it, state.serverSelectionGeneration) },
+                    modifier = Modifier.testTag("project-pin-${project.id}")) {
+                    ChatIcon(ChatGlyph.Pin, projectPinLabel(project, pinned), Modifier.size(19.dp),
+                        if (pinned) colors.accent else colors.muted)
+                }
+            }
         }
     }
     if (state.projectsBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp)) }
@@ -206,6 +221,9 @@ private fun LazyListScope.projectResults(
             modifier = Modifier.fillMaxWidth().testTag("project-more")) { Text(stringResource(R.string.ui_more_projects)) }
     }
 }
+
+@Composable internal fun projectPinLabel(project: Project, pinned: Boolean): String =
+    stringResource(if (pinned) R.string.overview_unpin_project else R.string.overview_pin_project, project.name)
 
 @Composable private fun OverviewSearch(
     state: ScreenState, controller: MobileController, query: String, change: (String) -> Unit,
@@ -223,7 +241,7 @@ private fun LazyListScope.projectResults(
         LazyColumn(Modifier.fillMaxSize().testTag("overview-results"), contentPadding = PaddingValues(10.dp)) {
             if (query.isNotBlank() && state.session?.capabilities?.projects == true) {
                 item { SectionLabel(stringResource(R.string.ui_projects)) }
-                projectResults(state, controller, noProject.contains(query, true), openProject)
+                projectResults(state, controller, noProject.contains(query, true), pick = openProject)
             }
             item { SectionLabel(stringResource(R.string.ui_search_chats_note)) }
             state.listError?.let { item { ErrorCard(it, controller::retry) } }

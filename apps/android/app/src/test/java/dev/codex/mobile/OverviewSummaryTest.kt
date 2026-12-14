@@ -1,5 +1,6 @@
 package dev.codex.mobile
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,5 +51,29 @@ class OverviewSummaryTest {
         val folder = overviewProjectRows(state.copy(projectChats = catalog(emptyList(), idle)))
         assertEquals(idle.take(3), folder.map { it.chat })
         assertTrue(overviewProjectRows(state).isEmpty())
+    }
+
+    @Test fun homeShowsPinsThenRecentProjectActivityByExactId() {
+        val projects = ProjectPage(1, listOf(Project("alpha", "Same name"), Project("beta", "Same name"),
+            Project("unused", "Unused")), nextCursor = "older", revision = "projects", observedAt = 3)
+        val remote = different.copy(id = "four", projectId = "later-page", project = "Later page",
+            updatedAt = 5)
+        val projectless = remote.copy(id = "five", projectId = null, updatedAt = 6)
+        val view = state.copy(projects = projects, pinnedProjects = listOf(Project("alpha", "Old name"),
+            Project("other-pin", "Other page")), catalog = catalog(listOf(first), listOf(waiting, different, remote, projectless)))
+
+        assertEquals(listOf("alpha", "other-pin", "later-page", "beta"), overviewProjects(view).map { it.id })
+        assertEquals("Same name", overviewProjects(view).first().name)
+        assertEquals(listOf("later-page", "beta", "alpha"),
+            overviewProjects(view.copy(pinnedProjects = emptyList())).map { it.id })
+        assertEquals(listOf("alpha", "beta"),
+            overviewProjects(view.copy(projects = projects.copy(nextCursor = null))).map { it.id })
+    }
+
+    @Test fun projectSlotsFitTheAvailableHeightAndTextSize() {
+        assertEquals(5, overviewProjectCapacity(330.dp, 48.dp))
+        assertEquals(3, overviewProjectCapacity(240.dp, 48.dp))
+        assertEquals(3, overviewProjectCapacity(330.dp, 68.dp))
+        assertEquals(1, overviewProjectCapacity(90.dp, 68.dp))
     }
 }

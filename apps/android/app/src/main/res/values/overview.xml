@@ -8,6 +8,9 @@
     <string name="overview_desktop_stopped">Connected · Codex closed</string>
     <string name="overview_new_in">New chat in %1$s</string>
     <string name="overview_all_projects">All %1$d</string>
+    <string name="overview_pin_project">Pin %1$s to Home</string>
+    <string name="overview_unpin_project">Unpin %1$s from Home</string>
+    <string name="overview_pin_hint">Pin a project from All to keep it here.</string>
     <string name="overview_all_chats">All project chats</string>
     <string name="overview_recent">Recent</string>
     <string name="overview_active">Active</string>

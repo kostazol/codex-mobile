@@ -25,10 +25,20 @@ scheduled tasks and available creation actions accessible without a mode switch.
 
 #### Scenario: Inspect active work
 - **WHEN** a current conversation waits for a reply
-- **THEN** the overview can promote that conversation once, keeping scheduled runs together.
+- **THEN** the overview can promote that conversation once at the top of Recent, keeping scheduled runs together.
   Saved observations alone do not trigger this prompt. The total is hidden when a PC is unavailable.
 - **AND** the multi-PC switcher offers the scoped catalog through a header folder action.
   The selected PC filter is preserved without switching the chat owner.
+
+#### Scenario: Reach recent conversations with one hand
+- **WHEN** a tall portrait viewport has room for both sections
+- **THEN** Projects shows as many complete rows as fit above the lower Recent section. Recent and its History action stay below the screen midpoint.
+- **AND** the sections remain scrollable at compact heights and enlarged text sizes. Expanding a project keeps its preview reachable without changing the bottom actions.
+
+#### Scenario: Pin projects to Home
+- **WHEN** the user pins a named project in Projects or long-presses its row on Home
+- **THEN** Home shows the selected PC's pinned projects first, with newer pins first, followed by distinct projects sorted by the latest available chat update.
+- **AND** unpinning restores activity order. Pins stay with the saved PC across app restarts, including projects beyond the first catalog page. The full Projects list and history keep their existing navigation.
 
 #### Scenario: Change a setting from the overview
 - **WHEN** the user opens Settings
