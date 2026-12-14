@@ -3859,6 +3859,17 @@
       ]
     },
     {
+      "id": "navigation.dark-canvas",
+      "behavior": "Home, Projects, Settings and Settings search share the black window canvas in the dark theme. Overview cards and the bottom action bar have a raised charcoal fill. This replaces the separate gray background of Home and Settings.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.NavigationActivityScenarioTest",
+          "test": "overviewProjectsAndSettingsShareTheDarkCanvas"
+        }
+      ]
+    },
+    {
       "id": "settings.version",
       "behavior": "The searchable Settings overview shows the current PC, one expanded section at a time and shortcuts to the individual pages for Computers, Notifications, Dictation, Appearance and App updates. It immediately shows the installed APK version name and build number, independently of the server and across theme changes. The overview and its pages center the title across the screen and keep Back at the leading edge.",
       "checks": [

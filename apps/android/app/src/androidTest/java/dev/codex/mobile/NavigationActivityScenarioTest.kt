@@ -1,5 +1,7 @@
 package dev.codex.mobile
 
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
@@ -26,6 +28,37 @@ class NavigationActivityScenarioTest {
         assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), name)))
     }
     private fun waitTag(tag: String) = compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun assertScreenCanvas(name: String, expected: Int) {
+        capture(name)
+        val file = File(compose.activity.getExternalFilesDir(null), name)
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(file.path))
+        try {
+            assertEquals("$name status-bar background", expected, bitmap.getPixel(bitmap.width / 2, 1))
+            assertEquals("$name page background", expected, bitmap.getPixel(1, bitmap.height / 3))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun overviewProjectsAndSettingsShareTheDarkCanvas() {
+        waitTag("draft-input")
+        assertEquals("dark", saved().theme)
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        waitTag("project-search")
+        assertScreenCanvas("oled-projects.png", Color.BLACK)
+        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("drawer-settings").assertIsDisplayed().assertIsEnabled()
+        assertScreenCanvas("oled-home.png", Color.BLACK)
+        compose.onNodeWithTag("drawer-settings").performClick()
+        compose.onNodeWithTag("settings-app-version").assertIsDisplayed()
+        assertScreenCanvas("oled-settings.png", Color.BLACK)
+        compose.onNodeWithTag("settings-search-open").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("settings-search-input").assertIsDisplayed()
+        assertScreenCanvas("oled-settings-search.png", Color.BLACK)
+    }
+
     private fun outline(turnId: String): TimelinePage {
         compose.waitUntil(15000) {
             controller.state.value.timelines[turnId]?.let { it.current && it.page?.grouped == true } == true

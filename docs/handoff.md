@@ -1,5 +1,15 @@
 # Local operation
 
+## Android dark screen background, 2026-12-14
+
+Home and Settings use the same black dark-theme background as Projects.
+Overview cards and the bottom action bar use the theme's charcoal container.
+The emulator regression reproduced the gray Home status-bar background on
+the previous palette. It checks the background behind content and the status
+bar on Home, Projects, Settings and Settings search.
+
+Run `node scripts/mobile.mjs validation run` for current impact evidence.
+
 ## Android startup and reading profiles, 2026-12-14
 
 Android 0.11.95 (109) refreshes both generated profiles from the current

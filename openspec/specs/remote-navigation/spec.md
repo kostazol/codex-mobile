@@ -37,6 +37,11 @@ scheduled tasks and available creation actions accessible without a mode switch.
 - **AND** opening an inactive computer's delivery controls preserves the active chat computer.
   Back returns through the detail, Settings and overview screens.
 
+#### Scenario: Navigate in the dark theme
+- **WHEN** Android is using the dark theme
+- **THEN** Home, Projects, Settings and Settings search draw the shared black screen background beneath their content and status bar.
+- **AND** overview cards and the bottom action bar use a raised charcoal surface.
+
 ### Requirement: Verified Android update preload
 
 Android SHALL check the configured GitHub release channel and enable
