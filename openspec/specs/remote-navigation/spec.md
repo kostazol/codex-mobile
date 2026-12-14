@@ -32,7 +32,8 @@ scheduled tasks and available creation actions accessible without a mode switch.
 
 #### Scenario: Reach recent conversations with one hand
 - **WHEN** a tall portrait viewport has room for both sections
-- **THEN** Projects shows as many complete rows as fit above the lower Recent section. Recent and its History action stay below the screen midpoint.
+- **THEN** Projects shows as many complete rows as fit in its overview area. Recent shows up to five entries, including the promoted waiting conversation when present.
+- **AND** when Recent gains a fifth regular row, Android uses the space between sections to lift the Recent heading and rows by one standard row where room permits.
 - **AND** the sections remain scrollable at compact heights and enlarged text sizes. Expanding a project keeps its preview reachable without changing the bottom actions.
 
 #### Scenario: Pin projects to Home

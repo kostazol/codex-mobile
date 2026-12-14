@@ -3,6 +3,8 @@ package dev.codex.mobile
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal const val OVERVIEW_RECENT_LIMIT = 5
+
 internal data class OverviewSummary(
     val prompt: Chat?,
     val recent: List<GroupedChatRow>,
@@ -28,7 +30,8 @@ internal fun overviewSummary(state: ScreenState, others: List<CrossServerActiveS
         .distinctBy { it.first }.toMap()
     val count = if (current && others.all { it.status == CrossServerActiveStatus.Available })
         active.size + quickServerChatRows(others, recentLimit = 0).active.size else null
-    return OverviewSummary(prompt, rows.take(4), projectStatus, count)
+    val recentLimit = if (prompt == null) OVERVIEW_RECENT_LIMIT else OVERVIEW_RECENT_LIMIT - 1
+    return OverviewSummary(prompt, rows.take(recentLimit), projectStatus, count)
 }
 
 internal fun overviewProjectRows(state: ScreenState): List<GroupedChatRow> {

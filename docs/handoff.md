@@ -1,5 +1,13 @@
 # Local operation
 
+## Android Home five recent entries, 2026-12-14
+
+The local 0.11.96 test build (110) shows up to five Recent entries. When
+a fifth regular row is available, the overview uses one row of space above
+Recent where the project section leaves room.
+Run `node scripts/mobile.mjs validation run --base 73bcf65` for current
+validation against the previously tested Home candidate.
+
 ## Android Home project pins and lower Recent section, 2026-12-14
 
 Home fits complete project rows into the space above Recent. The waiting

@@ -3,10 +3,20 @@ package dev.codex.mobile
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -95,6 +105,56 @@ class NavigationActivityScenarioTest {
         prompt.assertIsEnabled().performClick()
         waitTag("draft-input")
         compose.waitUntil(10000) { saved().selectedId == "chat-02" }
+    }
+
+    @Test fun fifthRecentChatRaisesTheWholeSectionByOneRow() {
+        val projects = (1..2).map { Project("home-project-$it", "Project $it") }
+        val chats = (1..6).map {
+            val project = projects[(it - 1) % projects.size]
+            Chat("home-recent-$it", "Recent chat $it", (7L - it) * 1000, "idle",
+                project = project.name, projectId = project.id)
+        }
+        val catalog = ChatPage(1, emptyList(), chats.take(4), revision = "home", observedAt = 7000,
+            activityCoverage = "observed")
+        val fixture = ScreenState(serverUrl = "https://fixture",
+            session = Session(1, "pc", "account", Capabilities(projects = true, createThreads = true),
+                "phone", "", "", 0, 0), selectedId = chats.first().id, catalog = catalog, catalogCurrent = true,
+            projects = ProjectPage(1, projects, revision = "projects", observedAt = 7000))
+        var screen by mutableStateOf(fixture)
+        val fixtureController = compose.runOnIdle { ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
+        compose.setFixtureContent {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Use a tall phone viewport while keeping the emulator's real pixel size.
+                CompositionLocalProvider(LocalDensity provides Density(constraints.maxHeight / 860f)) {
+                    ChatTheme("dark") {
+                        OverviewHome(screen, fixtureController, rememberScrollState(), covered = true,
+                            close = {}, openSettings = {}, chooseServer = {}, openActive = {},
+                            showTasks = { _, _ -> }, navigate = {}, select = {}, expanded = null, toggle = {})
+                    }
+                }
+            }
+        }
+        fun recent(index: Int) = compose.onNodeWithTag("chat-home-recent-$index")
+        val heading = compose.onNodeWithTag("drawer-chats")
+        val project = compose.onNodeWithTag("overview-project-home-project-1")
+        val initialHeading = heading.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val initialProject = project.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val rowStride = recent(2).getUnclippedBoundsInRoot().top - recent(1).getUnclippedBoundsInRoot().top
+        assertTrue("The recent rows must be laid out separately", rowStride.value > 0)
+        val initialBottom = recent(4).assertIsDisplayed().getUnclippedBoundsInRoot().bottom
+        recent(5).assertDoesNotExist()
+
+        compose.runOnIdle { screen = fixture.copy(catalog = catalog.copy(recent = chats)) }
+        val fifth = recent(5).assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
+        recent(6).assertDoesNotExist()
+        assertEquals("The Recent heading moves up by one row including the divider", rowStride.value,
+            (initialHeading - heading.getUnclippedBoundsInRoot().top).value, 1f)
+        assertEquals("Project position is preserved", initialProject.value,
+            project.getUnclippedBoundsInRoot().top.value, 1f)
+        assertEquals("The fifth row ends where the fourth row used to end", initialBottom.value, fifth.bottom.value, 1f)
+        assertTrue("The entire fifth row must sit above the bottom controls",
+            fifth.bottom < compose.onNodeWithTag("chat-switcher").getUnclippedBoundsInRoot().top)
+        capture("overview-five-recent.png")
     }
 
     private fun outline(turnId: String): TimelinePage {

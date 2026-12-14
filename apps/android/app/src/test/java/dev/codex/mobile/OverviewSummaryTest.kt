@@ -46,11 +46,22 @@ class OverviewSummaryTest {
         val page = catalog(runs.take(1), runs.drop(1) + idle)
         val summary = overviewSummary(state.copy(catalog = page), emptyList())
         assertNull(summary.prompt)
-        assertEquals(4, summary.recent.size)
+        assertEquals(5, summary.recent.size)
         assertEquals(runs, summary.recent.first().runs)
         val folder = overviewProjectRows(state.copy(projectChats = catalog(emptyList(), idle)))
         assertEquals(idle.take(3), folder.map { it.chat })
         assertTrue(overviewProjectRows(state).isEmpty())
+    }
+
+    @Test fun recentShowsFiveRowsCountingTheWaitingConversationOnce() {
+        val idle = (1..6).map { different.copy(id = "row-$it") }
+        val withoutPrompt = overviewSummary(state.copy(catalog = catalog(emptyList(), idle)), emptyList())
+        assertNull(withoutPrompt.prompt)
+        assertEquals(idle.take(5), withoutPrompt.recent.map { it.chat })
+
+        val withPrompt = overviewSummary(state.copy(catalog = catalog(listOf(waiting), listOf(waiting) + idle)), emptyList())
+        assertEquals(waiting, withPrompt.prompt)
+        assertEquals(idle.take(4), withPrompt.recent.map { it.chat })
     }
 
     @Test fun homeShowsPinsThenRecentProjectActivityByExactId() {

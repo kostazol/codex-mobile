@@ -22,6 +22,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+internal val OverviewRecentRowMinHeight = 58.dp
+internal val OverviewRecentDividerHeight = 1.dp
+
 @Composable internal fun OverviewStatus(chat: Chat) {
     val accent = overviewColors().accent
     val description = chatStatusDescription(chat)
@@ -38,7 +41,8 @@ import java.time.format.DateTimeFormatter
     select: (String) -> Unit, showTasks: (String, String) -> Unit
 ) {
     rows.forEachIndexed { index, entry ->
-        if (index > 0 && !compact) HorizontalDivider(Modifier.padding(start = 14.dp), color = overviewColors().border)
+        if (index > 0 && !compact) HorizontalDivider(Modifier.padding(start = 14.dp),
+            thickness = OverviewRecentDividerHeight, color = overviewColors().border)
         val id = entry.automationId
         if (id == null) OverviewChat(entry.chat, sections, compact, current, select)
         else {
@@ -64,7 +68,7 @@ import java.time.format.DateTimeFormatter
     val colors = overviewColors()
     val status = if (current) chatStatusDescription(chat) else ""
     val tag = if (compact) "overview-project-chat-${chat.id}" else "chat-${chat.id}"
-    Row(Modifier.fillMaxWidth().clickable { select(chat.id) }.heightIn(min = if (compact) 48.dp else 58.dp)
+    Row(Modifier.fillMaxWidth().clickable { select(chat.id) }.heightIn(min = if (compact) 48.dp else OverviewRecentRowMinHeight)
         .padding(horizontal = 14.dp, vertical = 7.dp).testTag(tag)
         .semantics { if (status.isNotEmpty()) stateDescription = status },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

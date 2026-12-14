@@ -83,7 +83,10 @@ import kotlinx.coroutines.isActive
         OverviewTop(state, connection, current, close, chooseServer, { navigate(OverviewPage.Search) }, openSettings)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val projectArea = maxHeight * .55f
-            val recentOffset = if (maxHeight >= 340.dp && maxHeight >= maxWidth) projectArea else 0.dp
+            val recentOffset = if (maxHeight >= 340.dp && maxHeight >= maxWidth) {
+                if (summary.recent.size == OVERVIEW_RECENT_LIMIT)
+                    projectArea - OverviewRecentRowMinHeight - OverviewRecentDividerHeight else projectArea
+            } else 0.dp
             val titleHeight = with(LocalDensity.current) { (MaterialTheme.typography.titleSmall.lineHeight * 2f).toDp() }
             val rowHeight = maxOf(48.dp, titleHeight)
             val projectLimit = overviewProjectCapacity(projectArea, rowHeight)
