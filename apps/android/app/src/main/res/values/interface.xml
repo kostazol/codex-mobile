@@ -200,6 +200,12 @@
     <string name="ui_activity_updates_failed">Activity updates unavailable</string>
     <string name="ui_answer_question">Answer question</string>
     <string name="ui_answer_questions">Answer questions</string>
+    <string name="ui_review_command_approval">Review command approval</string>
+    <string name="ui_command_approval">Command approval</string>
+    <string name="ui_approval_allow_once">Allow once</string>
+    <string name="ui_approval_decline">Decline</string>
+    <string name="ui_approval_cancel_turn">Cancel turn</string>
+    <string name="ui_close_command_approval">Close command approval</string>
     <string name="ui_refreshing">Refreshing…</string>
     <string name="ui_refresh_questions">Refresh questions</string>
     <string name="ui_retry_previous_answer">Retry previous answer</string>

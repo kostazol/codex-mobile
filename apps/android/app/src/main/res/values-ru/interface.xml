@@ -200,6 +200,12 @@
     <string name="ui_activity_updates_failed">Обновления событий недоступны</string>
     <string name="ui_answer_question">Ответить на вопрос</string>
     <string name="ui_answer_questions">Ответить на вопросы</string>
+    <string name="ui_review_command_approval">Посмотреть запрос на запуск команды</string>
+    <string name="ui_command_approval">Разрешение на запуск команды</string>
+    <string name="ui_approval_allow_once">Разрешить один раз</string>
+    <string name="ui_approval_decline">Отклонить</string>
+    <string name="ui_approval_cancel_turn">Отменить ход</string>
+    <string name="ui_close_command_approval">Закрыть запрос на запуск команды</string>
     <string name="ui_refreshing">Обновление…</string>
     <string name="ui_refresh_questions">Обновить вопросы</string>
     <string name="ui_retry_previous_answer">Повторить предыдущий ответ</string>

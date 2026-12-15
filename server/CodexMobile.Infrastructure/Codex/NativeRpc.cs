@@ -167,7 +167,12 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
                 // Publish the owned reader task before it can retire this generation.
                 connection.Reader = Task.Run(() => ReceiveAsync(connection));
             }
-            var initialize = await DispatchAsync(connection, "initialize", new { clientInfo = new { name = "codex-mobile-observer", version = "1.0" }, capabilities = new { experimentalApi = true } }, false, lifetime.Token).ConfigureAwait(false);
+            object capabilities = mode == NativeRpcMode.Shared && preserveUnhandledServerRequests
+                ? new { experimentalApi = true, requiredHumanApproval = true }
+                : new { experimentalApi = true };
+            var initialize = await DispatchAsync(connection, "initialize",
+                new { clientInfo = new { name = "codex-mobile-observer", version = "1.0" }, capabilities },
+                false, lifetime.Token).ConfigureAwait(false);
             if (initialize.ValueKind != JsonValueKind.Object || !initialize.TryGetProperty("userAgent", out var agent) ||
                 agent.ValueKind != JsonValueKind.String || !CodexProviderIdentity.IsUserAgent(agent.GetString()))
                 throw new ApiFault(502, "codex_protocol_error", "Invalid app-server initialization response.");

@@ -368,18 +368,36 @@ public sealed class SharedNativeQuestionRouteTests
         }, ApiJson.Wire);
 
     [Theory(Timeout = 30000)]
-    [InlineData("Allow once", "accept")]
-    [InlineData("Decline", "decline")]
-    public async Task SharedCommandApprovalShowsFullActionAndSendsOnlyAnOfferedOneTimeDecision(string choice, string decision)
+    [InlineData("Allow once", "accept", "command", "decline")]
+    [InlineData("Decline", "decline", "command", "decline")]
+    [InlineData("Allow once", "accept", "command", "cancel")]
+    [InlineData("Cancel turn", "cancel", "command", "cancel")]
+    [InlineData("Allow once", "accept", "humanCommand", "decline")]
+    [InlineData("Decline", "decline", "humanCommand", "decline")]
+    [InlineData("Allow once", "accept", "network", "cancel")]
+    [InlineData("Cancel turn", "cancel", "network", "cancel")]
+    public async Task SharedCommandApprovalShowsFullActionAndSendsOnlyAnOfferedOneTimeDecision(
+        string choice, string decision, string kind, string rejection)
     {
         var ct = TestContext.Current.CancellationToken;
         using var profile = new TestDirectory();
-        const string command = "Get-Content -LiteralPath 'F:\\work\\message.txt'";
+        const string gitCommand = "git ls-remote https://example.invalid/approval-fixture.git HEAD";
+        const string command = "\"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" -Command '" + gitCommand + "'";
         const string cwd = "F:\\work";
+        var network = kind == "network";
+        var human = kind == "humanCommand";
+        var escalated = !human && !network && rejection == "cancel";
+        string[]? amendment = escalated ? ["git", "ls-remote", "https://example.invalid/approval-fixture.git", "HEAD"] : null;
+        object[] decisions = amendment is null
+            ? human ? ["accept", "decline", "cancel"] : ["accept", "acceptForSession", rejection]
+            : ["accept", new { acceptWithExecpolicyAmendment = new { execpolicy_amendment = amendment } }, "cancel"];
         await using var peer = new PendingQuestionPeer(profile.Root)
         {
             ActiveFlags = ["waitingOnApproval"],
-            ApprovalFrame = CommandRequest(command, cwd, ["accept", "acceptForSession", "decline", "cancel"])
+            ApprovalFrame = CommandRequest(network ? null : command, network ? null : cwd, decisions,
+                network ? "command" : kind, human ? "fixture-approval" : null,
+                network ? new { host = "github.com", protocol = "https" } : null,
+                human || escalated ? "Check the remote branch tip." : null, amendment)
         };
         await using var fixture = new ServerFixture { OverrideSource = peer.Source };
         var (phone, _) = await fixture.Phone();
@@ -391,13 +409,31 @@ public sealed class SharedNativeQuestionRouteTests
         var question = Assert.Single(page.GetProperty("questions").EnumerateArray());
         Assert.StartsWith("native-command-approval:", question.GetProperty("id").GetString()!, StringComparison.Ordinal);
         Assert.True(question.GetProperty("choicesOnly").GetBoolean());
-        Assert.Contains("Working directory\n" + cwd, question.GetProperty("question").GetString(), StringComparison.Ordinal);
-        Assert.EndsWith("Command\n" + command, question.GetProperty("question").GetString()!, StringComparison.Ordinal);
-        Assert.Equal(new[] { "Allow once", "Decline" }, question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
+        var prompt = question.GetProperty("question").GetString()!;
+        if (network)
+        {
+            Assert.Contains("Host\ngithub.com", prompt, StringComparison.Ordinal);
+            Assert.Contains("Protocol\nhttps", prompt, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("Working directory\n" + cwd, prompt, StringComparison.Ordinal);
+            Assert.EndsWith("Command\n" + command, prompt, StringComparison.Ordinal);
+        }
+        if (human || escalated) Assert.Contains("Check the remote branch tip.", prompt, StringComparison.Ordinal);
+        if (human) Assert.True(peer.InitializeCapabilities.GetProperty("requiredHumanApproval").GetBoolean());
+        Assert.Equal(new[] { "Allow once", rejection == "cancel" ? "Cancel turn" : "Decline" },
+            question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
         var answer = new AnswerRequest(Guid.NewGuid().ToString(), question.GetProperty("id").GetString()!, ActiveTurn, choice);
         using var invalid = await client.PostAsJsonAsync(AnswerRoute,
             answer with { OperationId = Guid.NewGuid().ToString(), Answer = "acceptForSession" }, ct);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.False(peer.Stream.Replies.Reader.TryRead(out _));
+
+        var unoffered = rejection == "cancel" ? "Decline" : "Cancel turn";
+        using var rejected = await client.PostAsJsonAsync(AnswerRoute,
+            answer with { OperationId = Guid.NewGuid().ToString(), Answer = unoffered }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.False(peer.Stream.Replies.Reader.TryRead(out _));
 
         var posting = client.PostAsJsonAsync(AnswerRoute, answer, ct);
@@ -422,6 +458,7 @@ public sealed class SharedNativeQuestionRouteTests
     [Theory(Timeout = 30000)]
     [InlineData("command", "acceptForSession")]
     [InlineData("writeStdin", "accept")]
+    [InlineData("humanCommand", "accept")]
     public async Task SharedCommandApprovalWithoutACompleteOneTimeChoiceStaysPending(string kind, string offered)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -443,11 +480,14 @@ public sealed class SharedNativeQuestionRouteTests
         Assert.False(peer.Stream.Replies.Reader.TryRead(out _));
     }
 
-    private static string CommandRequest(string command, string cwd, string[] availableDecisions, string kind = "command") =>
+    private static string CommandRequest(string? command, string? cwd, object[] availableDecisions, string kind = "command",
+        string? approvalId = null, object? networkApprovalContext = null, string? reason = null,
+        string[]? proposedExecpolicyAmendment = null) =>
         JsonSerializer.Serialize(new
         {
             id = ApprovalRequestId, method = "item/commandExecution/requestApproval",
-            @params = new { threadId = Chat, turnId = ActiveTurn, itemId = NativeItem, startedAtMs = 1, kind, cwd, command, availableDecisions }
+            @params = new { threadId = Chat, turnId = ActiveTurn, itemId = NativeItem, startedAtMs = 1, kind, cwd, command,
+                availableDecisions, approvalId, networkApprovalContext, reason, proposedExecpolicyAmendment }
         }, ApiJson.Wire);
 
     private static string ApprovalRequest(string mode = "form", string kind = "mcp_tool_call", bool requiresInput = false) =>
@@ -638,6 +678,7 @@ public sealed class SharedNativeQuestionRouteTests
         internal FixtureRpcTransport Stream => Connections.Connections.Single();
         internal string[] ActiveFlags { get; set; } = ["waitingOnUserInput"];
         internal string? ApprovalFrame { get; init; }
+        internal JsonElement InitializeCapabilities { get; private set; }
         internal string RequestItem { get; init; } = NativeItem;
         internal string BetaDescription { get; init; } = "Second";
 
@@ -666,6 +707,8 @@ public sealed class SharedNativeQuestionRouteTests
             switch (request.GetProperty("method").GetString())
             {
                 case "initialize":
+                    InitializeCapabilities = request.GetProperty("params").GetProperty("capabilities").Clone();
+                    return;
                 case "initialized":
                     return;
                 case "account/read":

@@ -423,12 +423,27 @@ SHALL target the exact outstanding question and retain durable replay protection
   uncertain answer receipt and an exact retry does not send it again.
 
 #### Scenario: A paired user responds to a shared App Server command approval
-- **WHEN** the current shared approval request supplies the entire command,
-  its working directory and both native one-time decisions
-- **THEN** Mobile shows the complete action and offers one-time approval and
-  refusal. The response goes to the exact pending request.
+- **WHEN** the current shared approval request supplies the full command and
+  working directory with native one-time approval and refusal decisions
+- **THEN** the chat shows a command approval control and the complete action
+- **AND** the response uses the exact pending request and sends `accept` for
+  one-time approval, `decline` for refusal, or `cancel` for the separately
+  labeled Cancel turn choice when decline is unavailable
 - **AND** a verified approval wait without a supported request is visible as
   a read-only state. The wait status alone grants no answer authority.
+
+#### Scenario: The shared server needs a human decision during automatic review
+- **WHEN** the current turn asks for a managed human command checkpoint
+- **THEN** the Bridge can receive the exact request through the shared
+  App Server human approval capability
+- **AND** Mobile displays its command and working directory with one-time
+  approval and refusal.
+
+#### Scenario: The current command needs a managed network grant
+- **WHEN** the current shared approval request supplies an exact network
+  host and protocol in place of its command details
+- **THEN** Mobile shows the destination and the supported one-time choices
+- **AND** the response applies to the exact pending network request.
 
 #### Scenario: A question read fails independently
 - **WHEN** the question read fails outside the separate-executor limitation

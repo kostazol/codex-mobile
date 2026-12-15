@@ -24,11 +24,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
+private val Question.isCommandApproval: Boolean
+    get() = choicesOnly && id.startsWith("native-command-approval:")
+
 /** Only source-supplied questions are offered; dismissing never submits an answer. */
 @Composable internal fun ChatQuestions(state: QuestionsUiState, controller: QuestionsUiActions) {
     val keyboard = LocalSoftwareKeyboardController.current
     val page = state.page
-    val pending = page?.questions.orEmpty().filter { it.answer == null && it.id !in state.skippedQuestionIds }
+    val pending = page?.questions.orEmpty().filter {
+        it.answer == null && (it.isCommandApproval || it.id !in state.skippedQuestionIds)
+    }
+    val firstPrompt = pending.firstOrNull { it.isCommandApproval } ?: pending.firstOrNull()
     val activeId = state.requestedQuestionId
     var reviewDelivery by rememberSaveable(state.selectedId) { mutableStateOf(false) }
     LaunchedEffect(activeId) { if (activeId != null) keyboard?.hide() }
@@ -41,8 +47,9 @@ import androidx.compose.ui.window.DialogProperties
 
     val description = listOf(semanticCount(R.plurals.semantic_unanswered, pending.size), observedDescription(state.questionsCurrent)).joinToString("; ")
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (pending.isNotEmpty()) TextButton(onClick = { keyboard?.hide(); controller.openHistoryQuestion(pending.first().id, pending.first().turnId) }, enabled = state.recordedDictation == null, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("answer-question").semantics { stateDescription = description }) {
+        if (firstPrompt != null) TextButton(onClick = { keyboard?.hide(); controller.openHistoryQuestion(firstPrompt.id, firstPrompt.turnId) }, enabled = state.recordedDictation == null, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("answer-question").semantics { stateDescription = description }) {
             Text(stringResource(when {
+                firstPrompt.isCommandApproval -> R.string.ui_review_command_approval
                 !answerAvailable -> R.string.history_question_view
                 pending.size == 1 -> R.string.ui_answer_question
                 else -> R.string.ui_answer_questions
@@ -86,8 +93,12 @@ import androidx.compose.ui.window.DialogProperties
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = maxHeight).testTag("question-dialog")) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.ui_question_position, index + 1, pending.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            IconButton(onClick = close, modifier = Modifier.size(48.dp).testTag("question-close")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_question)) }
+                            val title = if (question.isCommandApproval) stringResource(R.string.ui_command_approval)
+                                else stringResource(R.string.ui_question_position, index + 1, pending.size)
+                            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = close, modifier = Modifier.size(48.dp).testTag("question-close")) {
+                                ChatIcon(ChatGlyph.Close, stringResource(if (question.isCommandApproval) R.string.ui_close_command_approval else R.string.ui_close_question))
+                            }
                         }
                         Text(question.question, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("question-prompt"))
                         question.options.forEachIndexed { optionIndex, option ->
@@ -95,7 +106,13 @@ import androidx.compose.ui.window.DialogProperties
                                 controller.questionDraft(question.id, if (question.choicesOnly) option else value(option, freeform))
                             }.heightIn(min = 48.dp).testTag("question-option-$optionIndex"), verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = selected == option, onClick = null, enabled = canAnswer)
-                                Text(option, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                                val label = if (question.isCommandApproval) when (option) {
+                                    "Allow once" -> stringResource(R.string.ui_approval_allow_once)
+                                    "Decline" -> stringResource(R.string.ui_approval_decline)
+                                    "Cancel turn" -> stringResource(R.string.ui_approval_cancel_turn)
+                                    else -> option
+                                } else option
+                                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
                             }
                         }
                         // Keep capture in the editor's slot. Removing a separate
@@ -125,13 +142,15 @@ import androidx.compose.ui.window.DialogProperties
                         if (!state.questionsCurrent || state.questionsError != null) TextButton(onClick = controller::refreshQuestions, enabled = !state.questionsBusy && !state.answering, modifier = Modifier.testTag("question-modal-refresh")) { Text(if (state.questionsBusy) stringResource(R.string.ui_refreshing) else stringResource(R.string.ui_refresh_questions)) }
                         state.answerError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = {
-                                if (controller.skipQuestion(question.id)) {
-                                    val next = pending.getOrNull(index + 1)
-                                    if (next == null) controller.closeQuestion() else controller.openHistoryQuestion(next.id, next.turnId)
-                                }
-                            }, enabled = !locked && recording == null, modifier = Modifier.heightIn(min = 48.dp).testTag("question-skip")) { Text(stringResource(R.string.ui_skip)) }
-                            Spacer(Modifier.width(8.dp))
+                            if (!question.isCommandApproval) {
+                                TextButton(onClick = {
+                                    if (controller.skipQuestion(question.id)) {
+                                        val next = pending.getOrNull(index + 1)
+                                        if (next == null) controller.closeQuestion() else controller.openHistoryQuestion(next.id, next.turnId)
+                                    }
+                                }, enabled = !locked && recording == null, modifier = Modifier.heightIn(min = 48.dp).testTag("question-skip")) { Text(stringResource(R.string.ui_skip)) }
+                                Spacer(Modifier.width(8.dp))
+                            }
                             when {
                                 state.answerUncertain -> TextButton(onClick = { reviewDelivery = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("question-modal-reviewed")) { Text(stringResource(R.string.ui_answer_reviewed)) }
                                 state.pendingAnswer && !state.answering -> Button(onClick = controller::retryAnswer, shape = RoundedCornerShape(28.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("question-modal-retry")) { Text(if (state.pendingAnswerQuestionId == question.id) stringResource(R.string.ui_retry_answer) else stringResource(R.string.ui_retry_previous_answer)) }
