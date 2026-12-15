@@ -553,9 +553,10 @@ try {
   }
   adbText(['shell', 'input', 'keyevent', '82']);
   if (upgradeApk && ownedEmulator) {
-    // The common test profile can already have a newer candidate from another
-    // journey. Clear its packages before seeding the signed historical state.
-    const packages = new Set(adbText(['shell', 'pm', 'list', 'packages', packageName]).trim().split(/\r?\n/));
+    // Android can retain a package identity and signer after uninstalling it
+    // for the active user. Include those records before seeding the baseline.
+    const packages = new Set(adbText(['shell', 'pm', 'list', 'packages', '-u', packageName])
+      .split('\n').map(line => line.trim()));
     for (const target of [packageName, packageName + '.test']) {
       if (packages.has('package:' + target) && adbText(['uninstall', target]).trim() !== 'Success')
         throw Error('Could not reset the owned APK upgrade package ' + target);
