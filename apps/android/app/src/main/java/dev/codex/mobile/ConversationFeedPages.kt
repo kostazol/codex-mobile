@@ -186,17 +186,17 @@ import kotlinx.coroutines.withTimeoutOrNull
     }
     val loading = if (origin == null) visibleSources.any { it.status == CrossServerActiveStatus.Loading }
         else history?.busy == true || (page == null && history?.error != true)
+    if (remote == null && (page != null || retainedChat != null) &&
+        (history?.error == true || (activeCatalog && state.freshness == "Offline · saved view") ||
+            origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) {
+        Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("feed-offline-status"))
+    }
     LazyColumn(modifier.fillMaxWidth().testTag(if (origins.size > 1) "quick-active-list" else "chat-list"), state = scroll.list,
         contentPadding = PaddingValues(bottom = 88.dp)) {
         if (origin == null) items(unavailable, key = { "offline-${it.origin}" }) { source ->
             Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        }
-        if (remote == null && (page != null || retainedChat != null) &&
-            (history?.error == true || (activeCatalog && state.freshness == "Offline · saved view") ||
-                origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) item {
-            Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         if (remote == null && history?.error == true && origin != null) item {
             ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(origin)), retry = {

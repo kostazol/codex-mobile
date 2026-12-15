@@ -188,6 +188,7 @@ class OfflineScenarioTest {
         if (!isBaseline()) compose.openOverviewHistory()
         compose.waitUntil(10000) { compose.onAllNodesWithText("Saved chats · offline").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Saved chats · offline").assertIsDisplayed()
+        if (!isBaseline()) compose.onNodeWithTag("feed-offline-status").assertIsDisplayed()
         compose.onNodeWithTag("chat-chat-01").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5000) { runBlocking { EncryptedStore(compose.activity).load().selectedId == "chat-01" } }
