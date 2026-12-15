@@ -1,5 +1,25 @@
 # Local operation
 
+## Shared command approvals, 2026-12-15
+
+Codex Mobile showed the pending approval wait for the reported tester chat.
+Stock App Servers 0.172.0 and 0.177.4 with a loopback model fixture reproduced the same
+PowerShell `git ls-remote origin refs/heads/dev` approval in one scratch
+repository under Auto-review. App Server offered one-time approval, a policy
+amendment and turn cancellation. It replayed the identical request ID after
+subscription and resolved the explicitly sent cancellation. The test did not
+execute Git against the fake remote and removed its profile.
+
+The Bridge now projects the exact native command with Cancel turn when that
+is the only refusal decision. It also negotiates required human approvals
+and shows the host and protocol of supported managed network prompts.
+Android labels the approval above the composer and localizes the one-time
+actions without changing their wire values.
+
+Use `node scripts/mobile.mjs validation run --base baf6e9e` for current
+admission. The original tester request's wire payload and approval result
+were not captured. Verify the tester's owning Bridge before activation.
+
 ## Windows shared compatibility catalog, 2026-12-15
 
 Windows Bridge reads the versioned public catalog for the exact shared runtime

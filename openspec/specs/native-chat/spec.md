@@ -147,6 +147,13 @@ Android SHALL load only expanded groups and reuse unchanged loaded bodies.
   references refresh only expanded rows, unchanged bodies remain reusable,
   and completion installs the completed hierarchy without duplicate keys.
 
+#### Scenario: Reopen a turn just after it finishes
+- **WHEN** mobile reads a completed turn after its event pages were read while it
+  was active and the source now includes its final answer
+- **THEN** the PC server reads events for the completed turn revision. The first
+  read and subsequent reads show the final answer and a disclosure for any
+  preceding work.
+
 #### Scenario: Interactive items interrupt active work
 - **WHEN** a question, user message, image view or child event interrupts tools
 - **THEN** it retains its source order and independent native action. Polling

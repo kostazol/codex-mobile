@@ -129,7 +129,7 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
         await (pending switch
         {
             NativePendingFilePermission file => rpc.ReplyFilePermissionAsync(file, accept, Verify, ct),
-            NativePendingCommandApproval command => rpc.ReplyCommandApprovalAsync(command, accept, Verify, ct),
+            NativePendingCommandApproval command => rpc.ReplyCommandApprovalAsync(command, answer.Answer, Verify, ct),
             NativePendingConfirmation confirmation => rpc.ReplyConfirmationAsync(confirmation, accept, Verify, ct,
                 rememberForSession: answer.Answer == SessionApprovalChoice),
             _ => throw Changed()
@@ -156,6 +156,7 @@ public sealed partial class SharedNativeQuestions(NativeSourceContext context, N
     private static string[] ConsentChoices(NativePendingConsent request) => request switch
     {
         NativePendingFilePermission => ["Allow for this turn", "Decline"],
+        NativePendingCommandApproval command => ["Allow once", command.RejectionChoice],
         NativePendingConfirmation { AllowsSession: true } => ["Allow once", SessionApprovalChoice, "Decline"],
         _ => ["Allow once", "Decline"]
     };

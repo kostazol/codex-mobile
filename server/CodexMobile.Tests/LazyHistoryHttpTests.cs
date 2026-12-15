@@ -9,6 +9,7 @@ using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Infrastructure.Persistence;
 using CodexMobile.Server.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -144,6 +145,74 @@ public sealed class LazyHistoryHttpTests
         var details = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct); Assert.Equal("failed", details.Events.Single().Activity!.Status); Assert.Contains("private-command", details.Events.Single().Activity!.Title + details.Events.Single().Activity!.Text);
         Assert.All(peer.Requests, request => Assert.Contains(request.GetProperty("method").GetString(), new[] { "initialize", "initialized", "account/read", "thread/turns/list", "thread/items/list" }));
     }
+    [Fact(Timeout = 30000)]
+    public async Task ReopeningCompletedHistoryDoesNotReuseEventsReadWhileTheTurnWasRunning()
+    {
+        const string historyRoute = "/v1/threads/chat/turns?view=desktop";
+        const string eventsRoute = "/v1/threads/chat/turns/turn/events?view=desktop";
+        const string answerText = "The completed response";
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var user = new { id = "request", type = "userMessage", content = new[] { new { type = "text", text = "Request" } } };
+        var reasoning = new { id = "reasoning", type = "reasoning", summary = new[] { "Estimating cache memory" } };
+        var answer = new { id = "final", type = "agentMessage", phase = "final_answer", text = answerText };
+        var completed = 0;
+        var itemReads = 0;
+
+        peer.ExtraSend = (stream, request) =>
+        {
+            var isCompleted = Volatile.Read(ref completed) != 0;
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, new { data = new[] { new
+                    {
+                        id = "turn",
+                        status = isCompleted ? "completed" : "inProgress",
+                        items = isCompleted ? new object[] { user, answer } : new object[] { user }
+                    } } });
+                    break;
+                case "thread/items/list":
+                    Interlocked.Increment(ref itemReads);
+                    var items = isCompleted ? new object[] { answer, reasoning, user } : new object[] { reasoning, user };
+                    stream.Reply(request, new { data = items.Select(item => new { turnId = "turn", item }).ToArray() });
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected native method.");
+            }
+        };
+        var source = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            timeline: new NativeTimeline(peer.Context, peer.Observations, peer.Clock), history: new NativeHistory(peer.Context, peer.Clock));
+        await using var server = new ServerFixture { OverrideSource = source, ConfigureServices = services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(peer.Clock);
+        } };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var active = Assert.Single((await Read<HistoryPage>(client, historyRoute, ct)).Turns);
+        Assert.Equal("inProgress", active.Status);
+        Assert.Equal(1, itemReads);
+
+        Volatile.Write(ref completed, 1);
+        var finished = Assert.Single((await Read<HistoryPage>(client, historyRoute, ct)).Turns);
+        var events = await Read<TimelinePage>(client, eventsRoute, ct);
+        peer.Clock.Now = peer.Clock.Now.AddSeconds(30);
+        var reopened = Assert.Single((await Read<HistoryPage>(client, historyRoute, ct)).Turns);
+
+        Assert.Equal("completed", finished.Status);
+        Assert.Equal("completed", reopened.Status);
+        foreach (var outline in new[] { finished.Outline!, events, reopened.Outline! })
+        {
+            Assert.Equal(new[] { "message", "group", "message" }, outline.Events.Select(item => item.Kind));
+            Assert.Equal("work", outline.Events[1].Group!.Kind);
+            Assert.Equal(answerText, outline.Events[^1].Message!.Text);
+        }
+        Assert.Equal(answerText, finished.Messages[^1].Text);
+        Assert.Equal(answerText, reopened.Messages[^1].Text);
+        Assert.Equal(2, itemReads);
+    }
+
     [Theory(Timeout = 30000)]
     [InlineData("completed", true)]
     [InlineData("interrupted", false)]

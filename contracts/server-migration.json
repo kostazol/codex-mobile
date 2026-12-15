@@ -1456,6 +1456,7 @@
       "checks": [
         "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
         "NativeSourceHistoryAndEventReadersComposeIntoAuthenticatedDesktopViews",
+        "ReopeningCompletedHistoryDoesNotReuseEventsReadWhileTheTurnWasRunning",
         "TailMaintenanceMatchesActualLegacyTtlPinningLruAndFailureTracesWithoutOpeningGroups",
         "HostedHistoryPollWarmsOnlyTailsNeverDispatchesNativeQueueAndDrainsUnderTheLease",
         "NativeUnwatchRejectsOldVersionsAndAnOldMetadataReadCannotOverwriteARewatchedChat",

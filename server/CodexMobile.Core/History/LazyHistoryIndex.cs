@@ -141,9 +141,11 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
         Interlocked.Increment(ref metricBuilds);
         var started = clock.GetTimestamp(); var cursors = new HashSet<string>(StringComparer.Ordinal); var seen = new HashSet<string>(StringComparer.Ordinal); var pages = new List<TimelineEvent[]>(); var size = 0; var partial = false; var complete = false; string? cursor = null;
         var sourceEventKinds = new Dictionary<string, TimelineSourceEventKind>(StringComparer.Ordinal);
+        // An event page read while the turn was running may precede the final answer.
+        var completedRevision = turn.Status == "completed" ? fingerprint : null;
         for (var pageIndex = 0; pageIndex < 256 && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(8); pageIndex++)
         {
-            Check(scope); var page = await timeline.EventsAsync(id, turn.Id, scope.Epoch, cursor, lifetime.Token).ConfigureAwait(false); Interlocked.Increment(ref metricSourcePages); Check(scope);
+            Check(scope); var page = await timeline.EventsAsync(id, turn.Id, scope.Epoch, cursor, completedRevision, lifetime.Token).ConfigureAwait(false); Interlocked.Increment(ref metricSourcePages); Check(scope);
             if (page.ThreadId != id || page.TurnId != turn.Id || page.Events.Length > 60 || Bytes(page) > HistoryReadLimits.ResponseBytes || page.Events.Any(value => value.Kind == "group")) throw LazyGroupProjection.Unavailable();
             size += Bytes(page); if (size > 8 * 1024 * 1024) throw LazyGroupProjection.Unavailable();
             var events = page.Events.Where(value => seen.Add(value.Id)).ToArray();

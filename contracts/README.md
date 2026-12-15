@@ -1221,11 +1221,17 @@ offers `Allow for this turn` and `Decline`. Approval returns the tracked native
 permission profile with `scope: "turn"`; refusal returns an empty profile.
 The phone supplies the choice and the opaque question ID. The server
 revalidates the original live request, source and active turn before dispatch.
-For `item/commandExecution/requestApproval`, the question displays the full
-native command and working directory when the request offers both `accept` and
-`decline` and requires no separate network or permission profile. The response
-uses the chosen one-time decision. Unsupported scopes stay with their native
-owner. An exact retry reads the uncertain receipt without redispatching.
+For `item/commandExecution/requestApproval`, Mobile exposes a command approval
+control in the chat. The request shows the full native command and working
+directory, or the exact host and protocol for a managed network request.
+The Bridge negotiates `requiredHumanApproval` on connections with shared
+answer authority, so managed `humanCommand` requests can be received and
+replayed. It displays a bounded reason when supplied and readable.
+Mobile offers `Allow once` for `accept` and `Decline` for `decline`, or
+`Cancel turn` when the request offers `cancel` as its only refusal option.
+The Bridge forwards only the chosen one-time decision to the exact request.
+Requests with additional permission profiles stay with their native owner.
+An exact retry reads the uncertain receipt without redispatching.
 `pendingNativeApproval: true` accompanies `pendingNativeTurnId` when the exact
 current shared turn has a waiting approval flag but no projected native card.
 Android can display this read-only state while the request is unavailable.

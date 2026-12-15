@@ -95,7 +95,11 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public Task<ActivityDetail> ActivityDetailAsync(string id, string turnId, string itemId, string epoch, CancellationToken ct) => details?.ActivityDetailAsync(id, turnId, itemId, epoch, ct)
         ?? Task.FromException<ActivityDetail>(new ApiFault(501, "not_supported", "Update the PC backend to view activity details."));
     public ValueTask DisposeAsync() { lock (disposalGate) return new(disposal ??= DisposeCoreAsync()); }
-    public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct) => timeline?.EventsAsync(id, turnId, epoch, cursor, ct)
+    public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct) =>
+        EventsAsync(id, turnId, epoch, cursor, null, ct);
+
+    public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, string? completedRevision, CancellationToken ct) =>
+        timeline?.EventsAsync(id, turnId, epoch, cursor, completedRevision, ct)
         ?? Task.FromException<TimelinePage>(new ApiFault(501, "not_supported", "Update the PC backend to view ordered turn events."));
     public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) => history?.HistoryAsync(id, epoch, cursor, summaryOnly, ct)
         ?? Task.FromException<HistoryPage>(new ApiFault(503, "migration_incomplete", "The history reader has not been composed for this migration candidate."));

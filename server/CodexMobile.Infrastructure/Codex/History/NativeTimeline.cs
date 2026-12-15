@@ -20,9 +20,13 @@ public sealed class NativeTimeline(NativeSourceContext context, IThreadObservati
     private bool closed;
     private Task? disposal;
     private bool Current(NativeReadScope scope) => !closed && scope.Version == version;
-    public async Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct)
+    public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct) =>
+        EventsAsync(id, turnId, epoch, cursor, null, ct);
+
+    public async Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, string? completedRevision, CancellationToken ct)
     {
-        TimelineQuery.Validate(id, turnId, cursor); var nativeCursor = TimelineProjection.Cursor(id, turnId, cursor); var scope = context.Capture(epoch); var key = Encode(new { id, turnId, cursor });
+        TimelineQuery.Validate(id, turnId, cursor); var nativeCursor = TimelineProjection.Cursor(id, turnId, cursor); var scope = context.Capture(epoch);
+        var key = Encode(new { id, turnId, cursor, completedRevision });
         Task<TimelinePage>? task = null; TimelinePage? page = null;
         lock (gate)
         {
