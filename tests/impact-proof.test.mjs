@@ -111,14 +111,15 @@ test('selected answer verification retains its question preparation and receipt-
 }));
 
 test('state-changing composer and queue journeys receive fresh server fixtures',()=>fixture(async root=>{
- for(const suite of ['ComposerScenarioTest','QueueScenarioTest','DistributionScenarioTest','ProcessRestoreTest'])await put(root,'apps/android/app/src/androidTest/java/dev/codex/mobile/'+suite+'.kt','class '+suite+' {\n@Test fun acceptedJourney() {}\n}');
+ for(const suite of ['ComposerScenarioTest','LaunchReadyScenarioTest','QueueScenarioTest','DistributionScenarioTest','ProcessRestoreTest'])await put(root,'apps/android/app/src/androidTest/java/dev/codex/mobile/'+suite+'.kt','class '+suite+' {\n@Test fun acceptedJourney() {}\n}');
  const plan={checks:{node:[],csharp:[],native:['ComposerScenarioTest','QueueScenarioTest'],nativeDotnet:['ComposerScenarioTest','QueueScenarioTest'],performance:false,jvm:[]},targets:{client:true,apk:true},modules:[],inputs:[],policySha256:'policy'};
  const stages=await impactStages(root,plan);
  const apk=stages.find(x=>x.id==='native-apk');assert.equal(apk.dotnet,true);
- assert(apk.tests.every(x=>!['ComposerScenarioTest','QueueScenarioTest'].includes(x.suite)));
+ assert(apk.tests.every(x=>!['ComposerScenarioTest','LaunchReadyScenarioTest','QueueScenarioTest'].includes(x.suite)));
  for(const [id,flag,folder]of [['composer','--composer-send-only','composer-send'],['queue','--queue-layout-only','queue-layout']]){
   const matching=stages.filter(x=>x.args?.includes(flag));assert.equal(matching.length,1);
   assert.equal(matching[0].id,'native-'+id);assert.equal(matching[0].dotnet,true);
-  assert.equal(matching[0].folder,'csharp-ui-'+folder);assert.equal(matching[0].tests.length,1);
+  assert.equal(matching[0].folder,'csharp-ui-'+folder);
+  assert.deepEqual(matching[0].tests.map(x=>x.suite),id==='composer'?['ComposerScenarioTest','LaunchReadyScenarioTest']:['QueueScenarioTest']);
  }
 }));
