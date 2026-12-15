@@ -53,7 +53,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const profiles=[
   {id:'composer',flag:'--composer-send-only',folder:'composer-send',suites:['ComposerScenarioTest']},
   {id:'queue',flag:'--queue-layout-only',folder:'queue-layout',suites:['QueueScenarioTest']},
-  {id:'storage-recovery',flag:'--storage-recovery-only',folder:'storage-recovery',suites:['QueueStorageRecoveryScenarioTest']},
+  {id:'storage-recovery',flag:'--storage-recovery-only',folder:'storage-recovery',suites:['QueueStorageRecoveryScenarioTest','AttachmentAdmissionRecoveryScenarioTest','StorageCapacityRecoveryScenarioTest']},
   {id:'lazy',flag:'--lazy-history-only',folder:'lazy-history',suites:['LazyHistoryScenarioTest','TimelineOwnershipScenarioTest']},
   {id:'confirmations',flag:'--pending-confirmation-only',folder:'pending-confirmation',suites:['PendingConfirmationScenarioTest']},
   {id:'questions',flag:'--question-answer-only',folder:'question-answer',suites:['QuestionScenarioTest','QuestionAnswerFixtureTest','QuestionAnswerScenarioTest','QuestionHistoryScenarioTest']},

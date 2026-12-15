@@ -812,6 +812,7 @@ try {
     let sessionStatusMs, localeMs, lazyHistoryMs, projectCreateMs, timelineOwnershipMs;
     if (projectCreateOnly) {
       projectCreateMs = await instrumentation('ProjectCreationScenarioTest', [], 'ProjectCreationScenarioTest', 2);
+      await waitDeviceRateWindow('before independent chat rename acceptance');
       await instrumentation('ChatRenameScenarioTest');
       for (const name of ['chat-rename-dialog.png', 'chat-renamed.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
       await waitDeviceRateWindow('before independent chat branching acceptance');
