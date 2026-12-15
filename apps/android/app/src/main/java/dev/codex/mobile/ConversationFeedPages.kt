@@ -189,7 +189,9 @@ import kotlinx.coroutines.withTimeoutOrNull
             Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        if (remote == null && savedPage != null && history?.page == null && history?.error == true) item {
+        if (remote == null && savedPage != null && history?.page == null &&
+            (history?.error == true || state.freshness == "Offline ? saved view" ||
+                origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) item {
             Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
