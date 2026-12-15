@@ -51,7 +51,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const smoke=plan.targets.client&&!plan.targets.apk&&plan.modules.includes('tooling');
  const selected=[...new Set([...(apkSelected?plan.checks.native:[]),...plan.checks.nativeDotnet])];
  const profiles=[
-  {id:'composer',flag:'--composer-send-only',folder:'composer-send',suites:['ComposerScenarioTest']},
+  {id:'composer',flag:'--composer-send-only',folder:'composer-send',suites:['ComposerScenarioTest','LaunchReadyScenarioTest']},
   {id:'queue',flag:'--queue-layout-only',folder:'queue-layout',suites:['QueueScenarioTest']},
   {id:'storage-recovery',flag:'--storage-recovery-only',folder:'storage-recovery',suites:['QueueStorageRecoveryScenarioTest','AttachmentAdmissionRecoveryScenarioTest','StorageCapacityRecoveryScenarioTest']},
   {id:'lazy',flag:'--lazy-history-only',folder:'lazy-history',suites:['LazyHistoryScenarioTest','TimelineOwnershipScenarioTest']},

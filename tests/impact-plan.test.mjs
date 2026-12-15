@@ -59,16 +59,21 @@ test('acceptance harness changes run owned native cohorts without selecting a pr
  for(const file of ['scripts/android-source-peer.mjs','scripts/storage-recovery-source.ts','tests/native-storage-source.test.mjs'])
   assert.deepEqual(selectImpact(manifest,[file]).modules,['native-harness']);
 });
-test('storage fault journeys stay together in the stateful C# native profile',()=>fixture(async root=>{
- const suites=['QueueStorageRecoveryScenarioTest','AttachmentAdmissionRecoveryScenarioTest','StorageCapacityRecoveryScenarioTest'];
+test('stateful native journeys stay in the profiles that prepare their state',()=>fixture(async root=>{
+ const recovery=['QueueStorageRecoveryScenarioTest','AttachmentAdmissionRecoveryScenarioTest','StorageCapacityRecoveryScenarioTest'];
+ const composer=['ComposerScenarioTest','LaunchReadyScenarioTest'];
+ const suites=[...recovery,...composer];
  for(const suite of suites)await put(root,'apps/android/app/src/androidTest/java/dev/codex/mobile/'+suite+'.kt',
      'class '+suite+' {\n@Test fun fixtureStep() {}\n}');
  const plan={targets:{client:true},modules:[],checks:{node:[],csharp:[],jvm:[],nativeDotnet:suites}};
  const stages=await impactStages(root,plan);
  const native=stages.filter(stage=>stage.kind==='legacy-ui'||stage.kind==='native');
- assert.equal(native.length,1);
- assert.deepEqual(native[0].args,['--storage-recovery-only','--csharp-server']);
- assert.equal(native[0].tests.length,suites.length);
+ assert.equal(native.length,2);
+ for(const [flag, expected] of [['--storage-recovery-only',recovery],['--composer-send-only',composer]]){
+  const stage=native.find(stage=>stage.args?.includes(flag));
+  assert.deepEqual(stage.args,[flag,'--csharp-server']);
+  assert.deepEqual(stage.tests.map(test=>test.suite).sort(),[...expected].sort());
+ }
 }));
 test('unknown paths expand instead of producing an empty plan',()=>{const p=selectImpact(manifest,['new-runtime/unknown.bin']);assert(p.unknown.length);assert(p.modules.includes('android-common'));assert(p.modules.includes('server-common'));});
 test('explicit server and APK modes include their complete module sets',()=>{const p=selectImpact(manifest,[],['server']);assert(p.modules.includes('server-push'));assert(!p.modules.includes('history'));assert(selectImpact(manifest,[],['apk']).modules.includes('history'));});
