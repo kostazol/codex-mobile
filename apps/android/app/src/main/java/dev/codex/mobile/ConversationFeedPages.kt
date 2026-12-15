@@ -193,7 +193,7 @@ import kotlinx.coroutines.withTimeoutOrNull
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         if (remote == null && (page != null || retainedChat != null) &&
-            (history?.error == true || (activeCatalog && state.freshness == "Offline ? saved view") ||
+            (history?.error == true || (activeCatalog && state.freshness == "Offline · saved view") ||
                 origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) item {
             Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))

@@ -186,17 +186,7 @@ class OfflineScenarioTest {
         }
         compose.onNodeWithContentDescription("Back to chats").performClick()
         if (!isBaseline()) compose.openOverviewHistory()
-        try {
-            compose.waitUntil(10000) { compose.onAllNodesWithText("Saved chats · offline").fetchSemanticsNodes().isNotEmpty() }
-        } catch (failure: Throwable) {
-            val state = controller?.state?.value
-            InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
-                putString("offlineFeed", "catalog=${state?.catalog != null}; chat=${state?.selectedChat != null}; " +
-                    "retainedHistory=${state?.retainedHistory}; freshness=${state?.freshness}; " +
-                    "savedRow=${compose.onNodeWithTag("chat-chat-01").isDisplayed()}")
-            })
-            throw failure
-        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Saved chats · offline").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Saved chats · offline").assertIsDisplayed()
         compose.onNodeWithTag("chat-chat-01").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
