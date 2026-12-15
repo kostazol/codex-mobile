@@ -234,7 +234,7 @@ class NavigationActivityScenarioTest {
         capture("chat-completed-work.png")
 
         checkOverview()
-        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-project-alpha")
         compose.onNodeWithTag("project-search").performTextInput("bEtA")
         compose.waitUntil(15000) { compose.onAllNodesWithTag("project-project-alpha").fetchSemanticsNodes().isEmpty() }
