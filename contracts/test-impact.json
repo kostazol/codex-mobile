@@ -729,6 +729,7 @@
     "desktop": {
       "owns": [
         "apps/desktop/**",
+        "compatibility/windows-shared.json",
         "scripts/server-handoff-operations.mjs",
         "tests/desktop-*.test.mjs",
         "tests/fixtures/bridge-job*",

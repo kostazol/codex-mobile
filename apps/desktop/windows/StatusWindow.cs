@@ -21,12 +21,13 @@ internal sealed partial class StatusWindow : Form
     private bool releaseChecked;
     private bool checkFailed;
     private DesktopConnectionState desktop;
-    private string? untested;
+    private bool compatibilityAttention;
     private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
     private readonly System.Windows.Forms.Timer releaseTimer = new() { Interval = 30 * 60 * 1000 };
     private readonly CancellationTokenSource lifetime = new();
     private readonly string? installedVersion;
     private readonly AppServerCompatibility? installedCompatibility;
+    private readonly BridgeCompatibilityCatalog? compatibilityCatalog;
     private readonly bool showManagedVersions;
     private readonly bool hasUpdateChannel;
     private readonly BridgeUpdateCache? updateCache;
@@ -47,7 +48,7 @@ internal sealed partial class StatusWindow : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
-    public event Action<string>? UntestedAppServerObserved;
+    public event Action<string>? CompatibilityWarningObserved;
 
     public StatusWindow(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, Func<Task> exit)
     {
@@ -59,6 +60,9 @@ internal sealed partial class StatusWindow : Form
         installedVersion = supportedInstall ? ReadInstalledVersion() : null;
         showManagedVersions = supportedInstall && settings.NativeEnabled;
         installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;
+        if (showManagedVersions && HasSharedModeRestart && installedVersion is not null &&
+            RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            compatibilityCatalog = BridgeCompatibilityCatalog.CreateDefault();
         hasUpdateChannel = installedVersion is not null && BridgeReleaseClient.HasInstalledChannel;
         if (hasUpdateChannel)
         {
@@ -105,7 +109,7 @@ internal sealed partial class StatusWindow : Form
 
     public void StartVersionMonitoring()
     {
-        if (installedCompatibility is not null)
+        if (showManagedVersions)
         {
             versionTimer.Start();
             BeginInvoke((Action)(async () => await RefreshAppServerAsync()));
@@ -126,6 +130,7 @@ internal sealed partial class StatusWindow : Form
         port.Dispose();
         CancelBackgroundDownload();
         lifetime.Cancel();
+        compatibilityCatalog?.Dispose();
         lifetime.Dispose();
     }
 
@@ -133,7 +138,13 @@ internal sealed partial class StatusWindow : Form
 
     public void ShowDesktopConnection(DesktopConnectionState state)
     {
+        var changed = desktop != state;
         desktop = state;
+        if (changed && compatibilityCatalog is not null)
+        {
+            UpdateVersionLabels(null);
+            _ = RefreshAppServerAsync();
+        }
         UpdateActions();
     }
 
@@ -298,8 +309,32 @@ internal sealed partial class StatusWindow : Form
 
     private void UpdateVersionLabels(string? untestedVersion)
     {
-        untested = untestedVersion;
+        compatibilityAttention = untestedVersion is not null;
         warning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
+        warning.ForeColor = Amber;
+    }
+
+    private BridgeCompatibilityIdentity? CompatibilityIdentity() =>
+        desktop is { Mode: DesktopMode.Shared, Version: { } desktopVersion } &&
+        installedVersion is not null &&
+        appServer is { RunningVersion: { } running, RunningSha256: { } sha256 }
+            ? new(installedVersion, desktopVersion.ToString(), running, sha256)
+            : null;
+
+    private void ShowCatalogCompatibility(BridgeCompatibilityFinding? finding)
+    {
+        var verified = finding?.Status == BridgeCompatibilityStatus.Verified;
+        compatibilityAttention = !verified;
+        warning.ForeColor = verified ? Success : Amber;
+        warning.Text = finding?.Status switch
+        {
+            BridgeCompatibilityStatus.Verified => UiText.CompatibilityVerified(finding.VerifiedOn),
+            BridgeCompatibilityStatus.Incompatible => UiText.CompatibilityIncompatible(finding.FixedBridgeVersion),
+            _ => UiText.CompatibilityUnknown
+        };
+        UpdateActions();
+        if (finding?.Status == BridgeCompatibilityStatus.Incompatible)
+            CompatibilityWarningObserved?.Invoke(warning.Text);
     }
 
     private async Task RefreshAppServerAsync()
@@ -310,11 +345,23 @@ internal sealed partial class StatusWindow : Form
         {
             var observed = await read;
             if (stopping || IsDisposed) return;
+            if (ReferenceEquals(appServerRead, read)) appServerRead = null;
             appServer = observed;
+            if (compatibilityCatalog is { } catalog && desktop.Mode == DesktopMode.Shared)
+            {
+                var identity = CompatibilityIdentity();
+                ShowCatalogCompatibility(identity is null ? null : catalog.GetCached(identity));
+                if (identity is null) return;
+                var finding = await catalog.LookupAsync(identity, lifetime.Token);
+                if (!stopping && !IsDisposed && CompatibilityIdentity() == identity)
+                    ShowCatalogCompatibility(finding);
+                return;
+            }
+
             var untestedVersion = installedCompatibility is { } tested ? observed.UntestedVersion(tested.Version) : null;
             UpdateVersionLabels(untestedVersion);
             UpdateActions();
-            if (untestedVersion is not null) UntestedAppServerObserved?.Invoke(untestedVersion);
+            if (untestedVersion is not null) CompatibilityWarningObserved?.Invoke(warning.Text);
         }
         catch (OperationCanceledException) when (stopping || IsDisposed) { }
         finally { if (ReferenceEquals(appServerRead, read)) appServerRead = null; }

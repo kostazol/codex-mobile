@@ -214,19 +214,21 @@ earlier self-contained build. The replacement package still checks its shared
 ## Managed App Server releases
 
 In **Updates**, select the information icon beside **App Server** to see
-the installed Bridge, its tested App Server pin, the package selected on disk
-and the version that the shared daemon reports.
-Bridge displays a warning when a reported version differs from the tested pin.
-It also shows a tray notification for a newly observed untested version. Bridge
-startup, restart and normal use remain available when the managed package and
-the shared Desktop launcher's usual preflight pass their checks.
+the installed Bridge and Desktop versions, the App Server package selected on
+disk and the version that the shared daemon reports. In shared mode, Bridge
+checks its exact Windows x64 combination against the
+[public compatibility catalog](../compatibility/windows-shared.json). An
+unlisted combination is unverified. A recorded incompatibility can name a
+Bridge release carrying the fix. Startup, restart and the existing connection
+continue to use the launcher's ordinary local preflight.
 
-A published Bridge release can carry its App Server compatibility baseline,
-including the tested version and the Windows x64 executable's SHA-256. An
-existing App Server keeps its selected version and its update policy, whether
-its version is older or newer than that baseline. The **App Server** section
-reports compatibility and provides version details. The **Bridge** section
-offers Bridge updates independently.
+Bridge checks the catalog automatically and caches the last valid response.
+It retries an unknown combination after six hours and revalidates known entries
+daily, subject to backoff. The request retrieves one public file and matching
+takes place on the PC. Setup's bundled App Server baseline and checksum support
+offline installation and verified package provisioning. An existing App Server
+keeps its selected version and update policy. The **Bridge** section verifies
+and offers Bridge releases independently.
 
 If Setup closes during replacement, run the same Setup again and select
 **Update Bridge**. Setup can restore the recorded previous package when it

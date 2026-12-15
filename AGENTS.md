@@ -100,6 +100,12 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   chats: dated TEST names, exact-ID quiet registration before the first turn,
   and verified archive in `finally`. Push tests target only an isolated test
   client/emulator; never the owner's phone incidentally. Report deferred cleanup.
+- Explicitly select GPT-6 Luna (`gpt-6-luna`) with `low` effort for routine
+  live diagnostic turns, including queue and Desktop entry points. If that
+  selection is unavailable, the owner also allows GPT-6.1 Terra (`gpt-6.1-terra`) with `low` effort. Confirm the exact model and effort before
+  dispatch. If the entry point cannot guarantee them, skip that live turn
+  and continue independent checks. Use short prompts and bounded outputs.
+  See [diagnostic model selection](docs/diagnostic-chats.md#model-selection).
 - Archive through the [server-native API](docs/chat-archive.md), with native
   state confirmation and operation receipts. A verified idle Desktop owner uses
   the documented `set_thread_archived` app-tools operation. Preserve active work

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,7 +11,14 @@ public sealed partial record ManagedAppServerStatus(string? InstalledVersion, st
 {
     private const int OutputLimit = 4096;
     private const string ExecutableName = "codex.exe";
+    private const string WindowsX64ReleaseSuffix = "-x86_64-pc-windows-msvc";
+    private static HashedExecutable? lastDigest;
+
+    private sealed record RunningExecutable(int ProcessId, long StartedAt, string Path, long Size, DateTime LastWriteUtc);
+    private sealed record HashedExecutable(RunningExecutable Executable, string Sha256);
+
     public static ManagedAppServerStatus Unknown { get; } = new(null, null);
+    public string? RunningSha256 { get; init; }
 
     public string? UntestedVersion(string testedVersion)
     {
@@ -27,8 +36,14 @@ public sealed partial record ManagedAppServerStatus(string? InstalledVersion, st
             var selected = ResolveSelection(settings);
             if (selected is null) return Unknown;
             var (current, executable) = selected.Value;
+            var runningBefore = ReadRunningExecutable(settings.CodexHome, executable);
             var report = await RunAsync(executable, settings.CodexHome, ["app-server", "daemon", "version"], ct).ConfigureAwait(false);
             var result = ParseDaemonReport(report, current, executable);
+            if (runningBefore is not null && MatchesSelectedRelease(result, executable))
+            {
+                var hash = await ReadRunningSha256Async(settings.CodexHome, runningBefore, ct).ConfigureAwait(false);
+                result = result with { RunningSha256 = hash };
+            }
             if (result.InstalledVersion is null)
             {
                 var cli = await RunAsync(executable, settings.CodexHome, ["--version"], ct).ConfigureAwait(false);
@@ -41,6 +56,75 @@ public sealed partial record ManagedAppServerStatus(string? InstalledVersion, st
             return Unknown;
         }
     }
+
+    private static async Task<string?> ReadRunningSha256Async(string codexHome, RunningExecutable observed, CancellationToken ct)
+    {
+        if (ReadRunningExecutable(codexHome, observed.Path) != observed) return null;
+        if (Volatile.Read(ref lastDigest) is { } cached && cached.Executable == observed) return cached.Sha256;
+
+        try
+        {
+            await using var executable = new FileStream(observed.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 64 * 1024, options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (executable.Length != observed.Size) return null;
+            var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(executable, ct).ConfigureAwait(false));
+            if (ReadRunningExecutable(codexHome, observed.Path) != observed) return null;
+            Volatile.Write(ref lastDigest, new HashedExecutable(observed, digest));
+            return digest;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static RunningExecutable? ReadRunningExecutable(string codexHome, string selectedPath)
+    {
+        try
+        {
+            var directory = Path.Combine(codexHome, "app-server-daemon");
+            HostSettings.RejectLinkedAncestors(directory);
+            var file = new FileInfo(Path.Combine(directory, "daemon.pid"));
+            if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            using var record = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (record.Length is < 1 or > OutputLimit) return null;
+            using var document = JsonDocument.Parse(record, new JsonDocumentOptions { MaxDepth = 5 });
+            var identity = ParseDaemonProcessRecord(document.RootElement);
+            if (identity is not { } owner) return null;
+            using var process = Process.GetProcessById(owner.ProcessId);
+            if (process.HasExited || process.StartTime.ToFileTimeUtc() != owner.StartedAt ||
+                !SamePath(process.MainModule?.FileName, selectedPath)) return null;
+            var executable = new FileInfo(selectedPath);
+            return executable.Exists && !executable.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                ? new RunningExecutable(owner.ProcessId, owner.StartedAt, selectedPath, executable.Length, executable.LastWriteTimeUtc) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    internal static (int ProcessId, long StartedAt)? ParseDaemonProcessRecord(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("pid", out var pid) ||
+            pid.ValueKind != JsonValueKind.Number || !pid.TryGetInt32(out var processId) || processId <= 0 ||
+            !value.TryGetProperty("processStartTime", out var startedAt)) return null;
+
+        var rawTime = startedAt.ValueKind switch
+        {
+            JsonValueKind.Number => startedAt.GetRawText(),
+            JsonValueKind.String => startedAt.GetString(),
+            _ => null
+        };
+        return long.TryParse(rawTime, NumberStyles.None, CultureInfo.InvariantCulture, out var time) && time > 0
+            ? (processId, time) : null;
+    }
+
+    internal static bool MatchesSelectedRelease(ManagedAppServerStatus status, string path) =>
+        status.RunningVersion is { } running && status.InstalledVersion == running &&
+        Path.GetDirectoryName(path) is { } bin &&
+        Path.GetFileName(Path.GetDirectoryName(bin)) == running + WindowsX64ReleaseSuffix;
 
     private static (string Current, string Executable)? ResolveSelection(HostSettings settings)
     {

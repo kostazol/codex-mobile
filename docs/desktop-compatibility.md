@@ -355,6 +355,22 @@ The [stream-13 incident](reference/desktop-stream-13-20261115.md) and
 [queue-v3 incident](reference/desktop-queue-v3-20261115.md) are the concrete reasons
 for keeping read and write/consumption checks separate.
 
+## Publish compatibility evidence
+
+Use [the public catalog](../compatibility/windows-shared.json) to record
+verified Windows x64 shared combinations and known incompatibilities. Match
+the exact installed Bridge, live Desktop package and managed App Server
+version and executable SHA-256. Provide the test date and a permanent link to
+the scoped acceptance evidence. A failed operation can name a fixed Bridge
+version after the fix is verified and published. Evidence should state which
+functions were tested and any separate limitations.
+
+For a catalog-only change, run the focused desktop validation before publishing
+the JSON in the public repository. Existing catalog-aware installations refresh
+it automatically. Publish a new Windows release when delivering a Bridge or
+Setup behavior change. The bundled provisioning baseline, the package
+verification and runtime protocol errors continue to use their existing paths.
+
 ## Current verification record
 
 On 14 December 2026, ChatGPT Desktop `26.1209.5187.0` connected to managed

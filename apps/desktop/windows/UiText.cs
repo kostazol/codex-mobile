@@ -13,6 +13,15 @@ internal static class UiText
     public static string UntestedAppServer(string version) => Text(
         $"App Server {version} has not been tested with this version of Bridge.",
         $"App Server {version} не тестировался с этой версией Bridge.");
+    public static string CompatibilityUnknown => Text(
+        "Shared-mode compatibility is unverified for these versions.",
+        "Совместимость этих версий в общем режиме ещё не подтверждена.");
+    public static string CompatibilityVerified(DateOnly date) => Text(
+        $"Shared-mode compatibility verified on {date:d}.",
+        $"Совместимость в общем режиме подтверждена {date:d}.");
+    public static string CompatibilityIncompatible(string? fixedVersion) => fixedVersion is null
+        ? Text("This shared configuration needs Bridge changes.", "Для этой связки в общем режиме нужны изменения Bridge.")
+        : Text($"This shared configuration requires Bridge {fixedVersion}.", $"Для этой связки в общем режиме требуется Bridge {fixedVersion}.");
     public static string DesktopConnection(DesktopConnectionState state) => state.Mode switch
     {
         DesktopMode.Shared => Text($"Codex Desktop {state.Version} opened in shared mode.", $"Codex Desktop {state.Version} открыт в общем режиме."),

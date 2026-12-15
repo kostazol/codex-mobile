@@ -316,17 +316,11 @@ Supplement that primary method with runtime observation when available:
    creating a new design. Unobserved behavior remains an open evidence gap.
 
 Use a dedicated authorized test chat for real sends and short synthetic prompts.
-Always select `gpt-6-luna` with reasoning effort `low` for these tests. On
-2026-10-29 the user explicitly authorized this standing test-model policy after
-the actual ChatGPT-account backend rejected GPT-6.1 Luna, despite the Desktop
-tool accepting that name. Do not request the same model approval again within
-the authorized test scope. Verify the live catalog and the resulting turn's
-actual model/effort; request parameters alone are not execution evidence. If
-GPT-6 Luna or `low` is unavailable, report the blocked live check and continue
-independent checks. Do not silently fall back to GPT-6.1 Luna, Astra or any other
-model, or change the model of a work chat. Never use work chats or switch the
-selected Desktop screen. A compatible device and an authenticated launch are
-prerequisites, not proof that the relevant Remote/Codex features are available.
+Follow the [diagnostic model selection](diagnostic-chats.md#model-selection)
+rules. Preserve GPT-6 Luna at `low` for comparisons that depend on the original
+model and effort. Report an unavailable comparison and continue independent
+checks. Verify the live catalog and resulting native turn context. Exercise the
+relevant Remote/Codex features on an authenticated compatible device.
 
 ## Preserve interaction semantics, not only appearance
 

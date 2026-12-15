@@ -50,6 +50,28 @@ internal static partial class Program
             ManagedAppServerStatus.ParseDaemonReport("{", current, executable) == ManagedAppServerStatus.Unknown,
             "An invalid version report was accepted.");
 
+        var matchingPackage = Path.Combine(root, "releases", tested + "-x86_64-pc-windows-msvc", "bin", "codex.exe");
+        var wrongArchitecture = Path.Combine(root, "releases", tested + "-aarch64-pc-windows-msvc", "bin", "codex.exe");
+        Check(currentRelease.RunningSha256 is null && ManagedAppServerStatus.MatchesSelectedRelease(currentRelease, matchingPackage),
+            "A version report must still be bound to the live daemon before a digest can be exposed.");
+        Check(!ManagedAppServerStatus.MatchesSelectedRelease(currentRelease, wrongArchitecture) &&
+            !ManagedAppServerStatus.MatchesSelectedRelease(runningNewer, matchingPackage) &&
+            !ManagedAppServerStatus.MatchesSelectedRelease(unreachable, matchingPackage),
+            "A stopped daemon, different running version or different installed architecture admitted a digest.");
+
+        static (int ProcessId, long StartedAt)? Owner(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            return ManagedAppServerStatus.ParseDaemonProcessRecord(document.RootElement);
+        }
+
+        Check(Owner("""{"pid":431,"processStartTime":"134122981723123456"}""") == (431, 134122981723123456L) &&
+            Owner("""{"pid":431,"processStartTime":134122981723123456}""") == (431, 134122981723123456L) &&
+            Owner("""{"pid":0,"processStartTime":"134122981723123456"}""") is null &&
+            Owner("""{"pid":431,"processStartTime":"0"}""") is null &&
+            Owner("""{"pid":431,"processStartTime":true}""") is null,
+            "The daemon record must provide an exact PID and positive integral creation time.");
+
         return Task.CompletedTask;
     }
 }

@@ -140,16 +140,31 @@ managed App Server package selection.
 - **AND** a failure restores the original launcher qualification and Bridge
   package against current state.
 
-#### Scenario: Show App Server compatibility without interrupting work
+#### Scenario: Show shared-mode compatibility without interrupting work
 
-- **WHEN** Bridge learns the selected managed App Server package and the version
-  running in the owner's shared daemon
-- **THEN** **Updates** shows the installed version and offers **Version details**
-  with the tested pin and the observed installed and running versions.
-  An untested selection or running version produces a warning and
-  keeps the existing connection available. Bridge shows a tray notification
-  when it first observes the untested version, including when its window is hidden
-- **AND** the user can select and copy text from the version details.
+- **WHEN** Bridge observes the live shared Desktop owner and managed App Server
+  on Windows x64
+- **THEN** **Updates** checks the exact installed Bridge version, Desktop
+  package version, and running App Server version and executable SHA-256
+  against the public compatibility catalog
+- **AND** Bridge uses its validated local cache and a conditional download of
+  the public catalog. It retries an unverified combination after a bounded
+  delay, revalidates known entries periodically, and retains the last valid
+  catalog across network or validation failures
+- **AND** a missing entry or an unverified executable identity shows an
+  unverified result. A recorded incompatibility shows a warning that may name
+  a published fix. The catalog result never authorizes or triggers an install,
+  a restart or a change to native package selection
+- **AND** the user can copy the observed versions and the separate Setup
+  provisioning baseline from **Version details**.
+
+#### Scenario: Record compatibility of an existing Bridge
+
+- **WHEN** live acceptance establishes compatibility on an already available
+  Bridge version
+- **THEN** the maintainer records the exact combination, date and immutable
+  evidence link in the public catalog. This catalog change is delivered through
+  the repository file and requires no new installer, APK or release tag.
 - **AND** an unavailable version observation differs from a confirmed stopped daemon.
 
 #### Scenario: Continue using an untested managed App Server

@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "platform": "win-x64",
+      "mode": "shared",
+      "bridgeVersion": "0.11.92-preview.4",
+      "desktopVersion": "26.1209.4107.0",
+      "appServerVersion": "0.177.4",
+      "appServerSha256": "a7e945068d6eee4c2f6ffbaf0e7532fb1f2fbee787f87c967c0303d81a19b03b",
+      "status": "verified",
+      "verifiedOn": "2026-12-13",
+      "evidence": "https://github.com/kostazol/codex-mobile/blob/7816da80716d2d99c2a0e30cdd8e6f69c80e6945/docs/desktop-compatibility.md#current-verification-record"
+    },
+    {
+      "platform": "win-x64",
+      "mode": "shared",
+      "bridgeVersion": "0.11.92-preview.4",
+      "desktopVersion": "26.1209.5187.0",
+      "appServerVersion": "0.177.4",
+      "appServerSha256": "a7e945068d6eee4c2f6ffbaf0e7532fb1f2fbee787f87c967c0303d81a19b03b",
+      "status": "verified",
+      "verifiedOn": "2026-12-14",
+      "evidence": "https://github.com/kostazol/codex-mobile/blob/7816da80716d2d99c2a0e30cdd8e6f69c80e6945/docs/desktop-compatibility.md#current-verification-record"
+    },
+    {
+      "platform": "win-x64",
+      "mode": "shared",
+      "bridgeVersion": "0.11.93-preview.8",
+      "desktopVersion": "26.1212.2500.0",
+      "appServerVersion": "0.177.4",
+      "appServerSha256": "a7e945068d6eee4c2f6ffbaf0e7532fb1f2fbee787f87c967c0303d81a19b03b",
+      "status": "verified",
+      "verifiedOn": "2026-12-15",
+      "evidence": "https://github.com/kostazol/codex-mobile/blob/dc5caedfb6904773f8a53bff5948b99637c4969a/docs/reference/shared-compatibility-20261215.md"
+    }
+  ]
+}

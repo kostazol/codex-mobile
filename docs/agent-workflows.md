@@ -180,8 +180,8 @@ name does not establish that owner-side archiving is unavailable.
 - For native auth changes, verify the credential cache, same-email workspace
   identity and the relevant live quota, transcription or execution boundary.
   Keep local native auth separate from remote shared-server authority.
-  Re-observe the live catalog before an authorized test prompt. Use only a
-  dedicated test session and the owner's `gpt-6-luna` with `low` effort.
+  Use a dedicated test session and the
+  [diagnostic model selection](diagnostic-chats.md#model-selection) rules.
   Report unavailable model checks and continue independent work.
 - Stop in recorded dictation inserts editable text. Only the separate explicit
   recording Send action can request delivery after transcription. Preserve

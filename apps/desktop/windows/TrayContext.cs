@@ -11,7 +11,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer? desktopUpdateTimer;
     private readonly SharedDesktopUpdateMonitor? monitor;
     private Version? lastWarnedDesktopVersion;
-    private string? lastWarnedAppServerVersion;
+    private string? lastCompatibilityWarning;
     private DesktopConnectionState? desktopConnection;
     private bool exiting;
 
@@ -44,7 +44,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             if (!exiting) { window.ShowConnection(); Show(); }
         };
-        window.UntestedAppServerObserved += ObserveUntestedAppServer;
+        window.CompatibilityWarningObserved += ObserveCompatibilityWarning;
         if (window.HasSharedModeRestart)
         {
             monitor = launcher.WatchForUnsharedUpdate();
@@ -67,11 +67,11 @@ internal sealed class TrayContext : ApplicationContext
         window.StartVersionMonitoring();
         if (show) Show();
     }
-    private void ObserveUntestedAppServer(string version)
+    private void ObserveCompatibilityWarning(string message)
     {
-        if (exiting || lastWarnedAppServerVersion == version) return;
-        lastWarnedAppServerVersion = version;
-        icon.ShowBalloonTip(10000, "Codex Mobile Bridge", UiText.UntestedAppServer(version), ToolTipIcon.Warning);
+        if (exiting || lastCompatibilityWarning == message) return;
+        lastCompatibilityWarning = message;
+        icon.ShowBalloonTip(10000, "Codex Mobile Bridge", message, ToolTipIcon.Warning);
     }
     private void ObserveDesktopUpdate(bool refresh = false)
     {

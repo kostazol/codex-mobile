@@ -71,7 +71,7 @@ export async function stageInputs(root,stage,plan){const files=await sourceFiles
   if(stage.csharpClasses)chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')));
  }
  else if(stage.kind==='jvm')chosen.push(...files.filter(f=>compiled(f)||tsSource(f)||f.startsWith('apps/android/app/src/test/')||f.startsWith('contracts/fixtures/')),...await generatedFixtures(root));
- else if(stage.kind==='server'||stage.kind==='desktop')chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')||stage.kind==='desktop'&&f.startsWith('apps/desktop/')));
+ else if(stage.kind==='server'||stage.kind==='desktop')chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')||stage.kind==='desktop'&&(f.startsWith('apps/desktop/')||f==='compatibility/windows-shared.json')));
  else if(['native','legacy-ui','live','performance','performance-check'].includes(stage.kind)){chosen.push(...files.filter(f=>tsSource(f)||f.startsWith('contracts/fixtures/')));if(stage.dotnet||stage.kind==='live')chosen.push(csharpSourcePeer,...files.filter(serverSource));if(stage.kind.startsWith('performance'))chosen.push(...files.filter(f=>f.startsWith('apps/android/performance/')||f==='contracts/performance-policy.json'));}
  // Node tests legitimately inspect their tooling dependencies, while other layers
  // never inherit the planner's union of unrelated scripts.

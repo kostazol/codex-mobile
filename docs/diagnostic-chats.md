@@ -11,6 +11,25 @@ The title helps the owner recognize a test; it is not proof of ownership or a
 Push exclusion rule. Retain the exact thread ID, run ID and creation receipt in
 private metadata-only evidence. Never select cleanup targets by title alone.
 
+## Model selection
+
+For routine live compatibility and acceptance turns, select GPT-6 Luna
+(`gpt-6-luna`) with `low` effort explicitly. If Luna at `low` is unavailable,
+the owner allows GPT-6.1 Terra (`gpt-6.1-terra`) with `low` effort. Confirm both selections against the live model catalog.
+
+Before each dispatch, including each queued item, verify the intended model and
+effort on the sending surface. For Desktop an entry point that inherits its
+chat settings requires a readback of that exact diagnostic chat's selection
+before dispatch. If it cannot prove the allowed selection, skip the turn and
+record which check remains unverified. When a scenario tests changing model or
+effort, use only those authorized selections and verify the actual native turn
+context. Keep owner work-chat selections untouched.
+
+Use the shortest synthetic input and smallest output that can establish the
+assertion. Prefer a deterministic waiting state for queue scenarios, or a
+controlled fixture for a test that needs a long response. Reuse an existing
+exact-case receipt when it already covers the assertion.
+
 ## Before the first turn
 
 Use the maintained `scripts/diagnostic-chats.mjs` lifecycle harness. Its adapters

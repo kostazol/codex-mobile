@@ -164,6 +164,18 @@ internal static class LayoutCheck
         Call(form,"UpdateActions");
         Assert(UpdateButtons().SequenceEqual(new[] { Field("installBridge") }) && Field("warning").Text == UiText.UntestedAppServer("0.179.0"),
             "a newer untested App Server receives a warning and Bridge can still update");
+        var verified = new BridgeCompatibilityFinding(BridgeCompatibilityStatus.Verified, new DateOnly(2026, 12, 14),
+            new Uri("https://github.com/kostazol/codex-mobile"), null);
+        Call(form, "ShowCatalogCompatibility", verified);
+        Assert(Field("warning").Text == UiText.CompatibilityVerified(verified.VerifiedOn) &&
+            UpdateButtons().SequenceEqual(new[] { Field("installBridge") }),
+            "verified compatibility and the ordinary Bridge update remain independent");
+        var incompatible = verified with { Status = BridgeCompatibilityStatus.Incompatible, FixedBridgeVersion = "0.11.94-preview.1" };
+        Call(form, "ShowCatalogCompatibility", incompatible);
+        Assert(Field("warning").Text == UiText.CompatibilityIncompatible(incompatible.FixedBridgeVersion),
+            "a known incompatibility shows the Bridge version carrying the fix");
+        Call(form, "ShowCatalogCompatibility", (object)null!);
+        Assert(Field("warning").Text == UiText.CompatibilityUnknown, "a missing catalog entry is unverified");
         form.ClientSize = form.LogicalToDeviceUnits(new Size(675,580));
         Render("small");
         form.ClientSize = form.LogicalToDeviceUnits(new Size(500,500));

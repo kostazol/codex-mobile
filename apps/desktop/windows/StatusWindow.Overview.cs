@@ -225,7 +225,7 @@ internal sealed partial class StatusWindow
         var release = candidate;
         showBridge = release is not null && CanInstallBridge(release);
         updatesTitle.Text = UiText.Text("Updates", "Обновления") + (showBridge ? "  ·  1" : "");
-        folds[2].Text = updatesTitle.Text + (untested is null ? "" : "   ⚠") + "    ▾";
+        folds[2].Text = updatesTitle.Text + (compatibilityAttention ? "   ⚠" : "") + "    ▾";
         bridgeVersion.Text = installedVersion ?? Unknown;
         serverVersion.Text = appServer.InstalledVersion ?? Unknown;
         nextBridge.Text = showBridge ? "→  " + release!.Version : "";
@@ -246,7 +246,8 @@ internal sealed partial class StatusWindow
         {
             Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Surface, ForeColor = Ink,
             Text = string.Join(Environment.NewLine, "Bridge   " + bridgeVersion.Text,
-                UiText.Text("Tested App Server", "Проверенная версия App Server") + "   " + (installedCompatibility?.Version ?? Unknown),
+                "ChatGPT Desktop   " + (desktop.Version?.ToString() ?? Unknown),
+                UiText.Text("App Server bundled baseline", "Базовая версия App Server в установщике") + "   " + (installedCompatibility?.Version ?? Unknown),
                 UiText.Text("Installed App Server", "Установленная версия App Server") + "   " + serverVersion.Text,
                 UiText.Text("Running App Server", "Запущенная версия App Server") + "   " + (appServer.RunningVersion ?? Unknown),
                 "", warning.Text), ScrollBars = ScrollBars.Vertical

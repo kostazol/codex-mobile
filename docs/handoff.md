@@ -1,5 +1,18 @@
 # Local operation
 
+## Windows shared compatibility catalog, 2026-12-15
+
+Windows Bridge reads the versioned public catalog for the exact shared runtime
+combination. A catalog update only needs a validated repository change. Setup
+retains its local provisioning pin and verifies packages independently.
+
+Installed Bridge `0.11.93-preview.8` passed the scoped Mobile shared-mode
+checks on Desktop `26.1212.2500.0` and App Server `0.177.4`. See the
+[installed evidence](reference/shared-compatibility-20261215.md) for scope.
+
+Build the Windows Setup with
+`scripts/mobile.ps1 windows-installer --version 0.11.93-preview.10`.
+
 ## Bridge Setup with a retained shared Desktop, 2026-12-14
 
 Setup uses the bundled `CodexMobileSetupInspector` to check the update

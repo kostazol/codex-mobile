@@ -49,6 +49,12 @@ internal static partial class Program
             Console.WriteLine("PASS authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host");
             return;
         }
+        if (args.Length == 1 && args[0] == "--bridge-compatibility-catalog")
+        {
+            await BridgeCompatibilityCatalogRegression();
+            Console.WriteLine("PASS Bridge compatibility catalog verifies exact combinations and preserves last-good cached evidence");
+            return;
+        }
         if (args.Length == 1 && args[0] == "--app-server-status")
         {
             await AppServerStatusRegression();
@@ -112,6 +118,7 @@ internal static partial class Program
             ("background update downloads default to enabled and preserve the saved choice separately", UpdateDownloadPreference),
             ("authenticated Bridge release discovery verifies downloaded bytes and keeps the token on the API host", ReleaseDownloadProtocol),
             ("managed App Server status distinguishes tested, untested and unknown versions", AppServerStatusRegression),
+            ("Bridge compatibility catalog verifies exact combinations and preserves last-good cached evidence", BridgeCompatibilityCatalogRegression),
             ("Desktop discovery scopes exact executable identity to the current Windows session", CodexDiscoveryRegression),
             ("explicit shared restart uses the installed launcher while Desktop is running", SharedModeRestartRegression),
             ("a newer ordinary Desktop after a shared exit prompts for the shared restart", SharedDesktopUpdateRegression),
