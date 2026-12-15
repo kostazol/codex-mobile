@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_chat_as_on_pc">As on PC</string>
+    <string name="new_chat_choose_project">Choose a project</string>
+    <string name="new_chat_choose_project_on_pc">Choose a project · %1$s</string>
+    <string name="new_chat_select_pc">Choose a PC</string>
+    <string name="new_chat_discard">Discard draft</string>
+    <string name="new_chat_discard_confirm">Discard this draft?</string>
+    <string name="new_chat_draft_label">Draft</string>
+    <string name="new_chat_message_unconfirmed">Check the exact first message for a delivery receipt. The message will not be sent again.</string>
+</resources>

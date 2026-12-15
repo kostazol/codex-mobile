@@ -7,12 +7,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Direct phone-reference regressions for the current APK. */
 class RemoteAppearanceRegressionTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     @Test fun darkConversationHasBlackCanvasAndCompactIdleComposer() {
         compose.waitUntil(20000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
     val known = observed?.known == true
     val choices = observed?.available.orEmpty().filter { it in PERMISSION_PRESETS }.distinct()
     val canPick = editable && known && observed?.canSelect == true
-    val label = permissionLabel(selected)
+    val label = if (state.newDraft && state.selectedPermission == null) stringResource(R.string.new_chat_as_on_pc) else permissionLabel(selected)
     val scroll = rememberScrollState()
     BackHandler(permissionMenuOpen) { permissionMenuOpen = false }
     Box {
@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
                     trailingIcon = if (value == selected) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
                     modifier = Modifier.testTag("permission-$value"))
             }
-            if (state.selectedPermission != null && !known && queued == null) DropdownMenuItem(text = { Text(stringResource(R.string.composer_permission_keep_current)) },
+            if (state.selectedPermission != null && (!known || state.newDraft) && queued == null) DropdownMenuItem(text = { Text(stringResource(R.string.composer_permission_keep_current)) },
                 onClick = { controller.permission(null); permissionMenuOpen = false }, enabled = editable, modifier = Modifier.testTag("permission-inherit"))
             if (queued == null && (!known || observed?.canSelect != true)) DropdownMenuItem(text = { Text(stringResource(R.string.composer_settings_refresh)) },
                 onClick = controller::connectComposer, enabled = !state.composerBusy, modifier = Modifier.testTag("permission-refresh"))

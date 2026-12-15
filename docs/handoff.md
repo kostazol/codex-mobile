@@ -1,5 +1,24 @@
 # Local operation
 
+## Android chat feed and first send, 2026-12-16
+
+The 0.11.98 candidate replaces Overview with Chats. The same list serves the
+home and conversation switcher. Projects opens directly on the selected PC.
+A scoped search can scan the complete non-archived catalog over authenticated
+HTTP and reports incomplete coverage separately. New chat starts as a private
+draft. The client reserves creation and the first message separately and saves
+the resulting thread before advancing to message delivery.
+
+The new authenticated /v1/composer/new route reads host options. Catalog search
+tests cover old matches beyond 1,000 chats, empty continuations and source,
+query and filter isolation. Acceptance tests use fixture accounts and devices.
+
+Use `node scripts/mobile.mjs validation run --base f83937c` from the standalone
+validation checkout. For signed upgrade coverage, pass the verified 0.11.97 APK
+and its matching instrumentation APK as `--upgrade-from` and
+`--baseline-test-apk`. Follow the installed Bridge lifecycle only after
+current admission and a state-preserving activation preflight.
+
 ## Shared command approvals, 2026-12-15
 
 Codex Mobile showed the pending approval wait for the reported tester chat.

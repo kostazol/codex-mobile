@@ -111,18 +111,22 @@ class QuickServerPickerLayoutScenarioTest {
                 }
             }
             compose.waitUntil(5000) { controller.state.value.history != null }
+            compose.openRetainedChat()
             click("chat-switcher")
             val row = work.row(release)
             compose.waitUntil(5000) { listOf(row, home.row(homeChat)).all { tag ->
                 compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             } }
             compose.onNodeWithTag("quick-server-all").assertIsSelected()
-            val folder = compose.onNodeWithTag("quick-servers-browse").assertIsDisplayed().assertIsEnabled()
-                .assertContentDescriptionEquals("Чаты, проекты и история на ПК").fetchSemanticsNode().boundsInRoot
-            val back = compose.onNodeWithTag("quick-chat-close").fetchSemanticsNode().boundsInRoot
-            val titleButton = compose.onNodeWithTag("chat-switcher").fetchSemanticsNode().boundsInRoot
-            assertEquals(back.center.y, folder.center.y, 1f)
-            assertTrue(back.right <= folder.left && folder.right <= titleButton.left)
+            val tasks = compose.onNodeWithTag("quick-scheduled-tasks").fetchSemanticsNode().boundsInRoot
+            val folder = compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled()
+                .assertContentDescriptionEquals("Проекты").fetchSemanticsNode().boundsInRoot
+            val titleButton = compose.onNodeWithTag("quick-chat-close").fetchSemanticsNode().boundsInRoot
+            val searchButton = compose.onNodeWithTag("quick-search-open").fetchSemanticsNode().boundsInRoot
+            val settingsButton = compose.onNodeWithTag("drawer-settings").fetchSemanticsNode().boundsInRoot
+            assertEquals(tasks.center.y, folder.center.y, 1f)
+            assertTrue(listOf(tasks, folder, titleButton, searchButton, settingsButton)
+                .zipWithNext().all { (left, right) -> left.right <= right.left })
             val viewport = compose.onNodeWithTag("quick-chat-viewport").fetchSemanticsNode().boundsInRoot
             val list = compose.onNodeWithTag("quick-active-list").fetchSemanticsNode().boundsInRoot
             assertEquals("The list uses the whole safe area below the filters", viewport.bottom, list.bottom, 1f)
@@ -153,7 +157,7 @@ class QuickServerPickerLayoutScenarioTest {
             toggle("Сегодня")
             compose.onNodeWithTag(row).assertIsDisplayed()
             click("quick-search-open")
-            compose.onNodeWithTag("quick-servers-browse").assertDoesNotExist()
+            compose.onNodeWithTag("drawer-projects").assertDoesNotExist()
             val search = compose.onNodeWithTag("quick-chat-search")
             search.performTextReplacement("PHOTO-LIBRARY")
             compose.onNodeWithTag(home.row(homeChat)).assertIsDisplayed()

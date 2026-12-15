@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +52,9 @@ class QuickServerPickerScenarioTest {
         val recent = Chat(if (sharedRecent) SHARED_RECENT else "recent-$key", "Recent chat on $key", key.single().code.toLong(),
             "idle", project = "Project on $key", projectId = "project-$key")
         val older = Chat("older-$key", "Older chat on $key", 1, "idle")
+        val archivedMatch = Chat("old-search-$key", "Graylog on $key", 1, "idle")
+        val searches = AtomicInteger()
+        val searchProjectless = AtomicBoolean()
         val historyRevision = "history-on-$key"
         val api = object : MobileApi by reference {
             override suspend fun identity(token: String): Identity {
@@ -70,8 +74,24 @@ class QuickServerPickerScenarioTest {
                 }
             }
 
+            override suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
+                cursor: String?): ChatPage {
+                assertEquals(session.accessToken, token)
+                assertEquals("graylog", query.lowercase())
+                searches.incrementAndGet()
+                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
+                if (projectless) searchProjectless.set(true)
+                val page = ChatPage(1, emptyList(), emptyList(), nextCursor = "find-graylog-$key", revision = "search-$key",
+                    observedAt = 3, activityCoverage = "observed", searchCoverage = "partial")
+                return if (cursor == null) page else {
+                    assertEquals("find-graylog-$key", cursor)
+                    page.copy(recent = listOf(archivedMatch), nextCursor = null, searchCoverage = "complete")
+                }
+            }
+
             override suspend fun projects(token: String, cursor: String?, revision: String?, query: String?): Reply<ProjectPage> {
                 assertEquals(session.accessToken, token)
+                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
                 val id = if (projectMoved.get()) "project-$key" else "old-project-$key"
                 return Reply(ProjectPage(1, listOf(Project(id, "Project on $key")), revision = "projects-$id", observedAt = 3))
             }
@@ -81,8 +101,9 @@ class QuickServerPickerScenarioTest {
                 if (projectId == "old-project-$key" && projectMoved.compareAndSet(false, true)) {
                     throw ApiFailure(404, "This project is unavailable.", code = "project_unavailable")
                 }
+                if (projectless) return Reply(ChatPage(1, emptyList(), emptyList(), revision = "projectless-$key",
+                    observedAt = 3, activityCoverage = "observed"))
                 assertEquals("project-$key", projectId)
-                assertEquals(false, projectless)
                 return Reply(ChatPage(1, emptyList(), listOf(recent), revision = "project-chats-$key", observedAt = 3, activityCoverage = "complete"))
             }
 
@@ -127,6 +148,7 @@ class QuickServerPickerScenarioTest {
             }
             compose.waitUntil(5000) { controller.state.value.history?.revision == first.historyRevision }
             assertCurrent(controller, first)
+            compose.openRetainedChat()
             compose.onNodeWithTag("draft-input").assertTextEquals("Draft on a")
             renameInactivePc(last, renamed)
             assertEquals(renamed, disk.load().inactiveServers.single { it.serverUrl == last.origin }.serverName)
@@ -171,42 +193,47 @@ class QuickServerPickerScenarioTest {
             compose.onNodeWithTag(last.activeRow).assertIsDisplayed()
             assertCurrent(controller, first)
 
-            // Opening the folder from a PC filter goes straight to that PC without selecting it again.
-            click("quick-servers-browse")
+            // A filtered PC opens its Projects directly, retaining the feed's filter on Back.
+            click("drawer-projects")
             compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
-            compose.onNodeWithTag("quick-browse-tab-Chats").assertIsSelected()
             val browseChip = "quick-browse-${last.origin}"
             compose.waitUntil(5000) { compose.onNodeWithTag(browseChip).isDisplayed() }
             compose.onNodeWithTag(browseChip).assertIsSelected()
-            waitForTag("chat-${last.recent.id}")
-            compose.onNodeWithTag("chat-${last.recent.id}").assertTextContains("Project on e")
-            compose.onNodeWithTag("chat-${first.recent.id}").assertDoesNotExist()
-            compose.onNodeWithTag("load-more-chats").assertDoesNotExist()
+            waitForTag("project-old-project-e")
+            click("project-old-project-e")
+            compose.waitUntil(5000) { compose.onNodeWithTag("project-search").isDisplayed() }
+            // Refresh the index after stale membership has been reported.
+            click("overview-back")
+            click("drawer-projects")
+            waitForTag("project-project-e")
+            click("project-project-e")
+            waitForTag(last.recentRow)
             assertCurrent(controller, first)
+            click("overview-back")
+            click("project-none")
+            click("quick-search-open")
+            compose.onNodeWithTag("quick-chat-search").performTextReplacement("Graylog")
+            click("feed-search-remote")
+            val match = "quick-chat-${last.origin}-${last.archivedMatch.id}"
+            waitForTag(match)
+            assertTrue(last.searchProjectless.get())
+            assertEquals(2, last.searches.get())
+            assertCurrent(controller, first)
+            click("feed-search-local")
+            click("quick-search-close")
+            click("overview-back")
+            click("overview-back")
 
-            click("quick-browse-tab-Projects")
-            waitForTag("quick-project-old-project-e")
-            click("quick-project-old-project-e")
-            waitForTag("quick-project-project-e")
-            compose.onNodeWithTag("quick-project-old-project-e").assertDoesNotExist()
-            assertCurrent(controller, first)
-            click("quick-project-project-e")
-            waitForTag("chat-${last.recent.id}")
-            assertCurrent(controller, first)
-
-            click("quick-browse-tab-History")
-            waitForTag("load-more-chats")
-            compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("load-more-chats"))
-            click("load-more-chats")
-            compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("load-more-chats")).fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-${last.older.id}"))
-            compose.onNodeWithTag("chat-${last.older.id}").assertIsDisplayed().assertTextContains(last.older.title)
-            assertCurrent(controller, first)
-
-            click("quick-servers-back")
             waitForTag(last.activeRow)
             compose.onNodeWithTag(activeChip).assertIsDisplayed().assertIsSelected()
             compose.onNodeWithTag(first.activeRow).assertDoesNotExist()
+            scrollToQuickRow("load-more-chats")
+            click("load-more-chats")
+            val olderRow = "quick-chat-${last.origin}-${last.older.id}"
+            scrollToQuickRow(olderRow)
+            compose.onNodeWithTag(olderRow).assertIsDisplayed().assertTextContains(last.older.title)
+            assertCurrent(controller, first)
+            scrollToQuickRow(last.activeRow)
             click(last.activeRow)
             compose.waitUntil(5000) { controller.state.value.history?.revision == last.historyRevision }
             assertCurrent(controller, last)
@@ -249,20 +276,32 @@ class QuickServerPickerScenarioTest {
             assertCurrent(controller, last)
 
             click("chat-switcher")
+            click("quick-server-all")
             compose.onNodeWithTag("quick-server-all").assertIsSelected()
             waitForTag(first.activeRow)
-            // All has no implicit browsing PC. The catalog stays empty until a specific PC is chosen.
-            click("quick-servers-browse")
-            compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
-            compose.onNodeWithTag("quick-browse-tab-Chats").assertDoesNotExist()
-            compose.onNodeWithText(compose.activity.getString(R.string.quick_servers_choose_pc)).assertIsDisplayed()
-            swipeToChip("quick-browse-servers", browseChip)
-            click(browseChip)
-            waitForTag("chat-${last.recent.id}")
-            compose.onNodeWithTag("chat-${last.recent.id}").assertTextContains("Project on e")
+            click("drawer-projects")
+            // PC e has the newest raw catalog update, independent of the current open chat or grouping.
+            compose.waitUntil(5000) { compose.onNodeWithTag(browseChip).isDisplayed() }
+            compose.onNodeWithTag(browseChip).assertIsSelected()
+            compose.onNodeWithTag("quick-browse-servers").performScrollToNode(hasTestTag("quick-browse-${third.origin}"))
+            click("quick-browse-${third.origin}")
+            compose.onNodeWithTag("quick-browse-${third.origin}").assertIsSelected()
             assertCurrent(controller, last)
-            click("quick-servers-back")
+            click("overview-back")
             compose.onNodeWithTag("quick-server-all").assertIsSelected()
+            click("quick-search-open")
+            val search = compose.onNodeWithTag("quick-chat-search")
+            search.performTextReplacement("Graylog")
+            compose.onNodeWithTag("feed-search-remote").assertDoesNotExist()
+            assertEquals(0, first.searches.get())
+            click("quick-server-${first.origin}")
+            search.assertTextContains("Graylog")
+            click("feed-search-remote")
+            waitForTag("quick-chat-${first.origin}-${first.archivedMatch.id}")
+            assertEquals(2, first.searches.get())
+            click("feed-search-local")
+            compose.onNodeWithTag("quick-chat-${first.origin}-${first.archivedMatch.id}").assertDoesNotExist()
+            click("quick-search-close")
             waitForTag(first.activeRow)
             click(first.activeRow)
             compose.waitUntil(5000) { controller.state.value.history?.revision == first.historyRevision }

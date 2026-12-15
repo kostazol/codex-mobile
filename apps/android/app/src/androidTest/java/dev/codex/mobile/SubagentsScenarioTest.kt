@@ -9,12 +9,15 @@ import androidx.test.uiautomator.UiDevice
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Real Compose navigation and HTTP child reads; no child command is submitted. */
 class SubagentsScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
     private fun waitTag(tag: String) = compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }

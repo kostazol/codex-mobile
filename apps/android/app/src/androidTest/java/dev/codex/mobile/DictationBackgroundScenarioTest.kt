@@ -19,12 +19,15 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Virtual microphone capture through the production Activity and synthetic authenticated BFF. */
 class DictationBackgroundScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
 
     @Test fun recordingContinuesThroughRecentsAndHomeAndNotificationStopTranscribes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

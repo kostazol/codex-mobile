@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
@@ -11,6 +12,8 @@ import java.util.UUID
 /** Two runner phases separated by repair of an actual test-owned PC file fault. */
 class QueueStorageRecoveryScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private val original = "Storage recovery original"
     private val neighbour = "Storage recovery neighbour"
     private val draft = "Independent storage recovery draft"

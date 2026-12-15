@@ -35,7 +35,7 @@ import kotlinx.coroutines.delay
 
 // One calendar per visible list. Recheck on resume and at the next minute even
 // when no catalog revision changes, including while crossing local midnight.
-@Composable internal fun rememberChatSections(scope: String?, query: String): ChatSections {
+@Composable internal fun rememberChatSections(scope: String?, query: String, saved: FeedScroll? = null): ChatSections {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     fun readCalendar() = ZoneId.systemDefault().let { it to LocalDate.now(it) }
     val calendar by produceState(readCalendar(), lifecycle) {
@@ -46,10 +46,14 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    return remember(scope, query, calendar) { ChatSections(calendar.first, calendar.second, query.isNotBlank()) }
+    return remember(scope, query, calendar, saved) {
+        val previous = saved?.sections
+        if (previous != null && previous.today == calendar.second && previous.zone == calendar.first) previous
+        else ChatSections(calendar.first, calendar.second, query.isNotBlank()).also { saved?.sections = it }
+    }
 }
 
-internal class ChatSections(private val zone: ZoneId, val today: LocalDate, private val searching: Boolean = false) {
+internal class ChatSections(val zone: ZoneId, val today: LocalDate, private val searching: Boolean = false) {
     // The priority section has no date. Keep disclosure state across catalog refreshes.
     private val collapsed = mutableStateMapOf<ChatDateGroup?, Boolean>()
     private val openTasks = mutableStateMapOf<String, Boolean>()
@@ -83,6 +87,7 @@ internal fun LazyListScope.chatSections(
     openTask: ((String, String) -> Unit)?,
     serverName: (String) -> String? = { null },
     rowKey: (String, Chat) -> String = { _, chat -> "chat:${chat.id}" },
+    showTaskProject: Boolean = true,
     row: @Composable (String, Chat) -> Unit
 ) {
     fun section(group: ChatDateGroup?, key: String, entries: List<GroupedChatRow>, first: Boolean) {
@@ -112,7 +117,8 @@ internal fun LazyListScope.chatSections(
             val taskKey = "task:$origin\u0000$id"
             val open = sections.taskExpanded(taskKey)
             item(key = taskKey, contentType = "scheduled-group") {
-                ScheduledGroupHeader(entry, serverName(origin), open) { sections.toggleTask(taskKey) }
+                val summary = if (showTaskProject) entry else entry.copy(chat = entry.chat.copy(project = null))
+                ScheduledGroupHeader(summary, serverName(origin), open) { sections.toggleTask(taskKey) }
             }
             if (open) {
                 if (openTask != null) item(key = "details:$taskKey", contentType = "scheduled-details") {

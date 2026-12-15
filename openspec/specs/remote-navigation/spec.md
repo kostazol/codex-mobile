@@ -6,52 +6,65 @@ source activity while preserving the existing Desktop owner's control.
 
 ## Requirements
 
-### Requirement: Android overview and settings navigation
+### Requirement: Unified Android conversation navigation
 
-Android SHALL show projects and recent conversations on the same overview.
-The overview SHALL keep the active PC, search, Settings, active chats,
-scheduled tasks and available creation actions accessible without a mode switch.
+Android SHALL open Chats with All selected on normal launch. The active
+conversation's title SHALL open the same list over its existing view. The
+header SHALL group Scheduled tasks and Projects before the title, then Search
+and Settings after it. The list SHALL retain an accessible New chat action,
+including on empty lists and in search. Pairing, deep links, notifications and
+foreground resume SHALL retain their established destinations.
 
-#### Scenario: Open a project without leaving a draft
-- **WHEN** a user returns from a chat and expands a project
-- **THEN** Android shows up to three grouped rows from that project's filtered page and a link to the full folder.
-- **AND** All opens the complete project list. History opens the independently paged chat catalog.
-  Closing the overview without a selection preserves the conversation and draft.
+#### Scenario: Scan chats across saved PCs
+- **WHEN** Chats shows All
+- **THEN** it shows priority chats once and up to ten other chats sorted by
+  update time across reachable saved PCs. Local date sections can collapse.
+- **AND** unavailable PCs remain visible with their state and healthy PCs
+  remain usable. A scoped PC list provides full paging and avoids repeated PC
+  labels. A sole paired PC opens its catalog without a filter strip.
 
-#### Scenario: Start a conversation from the overview
-- **WHEN** creation is available and the user taps the plus next to a named project
-- **THEN** the request uses the explicit project ID and the existing durable creation operation.
-- **AND** the separate Chat button lets the user choose a named project or No project before creation.
+#### Scenario: Enter Projects directly
+- **WHEN** the user opens Projects from an explicit PC scope
+- **THEN** Projects opens immediately on that PC, including while it is offline.
+- **AND** from All, Projects chooses once using the newest valid update time in
+  the available priority and recent summaries, with ties in saved order. If
+  none has a timestamp, it uses the first available PC, then the first saved
+  PC when all are offline. Late responses leave the selected scope intact.
+- **AND** each PC retains its pinned projects, No project, empty folders and
+  independent paging. Project name search is available above the list.
 
-#### Scenario: Inspect active work
-- **WHEN** a current conversation waits for a reply
-- **THEN** the overview can promote that conversation once at the top of Recent, keeping scheduled runs together.
-  Saved observations alone do not trigger this prompt. The total is hidden when a PC is unavailable.
-- **AND** the multi-PC switcher offers the scoped catalog through a header folder action.
-  The selected PC filter is preserved without switching the chat owner.
+#### Scenario: Search loaded rows or the full catalog
+- **WHEN** a query is entered
+- **THEN** the phone immediately filters its loaded rows, matching titles,
+  projects, scheduled task labels and applicable PC names before the ten-row
+  limit. The query stays when the user selects a PC.
+- **AND** a PC or exact folder scope exposes full catalog search for a nonblank
+  query even when loaded matches exist. Selecting it or submitting with the
+  keyboard searches that scope with independent continuation and no transcript
+  reads. The phone distinguishes incomplete, unsupported and offline results
+  and reports zero results only after exhaustion.
+- **AND** edits, clearing, cancellation and scope changes prevent late remote
+  replies from replacing loaded matches. Opening a result selects its saved
+  connection and exact chat. Back restores its results and list position.
 
-#### Scenario: Reach recent conversations with one hand
-- **WHEN** a tall portrait viewport has room for both sections
-- **THEN** Projects shows as many complete rows as fit in its overview area. Recent shows up to five entries, including the promoted waiting conversation when present.
-- **AND** when Recent gains a fifth regular row, Android uses the space between sections to lift the Recent heading and rows by one standard row where room permits.
-- **AND** the sections remain scrollable at compact heights and enlarged text sizes. Expanding a project keeps its preview reachable without changing the bottom actions.
+#### Scenario: Inspect navigation over an existing conversation
+- **WHEN** the user browses a PC, Projects or a folder over an active chat
+- **THEN** browsing acquires no writer and leaves the conversation, scroll
+  position and unsent text intact. Back closes the top layer and restores the
+  originating scope, query, expansion and scroll. Activity updates never
+  change the selected route.
 
-#### Scenario: Pin projects to Home
-- **WHEN** the user pins a named project in Projects or long-presses its row on Home
-- **THEN** Home shows the selected PC's pinned projects first, with newer pins first, followed by distinct projects sorted by the latest available chat update.
-- **AND** unpinning restores activity order. Pins stay with the saved PC across app restarts, including projects beyond the first catalog page. The full Projects list and history keep their existing navigation.
-
-#### Scenario: Change a setting from the overview
+#### Scenario: Open Settings from Chats
 - **WHEN** the user opens Settings
-- **THEN** Notifications starts expanded. Opening another section collapses the previous one.
-  Search and shortcuts use the same controls and destinations as the detailed pages.
-- **AND** opening an inactive computer's delivery controls preserves the active chat computer.
-  Back returns through the detail, Settings and overview screens.
+- **THEN** Notifications starts expanded. Another section collapses the
+  previous one. Search and shortcuts use the same controls as the detail
+  pages. Opening another PC's settings preserves the active chat computer.
 
-#### Scenario: Navigate in the dark theme
-- **WHEN** Android is using the dark theme
-- **THEN** Home, Projects, Settings and Settings search draw the shared black screen background beneath their content and status bar.
-- **AND** overview cards and the bottom action bar use a raised charcoal surface.
+#### Scenario: Navigate with theme, large text and TalkBack
+- **WHEN** Chats, Projects, Settings or search opens
+- **THEN** system insets, theme colors, accessibility labels and touch targets
+  remain usable at large text sizes. The last row scrolls clear of the 56 dp
+  New chat action.
 
 ### Requirement: Verified Android update preload
 

@@ -1,0 +1,320 @@
+package dev.codex.mobile
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+
+@Composable internal fun Project.feedName(): String =
+    if (id == PROJECTLESS_FILTER) stringResource(R.string.ui_no_project) else name
+
+@Composable internal fun ProjectFeed(
+    state: ScreenState, controller: MobileController, projects: FeedProjects, connection: FeedConnection,
+    openFolder: (Project) -> Unit
+) {
+    val query = projects.query.trim()
+    val page = remember(projects, connection, query) {
+        projects.lists.keys.removeAll { it.second.isNotEmpty() && it.second != query }
+        projects.lists.getOrPut(connection to query, ::ProjectFeedPage)
+    }
+    val pins = remember(connection, state.pinnedProjects) { mutableStateOf(controller.browsePins(connection)) }
+    LaunchedEffect(page, page.fetch) {
+        val request = page.fetch
+        if (page.settledFetch == request) return@LaunchedEffect
+        page.busy = true
+        page.error = false
+        try {
+            if (query.isNotBlank() && page.next == null) delay(240)
+            val result = checkNotNull(withTimeoutOrNull(8_000) {
+                controller.quickServerProjects(connection.origin, page.next, query)
+            })
+            if (controller.browseConnection(connection.origin) != connection) return@LaunchedEffect
+            page.page = if (page.next == null) result else result.copy(
+                projects = (page.page?.projects.orEmpty() + result.projects).distinctBy(Project::id))
+            page.settledFetch = request
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            page.error = true
+            page.settledFetch = request
+        } finally {
+            page.busy = false
+        }
+    }
+    ProjectSearchField(projects.query, { projects.query = it.take(160) })
+    val explicitNoProject = stringResource(R.string.ui_no_project)
+    val visible = (pins.value.filter { query.isEmpty() || it.name.contains(query, true) } +
+        page.page?.projects.orEmpty()).distinctBy(Project::id)
+    LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), state = page.scroll,
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 88.dp)) {
+        if (page.error) item {
+            ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(connection.origin)), retry = {
+                page.next = null
+                page.fetch++
+            })
+        }
+        if (query.isEmpty() || explicitNoProject.contains(query, true)) item(key = "project-none") {
+            ProjectFeedRow(Project(PROJECTLESS_FILTER, explicitNoProject), false, openFolder)
+        }
+        items(visible, key = { "project:${it.id}" }) { project ->
+            val pinned = pins.value.any { it.id == project.id }
+            ProjectFeedRow(project, pinned, openFolder) {
+                pins.value = controller.setBrowsePin(connection, project, it)
+            }
+        }
+        if (page.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp)) }
+        if (page.page != null && visible.isEmpty() && !page.busy && !page.error) item {
+            Text(stringResource(if (query.isEmpty()) R.string.ui_projects_empty else R.string.ui_projects_no_matches),
+                Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        page.page?.nextCursor?.let { cursor ->
+            item {
+                TextButton(onClick = { page.next = cursor; page.fetch++ }, enabled = !page.busy && !page.error,
+                    modifier = Modifier.fillMaxWidth().testTag("project-more")) { Text(stringResource(R.string.ui_more_projects)) }
+            }
+        }
+    }
+}
+
+@Composable private fun ProjectFeedRow(project: Project, pinned: Boolean, openFolder: (Project) -> Unit,
+    pin: ((Boolean) -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clickable { openFolder(project) }.heightIn(min = 54.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(if (project.id == PROJECTLESS_FILTER) "project-none" else "project-${project.id}"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChatIcon(ChatGlyph.Folder, tint = MaterialTheme.colorScheme.secondary)
+            Text(project.feedName(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(16.dp))
+        }
+        if (pin != null) IconToggleButton(pinned, onCheckedChange = pin, enabled = pinned || project.canPin(),
+            modifier = Modifier.size(48.dp).testTag("project-pin-${project.id}")) {
+            ChatIcon(ChatGlyph.Pin, projectPinLabel(project, pinned), Modifier.size(19.dp),
+                if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+        }
+    }
+}
+
+@Composable internal fun ChatFeed(
+    state: ScreenState,
+    controller: MobileController,
+    input: FeedInput,
+    sources: Map<String, CrossServerActiveSource>,
+    origins: List<String>,
+    connection: FeedConnection?,
+    folder: Project?,
+    openChat: (String, Chat) -> Unit,
+    showTasks: (String, String) -> Unit,
+    older: () -> Unit,
+    openProjects: () -> Unit,
+    onFolderUnavailable: () -> Unit,
+    modifier: Modifier,
+    draftRows: LazyListScope.(String?, String?, String) -> Unit
+) {
+    val query = input.query.trim()
+    val origin = connection?.origin
+    val history = connection?.let { input.history.getOrPut(it, ::ChatFeedPage) }
+    val remote = input.remote?.takeIf { it.connection == connection && it.query == query }
+    if (connection != null && history != null) {
+        LoadChatFeedPage(controller, connection, folder, history, onFolderUnavailable)
+    }
+    if (remote != null) LoadSearchFeedPage(controller, remote, folder?.id)
+    val focus = LocalFocusManager.current
+    if (connection != null && query.isNotEmpty()) {
+        if (remote == null) {
+            TextButton(onClick = { focus.clearFocus(); input.remote = SearchFeedPage(connection, query) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)
+                    .testTag("feed-search-remote")) {
+                Text(if (folder == null) stringResource(R.string.feed_search_pc, state.serverLabel(connection.origin))
+                    else stringResource(R.string.feed_search_folder), modifier = Modifier.weight(1f))
+                ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(16.dp))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (folder == null) stringResource(R.string.feed_results_pc, state.serverLabel(connection.origin))
+                    else stringResource(R.string.feed_results_folder),
+                    modifier = Modifier.weight(1f).testTag("feed-search-scope"), style = MaterialTheme.typography.bodyMedium)
+                TextButton({ input.remote = null }, Modifier.testTag("feed-search-local")) {
+                    Text(stringResource(R.string.feed_loaded_results))
+                }
+            }
+            if (remote.busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("feed-search-progress"))
+        }
+    }
+    val scroll = input.views.getOrPut(Triple(connection, query, remote != null), ::FeedScroll)
+    val sections = rememberChatSections(origin, query, scroll)
+    val visibleSources = origins.map { sources[it] ?: CrossServerActiveSource(it) }
+    val unavailable = visibleSources.filter { it.status == CrossServerActiveStatus.Unavailable }
+    val page = history?.page
+    val observed = origin?.let(sources::get)?.takeIf { it.status == CrossServerActiveStatus.Available }
+    val allRows = remember(visibleSources, state.serverNames, query) {
+        groupQuickServerChatRows(visibleSources) { (pc, chat) ->
+            chat.matchesCatalogQuery(query) || state.serverLabel(pc).contains(query, ignoreCase = true)
+        }
+    }
+    val rows = if (origin == null) allRows else {
+        val selected = remote?.page
+        if (remote == null && folder == null) groupChatRows(origin, observed?.chats ?: page?.priority.orEmpty(),
+            (observed?.recent.orEmpty() + page?.recent.orEmpty() + page?.priority.orEmpty())
+                .distinctBy(Chat::id).sortedByDescending(Chat::updatedAt), query)
+        else if (remote == null) {
+            val activity = (observed?.recent.orEmpty() + observed?.chats.orEmpty()).associateBy(Chat::id)
+            fun addActivity(chat: Chat): Chat = activity[chat.id]?.let { chat.copy(phase = it.phase, queued = it.queued) } ?: chat
+            groupChatRows(origin, page?.priority.orEmpty().map(::addActivity), page?.recent.orEmpty().map(::addActivity), query)
+        }
+        else groupChatRows(origin, selected?.priority.orEmpty(), selected?.recent.orEmpty())
+    }
+    val loading = if (origin == null) visibleSources.any { it.status == CrossServerActiveStatus.Loading }
+        else history?.busy == true || (page == null && history?.error != true)
+    LazyColumn(modifier.fillMaxWidth().testTag(if (origins.size > 1) "quick-active-list" else "chat-list"), state = scroll.list,
+        contentPadding = PaddingValues(bottom = 88.dp)) {
+        if (origin == null) items(unavailable, key = { "offline-${it.origin}" }) { source ->
+            Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+        if (remote == null && history?.error == true && origin != null) item {
+            ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(origin)), retry = {
+                history.fetch++
+            })
+        }
+        if (remote?.error != null) item {
+            val message = when (remote.error) {
+                FeedSearchError.Offline -> R.string.feed_search_offline
+                FeedSearchError.Unsupported -> R.string.feed_search_unsupported
+                else -> R.string.feed_search_incomplete
+            }
+            Text(stringResource(message), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (remote == null) {
+            draftRows(origin, folder?.id, query)
+            if (query.isNotEmpty() && folder == null) item(key = "feed-matching-projects") {
+                TextButton(openProjects, modifier = Modifier.padding(horizontal = 12.dp).testTag("feed-matching-projects")) {
+                    Text(stringResource(R.string.feed_matching_projects))
+                }
+            }
+        }
+        chatSections(sections, rows, showTasks,
+            serverName = { if (origin == null) state.serverLabel(it) else null },
+            rowKey = { pc, chat -> "$pc\u0000${chat.id}" },
+            showTaskProject = folder == null) { pc, chat ->
+            ChatRow(if (folder == null) chat else chat.copy(project = null),
+                selected = pc == state.serverUrl && chat.id == state.selectedId, select = { openChat(pc, chat) },
+                serverName = if (origin == null) state.serverLabel(pc) else null,
+                testTag = if (origins.size > 1) "quick-chat-$pc-${chat.id}" else "chat-${chat.id}",
+                enabled = !state.serverSwitchBusy)
+        }
+        if (remote == null && loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        val exhausted = if (remote == null) {
+            !loading && history?.error != true && (origin != null || unavailable.size < visibleSources.size)
+        } else remote.page?.searchCoverage == "complete" && !remote.busy
+        if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted) item {
+            Text(stringResource(if (query.isEmpty()) R.string.ui_chats_empty else R.string.ui_chats_no_matches),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        }
+        if (origin == null && remote == null && origins.isNotEmpty()) item {
+            TextButton(older, modifier = Modifier.padding(horizontal = 12.dp).testTag("feed-older-by-pc")) {
+                Text(stringResource(R.string.feed_older_by_pc))
+            }
+        }
+        if (remote == null && history != null && page?.nextCursor != null) item {
+            TextButton(onClick = { history.next = page.nextCursor; history.fetch++ },
+                enabled = !history.busy && !history.error,
+                modifier = Modifier.padding(horizontal = 12.dp).testTag("load-more-chats")) {
+                Text(stringResource(R.string.ui_more_chats))
+            }
+        }
+        if (remote != null && !remote.busy && remote.page?.nextCursor != null) item {
+            TextButton(onClick = { remote.cursor = remote.page?.nextCursor; remote.fetch++ },
+                modifier = Modifier.padding(horizontal = 12.dp).testTag("feed-search-more")) {
+                Text(stringResource(R.string.feed_search_more))
+            }
+        }
+    }
+}
+
+@Composable private fun LoadChatFeedPage(controller: MobileController, connection: FeedConnection, folder: Project?,
+    history: ChatFeedPage, onFolderUnavailable: () -> Unit) {
+    LaunchedEffect(history, history.fetch) {
+        val request = history.fetch
+        if (history.settledFetch == request) return@LaunchedEffect
+        history.busy = true
+        history.error = false
+        try {
+            val page = checkNotNull(withTimeoutOrNull(8_000) {
+                controller.quickServerChats(connection.origin, folder?.id, history.next)
+            })
+            if (controller.browseConnection(connection.origin) == connection) {
+                history.page = appendChatFeed(history.page.takeIf { history.next != null }, page)
+                history.settledFetch = request
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = true
+            history.settledFetch = request
+        } finally {
+            history.busy = false
+        }
+    }
+}
+
+@Composable private fun LoadSearchFeedPage(controller: MobileController, remote: SearchFeedPage, project: String?) {
+    LaunchedEffect(remote, remote.fetch) {
+        val request = remote.fetch
+        if (remote.settledFetch == request) return@LaunchedEffect
+        remote.busy = true
+        remote.error = null
+        try {
+            val visited = hashSetOf<String?>()
+            var cursor = remote.cursor
+            while (visited.add(cursor)) {
+                val next = checkNotNull(withTimeoutOrNull(12_000) {
+                    controller.quickServerSearch(remote.connection.origin, project, remote.query, cursor)
+                })
+                currentCoroutineContext().ensureActive()
+                if (controller.browseConnection(remote.connection.origin) != remote.connection) return@LaunchedEffect
+                remote.page = appendChatFeed(remote.page.takeIf { cursor != null }, next)
+                if (next.searchCoverage == "incomplete") remote.error = FeedSearchError.Incomplete
+                if (next.nextCursor == null || next.priority.isNotEmpty() || next.recent.isNotEmpty()) {
+                    remote.settledFetch = request
+                    return@LaunchedEffect
+                }
+                cursor = next.nextCursor
+            }
+            remote.error = FeedSearchError.Incomplete
+            remote.settledFetch = request
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiFailure) {
+            remote.error = when {
+                error.status == 501 || error.status == 400 && error.code == "invalid_request" -> FeedSearchError.Unsupported
+                error.code in setOf("thread_search_incomplete", "thread_search_expired") -> FeedSearchError.Incomplete
+                error.status in setOf(0, 401, 403, 502, 503, 504) -> FeedSearchError.Offline
+                else -> FeedSearchError.Incomplete
+            }
+            remote.settledFetch = request
+        } catch (_: Exception) {
+            remote.error = FeedSearchError.Incomplete
+            remote.settledFetch = request
+        } finally {
+            remote.busy = false
+        }
+    }
+}

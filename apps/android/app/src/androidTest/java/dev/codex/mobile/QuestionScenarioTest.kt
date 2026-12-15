@@ -13,12 +13,15 @@ import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Real native pending-question UI and authenticated BFF submission. */
 class QuestionScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
     private fun duringQuestionRecording(action: () -> Unit) {
         // Microphone callbacks keep recomposing the recording strip. Step the

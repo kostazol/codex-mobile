@@ -4,12 +4,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Real UI/disk preparation outside the separate Macrobenchmark measurements. */
 class PerformancePreparationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
 
     @Test fun preparedConversationPersistsTheLatestReadingPosition() {
         compose.waitUntil(15_000) {

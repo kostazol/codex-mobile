@@ -52,8 +52,16 @@ public sealed partial class NativeProjectIndex
 
     private static DesktopCatalog? DesktopProjects(CatalogMembership source, CatalogThread[] threads, DesktopProjectSnapshot? history)
     {
-        if (history is null || history.Projects.Length == 0 || !threads.Any(row =>
-            !source.Projectless.Contains(row.Id) && history.Assignments.ContainsKey(row.Id))) return null;
+        if (history is null || !threads.Any(row => !source.Projectless.Contains(row.Id) && history.Assignments.ContainsKey(row.Id))) return null;
+        var catalog = ReadDesktopProjects(source, history);
+        if (catalog is null || threads.Any(row => !source.Projectless.Contains(row.Id) && ResolveProjectAlias(source, row.ProjectId) is { } id &&
+            !catalog.NativeProjectIds.ContainsKey(id))) return null;
+        return catalog;
+    }
+
+    private static DesktopCatalog? ReadDesktopProjects(CatalogMembership source, DesktopProjectSnapshot history)
+    {
+        if (history.Projects.Length == 0) return null;
 
         var projects = new List<Project>(history.Projects.Length);
         var localIds = new HashSet<string>(StringComparer.Ordinal);
@@ -68,8 +76,6 @@ public sealed partial class NativeProjectIndex
         var desktopIds = history.Projects.Select(project => (Project: project.Id, Native: ResolveProjectAlias(source, project.Id)))
             .Where(row => row.Native is not null).GroupBy(row => row.Native!, StringComparer.Ordinal)
             .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Project, StringComparer.Ordinal);
-        if (threads.Any(row => !source.Projectless.Contains(row.Id) && ResolveProjectAlias(source, row.ProjectId) is { } id && !desktopIds.ContainsKey(id))) return null;
-
         return new(projects.ToArray(), desktopIds, CatalogCodec.Revision(new { desktopProjects = projects }));
     }
     public async Task<ThreadSummary[]> DecorateAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native, CancellationToken cancellationToken,

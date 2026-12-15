@@ -23,6 +23,19 @@ async function invoke(method,a,requestId){
   case 'configuration': return {epoch:source.epoch,capabilities:{...source.capabilities,messageQueue:true}};
   case 'probe-delay': await new Promise(resolve=>setTimeout(resolve,Math.min(1000,Math.max(0,a.delayMs))));await checkpoint('dispatch');return null;
   case 'list': {const result=await source.list(a.cursor??undefined,a.filter);const data={schemaVersion:1,...result,activityCoverage:'complete'};return {...data,nextCursor:data.nextCursor??null,revision:revision(data),observedAt:Date.now()};}
+  case 'search': {
+   const query = a.query.trim().toLowerCase();
+   const prefix = 'search:' + revision([source.epoch, a.deviceId, a.filter, query]) + ':';
+   const position = a.cursor == null ? 0 : source.cursor(a.cursor, prefix);
+   const rows = source.threads.filter(row =>
+    (a.filter.projectless ? row.projectId === null : !a.filter.projectId || row.projectId === a.filter.projectId) &&
+    [row.title, row.project].some(label => label?.toLowerCase().includes(query)));
+   const recent = rows.slice(position, position + 10);
+   const nextCursor = position + 10 < rows.length ? prefix + (position + 10) : null;
+   const page = { schemaVersion: 1, priority: [], recent, nextCursor, activityCoverage: 'complete',
+    searchCoverage: nextCursor ? 'partial' : 'complete' };
+   return { ...page, revision: revision(page), observedAt: Date.now() };
+  }
   case 'projects': return source.projects(a.cursor??undefined,a.query);
   case 'history': return source.history(a.id,a.cursor??undefined);
   case 'events': return source.events(a.id,a.turnId,a.cursor??undefined);
@@ -32,6 +45,13 @@ async function invoke(method,a,requestId){
   case 'questions': return source.questions(a.id);
   case 'answer': return source.answer(a.id,a.request,()=>checkpoint('dispatch'));
   case 'composer': {const options=await source.composer(a.id);return {pluginsAvailable:true,pluginsUnavailableReason:null,speed:{known:false,selectedTier:null},permissions:{known:false,current:null,available:[],canSelect:false,unavailableReason:'Permission settings are inherited from the PC.'},...options};}
+  case 'newComposer': {
+   const { models, modes, plugins } = await source.composer('chat-01');
+   return { models, modes, plugins, pluginsAvailable: true, pluginsUnavailableReason: null,
+    speed: { known: false, selectedTier: null },
+    permissions: { known: true, current: null, available: ['read-only'], canSelect: true, unavailableReason: null },
+    selectedModel: null, selectedEffort: null, selectedMode: 'default', canSend: true, canStop: false, unavailableReason: null };
+  }
   case 'status': return source.sessionStatus(a.id);
   case 'transcribe': return 'Synthetic dictated text.';
   case 'queueReady': return source.queueReady(a.id);

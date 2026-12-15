@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_chat_as_on_pc">Как на ПК</string>
+    <string name="new_chat_choose_project">Выбрать проект</string>
+    <string name="new_chat_choose_project_on_pc">Выбрать проект · %1$s</string>
+    <string name="new_chat_select_pc">Выбрать ПК</string>
+    <string name="new_chat_discard">Удалить черновик</string>
+    <string name="new_chat_discard_confirm">Удалить этот черновик?</string>
+    <string name="new_chat_draft_label">Черновик</string>
+    <string name="new_chat_message_unconfirmed">Можно проверить доставку первого сообщения без повторной отправки.</string>
+</resources>

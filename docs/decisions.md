@@ -1,5 +1,27 @@
 # Architecture decisions
 
+## ADR 082 ? Open the conversation feed and draft first messages locally
+
+Chats is Home as well as the conversation switcher. All gathers the newest
+rows from reachable saved PCs. Scoped navigation supplies older pages and
+Projects. Keep the existing conversation mounted behind the switcher while
+the user browses. Projects chooses its initial PC once from the currently
+available feed summaries. Pin order belongs to each PC's Projects list.
+
+Local search keeps the loaded catalog immediately usable. An explicit PC or
+folder search traverses the authenticated native catalog with its own cursor
+and terminal coverage. History pagination stays independent.
+
+New chat keeps input on the phone until Send. The authenticated draft composer
+is a read-only host catalog. The client records creation and the first
+message as separate operations. Between them it durably records the created
+thread and checks that thread's composer. Unknown message delivery is settled
+with an exact receipt. A failure after successful creation retains the same
+thread and input for recovery.
+
+This decision supersedes the overview entry point and immediate creation
+described in ADR 081.
+
 ## ADR 081 — Keep project and chat entry points together on Android
 
 The previous drawer replaced the visible list when a user switched between

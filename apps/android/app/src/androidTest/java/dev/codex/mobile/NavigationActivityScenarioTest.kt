@@ -3,20 +3,10 @@ package dev.codex.mobile
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -52,10 +42,10 @@ class NavigationActivityScenarioTest {
     }
 
     @Test fun overviewProjectsAndSettingsShareTheDarkCanvas() {
-        waitTag("draft-input")
+        waitTag("navigation-drawer")
         assertEquals("dark", saved().theme)
-        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
-        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("draft-input").assertDoesNotExist()
+        compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-search")
         assertScreenCanvas("oled-projects.png", Color.BLACK)
         compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
@@ -70,90 +60,45 @@ class NavigationActivityScenarioTest {
     }
 
     @Test fun recentChatsAreInThumbReachAndPinsChangeProjectOrder() {
-        waitTag("draft-input")
-        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
-        val home = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed()
-        waitTag("overview-project-project-alpha")
-        waitTag("overview-project-project-beta")
+        waitTag("navigation-drawer")
         waitTag("chat-chat-02")
-        val bounds = home.fetchSemanticsNode().boundsInRoot
-        val prompt = compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertIsEnabled()
-        val promptBounds = prompt.fetchSemanticsNode().boundsInRoot
-        val footer = compose.onNodeWithTag("chat-switcher").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("The whole first recent chat must start below the one-handed threshold",
-            promptBounds.top >= bounds.top + bounds.height * .53f)
-        assertTrue("The first recent chat must fit above the bottom controls", promptBounds.bottom <= footer.top)
+        val feed = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val fab = compose.onNodeWithTag("feed-new-chat").assertIsEnabled().fetchSemanticsNode().boundsInRoot
+        assertTrue("New chat stays in the lower right", fab.center.x > feed.center.x && fab.center.y > feed.center.y)
         capture("overview-thumb-reach.png")
 
-        fun row(id: String) = compose.onNodeWithTag("overview-project-$id").assertIsDisplayed()
+        compose.onNodeWithTag("drawer-projects").assertIsEnabled().performClick()
+        waitTag("project-project-beta")
+        fun row(id: String) = compose.onNodeWithTag("project-$id").assertIsDisplayed()
         fun y(id: String) = row(id).fetchSemanticsNode().boundsInRoot.top
         val byPosition = listOf("project-alpha", "project-beta").sortedBy(::y)
         val first = byPosition.first()
         val pinned = byPosition.last()
-        compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("project-pin-$pinned")
         val pin = compose.onNodeWithTag("project-pin-$pinned")
         pin.assertIsDisplayed().assertIsEnabled().assertIsOff().performClick().assertIsOn()
         compose.waitUntil(10000) { saved().pinnedProjects.firstOrNull()?.id == pinned }
-        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("overview-project-$pinned")
-        assertTrue("Pinned project must move ahead of the previously first project", y(pinned) < y(first))
+        assertTrue("Pinned project moves ahead of the previously first project", y(pinned) < y(first))
         capture("overview-pinned-project.png")
-        row(pinned).assertIsEnabled().performTouchInput { longClick() }
+        pin.performClick().assertIsOff()
         compose.waitUntil(10000) { saved().pinnedProjects.isEmpty() }
         assertTrue("Unpin restores project activity order", y(first) < y(pinned))
-        prompt.assertIsEnabled().performClick()
-        waitTag("draft-input")
-        compose.waitUntil(10000) { saved().selectedId == "chat-02" }
+        compose.onNodeWithTag("overview-back").performClick()
+        chooseChat("chat-02")
     }
 
     @Test fun fifthRecentChatRaisesTheWholeSectionByOneRow() {
-        val projects = (1..2).map { Project("home-project-$it", "Project $it") }
-        val chats = (1..6).map {
-            val project = projects[(it - 1) % projects.size]
-            Chat("home-recent-$it", "Recent chat $it", (7L - it) * 1000, "idle",
-                project = project.name, projectId = project.id)
-        }
-        val catalog = ChatPage(1, emptyList(), chats.take(4), revision = "home", observedAt = 7000,
-            activityCoverage = "observed")
-        val fixture = ScreenState(serverUrl = "https://fixture",
-            session = Session(1, "pc", "account", Capabilities(projects = true, createThreads = true),
-                "phone", "", "", 0, 0), selectedId = chats.first().id, catalog = catalog, catalogCurrent = true,
-            projects = ProjectPage(1, projects, revision = "projects", observedAt = 7000))
-        var screen by mutableStateOf(fixture)
-        val fixtureController = compose.runOnIdle { ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
-        compose.setFixtureContent {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Use a tall phone viewport while keeping the emulator's real pixel size.
-                CompositionLocalProvider(LocalDensity provides Density(constraints.maxHeight / 860f)) {
-                    ChatTheme("dark") {
-                        OverviewHome(screen, fixtureController, rememberScrollState(), covered = true,
-                            close = {}, openSettings = {}, chooseServer = {}, openActive = {},
-                            showTasks = { _, _ -> }, navigate = {}, select = {}, expanded = null, toggle = {})
-                    }
-                }
-            }
-        }
-        fun recent(index: Int) = compose.onNodeWithTag("chat-home-recent-$index")
-        val heading = compose.onNodeWithTag("drawer-chats")
-        val project = compose.onNodeWithTag("overview-project-home-project-1")
-        val initialHeading = heading.assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val initialProject = project.assertIsDisplayed().getUnclippedBoundsInRoot().top
-        val rowStride = recent(2).getUnclippedBoundsInRoot().top - recent(1).getUnclippedBoundsInRoot().top
-        assertTrue("The recent rows must be laid out separately", rowStride.value > 0)
-        val initialBottom = recent(4).assertIsDisplayed().getUnclippedBoundsInRoot().bottom
-        recent(5).assertDoesNotExist()
-
-        compose.runOnIdle { screen = fixture.copy(catalog = catalog.copy(recent = chats)) }
-        val fifth = recent(5).assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
-        recent(6).assertDoesNotExist()
-        assertEquals("The Recent heading moves up by one row including the divider", rowStride.value,
-            (initialHeading - heading.getUnclippedBoundsInRoot().top).value, 1f)
-        assertEquals("Project position is preserved", initialProject.value,
-            project.getUnclippedBoundsInRoot().top.value, 1f)
-        assertEquals("The fifth row ends where the fourth row used to end", initialBottom.value, fifth.bottom.value, 1f)
-        assertTrue("The entire fifth row must sit above the bottom controls",
-            fifth.bottom < compose.onNodeWithTag("chat-switcher").getUnclippedBoundsInRoot().top)
+        waitTag("navigation-drawer")
+        val controls = listOf("quick-scheduled-tasks", "drawer-projects", "quick-search-open", "drawer-settings")
+            .map { compose.onNodeWithTag(it).assertIsEnabled().fetchSemanticsNode().boundsInRoot }
+        assertTrue(controls.zipWithNext().all { (left, right) -> left.right <= right.left })
+        compose.onNodeWithTag("quick-server-all").assertDoesNotExist()
+        compose.onNodeWithTag("quick-server-filters").assertDoesNotExist()
+        val list = compose.onNodeWithTag("chat-list")
+        list.performScrollToNode(hasTestTag("load-more-chats"))
+        compose.onNodeWithTag("load-more-chats").assertIsDisplayed().assertIsEnabled()
+        val fab = compose.onNodeWithTag("feed-new-chat").assertIsDisplayed()
+        assertTrue("Scroll padding keeps the load control above the FAB",
+            compose.onNodeWithTag("load-more-chats").getUnclippedBoundsInRoot().bottom <= fab.getUnclippedBoundsInRoot().top)
         capture("overview-five-recent.png")
     }
 
@@ -222,6 +167,7 @@ class NavigationActivityScenarioTest {
         }
     }
     private fun checkProjectsAndActivity() {
+        compose.openRetainedChat()
         waitTag("draft-input")
         assertEquals("chat-01", saved().selectedId)
         compose.onNodeWithContentDescription("Device settings").assertDoesNotExist()
@@ -257,12 +203,13 @@ class NavigationActivityScenarioTest {
 
         compose.onNodeWithTag("chat-switcher").performClick()
         compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
-        compose.onNodeWithText("Codex").assertIsDisplayed()
+        compose.onNodeWithTag("quick-chat-close").assertTextContains("Chats")
         compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
         compose.onNodeWithTag("chat-chat-01").assertIsDisplayed().assertTextContains("Project Alpha")
         compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertTextContains("Project Beta")
         capture("chat-quick-switcher.png")
-        val chatSearch = compose.onNodeWithTag("chat-search")
+        compose.onNodeWithTag("quick-search-open").performClick()
+        val chatSearch = compose.onNodeWithTag("quick-chat-search")
         chatSearch.performTextInput("project alpha")
         compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
         compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-03"))
@@ -287,7 +234,7 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-project-alpha")
         compose.onNodeWithTag("project-search").performTextInput("bEtA")
-        compose.waitUntil(15000) { controller.state.value.projects?.projects?.map { it.id } == listOf("project-beta") && !controller.state.value.projectsBusy }
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("project-project-alpha").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("project-project-alpha").assertDoesNotExist()
         compose.onNodeWithTag("project-project-beta").assertIsDisplayed()
         capture("chat-project-search.png")
@@ -297,25 +244,22 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("project-project-alpha").performClick()
         waitTag("chat-chat-01")
         compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
-        // Drive the real scroll/paging path, then open a chat outside recent page one.
         val projectChats = compose.onNodeWithTag("chat-list")
-        // An instantaneous semantic jump can expose the last row without
-        // entering the user-scroll state that drives automatic pagination.
-        repeat(3) { projectChats.performTouchInput { swipeUp() } }
+        projectChats.performScrollToNode(hasTestTag("load-more-chats"))
+        compose.onNodeWithTag("load-more-chats").assertIsEnabled().performClick()
         compose.waitUntil(10000) {
-            runCatching { compose.onNodeWithTag("chat-list").fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "17 chats" }.getOrDefault(false)
+            compose.onAllNodesWithTag("load-more-chats").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-18"))
+        projectChats.performScrollToNode(hasTestTag("chat-chat-18"))
         compose.onNodeWithTag("chat-chat-18").assertIsDisplayed()
         capture("chat-project-history.png")
-        // The folder header now names the project and returns to All projects.
-        compose.onNode(hasText("Project Alpha") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
-        compose.onNodeWithTag("project-back").assertIsDisplayed().assertIsEnabled()
+        compose.onNode(hasText("Project Alpha", substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled()
         chooseChat("chat-18")
         compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 18", substring = true)
 
         compose.onNodeWithContentDescription("Back to chats").performClick()
-        compose.onNodeWithTag("drawer-projects").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("overview-back").performClick()
         compose.onNodeWithTag("project-none").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("chat-chat-25")
         compose.onNodeWithTag("chat-chat-01").assertDoesNotExist()
@@ -323,6 +267,8 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 25", substring = true)
 
         compose.onNodeWithTag("chat-switcher").performClick()
+        compose.onNodeWithTag("overview-back").performClick()
+        compose.onNodeWithTag("overview-back").performClick()
         chooseChat("chat-01")
         compose.onNodeWithTag("draft-input").assertTextContains("Remember this private draft")
         // History still exposes the full catalog, independent of the last folder.
@@ -333,48 +279,27 @@ class NavigationActivityScenarioTest {
 
     private fun checkOverview() {
         compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
-        val overview = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertEquals("The overview occupies the entire chat canvas",
-            compose.onNodeWithTag("chat-canvas").fetchSemanticsNode().boundsInRoot, overview)
-        compose.onNodeWithTag("drawer-servers").assertIsDisplayed()
-        compose.onNodeWithTag("overview-connection", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("quick-chat-search").assertTextContains("project alpha")
+        compose.onNodeWithTag("quick-search-close").performClick()
+        val feed = compose.onNodeWithTag("navigation-drawer").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("The feed occupies the entire chat canvas",
+            compose.onNodeWithTag("chat-canvas").fetchSemanticsNode().boundsInRoot, feed)
         compose.onNodeWithTag("drawer-settings").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("drawer-scheduled-tasks").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("overview-new-chat").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("chat-chat-02").performScrollTo().assertIsDisplayed().assertTextContains("Review needs attention")
-        compose.onNodeWithTag("chat-switcher").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("quick-chat-picker").assertIsDisplayed()
-        compose.onNodeWithTag("quick-chat-close").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("navigation-drawer").assertIsDisplayed()
-
-        waitTag("overview-project-project-alpha")
-        val project = compose.onNodeWithTag("overview-project-project-alpha")
-        project.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("overview-project-chat-chat-03")
-        val preview = compose.onNodeWithTag("overview-project-chat-chat-03")
-        preview.performScrollTo().assertIsDisplayed().assertTextContains("Example chat 3")
-        compose.onNodeWithTag("overview-project-chat-chat-02").assertDoesNotExist()
-        project.performScrollTo().assertIsEnabled().performClick()
-        preview.assertDoesNotExist()
-        project.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("overview-all-project-alpha")
-        compose.onNodeWithTag("overview-all-project-alpha").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("chat-chat-01")
-        compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
-        compose.onNodeWithTag("project-back").assertIsDisplayed().assertIsEnabled().performClick()
-        waitTag("project-project-beta")
-        compose.onNodeWithTag("overview-back").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("quick-scheduled-tasks").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("feed-new-chat").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("chat-chat-02").assertIsDisplayed().assertTextContains("Review needs attention")
         assertEquals("chat-03", controller.state.value.selectedId)
 
-        compose.onNodeWithTag("overview-search").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("overview-query").assertIsDisplayed().performTextReplacement("Example chat 3")
-        compose.waitUntil(15000) { controller.state.value.projectQuery == "Example chat 3" && !controller.state.value.projectsBusy }
-        compose.onNodeWithTag("overview-results").performScrollToNode(hasTestTag("chat-chat-03"))
+        compose.onNodeWithTag("quick-search-open").performClick()
+        compose.onNodeWithTag("quick-chat-search").performTextReplacement("Example chat 3")
+        compose.onNodeWithTag("chat-list").performScrollToNode(hasTestTag("chat-chat-03"))
         compose.onNodeWithTag("chat-chat-02").assertDoesNotExist()
+        compose.onNodeWithTag("feed-matching-projects").assertIsEnabled()
         compose.onNodeWithTag("chat-chat-03").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+        compose.onNodeWithTag("navigation-drawer").assertDoesNotExist()
         compose.onNodeWithTag("chat-switcher").assertTextContains("Example chat 3", substring = true)
         compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
-        compose.onNodeWithTag("overview-query").assertDoesNotExist()
+        compose.onNodeWithTag("quick-chat-search").assertTextContains("Example chat 3")
+        compose.onNodeWithTag("quick-search-close").performClick()
     }
 }

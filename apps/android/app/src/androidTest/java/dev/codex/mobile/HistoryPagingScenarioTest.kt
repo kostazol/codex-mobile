@@ -8,11 +8,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class HistoryPagingScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
 
     private data class ReadingWindow(val turns: List<String>, val keys: List<String>, val firstMessage: String, val earlier: EarlierHistory)
 

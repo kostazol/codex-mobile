@@ -108,6 +108,9 @@ public sealed class ScheduledTaskTests
         var grouped = Assert.Single(threads!.Recent, t => t.Additional?.ContainsKey("automationId") == true);
         Assert.Equal("run-22", grouped.Id);
         Assert.Equal("daily", grouped.Additional!["automationId"].GetString());
+        var taskMatches = await client.GetFromJsonAsync<ThreadPage>("/v1/threads?q=LOCAL%20SCHEDULE", ApiJson.Wire, ct);
+        Assert.Equal("complete", taskMatches!.SearchCoverage);
+        Assert.Equal(grouped.Id, Assert.Single(taskMatches.Recent).Id);
         var first = await client.GetFromJsonAsync<ScheduledTaskDetailPage>(Route + "/daily", ApiJson.Wire, ct);
         Assert.Equal("private prompt", first!.Prompt);
         Assert.Equal(20, first.Runs.Length);

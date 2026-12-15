@@ -90,6 +90,9 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
         ?? Task.FromException<ProjectPage>(new ApiFault(501, "not_supported", "Projects are not supported by this backend."));
     public Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken) => catalog?.ThreadsAsync(expectedEpoch, cursor, filter, cancellationToken)
         ?? Task.FromException<ThreadPage>(new ApiFault(503, "migration_incomplete", "The chat catalog has not been composed for this migration candidate."));
+    public Task<ThreadPage> SearchThreadsAsync(string expectedEpoch, string deviceId, string? cursor, ThreadFilter filter, string query, CancellationToken cancellationToken) =>
+        catalog?.SearchThreadsAsync(expectedEpoch, deviceId, cursor, filter, query, cancellationToken)
+        ?? Task.FromException<ThreadPage>(new ApiFault(501, "not_supported", "Update the PC backend to search the complete chat catalog."));
     public Task<SubagentPage> SubagentsAsync(string id, string epoch, string? cursor, CancellationToken ct) => subagents?.SubagentsAsync(id, epoch, cursor, ct)
         ?? Task.FromException<SubagentPage>(new ApiFault(501, "not_supported", "Update the PC backend to view subagents."));
     public Task<ActivityDetail> ActivityDetailAsync(string id, string turnId, string itemId, string epoch, CancellationToken ct) => details?.ActivityDetailAsync(id, turnId, itemId, epoch, ct)
@@ -118,6 +121,9 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
         questions?.ObserveQuestionsAsync(id, turnId, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Native question observation is unavailable."));
     public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnRetryAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Retry is unavailable for this session."));
     public Task AnswerAsync(string id, AnswerRequest request, CommandContext authority, CancellationToken ct) => answers?.AnswerAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to answer questions."));
+    public Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct) =>
+        messages?.NewComposerAsync(epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the new chat composer."));
+
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => messages?.ComposerAsync(id, epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the composer."));
     public Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct) => messages?.ChangeSpeedAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to change speed."));
     public Task ConnectSessionAsync(string id, CommandContext authority, CancellationToken ct) => messages?.ConnectSessionAsync(id, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Session connection is unavailable."));

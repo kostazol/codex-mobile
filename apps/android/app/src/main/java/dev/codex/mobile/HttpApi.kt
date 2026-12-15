@@ -7,9 +7,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -30,6 +33,24 @@ import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+private object WireChatPage : JsonTransformingSerializer<ChatPage>(ChatPage.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        val page = element.jsonObject.toMutableMap()
+        for (group in listOf("priority", "recent")) {
+            val rows = page[group] as? JsonArray ?: continue
+            page[group] = JsonArray(rows.map { item ->
+                val row = item.jsonObject
+                JsonObject(row + ("projectMembershipKnown" to JsonPrimitive(
+                    row["projectId"] == JsonNull && (row["project"] == null || row["project"] == JsonNull)
+                )))
+            })
+        }
+        return JsonObject(page)
+    }
+}
+
+internal fun decodeWireChatPage(body: String): ChatPage = WireJson.decodeFromString(WireChatPage, body)
 
 private fun desktopRequiredAction(value: JsonElement?): String? =
     (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == "adapt_pc_server" }
@@ -222,7 +243,20 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     override suspend fun identity(token: String): Identity = WireJson.decodeFromString(request("/v1/session", token).text)
     override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
         val result = request("/v1/threads", token, cursor = cursor, revision = revision)
-        return if (result.unchanged) Reply(notModified = true) else Reply(WireJson.decodeFromString<ChatPage>(result.text).also { require(it.schemaVersion == 1) })
+        return if (result.unchanged) Reply(notModified = true) else Reply(decodeWireChatPage(result.text).also { require(it.schemaVersion == 1) })
+    }
+    override suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
+        cursor: String?): ChatPage {
+        require(query.isNotBlank())
+        val result = request("/v1/threads", token, cursor = cursor, query = query, projectId = projectId, projectless = projectless)
+        val page = decodeWireChatPage(result.text)
+        if (page.searchCoverage == null) throw ApiFailure(501, "Update the PC backend to search chat history.")
+        require(page.schemaVersion == 1 && when (page.searchCoverage) {
+            "partial" -> !page.nextCursor.isNullOrBlank() && page.nextCursor != cursor
+            "complete", "incomplete" -> page.nextCursor == null
+            else -> false
+        })
+        return page
     }
     override suspend fun scheduledTasks(token: String): ScheduledTaskList =
         WireJson.decodeFromString<ScheduledTaskList>(request("/v1/automations", token, responseBytes = 1024 * 1024).text).also { list ->
@@ -259,7 +293,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     override suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String?, revision: String?): Reply<ChatPage> {
         require(projectId != null || projectless)
         val result = request("/v1/threads", token, cursor = cursor, revision = revision, projectId = projectId, projectless = projectless)
-        return if (result.unchanged) Reply(notModified = true) else Reply(WireJson.decodeFromString<ChatPage>(result.text).also { require(it.schemaVersion == 1) })
+        return if (result.unchanged) Reply(notModified = true) else Reply(decodeWireChatPage(result.text).also { require(it.schemaVersion == 1) })
     }
     override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> {
         val result = request(threadRoute(id) + "/activity?view=compact", token, revision = revision)
@@ -484,6 +518,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
             throw ApiFailure(502, "The PC server did not confirm the session connection.")
     }
     override suspend fun composer(token: String, id: String): ComposerOptions = WireJson.decodeFromString(request(threadRoute(id) + "/composer", token).text)
+    override suspend fun newComposer(token: String): ComposerOptions = WireJson.decodeFromString(request("/v1/composer/new", token).text)
     override suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = WireJson.decodeFromString(request(threadRoute(id) + "/composer/speed", token, jsonBody = WireJson.encodeToString(body), httpClient = commandClient).text)
     override suspend fun questions(token: String, id: String, revision: String?): Reply<QuestionPage> {
         val result = request(threadRoute(id) + "/questions", token, revision = revision)

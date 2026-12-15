@@ -9,6 +9,7 @@ import androidx.test.uiautomator.UiDevice
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,8 @@ import org.junit.runners.Parameterized
 @RunWith(Parameterized::class)
 class QueueCompatibilityScenarioTest(private val caseId: String, private val page: QueuePage) {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     companion object {
         @JvmStatic @Parameterized.Parameters(name = "{0}") fun cases(): List<Array<Any>> {
             val text = InstrumentationRegistry.getInstrumentation().context.assets.open("queue-compatibility.json").bufferedReader().use { it.readText() }

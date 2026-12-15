@@ -11,12 +11,15 @@ import androidx.test.uiautomator.UiDevice
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Actual HistoryScreen and authenticated BFF media; synthetic source images. */
 class ViewedImageScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private fun capture(name: String) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val file = File(compose.activity.getExternalFilesDir(null), name)

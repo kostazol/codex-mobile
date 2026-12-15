@@ -765,6 +765,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/projects?q=…&cursor=…` | Bearer access | `ProjectPage`; up to twenty projects, optional name-fragment search before paging |
 | GET `/v1/threads?projectId=…&cursor=…` | Bearer access | Ten chats belonging to this explicit project |
 | GET `/v1/threads?projectless=true&cursor=…` | Bearer access | Ten explicitly projectless chats; mutually exclusive with projectId |
+| GET `/v1/threads?q=…&cursor=…` | Bearer access | Catalog search over non-archived chats on this PC. Accepts the same project filters. |
 | GET `/v1/threads/{id}/turns?view=desktop&cursor=…` | Bearer access | `HistoryPage`; chronological ascending turns with outlines |
 | GET `/v1/threads/{id}/turns/{turnId}/events?view=desktop&cursor=…` | Bearer access | Root `TimelinePage`; at most sixty source-ordered outline nodes / 128 KiB |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Exact source-backed preview bytes, at most 8 MiB; no path or remote URL input |
@@ -777,6 +778,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | POST `/v1/threads/{id}/questions/observe` | Bearer access | Attach shared App Server observation to the exact waiting `{turnId}`. Returns `204` and the client refreshes the question page. |
 | POST `/v1/threads/{id}/questions/respond` | Bearer access + operation UUID | Explicit answer to the exact source question; `CommandResult` |
 | GET `/v1/threads/{id}/subagents?cursor=…` | Bearer access | `SubagentPage`; up to twenty direct children, metadata only, at most 64 KiB |
+| GET `/v1/composer/new` | Bearer access | Read-only `ComposerOptions` for a draft without a thread |
 | GET `/v1/threads/{id}/composer` | Bearer access | `ComposerOptions`; models, efforts, modes, installed plugins and owner readiness |
 | POST `/v1/threads/{id}/composer/speed` | Bearer access | Explicit, journaled next-turn speed selection; no message dispatch |
 | POST `/v1/threads/{id}/messages` | Bearer access + operation UUID | `CommandResult`; text/model/effort/optional legacy mode/plugin IDs/attachment IDs and optional delivery (`queue` or `now`) |
@@ -793,6 +795,15 @@ phone may use the host's current account; logout from Codex is not device revoca
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after
 the latest turn changes. Only a new dispatch checks the current Desktop failure.
+
+The new chat composer catalog uses the selected PC's current authenticated
+source. It returns installed plugins, supported models and reasoning efforts,
+mode choices, permission intents allowed by known host requirements and the
+upload protocol when composed. Model, effort, current permission and speed
+are unset. Selecting an intent remains local until Send. After creation the
+client checks the real thread's composer options and uses the ordinary
+message endpoint. The draft catalog performs no thread metadata, resume,
+settings or attachment mutations. Older servers can return 404 or 501.
 
 The message receipt route accepts the original message body so the server can
 apply the send route's normalization and compare the complete intent, including
@@ -1029,6 +1040,27 @@ source change returns 409 and requires refreshing the selected project.
 An exact `404 project_unavailable` for the still-selected named project clears
 that selection and reloads the current server's project catalog. The client
 keeps the paired profiles, drafts and pending operations.
+
+Nonblank `GET /v1/threads?q=<fragment>` searches conversation titles, resolved
+project names and verified scheduled-task labels case-insensitively. The
+fragment is limited to 160 characters. Search scans bounded native metadata
+pages and includes matching priority conversations without fetching a
+transcript. Each response contains at most ten distinct matches. A request
+can return no matches with a continuation while it scans older metadata.
+The optional `projectId` and `projectless=true` filters retain their exact
+membership semantics.
+
+Search responses include `searchCoverage`. A `partial` page has a
+`nextCursor`. A `complete` page has exhausted the source. An `incomplete`
+page means source coverage or membership could not be established. It has no
+continuation and can contain verified matches. An unavailable source can
+return an HTTP error. The search cursor binds the authenticated device,
+source and account, exact project filter and normalized fragment. It expires
+on source change or after five inactive minutes. The immediately preceding
+continuation can be retried after a lost response. An expired or mismatched
+cursor returns `409 thread_search_expired`. An unsupported search can return
+`501 not_supported`. Ordinary browsing omits `searchCoverage` and uses its
+existing cursors.
 
 Android Home groups the loaded chat summaries by their explicit project ID
 and uses their latest `updatedAt` to fill space after pinned projects. The

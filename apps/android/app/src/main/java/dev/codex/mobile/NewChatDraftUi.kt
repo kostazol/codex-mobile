@@ -1,0 +1,235 @@
+package dev.codex.mobile
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState, controller: MobileController) {
+    val draft = newChats.active ?: return
+    val target = draft.destination
+    val coordinator = controller.newChatCoordinator
+    val keyboard = LocalSoftwareKeyboardController.current
+    var picker by rememberSaveable(draft.id) { mutableStateOf<String?>(null) }
+    var discard by rememberSaveable(draft.id) { mutableStateOf(false) }
+    val canChangeDestination = !draft.destinationLocked && !newChats.busy && newChats.recording == null
+    val recoverOperation = draft.creation != null || draft.message != null
+    val canDiscard = !newChats.busy && !recoverOperation && draft.hasContent
+    val composerActions = remember(controller) { NewChatComposerActions(controller) }
+
+    fun close() {
+        keyboard?.hide()
+        controller.closeNewChatDraft()
+    }
+
+    BackHandler { close() }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .safeDrawingPadding().imePadding().testTag("new-chat-draft")) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = ::close, enabled = !newChats.busy, modifier = Modifier.testTag("new-chat-back")) {
+                ChatIcon(ChatGlyph.Back, stringResource(R.string.new_chat_close))
+            }
+            Text(stringResource(R.string.new_chat), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (canDiscard) IconButton(onClick = { keyboard?.hide(); discard = true }, modifier = Modifier.testTag("new-chat-discard")) {
+                ChatIcon(ChatGlyph.Trash, stringResource(R.string.new_chat_discard))
+            }
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DestinationRow(ChatGlyph.Monitor, state.serverLabel(target.origin), "new-chat-pc",
+                canChangeDestination && state.savedServers.size > 1) { keyboard?.hide(); picker = "pc" }
+            DestinationRow(ChatGlyph.Folder, draftProjectName(target), "new-chat-project", canChangeDestination) {
+                keyboard?.hide()
+                picker = "project"
+            }
+            newChats.error?.let {
+                ErrorCard(it, { if (recoverOperation) coordinator.submit() else coordinator.refresh() },
+                    actionLabel = stringResource(if (recoverOperation) R.string.new_chat_retry else R.string.ui_retry))
+            }
+            if (recoverOperation && newChats.error == null) {
+                ErrorCard(stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
+                    coordinator::submit, actionLabel = stringResource(R.string.new_chat_retry))
+            }
+            if (newChats.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
+        }
+        val synthesized = ScreenState(
+            selectedId = draft.id,
+            serverUrl = target.origin,
+            draft = draft.text,
+            attachments = draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
+            composer = (newChats.options ?: ComposerOptions()).copy(
+                fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }
+                    ?: FileUploadPolicy("chunks-v1", 0),
+                canSend = newChats.options != null && target.projectFilter != null,
+                canStop = false,
+                queueOnly = false,
+                speed = null,
+            ),
+            composerBusy = newChats.optionsBusy,
+            settingsBusy = recoverOperation,
+            sending = newChats.busy,
+            selectedModel = draft.selection.model,
+            selectedEffort = draft.selection.effort,
+            selectedPluginIds = draft.selection.pluginIds,
+            selectedPermission = draft.selection.permission,
+            recordedDictation = newChats.recording,
+        ).composerUi()
+        key(draft.id) {
+            ChatComposer(synthesized.copy(settings = synthesized.settings.copy(newDraft = true),
+                dictation = composerActions.dictationUiActions.currentDictationUi()), composerActions)
+        }
+    }
+
+    if (picker == "pc") ModalBottomSheet(onDismissRequest = { picker = null }) {
+        Text(stringResource(R.string.new_chat_select_pc), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+        LazyColumn(contentPadding = PaddingValues(12.dp)) {
+            items(state.savedServers, key = { it }) { origin ->
+                OptionRow(state.serverLabel(origin), null, target.origin == origin, "draft-pc-option-$origin") {
+                    coordinator.selectPc(origin)
+                    picker = null
+                }
+            }
+        }
+    }
+    if (picker == "project") ModalBottomSheet(onDismissRequest = { picker = null }) {
+        DraftProjectChooser(target, state, controller) {
+            coordinator.selectProject(it)
+            picker = null
+        }
+    }
+    if (discard) AlertDialog(
+        onDismissRequest = { discard = false },
+        title = { Text(stringResource(R.string.new_chat_discard_confirm)) },
+        confirmButton = { TextButton(onClick = { discard = false; controller.cancelNewChatDictation(); coordinator.discard() }) {
+            Text(stringResource(R.string.new_chat_discard))
+        } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.ui_cancel)) } },
+    )
+}
+
+@Composable
+private fun DestinationRow(glyph: ChatGlyph, value: String, tag: String, editable: Boolean, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = editable, onClick = click)
+        .padding(horizontal = 8.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ChatIcon(glyph)
+        Text(value, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (editable) ChatIcon(ChatGlyph.ChevronDown)
+    }
+}
+
+@Composable
+private fun DraftProjectChooser(target: NewChatDestination, state: ScreenState, controller: MobileController, choose: (Project) -> Unit) {
+    val connection = remember(target) { FeedConnection(target.origin, target.serverId, target.deviceId, target.accountEpoch) }
+    val projects = remember(connection) { FeedProjects(target.origin, "") }
+    val pcName = state.serverLabel(target.origin)
+    Column(Modifier.fillMaxWidth().fillMaxHeight(.78f).padding(horizontal = 12.dp)) {
+        Text(stringResource(R.string.new_chat_choose_project_on_pc, pcName),
+            style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
+        ProjectFeed(state, controller, projects, connection, openFolder = choose)
+    }
+}
+
+@Composable
+private fun draftProjectName(target: NewChatDestination) = when (target.projectFilter) {
+    PROJECTLESS_FILTER -> stringResource(R.string.ui_no_project)
+    null -> stringResource(R.string.new_chat_choose_project)
+    else -> target.projectName ?: target.projectFilter
+}
+
+internal fun LazyListScope.newChatDraftRows(state: NewChatDraftState, origin: String?, projectFilter: String?, query: String,
+    onOpen: (String) -> Unit, serverNames: Map<String, String> = emptyMap()) {
+    val matching = state.drafts.values.asSequence().filter { draft ->
+        val destination = draft.destination
+        val label = serverNames[destination.origin] ?: destination.origin
+        draft.hasContent && (origin == null || destination.origin == origin) &&
+            (projectFilter == null || projectFilter == destination.projectFilter) &&
+            (query.isBlank() || listOf(draft.text, destination.projectName.orEmpty(), label, draft.files.joinToString { it.name })
+                .any { it.contains(query.trim(), ignoreCase = true) })
+    }.sortedByDescending { it.updatedAt }.toList()
+    items(matching, key = { "new-chat-draft-${it.id}" }) { draft ->
+        val target = draft.destination
+        val pc = serverNames[target.origin] ?: target.origin.removePrefix("https://").removePrefix("http://")
+        val snippet = draft.text.trim().ifBlank { draft.files.firstOrNull()?.name.orEmpty() }
+        val project = draftProjectName(target)
+        val details = listOfNotNull(snippet.takeIf { it.isNotBlank() }, pc.takeIf { origin == null }, project.takeIf { projectFilter == null })
+            .joinToString(" · ")
+        OptionRow(stringResource(R.string.new_chat_draft_label), details.takeIf { it.isNotEmpty() }, false,
+            "resume-new-chat-${draft.id}") { onOpen(draft.id) }
+    }
+}
+
+private class NewChatComposerActions(private val controller: MobileController) :
+    ComposerUiActions by controller.composerUiActions {
+    private val drafts get() = controller.newChatCoordinator
+    override val dictationUiActions = object : DictationUiActions {
+        override fun currentDictationUi(): DictationUiState {
+            val state = drafts.state.value
+            val draft = state.active ?: return DictationUiState(UiConnection("", null, null), null, null, null, false)
+            val target = draft.destination
+            return DictationUiState(UiConnection(target.origin, target.serverId, target.accountEpoch), draft.id,
+                null, state.recording?.target, true)
+        }
+        override fun startMainDictation() = controller.startNewChatDictation()
+        override fun startQuestionDictation(questionId: String, turnId: String) = Unit
+        override fun cancelRecordedDictation() = controller.cancelNewChatDictation()
+        override fun finishRecordedDictation() = controller.finishNewChatDictation()
+        override fun sendRecordedDictation() = controller.sendNewChatDictation()
+        override fun retryRecordedDictation() = controller.retryNewChatDictation()
+        override fun recordedDictationError(message: String, questionId: String?, turnId: String?,
+            queueItemId: String?, queueEditContextId: String?) = drafts.showError(message)
+    }
+    override fun model(id: String) = drafts.selectModel(id.takeIf { it.isNotEmpty() })
+    override fun effort(value: String) = drafts.selectEffort(value)
+    override fun permission(value: String?) = drafts.selectPermission(value)
+    override fun changeSpeed(tier: String?) = Unit
+    override fun connectComposer() = drafts.refresh()
+    override fun refreshComposer() = drafts.refresh()
+    override fun draft(value: String) = drafts.updateText(value)
+    override fun attach(source: AttachmentSource) = drafts.stage(listOf(source))
+    override fun attachAll(sources: List<AttachmentSource>) = drafts.stage(sources)
+    override fun composerError(message: String?) = drafts.showError(message)
+    override fun togglePlugin(id: String) = drafts.togglePlugin(id)
+    override fun removeAttachment(attachmentId: String) = drafts.removeFile(attachmentId)
+    override fun send() = drafts.submit()
+    override fun sendNow() = drafts.submit()
+}

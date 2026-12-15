@@ -28,6 +28,13 @@ private class CreationStore(var value: SavedState = SavedState(serverUrl = "http
 private open class CreationApi : MobileApi {
     val requests = mutableListOf<CreateThreadRequest>()
     val created = mutableMapOf<String, Chat>()
+    val messages = mutableListOf<MessageRequest>()
+    override suspend fun newComposer(token: String) = ComposerOptions(canSend = true)
+    override suspend fun composer(token: String, id: String) = newComposer(token)
+    override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+        messages += body
+        return CommandResult(body.operationId, "accepted", "send")
+    }
     override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult {
         requests += request
         val chat = created.getOrPut(request.operationId) { Chat("new-${created.size}", "New chat", 2, "idle", project = request.projectId, projectId = request.projectId) }
@@ -43,6 +50,10 @@ private open class CreationApi : MobileApi {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectCreationStateTest {
+    private fun MobileController.sendFirst(text: String = "First mobile message") {
+        newChatCoordinator.updateText(text)
+        newChatCoordinator.submit()
+    }
     @Test fun projectlessHttpCreationOmitsTheProjectIdAndPreservesTheProjectRequestWireShape() = runBlocking {
         val executor = Executors.newSingleThreadExecutor { work -> Thread(work, "creation-wire-fixture").apply { isDaemon = true } }
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
@@ -89,23 +100,29 @@ class ProjectCreationStateTest {
         }
         val store = CreationStore(); val c = MobileController({ api }, store, backgroundScope) { 1000 }
         runCurrent(); c.selectProject(PROJECTLESS_FILTER); runCurrent()
-        c.createProjectChat(PROJECTLESS_FILTER); c.createProjectChat(PROJECTLESS_FILTER); runCurrent()
-        assertNotNull("No project must retain a creation request before dispatch", store.value.pendingCreation)
-        assertTrue(c.state.value.chatCreation!!.busy)
+        c.startNewChatDraft(projectFilter = PROJECTLESS_FILTER); c.startNewChatDraft(projectFilter = PROJECTLESS_FILTER); runCurrent()
+        val local = requireNotNull(c.newChatDrafts.value.active)
+        assertEquals(PROJECTLESS_FILTER, local.destination.projectFilter)
+        assertEquals("old", c.state.value.selectedId)
+        assertTrue(api.requests.isEmpty())
+        assertNull(store.value.pendingCreation)
+        c.sendFirst(); c.newChatCoordinator.submit(); runCurrent()
+        assertNotNull("No project must retain a creation request before dispatch", store.value.newChatDrafts[local.id]?.creation)
+        assertTrue(c.newChatDrafts.value.busy)
         gate.complete(Unit); runCurrent()
         assertEquals(1, api.requests.size); assertEquals(1, api.created.size)
         assertNull(api.requests.single().projectId); assertTrue(api.requests.single().projectless); assertNull(api.requests.single().fromThreadId)
         assertEquals("new-0", c.state.value.selectedId)
         assertNull(c.state.value.selectedChat?.projectId); assertNull(c.state.value.selectedChat?.project)
-        assertEquals(PROJECTLESS_FILTER, c.state.value.selectedProjectId)
-        assertEquals(listOf("new-0"), store.value.projectCatalogs[PROJECTLESS_FILTER]?.page?.recent?.map { it.id })
+        assertEquals(PROJECTLESS_FILTER, store.value.lastMobileDestination(store.value.serverUrl)?.projectFilter)
+        assertEquals("First mobile message", api.messages.single().text)
         assertEquals("", c.state.value.draft); assertTrue(c.state.value.attachments.isEmpty())
         assertEquals("Keep my draft", store.value.drafts["old"])
         assertEquals("file", store.value.attachments["old"]?.single()?.id)
         assertNull(store.value.pendingCreation)
     }
     @Test fun projectlessMenuCreationRetainsSourceAndUncertainRequestAcrossRecreation() = runTest {
-        val source = originalChat.copy(id = "free", project = null, projectId = null)
+        val source = originalChat.copy(id = "free", project = null, projectId = null, projectMembershipKnown = true)
         var lose = true
         val api = object : CreationApi() {
             override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(source) + created.values, revision = "list", observedAt = 1000, activityCoverage = "observed"))
@@ -119,18 +136,23 @@ class ProjectCreationStateTest {
             drafts = mapOf(source.id to "Keep the independent draft")) }
         val first = MobileController({ api }, store, backgroundScope) { 1000 }
         runCurrent(); first.createChatInCurrentProject(); runCurrent()
+        assertTrue(api.requests.isEmpty())
+        val draftId = requireNotNull(first.newChatDrafts.value.activeId)
+        first.sendFirst(); runCurrent()
         assertEquals(1, api.requests.size)
-        val pending = requireNotNull(store.value.pendingCreation)
+        val pending = requireNotNull(store.value.newChatDrafts[draftId]?.creation)
         assertNull(pending.projectId); assertTrue(pending.projectless); assertEquals(source.id, pending.fromThreadId)
-        assertTrue(first.state.value.chatCreation!!.uncertain); assertEquals(source.id, first.state.value.selectedId)
+        assertEquals(source.id, first.state.value.selectedId)
         val restoredStore = CreationStore(WireJson.decodeFromString<SavedState>(WireJson.encodeToString(SavedState.serializer(), store.value)))
         val restored = MobileController({ api }, restoredStore, backgroundScope) { 1000 }; runCurrent()
-        assertEquals(1, api.requests.size); assertTrue(restored.state.value.chatCreation!!.uncertain)
-        lose = false; restored.retryChatCreation(); runCurrent()
+        restored.resumeNewChatDraft(draftId); runCurrent()
+        assertEquals(1, api.requests.size); assertEquals(pending, restored.newChatDrafts.value.active?.creation)
+        lose = false; restored.newChatCoordinator.submit(); runCurrent()
         assertEquals(listOf(pending, pending), api.requests); assertEquals(1, api.created.size)
         assertEquals("new-0", restored.state.value.selectedId)
         assertNull(restored.state.value.selectedChat?.projectId); assertNull(restored.state.value.selectedChat?.project)
-        assertEquals(PROJECTLESS_FILTER, restored.state.value.selectedProjectId)
+        assertEquals(PROJECTLESS_FILTER, restoredStore.value.lastMobileDestination(restoredStore.value.serverUrl)?.projectFilter)
+        assertEquals(1, api.messages.size)
         assertEquals("Keep the independent draft", restoredStore.value.drafts[source.id])
         assertNull(restoredStore.value.pendingCreation)
     }
@@ -142,7 +164,10 @@ class ProjectCreationStateTest {
         val store = CreationStore().apply { value = value.copy(selectedChatSummary = source) }
         val c = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
         c.createChatInCurrentProject(); runCurrent()
+        c.sendFirst(); runCurrent()
         assertTrue(api.requests.isEmpty()); assertNull(store.value.pendingCreation)
+        assertNull(c.newChatDrafts.value.active?.destination?.projectFilter)
+        assertNull(c.newChatDrafts.value.active?.destination?.sourceThreadId)
         assertEquals("old", c.state.value.selectedId); assertEquals("Keep my draft", c.state.value.draft)
     }
     @Test fun refusedProjectChecksDoNotLeaveAReplayableCreationAfterDismissalOrRecreation() = runTest {
@@ -163,25 +188,29 @@ class ProjectCreationStateTest {
             val store = CreationStore()
             val controller = MobileController({ api }, store, backgroundScope) { 1000 }
             runCurrent()
-            controller.createProjectChat(if (error.code == "project_membership_unverified") PROJECTLESS_FILTER else "alpha", "old")
-            runCurrent()
-            val refused = requireNotNull(controller.state.value.chatCreation)
-            assertEquals(error.message, refused.error)
-            assertFalse(refused.uncertain)
+            controller.startNewChatDraft(projectFilter = if (error.code == "project_membership_unverified") PROJECTLESS_FILTER else "alpha")
+            runCurrent(); controller.sendFirst(); runCurrent()
+            val draftId = requireNotNull(controller.newChatDrafts.value.activeId)
+            assertEquals(error.message, controller.newChatDrafts.value.error)
+            assertFalse(controller.newChatDrafts.value.active!!.destinationLocked)
+            assertNull(store.value.newChatDrafts[draftId]?.creation)
             assertNull(store.value.pendingCreation)
-            controller.dismissChatCreation()
-            controller.retryChatCreation()
+            val rejected = api.requests.single()
+            controller.closeNewChatDraft()
             runCurrent()
             val restored = MobileController({ api }, store, backgroundScope) { 1000 }
             runCurrent()
-            assertNull(restored.state.value.chatCreation)
+            restored.resumeNewChatDraft(draftId); runCurrent()
+            assertNull(restored.newChatDrafts.value.active?.creation)
+            assertEquals("First mobile message", restored.newChatDrafts.value.active?.text)
             assertEquals(1, api.requests.size)
-            restored.createChatInCurrentProject()
+            restored.newChatCoordinator.selectProject(Project("alpha", "Alpha"))
+            restored.newChatCoordinator.submit()
             runCurrent()
             assertEquals(2, api.requests.size)
-            assertNotEquals(refused.request.operationId, api.requests.last().operationId)
+            assertNotEquals(rejected.operationId, api.requests.last().operationId)
             assertEquals("alpha", api.requests.last().projectId)
-            assertEquals("old", api.requests.last().fromThreadId)
+            assertNull(api.requests.last().fromThreadId)
             assertEquals("new-0", restored.state.value.selectedId)
             assertEquals("Keep my draft", store.value.drafts["old"])
         }
@@ -200,14 +229,14 @@ class ProjectCreationStateTest {
             val controller = MobileController({ api }, store, backgroundScope) { 1000 }
             runCurrent()
             controller.createChatInCurrentProject()
-            runCurrent()
-            assertTrue(controller.state.value.chatCreation!!.uncertain)
-            val pending = requireNotNull(store.value.pendingCreation)
-            controller.dismissChatCreation()
-            controller.createProjectChat("beta")
+            runCurrent(); controller.sendFirst(); runCurrent()
+            val pending = requireNotNull(controller.newChatDrafts.value.active?.creation)
+            controller.newChatCoordinator.selectProject(Project("beta", "Beta"))
+            controller.startNewChatDraft(projectFilter = "beta")
             runCurrent()
             assertEquals(listOf(pending), api.requests)
-            assertEquals(pending, controller.state.value.chatCreation?.request)
+            assertEquals(pending, controller.newChatDrafts.value.active?.creation)
+            assertEquals("alpha", controller.newChatDrafts.value.active?.destination?.projectFilter)
         }
     }
     @Test fun productionCSharpCreationCapabilityAndReceiptOpenTheNewChatWithoutMovingTheOldDraft() = runTest {
@@ -221,7 +250,9 @@ class ProjectCreationStateTest {
         }
         val store = CreationStore().apply { value = value.copy(session = creationSession.copy(capabilities = wire.capabilities)) }
         val c = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
-        c.createProjectChat(requireNotNull(wire.create.thread?.projectId)); runCurrent()
+        c.startNewChatDraft(projectFilter = requireNotNull(wire.create.thread?.projectId)); runCurrent()
+        assertTrue(api.requests.isEmpty())
+        c.sendFirst(); runCurrent()
         assertEquals(wire.create.thread?.id, c.state.value.selectedId)
         assertEquals(wire.create.thread?.projectId, c.state.value.selectedChat?.projectId)
         assertEquals("Keep my draft", store.value.drafts["old"]); assertEquals("file", store.value.attachments["old"]!!.single().id)
@@ -234,15 +265,19 @@ class ProjectCreationStateTest {
             override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult { gate.await(); return super.createThread(token, request) }
         }
         val store = CreationStore(); val c = MobileController({ api }, store, backgroundScope) { 1000 }
-        runCurrent(); c.createProjectChat("beta"); c.createProjectChat("beta"); runCurrent()
-        assertNotNull(store.value.pendingCreation); assertTrue(c.state.value.chatCreation!!.busy)
+        runCurrent(); c.startNewChatDraft(projectFilter = "beta"); c.startNewChatDraft(projectFilter = "beta"); runCurrent()
+        val id = requireNotNull(c.newChatDrafts.value.activeId)
+        assertTrue(api.requests.isEmpty())
+        c.sendFirst(); c.newChatCoordinator.submit(); runCurrent()
+        assertNotNull(store.value.newChatDrafts[id]?.creation); assertTrue(c.newChatDrafts.value.busy)
         gate.complete(Unit); runCurrent()
         assertEquals(1, api.created.size); assertEquals(1, api.requests.size)
         assertNull(api.requests.single().fromThreadId); assertEquals("beta", api.requests.single().projectId)
         assertEquals("new-0", c.state.value.selectedId); assertEquals("beta", c.state.value.selectedChat?.projectId)
         assertEquals("", c.state.value.draft); assertEquals("Keep my draft", store.value.drafts["old"])
         assertTrue(c.state.value.attachments.isEmpty()); assertEquals("file", store.value.attachments["old"]?.single()?.id)
-        assertNull(store.value.pendingCreation); assertEquals("new-0", c.state.value.createdChatId)
+        assertNull(store.value.pendingCreation); assertNull(c.newChatDrafts.value.activeId)
+        assertEquals(1, api.messages.size)
         c.draft("New task"); c.select("old"); advanceTimeBy(1000); runCurrent()
         assertEquals("Keep my draft", c.state.value.draft); assertEquals("New task", store.value.drafts["new-0"])
     }
@@ -255,8 +290,10 @@ class ProjectCreationStateTest {
                 return result
             }
         }
-        val store = CreationStore(); val first = MobileController({ api }, store, backgroundScope) { 1000 }
-        runCurrent(); first.createChatInCurrentProject(); runCurrent()
+        val legacy = CreateThreadRequest("legacy", "alpha", "old")
+        val store = CreationStore().apply { value = value.copy(pendingCreation = legacy) }
+        val first = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); first.retryChatCreation(); runCurrent()
         assertEquals("old", first.state.value.selectedId); assertTrue(first.state.value.chatCreation!!.uncertain)
         val pending = store.value.pendingCreation!!; assertEquals("old", pending.fromThreadId)
         val restored = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
@@ -270,8 +307,9 @@ class ProjectCreationStateTest {
         val api = object : CreationApi() {
             override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult { gate.await(); return super.createThread(token, request) }
         }
-        val c = MobileController({ api }, CreationStore(), backgroundScope) { 1000 }
-        runCurrent(); c.createChatInCurrentProject(); runCurrent(); c.select("other"); runCurrent()
+        val store = CreationStore().apply { value = value.copy(pendingCreation = CreateThreadRequest("legacy", "alpha", "old")) }
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.retryChatCreation(); runCurrent(); c.select("other"); runCurrent()
         gate.complete(Unit); runCurrent()
         assertEquals("other", c.state.value.selectedId); assertEquals("new-0", c.state.value.chatCreation?.created?.id)
         assertNull(c.state.value.createdChatId); c.openCreatedChat(); runCurrent()
@@ -285,9 +323,10 @@ class ProjectCreationStateTest {
                 return super.createThread(token, request)
             }
         }
-        val c = MobileController({ api }, CreationStore(), backgroundScope) { 1000 }
+        val store = CreationStore().apply { value = value.copy(pendingCreation = CreateThreadRequest("legacy", "alpha", "old")) }
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
         runCurrent()
-        c.createChatInCurrentProject(); runCurrent()
+        c.retryChatCreation(); runCurrent()
         c.select("other"); c.select("old"); runCurrent()
         gate.complete(Unit); runCurrent()
         assertEquals("old", c.state.value.selectedId)
@@ -299,14 +338,21 @@ class ProjectCreationStateTest {
     }
     @Test fun oldServerCannotCreateAndAnUnresolvedRequestCannotBeReplacedByAnotherProject() = runTest {
         val api = object : CreationApi() {
+            var supportsComposer = false
+            override suspend fun newComposer(token: String): ComposerOptions =
+                if (supportsComposer) super.newComposer(token) else throw ApiFailure(501, "Update the PC backend.")
             override suspend fun createThread(token: String, request: CreateThreadRequest) = super.createThread(token, request).copy(status = "uncertain", thread = null)
         }
         val store = CreationStore( CreationStore().value.copy(session = creationSession.copy(capabilities = creationCaps.copy(createThreads = false))))
         val unsupported = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
-        unsupported.createProjectChat("beta"); runCurrent(); assertTrue(api.requests.isEmpty())
+        unsupported.startNewChatDraft(projectFilter = "beta"); runCurrent(); unsupported.sendFirst(); runCurrent()
+        assertTrue(api.requests.isEmpty())
+        assertNull(unsupported.newChatDrafts.value.active?.creation)
         store.value = store.value.copy(session = creationSession)
+        api.supportsComposer = true
         val c = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
-        c.createProjectChat("beta"); runCurrent(); c.dismissChatCreation(); c.createProjectChat("alpha"); runCurrent()
-        assertEquals(1, api.requests.size); assertEquals("beta", c.state.value.chatCreation?.request?.projectId)
+        c.startNewChatDraft(projectFilter = "beta"); runCurrent(); c.sendFirst(); runCurrent()
+        c.newChatCoordinator.selectProject(Project("alpha", "Alpha")); runCurrent()
+        assertEquals(1, api.requests.size); assertEquals("beta", c.newChatDrafts.value.active?.creation?.projectId)
     }
 }

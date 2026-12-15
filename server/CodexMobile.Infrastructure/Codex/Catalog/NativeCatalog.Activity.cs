@@ -18,13 +18,13 @@ public sealed partial class NativeCatalog
     private static bool Child(JsonElement row) => CatalogCodec.Field(CatalogCodec.Field(row, "source"), "subAgent").ValueKind != JsonValueKind.Undefined;
     internal static bool Interactive(JsonElement row) => CatalogCodec.Text(CatalogCodec.Field(row, "source")) is "cli" or "vscode" or "appServer";
     private static bool OptionalReadFailure(ApiFault error) => error.Status == 503 && error.Code is "codex_read_failed" or "codex_unavailable" or "source_busy";
-    private async Task<JsonElement[]> LoadedAsync(NativeReadScope scope)
+    private async Task<JsonElement[]> LoadedAsync(NativeReadScope scope, CancellationToken ct = default)
     {
         using var budget = new CancellationTokenSource(DiscoveryBudget, clock);
-        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token);
+        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token, ct);
         JsonElement result;
         try { result = await context.ReadAsync(scope, "thread/loaded/list", new { limit = 32 }, canceled.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !lifetime.IsCancellationRequested) { context.Check(scope); return []; }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !lifetime.IsCancellationRequested && !ct.IsCancellationRequested) { context.Check(scope); return []; }
         catch (ApiFault error) when (OptionalReadFailure(error)) { context.Check(scope); return []; }
         var data = CatalogCodec.Field(result, "data");
         if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 32)
@@ -71,7 +71,7 @@ public sealed partial class NativeCatalog
     }
 
     private async Task<(JsonElement[] Rows, Dictionary<string, string> Phases)> DiscoverExternalActivityAsync(NativeReadScope scope,
-        JsonElement[] known, ThreadSummary[] priority)
+        JsonElement[] known, ThreadSummary[] priority, CancellationToken ct = default)
     {
         var capacity = 32 - priority.Length;
         if (desktop is null || capacity == 0) return ([], []);
@@ -80,7 +80,7 @@ public sealed partial class NativeCatalog
         if (seeds.Length == 0) return ([], []);
         var priorityIds = priority.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         using var budget = new CancellationTokenSource(DiscoveryBudget, clock);
-        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token);
+        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token, ct);
         try
         {
             var listed = await desktop.ExternalActiveThreadIdsAsync(scope, seeds, canceled.Token).ConfigureAwait(false);
@@ -94,7 +94,7 @@ public sealed partial class NativeCatalog
                 is "running" or "waiting").Take(capacity).ToArray();
             return (rows, confirmed);
         }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !lifetime.IsCancellationRequested) { context.Check(scope); return ([], []); }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !lifetime.IsCancellationRequested && !ct.IsCancellationRequested) { context.Check(scope); return ([], []); }
         catch (ApiFault error) when (OptionalReadFailure(error) || error.Code == "source_budget_exceeded") { context.Check(scope); return ([], []); }
     }
 

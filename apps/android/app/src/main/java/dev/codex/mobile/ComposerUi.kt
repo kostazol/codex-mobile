@@ -5,6 +5,7 @@ internal data class ComposerSettingsUiState(
     val composerBusy: Boolean, val composerError: String?, val composerErrorIsLoad: Boolean, val composerHandoffWaiting: Boolean,
     val settingsBusy: Boolean, val selectedModel: String?, val selectedEffort: String?,
     val selectedPermission: String?, val sessionConnect: Boolean, val recording: Boolean,
+    val newDraft: Boolean = false,
 ) {
     val offersDesktopHandoff get() = sessionConnect && composer.offersDesktopHandoff
 }
@@ -44,6 +45,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun connectDesktopHandoff()
     fun draft(value: String)
     fun attach(source: AttachmentSource)
+    fun attachAll(sources: List<AttachmentSource>) { sources.forEach(::attach) }
     fun composerError(message: String?)
     fun togglePlugin(id: String)
     fun retryAttachment(localId: String)

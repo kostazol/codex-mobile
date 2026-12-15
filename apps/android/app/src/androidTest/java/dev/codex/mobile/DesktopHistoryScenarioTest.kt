@@ -12,12 +12,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Actual reverse history + authenticated BFF, with synthetic source events only. */
 class DesktopHistoryScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private lateinit var controller: MobileController
     private val outer = "previous:chat-06-turn-35:chat-06-35-a"
     private val group = "work:chat-06-turn-35:desktop-search"

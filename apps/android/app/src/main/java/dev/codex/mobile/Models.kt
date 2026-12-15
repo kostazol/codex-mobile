@@ -34,8 +34,11 @@ internal const val ACTIVITY_PROJECTION_VERSION = 4
     val deviceId: String, val accessToken: String, val refreshToken: String,
     val accessExpiresAt: Long, val refreshExpiresAt: Long
 )
-@Serializable data class Chat(val id: String, val title: String, val updatedAt: Long, val phase: String, val queued: Boolean = false, val project: String? = null, val projectId: String? = null,
-    val automationId: String? = null, val automationName: String? = null)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class Chat(val id: String, val title: String, val updatedAt: Long, val phase: String, val queued: Boolean = false, val project: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val projectId: String? = null,
+    val automationId: String? = null, val automationName: String? = null,
+    val projectMembershipKnown: Boolean = false)
 @Serializable data class SubagentSummary(val id: String, val parentThreadId: String, val title: String, val agentPath: String? = null,
     val nickname: String? = null, val role: String? = null, val phase: String, val updatedAt: Long, val readOnly: Boolean = true)
 @Serializable data class SubagentPage(val schemaVersion: Int, val threadId: String, val parentThreadId: String? = null,
@@ -103,7 +106,7 @@ data class ActivityDetailTarget(val threadId: String, val turnId: String, val it
     val truncated: Boolean = false, val available: Boolean = false, val unavailableReason: String? = null, val revision: String, val observedAt: Long)
 @Serializable data class ChatPage(
     val schemaVersion: Int, val priority: List<Chat>, val recent: List<Chat>, val nextCursor: String? = null,
-    val revision: String, val observedAt: Long, val activityCoverage: String
+    val revision: String, val observedAt: Long, val activityCoverage: String, val searchCoverage: String? = null
 )
 @Serializable data class HistoryPage(
     val schemaVersion: Int, val threadId: String, val turns: List<Turn>, val nextCursor: String? = null,
@@ -231,7 +234,9 @@ data class BranchState(val pending: PendingBranch, val busy: Boolean = false, va
     val timelines: Map<String, TimelineSnapshot> = emptyMap(),
     val inactiveServers: List<SavedState> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val pinnedProjects: List<Project> = emptyList()
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val pinnedProjects: List<Project> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDrafts: Map<String, NewChatDraft> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap()
 )
 
 internal fun SavedState.serverOrigins(): List<String> =
@@ -248,8 +253,9 @@ internal fun validServerName(value: String): Boolean =
     value.length <= MAX_SERVER_NAME_LENGTH && value.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }
 
 internal fun SavedState.activateServer(profile: SavedState): SavedState {
-    val previous = copy(inactiveServers = emptyList())
+    val previous = copy(inactiveServers = emptyList(), newChatDrafts = emptyMap(), lastMobileDestinations = emptyMap())
     return profile.copy(keepAwake = keepAwake, theme = theme,
+        newChatDrafts = newChatDrafts, lastMobileDestinations = lastMobileDestinations,
         inactiveServers = inactiveServers.filterNot { it.serverUrl == profile.serverUrl } +
             listOfNotNull(previous.takeIf { it.session != null && it.serverUrl != profile.serverUrl }))
 }
@@ -278,11 +284,14 @@ interface MobileApi {
     suspend fun refresh(token: String, operationId: String): Session
     suspend fun identity(token: String): Identity
     suspend fun chats(token: String, cursor: String? = null, revision: String? = null): Reply<ChatPage>
+    suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
+        cursor: String?): ChatPage = throw ApiFailure(501, "Update the PC backend to search chat history.")
     suspend fun history(token: String, id: String, cursor: String? = null, revision: String? = null): Reply<HistoryPage>
     suspend fun logout(token: String)
     suspend fun connectSession(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this session.") }
     suspend fun connectDesktopHandoff(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this Desktop chat.") }
     suspend fun composer(token: String, id: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to use the composer.")
+    suspend fun newComposer(token: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to start a new chat.")
     suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = throw ApiFailure(501, "Update the PC backend to change speed.")
     suspend fun send(token: String, id: String, body: MessageRequest): CommandResult = throw ApiFailure(501, "Sending is unavailable on this backend.")
     suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? = null
@@ -338,7 +347,8 @@ private fun preservesPrivateIntent(value: SavedState, retained: SavedState): Boo
         retained.pendingQueueMutations != value.pendingQueueMutations || retained.pendingGoals != value.pendingGoals ||
         retained.pendingBranch != value.pendingBranch || retained.pendingCreation != value.pendingCreation ||
         retained.pendingRenames != value.pendingRenames || retained.questionDrafts != value.questionDrafts.filterValues { it.isNotEmpty() } ||
-        retained.goalDrafts != value.goalDrafts)
+        retained.goalDrafts != value.goalDrafts || retained.newChatDrafts != value.newChatDrafts ||
+        retained.lastMobileDestinations != value.lastMobileDestinations)
 }
 
 fun boundSavedState(value: SavedState, now: Long): SavedState {

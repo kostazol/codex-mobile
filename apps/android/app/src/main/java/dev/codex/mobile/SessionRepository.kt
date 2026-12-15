@@ -230,11 +230,12 @@ internal class SessionRepository(
         return authorizeServer(owner, block)
     }
 
-    fun captureServer(origin: String): AuthorizedSession {
+    fun captureServer(origin: String, verifyIdentity: (Identity) -> Unit = {}): AuthorizedSession {
         val owner = storedConnection(origin)?.let(::profileConnection) ?: throw unavailablePairing()
         return object : AuthorizedSession {
+            override fun captureOwner(): () -> Unit = { profileBound(owner); Unit }
             override suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T =
-                authorizeServer(owner) { token, _ -> block(token) }
+                authorizeServer(owner) { token, identity -> verifyIdentity(identity); block(token) }
         }
     }
 

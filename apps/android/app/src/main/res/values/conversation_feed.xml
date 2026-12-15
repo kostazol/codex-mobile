@@ -1,0 +1,16 @@
+<resources>
+    <string name="feed_settings">Settings</string>
+    <string name="feed_folder_title">%1$s · %2$s</string>
+    <string name="feed_clear_search">Clear chat search</string>
+    <string name="feed_search_pc">Search PC “%1$s”</string>
+    <string name="feed_search_folder">Search entire folder</string>
+    <string name="feed_results_pc">Full history · %1$s</string>
+    <string name="feed_results_folder">Entire folder</string>
+    <string name="feed_loaded_results">Back to loaded chats</string>
+    <string name="feed_search_offline">The PC is unavailable. You can still search loaded chats.</string>
+    <string name="feed_search_unsupported">Update the PC server to search its full chat history.</string>
+    <string name="feed_search_incomplete">The PC could not search its entire catalog. Some matches may be missing.</string>
+    <string name="feed_older_by_pc">Older chats by PC</string>
+    <string name="feed_matching_projects">Search projects</string>
+    <string name="feed_search_more">More matches</string>
+</resources>

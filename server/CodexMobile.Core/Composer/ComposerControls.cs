@@ -8,7 +8,12 @@ using CodexMobile.Core.Persistence;
 
 namespace CodexMobile.Core.Composer;
 
-public interface IComposerOptionsSource { Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct); }
+public interface IComposerOptionsSource
+{
+    Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct);
+    Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct) =>
+        Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the new chat composer."));
+}
 public interface IComposerSpeedSource { Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct); }
 public interface IConnectSessionSource
 {
@@ -22,6 +27,14 @@ public sealed class ComposerQuery(IComposerOptionsSource source)
     public async Task<ComposerOptions> ReadAsync(string id, string epoch, bool uploads, CancellationToken ct)
     {
         HistoryQuery.Validate(id, null); var page = await source.ComposerAsync(id, epoch, ct).ConfigureAwait(false);
+        return Bound(page, uploads);
+    }
+
+    public async Task<ComposerOptions> ReadNewAsync(string epoch, bool uploads, CancellationToken ct) =>
+        Bound(await source.NewComposerAsync(epoch, ct).ConfigureAwait(false), uploads);
+
+    private static ComposerOptions Bound(ComposerOptions page, bool uploads)
+    {
         using var data = JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(page, ApiJson.Wire));
         if (Encoding.UTF8.GetByteCount(LegacyJson.Stringify(data.RootElement)) > 131072) throw new ApiFault(502, "source_budget_exceeded", "Composer options exceeded their response budget.");
         return uploads ? page with { FileUpload = new("chunks-v1", AttachmentStore.ChunkBytes, null, 8) } : page;

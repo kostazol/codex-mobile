@@ -33,7 +33,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         lock (gate)
         {
             if (closed || scope.Version < sourceVersion) throw ApiFault.SourceChanged();
-            if (scope.Version != sourceVersion) { sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); }
+            if (scope.Version != sourceVersion) { sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); searches.Clear(); }
             return generation;
         }
     }
@@ -173,7 +173,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     public void Invalidate(string expectedEpoch)
     {
         var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
-        lock (gate) { if (!Current(scope, selected)) throw ApiFault.SourceChanged(); generation++; cache.Clear(); pending.Clear(); }
+        lock (gate) { if (!Current(scope, selected)) throw ApiFault.SourceChanged(); generation++; cache.Clear(); pending.Clear(); searches.Clear(); }
         projects.Invalidate(scope);
     }
     public async Task<ProjectCreationContext> CreationProjectAsync(string expectedEpoch, string id, CancellationToken cancellationToken)
@@ -194,7 +194,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     private async Task DisposeCoreAsync()
     {
         await lifetime.CancelAsync().ConfigureAwait(false); var index = projects.DisposeAsync().AsTask(); Task[] active;
-        lock (gate) { cache.Clear(); pending.Clear(); active = workers.ToArray(); }
+        lock (gate) { cache.Clear(); pending.Clear(); searches.Clear(); active = [.. workers, .. searchWorkers]; }
         try { await Task.WhenAll(active).ConfigureAwait(false); } catch { /* Already observed failures of owned reads. */ }
         await index.ConfigureAwait(false);
     }

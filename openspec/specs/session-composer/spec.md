@@ -53,6 +53,50 @@ connection, conversation and read/action source.
 - **THEN** the original refusal and typed adaptation action are returned without
   another effect; older rows without the optional field remain compatible.
 
+### Requirement: Local new chat drafts and first send
+
+Android SHALL start a fresh private draft for New chat from the conversation
+feed, a project shortcut or a conversation menu. Each draft SHALL retain its
+own text, locally staged files, exact saved PC identity and explicit destination.
+Opening, editing, dismissing or discarding a draft SHALL perform no thread
+creation, resume, settings write or automatic upload. Draft options use the
+selected PC's authenticated read-only catalog. The default uses PC settings.
+
+#### Scenario: Resolve and change a destination
+- **WHEN** the user starts from an exact folder or confirmed chat membership
+- **THEN** its PC and project, including explicit No project, are prefilled.
+- **AND** a PC list or project index uses that PC's last successful Mobile send
+  destination. All uses the last successful Mobile PC and that PC's destination.
+  The active or only PC is the fallback before a successful send. Unknown
+  membership requires explicit selection, and an offline destination remains
+  selected until the user retries or changes it.
+- **AND** changing PC retains local input while loading its own choices. Server
+  attachment IDs and permission selections do not carry across PCs.
+
+#### Scenario: Keep work after closing or restarting Android
+- **WHEN** the user closes a nonempty draft or the phone process stops
+- **THEN** its distinct local draft can be reopened in All and matching scopes
+  with text, files and choices intact. An empty draft can close without a row.
+  The user can explicitly discard a saved draft.
+
+#### Scenario: Send the first message
+- **WHEN** the user sends text or a file
+- **THEN** Android locks the exact destination and input, prepares attachments
+  there and durably reserves creation with explicit project or projectless
+  intent. Duplicate taps share the same operation.
+- **AND** Android verifies the creation receipt and saves the real thread before
+  retiring the creation operation. It verifies live composer choices and
+  rejects conflicts, including queue-only ownership, before reserving a separate
+  first-message operation on that exact PC and thread.
+- **AND** accepted send opens that conversation and retires the draft.
+
+#### Scenario: A creation or first-message acknowledgement is missing
+- **WHEN** an acknowledgement is lost or the process stops between stages
+- **THEN** Android reconciles the exact creation request or reads the receipt for
+  the exact persisted message request. A missing message receipt does not admit
+  another send. A known thread remains bound to the same draft for recovery.
+  Recovery does not automatically delete that thread or create a replacement.
+
 ### Requirement: Native attachment transfer ownership
 Android SHALL give attachment transfer sources, admission slots, progress,
 explicit retry and cancellation an independent connection-owned lifetime through

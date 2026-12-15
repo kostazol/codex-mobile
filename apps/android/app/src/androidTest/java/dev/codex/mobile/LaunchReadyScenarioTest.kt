@@ -7,12 +7,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Capture the reopened conversation only after real private-state restoration. */
 class LaunchReadyScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     @Test fun reopenShowsTheConversationBeforeCapture() {
         compose.waitUntil(20000) {
             runCatching { compose.onNodeWithTag("history-list").fetchSemanticsNode().config[SemanticsProperties.StateDescription].endsWith("Up to date") }.getOrDefault(false)

@@ -5,12 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 internal fun Exception.isProjectUnavailable() = this is ApiFailure && status == 404 && code == "project_unavailable"
 
 // These checks finish before thread/start. Reusing the operation would replay the saved refusal.
-private fun ApiFailure.isProjectCreationRefusal() = when (status) {
+internal fun ApiFailure.isProjectCreationRefusal() = when (status) {
     404 -> isProjectUnavailable()
     409 -> code in setOf("project_membership_unverified", "project_changed", "desktop_project_changed", "project_folder_unavailable")
     503 -> code in setOf("projects_unavailable", "project_roots_unavailable", "project_budget_exceeded")
@@ -31,8 +30,7 @@ internal data class ProjectContext(
     val selection: Int,
     val visible: Boolean,
     val connected: Boolean,
-    val canList: Boolean,
-    val canCreate: Boolean
+    val canList: Boolean
 )
 
 internal data class ProjectView(
@@ -157,18 +155,7 @@ internal class ProjectCoordinator(
         scheduleSave()
         loadProjects(older = false, refreshCatalog = true)
     }
-    fun createProjectChat(projectId: String, fromThreadId: String? = null) {
-        if (!context().canCreate || creationJob?.isActive == true) return
-        val projectless = projectId == PROJECTLESS_FILTER
-        val targetId = projectId.takeUnless { projectless }
-        val pending = storage.pendingCreation
-        if (pending != null && (pending.projectId != targetId || pending.projectless != projectless || pending.fromThreadId != fromThreadId)) {
-            view = view.copy(chatCreation = ChatCreationState(pending, uncertain = true)); return
-        }
-        val request = pending ?: CreateThreadRequest(UUID.randomUUID().toString(), targetId, fromThreadId, projectless)
-        storage.pendingCreation = request
-        runChatCreation(request)
-    }
+    // Keep retrying operations saved by clients that created before opening the composer.
     fun retryChatCreation() { storage.pendingCreation?.let { if (creationJob?.isActive != true) runChatCreation(it) } }
     fun dismissChatCreation(forget: Boolean = false) {
         if (creationJob?.isActive == true) return

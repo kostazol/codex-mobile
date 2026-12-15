@@ -97,15 +97,17 @@ import androidx.core.view.WindowInsetsCompat
             var rejected = false
             var unreadable = false
             var oversized = false
+            val selected = mutableListOf<AttachmentSource>()
             uris.distinct().forEach { uri ->
                 if (available == 0) rejected = true
                 else try {
                     val source = DocumentInput.source(context, uri)
                     if (maximum != null && (maximum == 0L || (source.size ?: 0) > maximum)) oversized = true
-                    else { controller.attach(source); available-- }
+                    else { selected += source; available-- }
                 }
                 catch (_: Exception) { unreadable = true }
             }
+            controller.attachAll(selected)
             if (rejected || unreadable || oversized) controller.composerError(listOfNotNull(
                 if (rejected) attachmentOptions.attachmentCount.let { uiResources.getQuantityString(R.plurals.ui_file_count_limit, it, it) } else null,
                 if (oversized) if (maximum == null || maximum == 0L) uiResources.getString(R.string.ui_uploads_unavailable) else uiResources.getString(R.string.ui_file_size_limit, maximum / 1024) else null,
@@ -132,6 +134,12 @@ import androidx.core.view.WindowInsetsCompat
     val hasTray = hasQueue || state.goal.hasGoalTray()
     ChatGoalDialog(state.goal, controller.goalActions)
     val compactShell = !hasTray && queueEdit == null && !expanded && state.selectedPluginIds.isEmpty() && state.attachments.isEmpty() && recording == null
+    LaunchedEffect(state.selectedId) {
+        if (state.settings.newDraft && !locked) {
+            editorFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
     LaunchedEffect(queueEdit?.contextId) {
         sheet = null
         if (queueEdit != null) { draftValue = draftValue.copy(composition = null); editorFocus.requestFocus(); keyboard?.show() }
@@ -143,7 +151,7 @@ import androidx.core.view.WindowInsetsCompat
         if (goalEditor != null && state.goal.activityCurrent && state.goal.goalPage == null && !state.goal.goalBusy) controller.goalActions.refreshGoal()
     }
     LaunchedEffect(sheet, state.selectedId, queueOnly) {
-        if (sheet == "context" && (queueOnly || !state.goal.canBeginGoalComposer) && !state.isSubagent && goalEditor == null) {
+        if (sheet == "context" && !state.settings.newDraft && (queueOnly || !state.goal.canBeginGoalComposer) && !state.isSubagent && goalEditor == null) {
             controller.goalActions.refreshGoal()
         }
     }
@@ -291,7 +299,7 @@ import androidx.core.view.WindowInsetsCompat
                     }
                     if (state.goal.canBeginGoalComposer || goalEditor != null) item { OptionRow(stringResource(R.string.chat_goal), stringResource(R.string.goal_mode_description), goalEditor != null, "composer-goal", enabled = editable && !state.isSubagent && !state.goal.goalPending && !state.goal.goalBusy) { sheet = null; if (goalEditor != null) controller.goalActions.cancelGoalComposer() else controller.goalActions.beginGoalComposer() } }
                     item { OptionRow(stringResource(R.string.ui_plugins), stringResource(if (options?.pluginsAvailable == false) R.string.ui_plugins_unavailable_note else R.string.ui_plugins_note), false, "plugin-picker", enabled = editable && goalEditor == null && options != null) { pluginQuery = ""; sheet = "plugins" } }
-                    if (!queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }
+                    if (!state.settings.newDraft && !queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }
                     if ((hasPayload || goalEditor != null) && showStop) item { OptionRow(stringResource(if (state.pendingStop) R.string.ui_retry_stop else R.string.ui_stop), null, false, "stop-message", enabled = canStop) { sheet = null; stop() } }
                     if (state.settings.offersDesktopHandoff && !state.isSubagent && goalEditor == null) item {
                         OptionRow(stringResource(R.string.ui_composer_desktop_handoff), stringResource(R.string.ui_composer_desktop_handoff_note), false,
@@ -367,7 +375,12 @@ import androidx.core.view.WindowInsetsCompat
     val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
     val speedEditable = editable && options?.canSend == true && knownSpeed && currentTier != "flex" && (fast != null || ultra != null)
     val speedLabel = stringResource(when { !knownSpeed -> R.string.composer_speed_unknown; currentFast -> R.string.composer_speed_fast; currentUltra -> R.string.composer_speed_ultra; currentTier == "flex" -> R.string.composer_speed_flex; else -> R.string.composer_speed_normal })
-    val modelLabel = model?.label ?: modelId ?: if (queued != null) stringResource(R.string.ui_original_model) else if (state.composerBusy) stringResource(R.string.ui_loading_model) else stringResource(R.string.ui_choose_model)
+    val modelLabel = model?.label ?: modelId ?: stringResource(when {
+        queued != null -> R.string.ui_original_model
+        state.newDraft -> R.string.new_chat_as_on_pc
+        state.composerBusy -> R.string.ui_loading_model
+        else -> R.string.ui_choose_model
+    })
     val effort = effortId?.let { composerEffortLabel(it) }
     val label = listOfNotNull(modelLabel, effort).joinToString(" · ")
     val scroll = rememberScrollState()
@@ -403,6 +416,9 @@ import androidx.core.view.WindowInsetsCompat
                 }
             } else if (menu == "models") {
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_model)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("model-menu-back"))
+                if (state.newDraft) DropdownMenuItem(text = { Text(stringResource(R.string.new_chat_as_on_pc)) },
+                    onClick = { controller.model(""); menu = null }, enabled = editable,
+                    trailingIcon = if (state.selectedModel == null) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null)
                 options?.models.orEmpty().forEach { option ->
                     DropdownMenuItem(text = { Text(option.label) }, onClick = { controller.model(option.id); menu = null }, enabled = editable,
                         trailingIcon = if (option.id == state.selectedModel) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
@@ -461,7 +477,7 @@ internal fun effortLabel(value: String) = if (value == "xhigh") "Extra high" els
     else -> effortLabel(value)
 }
 
-@Composable private fun OptionRow(title: String, description: String?, selected: Boolean, tag: String, multiple: Boolean = false, enabled: Boolean = true, choose: () -> Unit) {
+@Composable internal fun OptionRow(title: String, description: String?, selected: Boolean, tag: String, multiple: Boolean = false, enabled: Boolean = true, choose: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = choose).padding(horizontal = 12.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)

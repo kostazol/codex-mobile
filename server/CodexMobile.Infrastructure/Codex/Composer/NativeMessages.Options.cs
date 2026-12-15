@@ -13,6 +13,17 @@ namespace CodexMobile.Infrastructure.Codex.Composer;
 
 public sealed partial class NativeMessages
 {
+    public async Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct)
+    {
+        var scope = source.Capture(epoch);
+        var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false);
+        var permissions = NativePermissions.NewChat(await Requirements(scope, ct).ConfigureAwait(false));
+        source.Check(scope);
+        return new(choices.Models, choices.Plugins, choices.PluginsAvailable, choices.PluginsUnavailableReason,
+            new(false, null), permissions, [new("default", "Default"), new("plan", "Plan")],
+            null, null, "default", true, false, null);
+    }
+
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => composerReads.ReadAsync(id, epoch, (scope, owned) => ReadComposer(id, scope, owned), ct);
     private async Task<NativeReadResult<ComposerOptions>> ReadComposer(string id, NativeReadScope scope, CancellationToken ct)
     {

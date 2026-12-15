@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Core.Catalog;
@@ -16,17 +17,19 @@ public static class CatalogEndpoints
         }).AddEndpointFilter(async (context, next) =>
         {
             ValidateKeys(context.HttpContext.Request, "cursor", "q"); CatalogQueries.Cursor(Value(context.HttpContext.Request, "cursor"));
-            if ((Value(context.HttpContext.Request, "q") ?? "").EnumerateRunes().Count() > 160) throw ApiFault.InvalidRequest();
+            CatalogQueries.Query(Value(context.HttpContext.Request, "q") ?? "");
             return await next(context);
         }).WithSourceFence();
         app.MapGet("/v1/threads", async (HttpContext http, CatalogQueries queries, CancellationToken ct) =>
         {
-            var page = await queries.ThreadsAsync((string)http.Items[SourceFence.EpochKey]!, Value(http.Request, "cursor"), Filter(http.Request), ct);
+            var page = await queries.ThreadsAsync((string)http.Items[SourceFence.EpochKey]!, Value(http.Request, "cursor"), Filter(http.Request), ct,
+                Value(http.Request, "q") ?? "", http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "");
             return Conditional(http, page, page.Revision);
         }).AddEndpointFilter(async (context, next) =>
         {
-            var request = context.HttpContext.Request; ValidateKeys(request, "cursor", "projectId", "projectless");
-            CatalogQueries.Cursor(Value(request, "cursor")); CatalogQueries.Filter(Filter(request)); return await next(context);
+            var request = context.HttpContext.Request; ValidateKeys(request, "cursor", "projectId", "projectless", "q");
+            CatalogQueries.Cursor(Value(request, "cursor")); CatalogQueries.Filter(Filter(request)); CatalogQueries.Query(Value(request, "q") ?? "");
+            return await next(context);
         }).WithSourceFence();
     }
     private static ThreadFilter Filter(HttpRequest request)

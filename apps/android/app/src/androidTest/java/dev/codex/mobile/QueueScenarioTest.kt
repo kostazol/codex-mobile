@@ -11,11 +11,14 @@ import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class QueueScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
     private fun queue() = runBlocking { kotlinx.coroutines.delay(400); val state = saved(); HttpApi(state.serverUrl).queue(state.session!!.accessToken, "chat-01").body!! }
     private fun history() = runBlocking { val state = saved(); HttpApi(state.serverUrl).history(state.session!!.accessToken, "chat-01").body!! }

@@ -12,12 +12,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** New advertised protocol, production Compose/controller/HTTP, synthetic PC only. */
 class LazyHistoryScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private lateinit var controller: MobileController
     private fun row(tag: String) {
         val list = compose.onNodeWithTag("history-list")

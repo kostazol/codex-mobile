@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -14,6 +15,8 @@ import java.io.File
 /** Header menu and status sheet against actual authenticated BFF HTTP. */
 class SessionStatusScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
     private fun capture(name: String) {
         compose.waitForIdle()

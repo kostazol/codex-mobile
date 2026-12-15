@@ -36,7 +36,8 @@ internal class MobileGraph(context: Context, val execution: MobileExecution = Mo
     override fun create(scope: CoroutineScope) = MobileController(scope, execution.computation,
         { AndroidPcmCapture(app, execution.io) }, System::currentTimeMillis, sessionOwner,
         startRecordingService = { finish -> DictationRecordingService.start(app, finish, finish) },
-        dictationProviderStore = dictationProviderStore, dictationProviderClient = dictationProviderClient)
+        dictationProviderStore = dictationProviderStore, dictationProviderClient = dictationProviderClient,
+        newChatFiles = NewChatFiles(java.io.File(app.noBackupFilesDir, "new-chat-files"), execution.io))
 
     suspend fun <T> authorizedPush(expected: PushRecord, current: (PushRecord) -> Boolean,
         block: suspend HttpApi.(String) -> T): T = withContext(Dispatchers.Main.immediate) {

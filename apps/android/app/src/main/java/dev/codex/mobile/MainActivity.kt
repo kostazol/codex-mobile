@@ -151,19 +151,19 @@ class MainActivity : ComponentActivity() {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) controller.foreground()
         onDispose { lifecycle.removeObserver(observer); controller.background() }
     }
-    key(state.serverUrl, state.session?.serverId, state.session?.deviceId, state.session?.accountEpoch, serverGeneration) {
-        ConnectedScreen(state, controller)
-    }
+    ConnectedScreen(state, controller)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ConnectedScreen(state: ScreenState, controller: MobileController) {
-    var page by rememberSaveable(state.selectedId) {
-        mutableStateOf(if (state.selectedId == null) OverviewPage.Home else OverviewPage.Chat)
-    }
-    val overview = page != OverviewPage.Chat
-    var settingsPages by rememberSaveable(state.selectedId) { mutableStateOf(arrayListOf<SettingsPage>()) }
-    var settingsSearch by rememberSaveable(state.selectedId) { mutableStateOf(false) }
+    var chatVisible by rememberSaveable { mutableStateOf(false) }
+    var switcher by rememberSaveable { mutableStateOf(false) }
+    var feed by remember { mutableStateOf(ConversationFeedState()) }
+    val overview = !chatVisible || state.selectedId == null || switcher
+    val newChats by controller.newChatDrafts.collectAsStateWithLifecycle()
+    val newDraft = newChats.activeId != null
+    var settingsPages by rememberSaveable { mutableStateOf(arrayListOf<SettingsPage>()) }
+    var settingsSearch by rememberSaveable { mutableStateOf(false) }
     var inspectedComputer by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectedNotificationProfile by rememberSaveable { mutableStateOf<String?>(null) }
     val settingsPage = settingsPages.lastOrNull()
@@ -188,9 +188,7 @@ class MainActivity : ComponentActivity() {
         if (settingsPage == SettingsPage.NotificationComputer &&
             notificationProfiles.none { it.profileId == inspectedNotificationProfile }) backInSettings()
     }
-    var quickPicker by remember(state.selectedId) { mutableStateOf(false) }
-    var serverPicker by rememberSaveable { mutableStateOf(false) }
-    var overflow by remember { mutableStateOf(false) }
+    var overflow by remember(state.serverSelectionGeneration, state.selectedId) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     var scheduledTasks by remember { mutableStateOf<ScheduledTasksRoute?>(null) }
     val showTasks: (String, String?) -> Unit = { origin, id ->
@@ -199,28 +197,31 @@ class MainActivity : ComponentActivity() {
     }
     val multipleServers = state.savedServers.size > 1
     fun openChats() {
-        quickPicker = false
+        switcher = false
         keyboard?.hide()
-        page = OverviewPage.Home
+        chatVisible = false
     }
     fun closeNavigation() {
         keyboard?.hide()
         settingsPages = arrayListOf()
         settingsSearch = false
-        quickPicker = false
-        page = OverviewPage.Chat
+        switcher = false
+        scheduledTasks = null
+        chatVisible = true
     }
-    fun backFromOverview() {
-        keyboard?.hide()
-        when (page) {
-            OverviewPage.Folder, OverviewPage.SearchFolder -> {
-                controller.selectProject(null)
-                page = if (page == OverviewPage.SearchFolder) OverviewPage.Search else OverviewPage.Projects
-            }
-            OverviewPage.Home -> {
-                if (state.selectedId != null) closeNavigation()
-            }
-            else -> { page = OverviewPage.Home }
+    val explicitChatOpen by controller.chatOpenRevision.collectAsStateWithLifecycle()
+    var seenChatOpen by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(explicitChatOpen) {
+        if (explicitChatOpen != 0 && explicitChatOpen != seenChatOpen) {
+            seenChatOpen = explicitChatOpen
+            closeNavigation()
+        }
+    }
+    LaunchedEffect(state.privateStateRestored, state.savedServers, state.session) {
+        if (state.privateStateRestored && state.savedServers.isEmpty() && state.session == null) {
+            feed = ConversationFeedState()
+            chatVisible = false
+            switcher = false
         }
     }
     LaunchedEffect(state.createdChatId) {
@@ -230,15 +231,20 @@ class MainActivity : ComponentActivity() {
             controller.consumeCreatedChat()
         }
     }
-    BackHandler(settings || page != OverviewPage.Home || quickPicker || state.subagentsVisible || state.selectedId != null) {
+    val feedSearch = feed.folder?.chats ?: feed.chats
+    val canBackFeed = overview && (switcher || feed.projects != null || feed.folder != null ||
+        feedSearch.searching || feedSearch.remote != null)
+    BackHandler(settings || canBackFeed || !overview || state.subagentsVisible || state.sessionStatusVisible) {
         when {
             state.sessionStatusVisible -> controller.closeSessionStatus()
             state.subagentsVisible -> controller.closeSubagents()
-            quickPicker -> quickPicker = false
             settings -> backInSettings()
-            overview -> backFromOverview()
+            overview -> {
+                keyboard?.hide()
+                if (!feed.back() && switcher) switcher = false
+            }
             state.parentChat != null -> controller.backToParent()
-            else -> controller.select(null)
+            else -> openChats()
         }
     }
     val view = LocalView.current
@@ -265,7 +271,7 @@ class MainActivity : ComponentActivity() {
         return
     }
     if (state.session == null) { PairScreen(state, controller); AppUpdateNotice(); return }
-    val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !overview && !quickPicker && scheduledTasks == null }
+    val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !overview && !newDraft && scheduledTasks == null }
     val serverGeneration = state.serverSelectionGeneration
     if (questionThread != null) DisposableEffect(controller, questionThread, serverGeneration) {
         if (controller.state.value.serverSelectionGeneration == serverGeneration) controller.questionConversationVisible(questionThread, true)
@@ -276,7 +282,7 @@ class MainActivity : ComponentActivity() {
     Box(Modifier.fillMaxSize().testTag("chat-canvas")) {
         // Keep the conversation mounted under navigation so drafts, reading position and selection survive Back.
         if (state.selectedId != null) Scaffold(
-            modifier = if (overview || settings || quickPicker) Modifier.clearAndSetSemantics { } else Modifier,
+            modifier = if (overview || settings || newDraft || scheduledTasks != null) Modifier.clearAndSetSemantics { } else Modifier,
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
             val canvas = MaterialTheme.colorScheme.background
@@ -287,7 +293,7 @@ class MainActivity : ComponentActivity() {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     IconButton(
                         onClick = {
-                            if (state.parentChat != null) { quickPicker = false; keyboard?.hide(); controller.backToParent() }
+                            if (state.parentChat != null) { switcher = false; keyboard?.hide(); controller.backToParent() }
                             else openChats()
                         },
                         modifier = Modifier.size(48.dp).then(if (state.parentChat != null) Modifier.testTag("subagent-back") else Modifier)
@@ -296,7 +302,7 @@ class MainActivity : ComponentActivity() {
                         ChatIcon(ChatGlyph.Back, stringResource(description))
                     }
                 }
-                Surface(onClick = { keyboard?.hide(); quickPicker = !quickPicker }, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f).height(48.dp).testTag("chat-switcher")) {
+                Surface(onClick = { keyboard?.hide(); switcher = true }, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.weight(1f).height(48.dp).testTag("chat-switcher")) {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(state.selectedChat?.title ?: stringResource(R.string.ui_conversation), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
@@ -322,10 +328,10 @@ class MainActivity : ComponentActivity() {
                     }
                     DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                         ChatOptionsMenuItems(state.chatMenuUi(),
-                            onStatus = { overflow = false; quickPicker = false; keyboard?.hide(); controller.openSessionStatus() },
-                            onNewChat = { overflow = false; quickPicker = false; keyboard?.hide(); controller.createChatInCurrentProject() },
-                            onRename = { overflow = false; quickPicker = false; controller.openChatRename() },
-                            onSubagents = { overflow = false; quickPicker = false; keyboard?.hide(); controller.openSubagents() },
+                            onStatus = { overflow = false; keyboard?.hide(); controller.openSessionStatus() },
+                            onNewChat = { overflow = false; controller.createChatInCurrentProject() },
+                            onRename = { overflow = false; controller.openChatRename() },
+                            onSubagents = { overflow = false; keyboard?.hide(); controller.openSubagents() },
                             onRefresh = { overflow = false; controller.retry() },
                             onCopied = { overflow = false },
                             readWorkingDirectory = controller::readSelectedWorkingDirectory,
@@ -336,7 +342,9 @@ class MainActivity : ComponentActivity() {
         }) { padding ->
             val insets = PaddingValues(bottom = padding.calculateBottomPadding())
             Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
-                key(state.selectedId) { HistoryScreen(state, controller, padding.calculateTopPadding()) }
+                key(state.serverUrl, state.session.serverId, state.session.deviceId, state.session.accountEpoch, serverGeneration, state.selectedId) {
+                    HistoryScreen(state, controller, padding.calculateTopPadding())
+                }
             }
         }
         if (settingsPage != null) {
@@ -365,32 +373,30 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-        } else if (overview) {
-            OverviewNavigation(state, controller, page, navigate = { page = it }, back = ::backFromOverview,
-                select = { controller.select(it); closeNavigation() },
-                openSettings = { openSettings(SettingsPage.Overview) }, chooseServer = { serverPicker = true },
-                openActive = { quickPicker = true }, showTasks = showTasks,
-                covered = quickPicker || scheduledTasks != null || serverPicker)
-        }
-        if (quickPicker) {
-            QuickServerPicker(state, controller, showTasks, close = { quickPicker = false }, opened = ::closeNavigation)
+        } else if (overview && !newDraft && scheduledTasks == null) {
+            ConversationFeed(state, controller, feed, switcher,
+                closeSwitcher = ::closeNavigation,
+                openSettings = { openSettings(SettingsPage.Overview) },
+                showTasks = showTasks,
+                startDraft = { origin, project ->
+                    controller.startNewChatDraft(origin, project?.id, projectName = project?.name)
+                }
+            ) { origin, project, query ->
+                newChatDraftRows(newChats, origin, project, query, controller::resumeNewChatDraft)
+            }
         }
     }
-    if (!settings && (page == OverviewPage.Chat || (state.selectedId == null && page == OverviewPage.Home)) &&
-        !quickPicker && !recordingActive && !overflow && !serverPicker &&
+    if (!settings && (!overview || feed.projects == null && !feed.chats.searching) &&
+        !switcher && !newDraft && !recordingActive && !overflow &&
         scheduledTasks == null && !state.sessionStatusVisible && !state.subagentsVisible) {
         AppUpdateNotice()
     }
     scheduledTasks?.let { route ->
         ScheduledTasksBrowser(state, controller, route, close = { scheduledTasks = null }) { origin, chat ->
             controller.openServerChat(origin, chat)
-            if (origin == state.serverUrl) {
-                scheduledTasks = null
-                closeNavigation()
-            }
         }
     }
-    if (serverPicker) ServerPicker(state, controller::switchServer, onDismiss = { serverPicker = false })
+    if (newDraft) NewChatDraftScreen(newChats, state, controller)
     if (state.sessionStatusVisible) SessionStatusSheet(state.sessionStatusUi(), controller.sessionStatusUiActions)
     if (state.subagentsVisible) SubagentsSheet(state.subagentsUi(), controller.subagentsUiActions)
     if (state.chatCreation != null) ChatCreationDialog(state.chatCreation, controller.chatCreationUiActions)

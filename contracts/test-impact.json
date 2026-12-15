@@ -293,8 +293,13 @@
         "apps/android/**/res/**/chat_copy.xml",
         "apps/android/**/ChatStatus*.kt",
         "apps/android/**/Navigation*.kt",
+        "apps/android/**/NewChatDraft*.kt",
+        "apps/android/**/ConversationFeed*.kt",
+        "apps/android/**/res/**/new_chat_draft.xml",
         "apps/android/**/Subagent*.kt",
-        "apps/android/**/DesktopApplication*.kt"
+        "apps/android/**/DesktopApplication*.kt",
+        "apps/android/**/ConversationCatalogWireTest.kt",
+        "apps/android/**/res/**/conversation_feed.xml"
       ],
       "target": "apk",
       "dependsOn": [
@@ -308,7 +313,10 @@
         "OverviewSummaryTest",
         "ChatRenameStateTest",
         "ChatStatusPresentationTest",
-        "SubagentsCoordinatorTest"
+        "SubagentsCoordinatorTest",
+        "ConversationCatalogWireTest",
+        "ConversationFeedStateTest",
+        "NewChatDraftCoordinatorTest"
       ],
       "native": [
         "NavigationActivityScenarioTest",
@@ -560,7 +568,10 @@
         "server/**/ChatLifecycleTests.cs",
         "server/**/NativeChatHttpTests.cs",
         "server/**/ProjectlessCreationTests.cs",
-        "server/**/LifecycleBoundaryTests.cs"
+        "server/**/LifecycleBoundaryTests.cs",
+        "server/**/CatalogQueries.cs",
+        "server/**/CatalogEndpoints.cs",
+        "server/**/NativeCatalog*.cs"
       ],
       "target": "server",
       "dependsOn": [
@@ -702,6 +713,7 @@
         "NativeThreadTitleTests",
         "NativeTitleGenerationTests",
         "NativeComposerControlTests",
+        "NewComposerHttpTests",
         "NativeSessionHandoffTests",
         "NativeComposerTests"
       ],

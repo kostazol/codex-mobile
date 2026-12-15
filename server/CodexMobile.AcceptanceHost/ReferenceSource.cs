@@ -34,12 +34,15 @@ internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodex
     public ValueTask DisposeAsync() => peer.DisposeAsync();
     public Task<ProjectPage> ProjectsAsync(string epoch, string? cursor, string query, CancellationToken ct) => peer.Read<ProjectPage>("projects", new { cursor, query }, ct);
     public Task<ThreadPage> ThreadsAsync(string epoch, string? cursor, ThreadFilter filter, CancellationToken ct) => peer.Read<ThreadPage>("list", new { cursor, filter }, ct);
+    public Task<ThreadPage> SearchThreadsAsync(string expectedEpoch, string deviceId, string? cursor, ThreadFilter filter, string query, CancellationToken cancellationToken) =>
+        peer.Read<ThreadPage>("search", new { deviceId, cursor, filter, query }, cancellationToken);
     public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) => peer.Read<HistoryPage>("history", new { id, cursor }, ct);
     public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct) => peer.Read<TimelinePage>("events", new { id, turnId, cursor }, ct);
     public Task<ActivitySnapshot> ActivityAsync(string id, string epoch, CancellationToken ct) => peer.Read<ActivitySnapshot>("activity", new { id }, ct);
     public Task<QuestionPage> QuestionsAsync(string id, string epoch, CancellationToken ct) => peer.Read<QuestionPage>("questions", new { id }, ct);
     public Task<ActivityDetail> ActivityDetailAsync(string id, string turnId, string itemId, string epoch, CancellationToken ct) => peer.Read<ActivityDetail>("activityDetail", new { id, turnId, itemId }, ct);
     public Task<SubagentPage> SubagentsAsync(string id, string epoch, string? cursor, CancellationToken ct) => peer.Read<SubagentPage>("subagents", new { id, cursor }, ct);
+    public Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct) => peer.Read<ComposerOptions>("newComposer", new { }, ct);
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => peer.Read<ComposerOptions>("composer", new { id }, ct);
     public Task<SessionStatusPage> SessionStatusAsync(string threadId, string epoch, CancellationToken ct) => peer.Read<SessionStatusPage>("status", new { id = threadId }, ct);
     public Task<bool> QueueReadyAsync(string id, string epoch, CancellationToken ct) => peer.Read<bool>("queueReady", new { id }, ct);

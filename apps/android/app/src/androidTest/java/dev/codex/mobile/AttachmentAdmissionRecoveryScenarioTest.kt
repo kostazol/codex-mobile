@@ -6,12 +6,15 @@ import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** The runner creates/repairs a real uploads.json.tmp fault between phases. */
 class AttachmentAdmissionRecoveryScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private val text = "Attachment admission original"
     private fun controller() = ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }

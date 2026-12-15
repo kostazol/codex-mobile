@@ -37,7 +37,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val captureFactory: () -> PcmCapture, private val now: () -> Long, private val sessionOwner: MobileSessionOwner,
     startRecordingService: suspend (() -> Unit) -> AutoCloseable? = { null },
     private val dictationProviderStore: DictationProviderStore? = null,
-    private val dictationProviderClient: DictationProviderClient? = null) {
+    private val dictationProviderClient: DictationProviderClient? = null,
+    private val newChatFiles: NewChatFiles? = null) {
     constructor(factory: (String) -> MobileApi, store: PrivateStore, scope: CoroutineScope,
         computationDispatcher: CoroutineDispatcher = scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher ?: Dispatchers.Default,
         captureFactory: () -> PcmCapture = { throw IllegalStateException("Audio capture is unavailable.") },
@@ -69,6 +70,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal fun notificationProfiles(): List<PushUiBinding> = saved.pushUiBindings()
 
     private val sessions = sessionOwner.sessions
+    internal val newChatCoordinator = NewChatDraftCoordinator(sessions, persistence, scope, now, newChatFiles,
+        ::scheduleSave, ::openServerChat)
+    internal val newChatDrafts get() = newChatCoordinator.state
     private val dictationProviderGate = Mutex()
     private var dictationProviderSettings: DictationProviderSettings? = null
     private var dictationStatusJob: Job? = null
@@ -142,7 +146,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         refresh = { foreground() }, revoked = ::clearPrivate,
         storageFailed = { mutable.value = mutable.value.copy(historyError = LOCAL_STATE_SAVE_ERROR) }, reportError = ::composerError,
         changed = { next -> mutable.value = mutable.value.copy(sending = next.running, pendingSend = next.pendingSend, pendingStop = next.pendingStop,
-            commandUncertain = next.uncertain, commandCompatibilityIssue = next.compatibilityIssue, pendingCommand = next.pending) })
+            commandUncertain = next.uncertain, commandCompatibilityIssue = next.compatibilityIssue, pendingCommand = next.pending) },
+        acceptedSend = ::rememberMobileSendDestination)
     private val queueState = QueueCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
@@ -179,6 +184,31 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             questionDictatingId = next.questionId, questionDictationPreview = next.questionPreview, questionDictationError = next.questionError) },
         startRecordingService = startRecordingService, resolveTranscription = ::resolveDictation,
         prepareCapture = ::prepareDictationCapture)
+    private val newChatVoice: DictationCoordinator = DictationCoordinator(sessions, scope, captureFactory,
+        context = {
+            val view = newChatDrafts.value
+            val draft = view.active
+            DictationContext(draft?.id, visible, draft != null, false, null,
+                view.busy || draft?.creation != null || draft?.message != null, draft?.text.orEmpty(), null, null, null,
+                null, false, emptyMap(), emptySet(), false)
+        },
+        insert = { target, value -> if (newChatDrafts.value.activeId == target.threadId) newChatCoordinator.updateText(value) },
+        send = newChatCoordinator::submit, mainError = newChatCoordinator::showError,
+        revoked = { newChatCoordinator.showError(it); cancelNewChatDictation() },
+        changed = { newChatCoordinator.recorded(it.recorded) }, startRecordingService = startRecordingService,
+        resolveTranscription = {
+            val target = checkNotNull(newChatDrafts.value.active).destination
+            val source = sessions.captureServer(target.origin)
+            DictationTranscriber { id, wav ->
+                if (saved.newChatProfile(target.origin)?.let(target::matches) != true) throw ApiFailure(401, "The selected pairing changed.")
+                val provider = providerDictation()
+                try { source.authorized { transcribe(it, id, wav) } }
+                catch (error: ApiFailure) {
+                    if (provider == null || error.status !in setOf(404, 501) && error.code != "codex_account_missing") throw error
+                    provider.transcribe(id, wav)
+                }
+            }
+        })
     private val rootHistory = HistoryCoordinator(sessions, persistence, timeline, scope,
         context = { HistoryReadContext(state.value.selectedId, state.value.history, state.value.isSubagent) },
         persistLatest = ::persistReadSnapshot, updates = object : HistoryReadUpdates {
@@ -285,7 +315,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         context = {
             val session = saved.session
             ProjectContext(selectionGeneration, visible, session != null,
-                session?.capabilities?.projects == true, session?.capabilities?.createThreads == true)
+                session?.capabilities?.projects == true)
         },
         persistLatest = ::persist, scheduleSave = ::scheduleSave, revoked = ::clearPrivate,
         rememberChat = ::rememberSelectedChat, catalogChanged = { mutable.value = mutable.value.copy(catalog = it) },
@@ -328,6 +358,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     } }
 
     private fun restoreServerScreen(pairError: String? = null, switchError: String? = null) {
+        newChatCoordinator.restore()
         val selected = saved.selectedId
         val history = saved.snapshots[selected]?.page
         mutable.value = ScreenState(ready = true, session = saved.session, serverUrl = saved.serverUrl, catalog = saved.catalog,
@@ -431,7 +462,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         when (val target = state.value.pushNavigation(serverId, deviceId, threadId, profileId, saved.pushUiBindings())) {
             PushNavigation.Defer -> return false
             PushNavigation.Ignore -> Unit
-            is PushNavigation.Open -> select(target.threadId)
+            is PushNavigation.Open -> {
+                select(target.threadId)
+                chatOpened()
+            }
             is PushNavigation.Switch -> switchServer(target.origin, target.threadId)
         }
         return true
@@ -441,11 +475,18 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (!canChangeServer()) return
         if (origin != saved.serverUrl) {
             switchServer(origin, chat.id, chat)
-        } else if (state.value.selectedId != chat.id) {
-            navigationWindows.clear()
-            changeSelection(chat.id, chat, null, emptyList())
+        } else {
+            if (state.value.selectedId != chat.id) {
+                navigationWindows.clear()
+                changeSelection(chat.id, chat, null, emptyList())
+            }
+            chatOpened()
         }
     }
+
+    private val chatNavigation = MutableStateFlow(0)
+    internal val chatOpenRevision = chatNavigation.asStateFlow()
+    private fun chatOpened() { chatNavigation.update { it + 1 } }
 
     internal suspend fun openHistoryThread(owner: HistoryThreadOwner, targetId: String): Boolean {
         if (!isDesktopThreadId(targetId) || owner.threadId == null || owner.deviceId == null) return false
@@ -631,6 +672,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             checkNotNull(result.body)
         }
 
+    internal suspend fun quickServerSearch(origin: String, project: String?, query: String, cursor: String?): ChatPage =
+        sessions.authorizedOn(origin) { token ->
+            searchChats(token, query, project.takeUnless { it == PROJECTLESS_FILTER }, project == PROJECTLESS_FILTER, cursor)
+        }
+
     private suspend fun <T> onScheduler(origin: String, work: suspend MobileApi.(String) -> T): T =
         sessions.authorizedOnWithIdentity(origin) { token, identity ->
             if (!identity.capabilities.scheduledTasks) scheduledTasksUnavailable()
@@ -646,8 +692,38 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest): CreateThreadResult =
         onScheduler(origin) { changeScheduledTask(it, request) }
 
-    internal suspend fun quickServerProjects(origin: String, cursor: String?): ProjectPage =
-        sessions.authorizedOn(origin) { token -> checkNotNull(projects(token, cursor).body) }
+    internal suspend fun quickServerProjects(origin: String, cursor: String?, query: String? = null): ProjectPage =
+        sessions.authorizedOn(origin) { token -> checkNotNull(projects(token, cursor, query = query).body) }
+
+    internal fun browseConnection(origin: String): FeedConnection? {
+        val profile = saved.takeIf { it.serverUrl == origin }
+            ?: saved.inactiveServers.find { it.serverUrl == origin }
+        return profile?.session?.let { FeedConnection(origin, it.serverId, it.deviceId, it.accountEpoch) }
+    }
+
+    internal fun browsePins(connection: FeedConnection): List<Project> =
+        saved.takeIf { it.serverUrl == connection.origin }?.pinnedProjects
+            ?: saved.inactiveServers.find { it.serverUrl == connection.origin }?.pinnedProjects.orEmpty()
+
+    internal fun setBrowsePin(connection: FeedConnection, project: Project, pinned: Boolean): List<Project> {
+        val pins = browsePins(connection)
+        if (!canChangeServer() || browseConnection(connection.origin) != connection) return pins
+        val updated = if (pinned) {
+            if (!project.canPin() || pins.size >= MAX_PINNED_PROJECTS || pins.any { it.id == project.id }) return pins
+            listOf(project) + pins
+        } else pins.filterNot { it.id == project.id }
+        if (pins == updated) return pins
+        if (saved.serverUrl == connection.origin) {
+            saved = saved.copy(pinnedProjects = updated)
+            mutable.update { it.copy(pinnedProjects = updated) }
+        } else {
+            saved = saved.copy(inactiveServers = saved.inactiveServers.map {
+                if (it.serverUrl == connection.origin) it.copy(pinnedProjects = updated) else it
+            })
+        }
+        scheduleSave()
+        return updated
+    }
 
     private fun canChangeServer(): Boolean {
         val cleanup = sessionOwner.logoutCleanup.value
@@ -668,6 +744,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (threadId != null && state.value.selectedId != threadId) {
             changeSelection(threadId, chat ?: knownChat(threadId), null, emptyList(), validateIdentity = true)
         } else if (visible) foreground()
+        if (threadId != null) chatOpened()
     }
     private suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T = sessions.authorized(block)
     private suspend fun failure(error: Exception, history: Boolean) {
@@ -697,10 +774,14 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     private suspend fun clearPrivate(message: String? = null) {
         val removed = saved
+        val abandoned = removed.newChatDrafts.values.filter { it.destination.origin == removed.serverUrl }
+        if (newChatDrafts.value.active?.destination?.origin == removed.serverUrl) cancelNewChatDictation()
         sessions.invalidate()
         clearFeatureRuntime(kotlinx.coroutines.currentCoroutineContext()[Job])
         serverSelectionGeneration++
-        saved = SavedState(keepAwake = removed.keepAwake, theme = removed.theme, inactiveServers = removed.inactiveServers)
+        saved = SavedState(keepAwake = removed.keepAwake, theme = removed.theme, inactiveServers = removed.inactiveServers,
+            newChatDrafts = removed.newChatDrafts - abandoned.map { it.id }, lastMobileDestinations = removed.lastMobileDestinations - removed.serverUrl)
+        newChatCoordinator.pairingRemoved(removed.serverUrl)
         if (removed.session != null) sessionOwner.pairingRemoved(removed)
         val epoch = accountGeneration
         sessionOwner.logoutCleanup.update { it.copy(localPending = true, localBusy = true) }
@@ -710,6 +791,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         showLogoutCleanup()
         try {
             persist()
+            newChatFiles?.remove(abandoned.flatMap { it.files })
             if (epoch == accountGeneration) {
                 sessionOwner.logoutCleanup.update { it.copy(localPending = false) }
                 sessionOwner.activeConnectionChanged(saved)
@@ -760,6 +842,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         readScheduler.background()
         commands.stopReceiptRead()
         voice.background()
+        newChatVoice.background()
         readRecoveryJob?.cancel(); mutable.value = mutable.value.copy(readRecoveryPending = false); goals.background(); clearMessageMedia(); stopTimelines(); closeSubagents(); observations.clearDetails(); observations.stop(); questions.stopObservation(); queueState.stopObservation(); rootHistory.stop(); listPageJob?.cancel(); composerJob?.cancel(); projectState.stopObservation(); selectionGeneration++; status.clear(); mutable.value = mutable.value.copy(historyBusy = false, listBusy = false, catalogCurrent = false, olderBusy = false, composerBusy = false, activityBusy = false, activityCurrent = false, queueBusy = false, queueCurrent = false, freshness = "Saved snapshot"); scheduleSave()
     }
     fun retry() { foreground() }
@@ -810,10 +893,60 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun dismissChatRename() = chatNames.dismiss()
     fun editUnconfirmedChatName() = chatNames.editUnconfirmed()
     fun createChatInCurrentProject() {
-        val chat = state.value.selectedChat ?: return
-        val target = chat.projectId ?: PROJECTLESS_FILTER.takeIf { chat.project == null } ?: return
-        createProjectChat(target, chat.id)
+        startNewChatDraft(saved.serverUrl, sourceChat = state.value.selectedChat)
     }
+    internal fun startNewChatDraft(origin: String? = null, projectFilter: String? = null,
+        sourceChat: Chat? = null, projectName: String? = null) {
+        if (!canChangeServer()) return
+        val remembered = saved.lastMobileDestinations.values.sortedByDescending { it.sentAt }.firstNotNullOfOrNull {
+            saved.lastMobileDestination(it.destination.origin)
+        }
+        val targetOrigin = origin ?: remembered?.origin ?: saved.serverUrl.takeIf { saved.session != null }
+            ?: saved.serverOrigins().singleOrNull() ?: return
+        val pairing = saved.newChatDestination(targetOrigin) ?: return
+        val destination = when {
+            sourceChat != null -> draftDestinationForChat(pairing, sourceChat, useSource = true)
+            projectFilter != null -> pairing.withProject(projectFilter, projectName ?:
+                saved.newChatProfile(targetOrigin)?.projects?.projects?.find { it.id == projectFilter }?.name)
+            else -> saved.lastMobileDestination(targetOrigin) ?: if (origin == null && targetOrigin == saved.serverUrl)
+                state.value.selectedChat?.let { draftDestinationForChat(pairing, it) } ?: pairing else pairing
+        }
+        cancelRecordedDictation()
+        newChatCoordinator.start(destination)
+    }
+
+    private fun draftDestinationForChat(pairing: NewChatDestination, chat: Chat, useSource: Boolean = false): NewChatDestination {
+        val folder = state.value.projectChats?.takeIf { panel ->
+            pairing.origin == saved.serverUrl && state.value.projectChatsCurrent && (panel.priority + panel.recent).any { it.id == chat.id }
+        }
+        val filter = chat.projectId ?: PROJECTLESS_FILTER.takeIf {
+            chat.project == null && (chat.projectMembershipKnown || folder != null && state.value.selectedProjectId == PROJECTLESS_FILTER)
+        }
+        return pairing.withProject(filter, chat.project, chat.id.takeIf { filter != null && useSource })
+    }
+
+    private fun rememberMobileSendDestination(threadId: String) {
+        val pairing = saved.newChatDestination(saved.serverUrl) ?: return
+        val target = knownChat(threadId)?.let { draftDestinationForChat(pairing, it) } ?: pairing
+        saved = saved.copy(lastMobileDestinations = saved.lastMobileDestinations +
+            (pairing.origin to LastMobileDestination(target, now())))
+        scheduleSave()
+    }
+
+    internal fun resumeNewChatDraft(id: String) {
+        if (!canChangeServer()) return
+        cancelRecordedDictation()
+        newChatCoordinator.resume(id)
+    }
+    internal fun closeNewChatDraft() {
+        cancelNewChatDictation()
+        newChatCoordinator.close()
+    }
+    internal fun startNewChatDictation() = newChatVoice.startMain()
+    internal fun cancelNewChatDictation() { newChatVoice.cancel() }
+    internal fun finishNewChatDictation() = newChatVoice.finish()
+    internal fun sendNewChatDictation() = newChatVoice.finish(sendAfter = true)
+    internal fun retryNewChatDictation() = newChatVoice.retry()
     fun branchFromMessage(turnId: String, message: Message) {
         val snapshot = state.value; val id = snapshot.selectedId ?: return
         if (!canBranchMessage(snapshot, turnId, message) || branchJob?.isActive == true) return
@@ -872,7 +1005,6 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             }
         }
     }
-    fun createProjectChat(projectId: String, fromThreadId: String? = null) = projectState.createProjectChat(projectId, fromThreadId)
     fun retryChatCreation() = projectState.retryChatCreation()
     fun dismissChatCreation(forget: Boolean = false) = projectState.dismissChatCreation(forget)
     fun consumeCreatedChat() { mutable.value = mutable.value.copy(createdChatId = null) }

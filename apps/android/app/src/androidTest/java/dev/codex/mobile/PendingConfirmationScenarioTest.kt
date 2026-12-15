@@ -8,12 +8,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** Backend-compatible pending confirmation in the unchanged production APK. */
 class PendingConfirmationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     @Test fun pendingConfirmationUsesNativeFormWithoutSendingConsentAsChatText() {
         lateinit var controller: MobileController
         compose.runOnIdle { controller = ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }

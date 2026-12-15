@@ -68,6 +68,14 @@ public static class NativePermissions
         }
         return Presets.Where(value => Allows("allowedApprovalPolicies", value.Approval) && Allows("allowedApprovalsReviewers", value.Reviewer) && Allows("allowedSandboxModes", value.Sandbox) && !(value.Id == "auto-review" && Present(Field(requirements, "autoReview")))).Select(value => value.Id).ToArray();
     }
+    public static ComposerPermissions NewChat(JsonElement requirements)
+    {
+        var available = Available(requirements);
+        return new(available is not null, null, available ?? [], available is { Length: > 0 },
+            available is null ? "Host permission requirements could not be verified." :
+            available.Length == 0 ? "Host requirements do not allow these permission presets." : null);
+    }
+
     public static ComposerPermissions Observe(JsonElement current, JsonElement latest, JsonElement requirements)
     {
         var selected = Current(current, latest); var available = Available(requirements); var known = selected is not null && available is not null;

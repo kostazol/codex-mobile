@@ -17,6 +17,9 @@ public static class ComposerEndpoints
     private const string SpeedBody = "Bff.SpeedBody";
     public static void MapComposer(this WebApplication app)
     {
+        app.MapGet("/v1/composer/new", async (HttpContext http, ComposerQuery query, ICodexSource source, CancellationToken ct) =>
+            TypedResults.Ok(await query.ReadNewAsync((string)http.Items[SourceFence.EpochKey]!, source.Capabilities.Attachments, ct)))
+            .WithSourceFence();
         app.MapGet("/v1/threads/{id}/composer", async (string id, HttpContext http, ComposerQuery query, ICodexSource source, CancellationToken ct) =>
             TypedResults.Ok(await query.ReadAsync(id, (string)http.Items[SourceFence.EpochKey]!, source.Capabilities.Attachments, ct)))
             .WithSourceFence();

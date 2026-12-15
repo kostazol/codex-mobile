@@ -41,9 +41,12 @@ public sealed partial class NativeScheduledTasks(NativeSourceContext context, De
 
     // Schedule metadata is optional on ordinary lists. A closed or incompatible
     // Desktop database must never obscure unrelated chats or change pagination.
-    internal async Task<ThreadSummary[]> DecorateAsync(string epoch, ThreadSummary[] rows, CancellationToken ct)
+    internal async Task<ThreadSummary[]> DecorateAsync(string epoch, ThreadSummary[] rows, CancellationToken ct) =>
+        (await DecorateForSearchAsync(epoch, rows, ct).ConfigureAwait(false)).Rows;
+
+    internal async Task<(ThreadSummary[] Rows, bool Complete)> DecorateForSearchAsync(string epoch, ThreadSummary[] rows, CancellationToken ct)
     {
-        if (rows.Length == 0) return rows;
+        if (rows.Length == 0) return (rows, true);
         try
         {
             var ids = rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).ToArray();
@@ -57,9 +60,9 @@ public sealed partial class NativeScheduledTasks(NativeSourceContext context, De
                 foreach (var run in links)
                     if (tasks.TryGetValue(run.TaskId, out var task)) index[run.ThreadId] = task;
             }
-            return rows.Select(row => index.TryGetValue(row.Id, out var task) ? Bind(row, task) : row).ToArray();
+            return (rows.Select(row => index.TryGetValue(row.Id, out var task) ? Bind(row, task) : row).ToArray(), true);
         }
-        catch (ApiFault e) when (e.Code is "automations_unavailable" or "automation_runs_unavailable") { return rows; }
+        catch (ApiFault e) when (e.Code is "automations_unavailable" or "automation_runs_unavailable") { return (rows, false); }
     }
 
     public async Task<ScheduledTaskList> ListAsync(string epoch, CancellationToken ct)

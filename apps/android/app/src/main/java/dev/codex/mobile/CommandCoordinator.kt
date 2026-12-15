@@ -17,6 +17,14 @@ private const val QUEUE_UNAVAILABLE = "The Mobile queue is unavailable. Your dra
 private const val MESSAGE_RECEIPT_TIMEOUT_MS = 15_000L
 private const val MESSAGE_RECEIPT_INTERVAL_MS = 15_000L
 private val MESSAGE_OPERATION_ID = Regex("(?i)(?:urn:uuid:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+internal fun CommandResult.isAcceptedSend(request: MessageRequest) =
+    operationId == request.operationId && status == "accepted" && action in setOf("send", "steer", "queue")
+
+internal fun ApiFailure.isMessagePreDispatchRefusal() =
+    code in setOf("desktop_owner_unavailable", "no_active_turn", "subagent_read_only", "not_supported",
+        "operation_storage_full", "attachment_admission_failed", "queue_full", "plugin_catalog_unavailable",
+        "composer_settings_conflict", "permission_unavailable", "permission_requires_idle") ||
+        status in 400..499 && status !in setOf(409, 429)
 internal fun uncertainCommandMessage(command: PendingCommand?): String = if (command?.message?.delivery == "queue")
     "Queue submission is uncertain. Check the Mobile queue and the conversation on your PC before adding it again."
     else "Delivery is uncertain. Check this conversation on the PC before sending again."
@@ -51,7 +59,8 @@ internal class CommandCoordinator(
     private val revoked: suspend (String?) -> Unit,
     private val storageFailed: () -> Unit,
     private val reportError: (String?) -> Unit,
-    private val changed: (CommandObservation) -> Unit
+    private val changed: (CommandObservation) -> Unit,
+    private val acceptedSend: (String) -> Unit = {},
 ) {
     private class Owner {
         val jobs = mutableMapOf<String, Job>()
@@ -131,7 +140,7 @@ internal class CommandCoordinator(
                 currentCoroutineContext().ensureActive()
                 val latest = context()
                 if (!ownsReservation() || !latest.visible || latest.threadId != id || isRunning(id)) return@launch
-                if (result.operationId != pending.operationId || result.status != "accepted" || result.action !in setOf("send", "steer", "queue")) return@launch
+                if (!result.isAcceptedSend(message)) return@launch
 
                 settlingReceiptThreadId = id
                 try {
@@ -157,6 +166,7 @@ internal class CommandCoordinator(
     }
 
     private fun publishAcceptance(id: String, pending: PendingCommand) {
+        if (pending.action == "send") acceptedSend(id)
         if (context().threadId != id) return
         refreshDraft(id)
         val recovered = compatibilityCommand == (pending.action to pending.message?.delivery)
@@ -241,8 +251,7 @@ internal class CommandCoordinator(
                 if (failure is ApiFailure && failure.status == 401) { revoked(failure.message); return@launch }
                 if (failure is ApiFailure) {
                     transportLost = sendStarted && failure.status == 0
-                    val refused = failure.code in setOf("desktop_owner_unavailable", "no_active_turn", "subagent_read_only", "not_supported", "operation_storage_full", "attachment_admission_failed", "queue_full", "plugin_catalog_unavailable", "composer_settings_conflict", "permission_unavailable", "permission_requires_idle") || (failure.status in 400..499 && failure.status !in setOf(409, 429))
-                    if (refused) storage.removeCommand(id, operation)
+                    if (failure.isMessagePreDispatchRefusal()) storage.removeCommand(id, operation)
                     else if (failure.status == 409) storage.markCommandUncertain(id, next)
                     try { persistLatest() } catch (saveFailure: Exception) {
                         if (saveFailure is CancellationException) throw saveFailure

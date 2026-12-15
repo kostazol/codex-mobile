@@ -7,11 +7,14 @@ import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class LiveWorkRegressionTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     @Test fun currentWorkIsVisibleWithoutOpeningActivityOrMenus() {
         compose.waitUntil(15000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(10000) { compose.onAllNodesWithTag("activity-headline").fetchSemanticsNodes().isNotEmpty() }
@@ -27,6 +30,8 @@ class LiveWorkRegressionTest {
 
 class LiveWorkScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
     @Test fun inlineParticipantOpensSeparateSessionAndReturnsWithParentDraft() {
         compose.waitUntil(15000) { saved().timelines["chat-01"] != null }

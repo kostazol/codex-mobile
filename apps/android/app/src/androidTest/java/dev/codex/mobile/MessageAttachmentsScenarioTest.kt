@@ -20,11 +20,14 @@ import androidx.test.uiautomator.Until
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class MessageAttachmentsScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before fun openSavedConversation() = compose.openRetainedChat()
     private lateinit var controller: MobileController
     private var attachmentTapEvidence = "No attachment tap yet"
     private var readerChoiceEvidence = "No external reader choice yet"

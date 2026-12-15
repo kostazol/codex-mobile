@@ -65,7 +65,7 @@ class VerticalScenarioTest {
         pairButton.assertIsDisplayed().assertIsEnabled().performClick()
         try {
             if (!isBaseline()) {
-                compose.waitUntil(15000) { compose.onAllNodesWithTag("drawer-chats").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15000) { compose.onAllNodesWithTag("navigation-drawer").fetchSemanticsNodes().isNotEmpty() }
                 compose.openOverviewHistory()
             }
             compose.waitUntil(15000) { compose.onAllNodesWithTag("chat-chat-01").fetchSemanticsNodes().isNotEmpty() }
