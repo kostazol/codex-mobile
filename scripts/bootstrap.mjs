@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, readFile, readdir, rename, writeFile, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
@@ -48,8 +48,7 @@ export async function assembleChunks(files, destination) {
   async function* bytes() { for (const file of files) yield* createReadStream(file); }
   await pipeline(bytes(), createWriteStream(destination));
 }
-export async function download(item) {
-  const downloads = path.join(toolsRoot, 'downloads');
+export async function download(item, downloads = path.join(toolsRoot, 'downloads')) {
   await mkdir(downloads, { recursive: true });
   const cacheFile = item.cacheFile || path.basename(new URL(item.url).pathname);
   if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(cacheFile) || cacheFile === '.' || cacheFile === '..') throw new Error('Invalid managed download cache filename');
@@ -75,28 +74,34 @@ export async function download(item) {
     } catch (error) { if (attempt === 2) throw error; console.warn(`Download retry ${attempt + 1}: ${error.message}`); }
   }
 }
-export async function installArchive(item, destination) {
-  if (await exists(path.join(destination, '.codex-mobile-integrity.json'))) {
-    const stamp = JSON.parse(await readFile(path.join(destination, '.codex-mobile-integrity.json'), 'utf8'));
+export async function installArchive(item, destination, { retainDownload = true } = {}) {
+  const target = path.resolve(destination);
+  if (!target.startsWith(toolsRoot + path.sep)) throw new Error('Tool move escaped its managed directory');
+  const stampPath = path.join(target, '.codex-mobile-integrity.json');
+  if (await exists(stampPath)) {
+    const stamp = JSON.parse(await readFile(stampPath, 'utf8'));
     if (stamp.checksum !== item.checksum) throw new Error(`Pinned tool changed at ${destination}; move it aside explicitly before bootstrap.`);
     return;
   }
   if (await exists(destination)) throw new Error(`Refusing to overwrite unmanaged tool directory: ${destination}`);
-  const archive = await download(item);
-  const stage = path.join(toolsRoot, `stage-${randomUUID()}`);
-  await mkdir(stage, { recursive: true });
-  // Both Windows bsdtar and Linux tar handle the pinned tar archives; Linux ZIP
-  // uses unzip, which preserves executable permissions required by SDK tools.
-  if (!win && archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', stage]);
-  else run('tar', ['-xf', archive, '-C', stage]);
-  const dirs = (await readdir(stage, { withFileTypes: true })).filter(d => d.isDirectory() && d.name !== '__MACOSX');
-  if (dirs.length !== 1) throw new Error(`Expected one archive root for ${item.url}`);
-  const source = path.resolve(stage, dirs[0].name);
-  const target = path.resolve(destination);
-  if (!source.startsWith(toolsRoot + path.sep) || !target.startsWith(toolsRoot + path.sep)) throw new Error('Tool move escaped its managed directory');
-  await mkdir(path.dirname(target), { recursive: true });
-  await rename(source, target);
-  await writeFile(path.join(target, '.codex-mobile-integrity.json'), JSON.stringify(item, null, 2));
+  await mkdir(toolsRoot, { recursive: true });
+  const stage = await mkdtemp(path.join(toolsRoot, 'stage-'));
+  try {
+    const archive = await download(item, retainDownload ? undefined : path.join(stage, 'download'));
+    const unpacked = path.join(stage, 'unpacked');
+    await mkdir(unpacked);
+    // Linux ZIP uses unzip to preserve executable permissions required by SDK tools.
+    if (!win && archive.endsWith('.zip')) run('unzip', ['-q', archive, '-d', unpacked]);
+    else run('tar', ['-xf', archive, '-C', unpacked]);
+    const dirs = (await readdir(unpacked, { withFileTypes: true })).filter(d => d.isDirectory() && d.name !== '__MACOSX');
+    if (dirs.length !== 1) throw new Error(`Expected one archive root for ${item.url}`);
+    const source = path.join(unpacked, dirs[0].name);
+    await writeFile(path.join(source, '.codex-mobile-integrity.json'), JSON.stringify(item, null, 2));
+    await mkdir(path.dirname(target), { recursive: true });
+    await rename(source, target);
+  } finally {
+    await rm(stage, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 async function registerGenericSdkPackage(destination, id, version, label) {
   const metadata = path.join(destination, 'package.xml');
@@ -139,7 +144,7 @@ export async function bootstrapReferenceImage(playStore = false) {
   if (!await exists(path.join(sdk, 'emulator', win ? 'emulator.exe' : 'emulator'))) throw new Error('Run bootstrap --ui before adding a reference image.');
   const lock = JSON.parse(await readFile(path.join(root, 'scripts/toolchain.lock.json'), 'utf8'));
   const selected = playStore ? lock.playReferenceImage : lock.referenceImage;
-  await installArchive(selected, path.join(sdk, selected.destination));
+  await installArchive(selected, path.join(sdk, selected.destination), { retainDownload: false });
   console.log(`Verified optional reference image: ${selected.id} revision ${selected.version}. ARM translation and original-app runtime still require a separate launch check.`);
 }
 export async function bootstrap(ui = false) {
@@ -158,9 +163,12 @@ export async function bootstrap(ui = false) {
   if (!sdk) {
     sdk = path.join(toolsRoot, 'android-sdk');
     await installArchive(lock.commandLineTools[os], path.join(sdk, 'cmdline-tools', 'latest'));
-    for (const pkg of lock.sdk.filter(p => (!p.os || p.os === os) && (ui || !p.ui))) {
+    const packages = lock.sdk.filter(p => (!p.os || p.os === os) && (ui || !p.ui));
+    if (ui) packages.push(lock.playReferenceImage);
+    for (const pkg of packages) {
       const destination = path.join(sdk, pkg.destination);
-      await installArchive(pkg, destination);
+      const retainDownload = pkg.id !== 'emulator' && pkg !== lock.playReferenceImage;
+      await installArchive(pkg, destination, { retainDownload });
       if (pkg.id === 'emulator') await registerGenericSdkPackage(destination, pkg.id, pkg.version, 'Android Emulator');
     }
   }

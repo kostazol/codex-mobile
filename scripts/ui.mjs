@@ -528,7 +528,7 @@ try {
   interruption.signal.throwIfAborted();
   if (serialArg < 0) {
     if (sharedStage) sharedScope = await requestSharedNativeTransport(sharedStage, interruption.signal);
-    else ownedEmulator = await startOwnedAndroidEmulator({ env, out, livePush: pushLiveOnly, signal: interruption.signal });
+    else ownedEmulator = await startOwnedAndroidEmulator({ env, out, signal: interruption.signal });
     const scope = sharedScope ?? ownedEmulator.scope;
     Object.assign(env, ownedAdbEnvironment(scope.port));
     adbConnection = ownedAdbConnection(scope.port);
@@ -552,6 +552,15 @@ try {
     }
   }
   adbText(['shell', 'input', 'keyevent', '82']);
+  if (upgradeApk && ownedEmulator) {
+    // The common test profile can already have a newer candidate from another
+    // journey. Clear its packages before seeding the signed historical state.
+    const packages = new Set(adbText(['shell', 'pm', 'list', 'packages', packageName]).trim().split(/\r?\n/));
+    for (const target of [packageName, packageName + '.test']) {
+      if (packages.has('package:' + target) && adbText(['uninstall', target]).trim() !== 'Success')
+        throw Error('Could not reset the owned APK upgrade package ' + target);
+    }
+  }
   adbText(['install', '-r', ...(upgradeApk ? ['-d'] : []), '-t', upgradeApk || path.join(root, distributionPaths.apk)], 60000);
   adbText(['install', '-r', '-t', baselineTestApk || path.join(root, distributionPaths.testApk)], 60000);
   if (sharedScope) {

@@ -16,7 +16,7 @@ and shows the host and protocol of supported managed network prompts.
 Android labels the approval above the composer and localizes the one-time
 actions without changing their wire values.
 
-Use `node scripts/mobile.mjs validation run --base baf6e9e` for current
+Use `node scripts/mobile.mjs validation run --base 7ee43f5` for current
 admission. The original tester request's wire payload and approval result
 were not captured. Verify the tester's owning Bridge before activation.
 

@@ -131,16 +131,6 @@
       "checksum": "488ed747e82de7e9bb5247becd1ac043c7e5e85d",
       "destination": "emulator",
       "ui": true
-    },
-    {
-      "id": "system-images;android-35;default;x86_64",
-      "version": "2",
-      "os": "",
-      "url": "https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip",
-      "algorithm": "sha1",
-      "checksum": "2d857d170c0d1b827149565da34b3383e5306f7f",
-      "destination": "system-images/android-35/default/x86_64",
-      "ui": true
     }
   ]
 }

@@ -9,6 +9,13 @@ import { exists, run, win } from './bootstrap.mjs';
 export const ownedAndroidSerial = 'emulator-5580';
 export const androidEmulatorRenderer = win ? 'auto' : 'software';
 export const androidEmulatorCores = Math.min(4, availableParallelism());
+export const ownedPlayBuild = Object.freeze({
+  api: '35',
+  abi: 'x86_64',
+  device: 'emu64xa',
+  model: 'sdk_gphone64_x86_64',
+  fingerprint: 'google/sdk_gphone64_x86_64/emu64xa:15/AE3A.240806.036/12592187:user/release-keys',
+});
 
 export function ownedAdbEnvironment(port) {
   return {
@@ -56,7 +63,7 @@ async function stopOwnedProcess(task, request) {
     throw Error('Owned Android process did not exit: ' + task.child.pid);
 }
 
-export async function startOwnedAndroidEmulator({ env: baseEnv, out, livePush = false, signal }) {
+export async function startOwnedAndroidEmulator({ env: baseEnv, out, visible = false, signal }) {
   signal?.throwIfAborted();
   const reservation = createServer();
   await new Promise((resolve, reject) => {
@@ -100,21 +107,21 @@ export async function startOwnedAndroidEmulator({ env: baseEnv, out, livePush = 
       if (attempt === 3) throw Error('WHPX/KVM unavailable. Use the UI CI runner or --serial <authorized device>. No driver or virtualization setting was changed.');
       await delay(2000, undefined, { signal });
     }
-    const avdName = livePush ? 'codex-push-api35' : 'codex-mobile-api35';
+    const avdName = 'codex-play-api35';
     const avdPath = path.join(env.ANDROID_AVD_HOME, avdName + '.avd');
     await mkdir(env.ANDROID_AVD_HOME, { recursive: true });
     if (!await exists(path.join(avdPath, 'config.ini'))) {
       const avdmanager = path.join(env.ANDROID_HOME, 'cmdline-tools/latest/bin', win ? 'avdmanager.bat' : 'avdmanager');
-      const systemImage = livePush ? 'google_apis_playstore' : 'default';
-      if (livePush && !await exists(path.join(env.ANDROID_HOME, 'system-images/android-35/google_apis_playstore/x86_64/package.xml')))
-        throw Error('Run reference-bootstrap --google-play before live FCM diagnostics.');
+      const systemImage = 'google_apis_playstore';
+      if (!await exists(path.join(env.ANDROID_HOME, 'system-images/android-35/google_apis_playstore/x86_64/package.xml')))
+        throw Error('Run bootstrap --ui before starting the owned Play emulator.');
       const args = ['create', 'avd', '--name', avdName, '--package', 'system-images;android-35;' + systemImage + ';x86_64', '--device', 'pixel_2', '--path', avdPath];
       if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', avdmanager, ...args], { env, input: 'no\n', stdio: ['pipe', 'inherit', 'inherit'] });
       else run(avdmanager, args, { env, input: 'no\n', stdio: ['pipe', 'inherit', 'inherit'] });
     }
     signal?.throwIfAborted();
     // The cold boot cannot save a Quick Boot snapshot. Disable its RAM file too.
-    device = await spawnLogged(emulator, ['-avd', avdName, '-port', '5580', '-no-window', '-no-audio', '-no-boot-anim',
+    device = await spawnLogged(emulator, ['-avd', avdName, '-port', '5580', ...(visible ? [] : ['-no-window']), '-no-audio', '-no-boot-anim',
       '-no-snapshot', '-feature', '-QuickbootFileBacked', '-gpu', androidEmulatorRenderer, '-accel', 'on', '-memory', '2048',
       '-partition-size', '1536', '-cores', String(androidEmulatorCores), '-camera-back', 'none', '-camera-front', 'none'],
     env, path.join(out, 'emulator.log'));
@@ -134,6 +141,14 @@ export async function startOwnedAndroidEmulator({ env: baseEnv, out, livePush = 
       assertOwnedAndroidDevice(command, serial);
     };
     verify();
+    const properties = {
+      api: 'ro.build.version.sdk', abi: 'ro.product.cpu.abi', device: 'ro.product.device',
+      model: 'ro.product.model', fingerprint: 'ro.build.fingerprint',
+    };
+    for (const [key, property] of Object.entries(properties)) {
+      if (command(['shell', 'getprop', property]).trim() !== ownedPlayBuild[key])
+        throw Error('The owned Android emulator does not match the pinned Google Play image: ' + property);
+    }
     return {
       scope: { port, serial, adbServerPid: server.child.pid, emulatorPid: device.child.pid },
       verify, close,

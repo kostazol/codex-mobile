@@ -17,6 +17,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
+import java.util.regex.Pattern
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -256,7 +257,8 @@ class ComposerScenarioTest {
         assertNotNull("First synthetic document must be available", firstDocument)
         firstDocument!!.longClick()
         clickPickerItem(By.text("mobile-composer-second.txt"))
-        clickPickerItem(By.res("com.android.documentsui:id/action_menu_select"))
+        // The system picker has distinct package names on AOSP and Google Play images.
+        clickPickerItem(By.res(Pattern.compile("com\\.(?:android|google\\.android)\\.documentsui:id/action_menu_select")).enabled(true))
         // Persisted Attachment entries exist only after a successful upload.
         compose.waitUntil(15000) { saved().attachments["chat-03"]?.count { it.name in setOf("mobile-composer-probe.txt", "mobile-composer-second.txt") } == 2 }
         assertTrue("The real picker must upload the complete file above the old two MiB cap", saved().attachments["chat-03"]!!.single { it.name == "mobile-composer-probe.txt" }.size > 2 * 1024 * 1024)

@@ -53,17 +53,16 @@ class VerticalScenarioTest {
         // native UI idleness before scrolling/tapping; a partly clipped button
         // satisfies assertIsDisplayed but its center is outside the touch area.
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle()
-        // GMS images can finish window-inset/IME layout after accessibility goes
-        // idle. Wait for the same full-visibility condition instead of sampling
-        // one intermediate frame. The actual click/assertion is unchanged.
+        // The Play keyboard can finish applying insets after accessibility goes idle.
+        val pairButton = compose.onNodeWithTag("pair-button")
         compose.waitUntil(5000) {
-            compose.onNodeWithTag("pair-button").performScrollTo()
-            val button = compose.onNodeWithTag("pair-button").fetchSemanticsNode()
-            button.boundsInRoot.height + 1 >= button.layoutInfo.height
+            pairButton.performScrollTo()
+            val button = pairButton.fetchSemanticsNode()
+            button.layoutInfo.height > 0 && button.boundsInRoot.height + 1 >= button.layoutInfo.height && pairButton.isDisplayed()
         }
-        val pairButton = compose.onNodeWithTag("pair-button").fetchSemanticsNode()
-        assertTrue("The entire pairing button must be inside the visible scroll area", pairButton.boundsInRoot.height + 1 >= pairButton.layoutInfo.height)
-        compose.onNodeWithTag("pair-button").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        val button = pairButton.fetchSemanticsNode()
+        assertTrue("The entire pairing button must be inside the visible scroll area", button.boundsInRoot.height + 1 >= button.layoutInfo.height)
+        pairButton.assertIsDisplayed().assertIsEnabled().performClick()
         try {
             if (!isBaseline()) {
                 compose.waitUntil(15000) { compose.onAllNodesWithTag("drawer-chats").fetchSemanticsNodes().isNotEmpty() }

@@ -15,7 +15,7 @@ shell profiles, drivers and existing services untouched.
 | Work | Setup |
 | --- | --- |
 | Base tooling and Android SDK | `bootstrap`, then `doctor` |
-| Isolated Android emulator | `bootstrap --ui`, then `doctor --ui` |
+| Isolated Android emulator | `bootstrap --ui`, then `doctor --ui`. Routine checks reuse the Android 35 Google Play AVD `codex-play-api35` |
 | C# server, Windows Bridge or final security | `bootstrap --desktop` provisions the pinned .NET SDK. `doctor --desktop` verifies it |
 | Pinned scanners only | `security-bootstrap` |
 | Controlled Android performance | `bootstrap --ui --performance` when selected |

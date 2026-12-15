@@ -42,6 +42,9 @@ async function doctor() {
   try { await verifySecurityTools(); check('Pinned security binaries and rules', true, ''); }
   catch { check('Pinned security binaries and rules', false, 'Run security-bootstrap; altered tools must be preserved and moved aside explicitly.'); }
   if (ui) {
+    check('Managed Android 35 Google Play image',
+      await exists(path.join(env.ANDROID_HOME, 'system-images/android-35/google_apis_playstore/x86_64/package.xml')),
+      'Run bootstrap --ui to install the pinned Google Play image.');
     const emulator = path.join(env.ANDROID_HOME, 'emulator', win ? 'emulator.exe' : 'emulator');
     const result = spawnSync(emulator, ['-accel-check'], { encoding: 'utf8', env, windowsHide: true });
     check('Emulator acceleration', result.status === 0, 'Run bootstrap --ui. If WHPX/KVM is unavailable, use the provided Linux CI UI job or an authorized physical device. No drivers/virtualization are changed automatically.');
