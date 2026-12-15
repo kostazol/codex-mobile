@@ -311,7 +311,6 @@ internal sealed partial class StatusWindow : Form
     {
         compatibilityAttention = untestedVersion is not null;
         warning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
-        warning.ForeColor = Amber;
     }
 
     private BridgeCompatibilityIdentity? CompatibilityIdentity() =>
@@ -325,7 +324,6 @@ internal sealed partial class StatusWindow : Form
     {
         var verified = finding?.Status == BridgeCompatibilityStatus.Verified;
         compatibilityAttention = !verified;
-        warning.ForeColor = verified ? Success : Amber;
         warning.Text = finding?.Status switch
         {
             BridgeCompatibilityStatus.Verified => UiText.CompatibilityVerified(finding.VerifiedOn),

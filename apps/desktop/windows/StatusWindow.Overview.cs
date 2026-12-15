@@ -146,7 +146,6 @@ internal sealed partial class StatusWindow
         SetCaptionTheme(this);
         closingHint.ForeColor = originCaption.ForeColor = downloadStatus.ForeColor = Muted;
         localIcon.ForeColor = portIcon.ForeColor = bridgeIcon.ForeColor = serverIcon.ForeColor = Muted;
-        warning.ForeColor = Amber;
         nextBridge.ForeColor = checkUpdates.ForeColor = editPort.ForeColor = versions.ForeColor = Accent;
         phones.ApplyTheme();
         RenderOverview();
@@ -226,6 +225,7 @@ internal sealed partial class StatusWindow
         showBridge = release is not null && CanInstallBridge(release);
         updatesTitle.Text = UiText.Text("Updates", "Обновления") + (showBridge ? "  ·  1" : "");
         folds[2].Text = updatesTitle.Text + (compatibilityAttention ? "   ⚠" : "") + "    ▾";
+        warning.ForeColor = compatibilityAttention ? Amber : Success;
         bridgeVersion.Text = installedVersion ?? Unknown;
         serverVersion.Text = appServer.InstalledVersion ?? Unknown;
         nextBridge.Text = showBridge ? "→  " + release!.Version : "";
