@@ -244,6 +244,7 @@ class AppUpdateScenarioTest {
                     }
                 }
             }
+            compose.openRetainedChat()
             compose.runOnIdle { model.foreground() }
             compose.waitUntil(5_000) { updates.verifications.get() > 0 }
             assertTrue(model.state.value.preload)

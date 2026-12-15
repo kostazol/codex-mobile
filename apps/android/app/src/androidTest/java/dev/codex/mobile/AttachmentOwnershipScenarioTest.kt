@@ -52,6 +52,7 @@ class AttachmentOwnershipScenarioTest {
     private fun show(controller: MobileController) {
         compose.waitUntil(5000) { controller.state.value.ready }
         compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+        compose.openRetainedChat()
         compose.waitUntil(5000) { controller.state.value.composer?.canSend == true }
     }
     private fun capture(name: String, controller: MobileController) {
@@ -112,6 +113,7 @@ class AttachmentOwnershipScenarioTest {
             compose.runOnIdle { c.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { c.state.value.session?.serverId == fresh.session.serverId }
             compose.runOnIdle { c.select("shared-chat") }; compose.waitUntil(5000) { c.state.value.composer?.canSend == true }
+            compose.openRetainedChat()
             compose.onNodeWithTag("draft-input").performTextReplacement("New independent draft")
             if (two) {
                 compose.runOnIdle { c.attach(source("new.bin")) }

@@ -4,7 +4,14 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.NotificationChannel
 import android.content.ContextWrapper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -397,12 +404,28 @@ class PushNotificationScenarioTest {
             PushRuntime.received(context, data)
             assertEquals(1, PushStore.read(context, profileId).seen.count { it == eventId })
             assertEquals(1, manager.activeNotifications.count { it.id == eventId.hashCode() })
+            if (compose.onAllNodesWithTag("feed-new-chat").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+            }
+            compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
+            compose.onNodeWithTag("draft-input").performTextReplacement("Keep this local draft from the notification journey")
+            val localDraftId = requireNotNull(controller.newChatDrafts.value.activeId)
             assertTrue(device.openNotification())
             assertTrue("Named input notification must be visible in the system shade", device.wait(Until.hasObject(By.text(requireNotNull(payload.threadTitle))), 8000))
             assertTrue("Accumulated notifications must identify different chats", device.hasObject(By.text(requireNotNull(completed.threadTitle))))
             assertTrue(device.takeScreenshot(File(context.getExternalFilesDir(null), "native-push-notification.png")))
             device.findObject(By.text(requireNotNull(payload.threadTitle))).click()
-            compose.waitUntil(15000) { controller.state.value.selectedId == "chat-02" }
+            compose.waitUntil(15000) {
+                controller.state.value.selectedId == "chat-02" && controller.newChatDrafts.value.activeId == null
+            }
+            compose.onNodeWithTag("draft-input").assertIsDisplayed()
+            assertEquals("Keep this local draft from the notification journey",
+                controller.newChatDrafts.value.drafts.getValue(localDraftId).text)
+            compose.runOnIdle {
+                controller.resumeNewChatDraft(localDraftId)
+                controller.newChatCoordinator.discard()
+            }
+            compose.waitUntil(5000) { localDraftId !in controller.newChatDrafts.value.drafts }
             // Changing the paired identity prevents delivery even with valid ciphertext.
             manager.cancel(profileId, eventId.hashCode())
             manager.cancel(profileId, completed.eventId.hashCode())

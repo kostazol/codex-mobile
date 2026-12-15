@@ -209,11 +209,22 @@ class MainActivity : ComponentActivity() {
         scheduledTasks = null
         chatVisible = true
     }
+    var settingsServerGeneration by remember { mutableIntStateOf(state.serverSelectionGeneration) }
+    LaunchedEffect(state.serverSelectionGeneration) {
+        if (settingsServerGeneration != state.serverSelectionGeneration) {
+            settingsServerGeneration = state.serverSelectionGeneration
+            if (settings) {
+                closeNavigation()
+                chatVisible = state.selectedId != null
+            }
+        }
+    }
     val explicitChatOpen by controller.chatOpenRevision.collectAsStateWithLifecycle()
     var seenChatOpen by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(explicitChatOpen) {
-        if (explicitChatOpen != 0 && explicitChatOpen != seenChatOpen) {
+    LaunchedEffect(explicitChatOpen, newChats.busy) {
+        if (explicitChatOpen != 0 && explicitChatOpen != seenChatOpen && !newChats.busy) {
             seenChatOpen = explicitChatOpen
+            if (newDraft) controller.closeNewChatDraft()
             closeNavigation()
         }
     }

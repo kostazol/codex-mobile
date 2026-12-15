@@ -113,6 +113,7 @@ class PermanentPairingScenarioTest {
                     ChatTheme("dark") { MobileScreen(state, shown.value) }
                 }
             }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.historyError != null }
             compose.onNodeWithTag("pair-mode-link").assertDoesNotExist()
             compose.onNodeWithTag("draft-input").assertTextEquals("Keep this paired draft")
@@ -130,6 +131,7 @@ class PermanentPairingScenarioTest {
             controller = MobileController({ api }, EncryptedStore(isolated), ownerScope) { testNow }
             compose.waitUntil(5000) { controller.state.value.ready }
             compose.runOnIdle { shown.value = controller }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" }
             compose.onNodeWithTag("pair-mode-link").assertDoesNotExist()
             compose.onNodeWithTag("draft-input").assertTextEquals("Keep this paired draft")

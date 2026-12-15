@@ -68,6 +68,7 @@ class TimelineOwnershipScenarioTest {
         val controller = MobileController({ api }, disk, scope)
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.timelines["old-turn"]?.page != null }
             api.revoked.set(true); compose.runOnIdle { controller.refreshTimeline("old-turn") }
             compose.waitUntil(5000) { controller.state.value.session == null }
@@ -82,6 +83,7 @@ class TimelineOwnershipScenarioTest {
         val controller = MobileController({ api }, disk, scope)
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.timelines["old-turn"]?.page != null }
             compose.runOnIdle { controller.loadHistoryGroup("old-turn", api.group("old", 0)); controller.loadHistoryGroup("old-turn", api.group("old", 1)) }
             compose.waitUntil(5000) { api.oldEntered.isCompleted }

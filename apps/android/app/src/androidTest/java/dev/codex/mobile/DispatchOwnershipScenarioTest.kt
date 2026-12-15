@@ -64,6 +64,7 @@ class DispatchOwnershipScenarioTest {
         try {
             compose.waitUntil(5000) { controller.state.value.ready }
             compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.composer?.canSend == true && controller.state.value.queueCurrent }
             if (queue) edit("Old held edit") else compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
             compose.waitUntil(5000) { old.entered.isCompleted }
@@ -72,6 +73,7 @@ class DispatchOwnershipScenarioTest {
             compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { controller.state.value.session?.serverId == fresh.session.serverId }
             compose.runOnIdle { controller.select("shared-chat") }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.composer?.canSend == true && controller.state.value.queueCurrent }
             val editor = compose.onNodeWithTag("draft-input")
             if (!queue) editor.performClick()
@@ -130,6 +132,7 @@ class DispatchOwnershipScenarioTest {
                 val state by controller.state.collectAsState()
                 ChatTheme("dark") { MobileScreen(displayed ?: state, controller) }
             }
+            compose.openRetainedChat()
             compose.runOnIdle { controller.foreground() }
             compose.waitUntil(5000) { read.isCompleted && controller.state.value.composer?.canSend == true }
             assertEquals(original, read.await())

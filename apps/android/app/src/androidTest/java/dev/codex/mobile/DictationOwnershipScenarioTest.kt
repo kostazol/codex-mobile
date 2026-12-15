@@ -52,6 +52,7 @@ class DictationOwnershipScenarioTest {
     private fun show(c: MobileController) {
         compose.waitUntil(5000) { c.state.value.ready }
         compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
+        compose.openRetainedChat()
         compose.waitUntil(5000) { c.state.value.composer?.canSend == true }
     }
     private fun failure(name: String, c: MobileController) {
@@ -68,6 +69,7 @@ class DictationOwnershipScenarioTest {
         compose.waitUntil(5000) { c.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending } }
         compose.runOnIdle { c.pair("https://new.example.invalid", "synthetic-enrollment") }; compose.waitUntil(5000) { c.state.value.session?.serverId == fresh.session.serverId }
         compose.runOnIdle { c.select("shared-chat") }; compose.waitUntil(5000) { c.state.value.composer?.canSend == true }
+        compose.openRetainedChat()
         compose.onNodeWithTag("draft-input").performTextReplacement("New independent draft")
         // Text replacement starts a system IME animation outside Compose's idle
         // clock. Wait for the actual window and target before injecting a touch.

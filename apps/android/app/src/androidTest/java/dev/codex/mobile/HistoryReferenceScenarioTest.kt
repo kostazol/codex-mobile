@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +21,11 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -185,6 +191,7 @@ class HistoryReferenceScenarioTest {
             freshness = "Up to date", draft = "Keep this draft"))
         try {
             compose.setFixtureContent { ChatTheme("dark") { MobileScreen(state, fixture.controller) } }
+            compose.openRetainedChat()
             fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             val header = bounds("remote-header")
             val history = bounds("history-list")
@@ -218,6 +225,7 @@ class HistoryReferenceScenarioTest {
         var state by mutableStateOf(ScreenState(ready = true, session = fixture.api.session, selectedId = "reference-chat", historyBusy = true))
         try {
             compose.setFixtureContent { ChatTheme("dark") { MobileScreen(state, fixture.controller) } }
+            compose.openRetainedChat()
             val header = compose.onNodeWithTag("remote-header").fetchSemanticsNode().boundsInRoot
             val loading = compose.onNodeWithTag("history-initial-loading").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue("Initial connection must float below the navigation", loading.top >= header.bottom)
@@ -242,22 +250,47 @@ class HistoryReferenceScenarioTest {
         } finally { fixture.close() }
     }
     @Test fun chatCatalogOnlyShowsConnectionProgressBeforeItsFirstResponse() {
-        val fixture = ComposerReferenceFixture()
-        var state by mutableStateOf(ScreenState(ready = true, session = fixture.api.session, listBusy = true))
+        val reference = ComposerReferenceApi()
+        val firstCatalog = CompletableDeferred<ChatPage>()
+        val peer = object : MobileApi by reference {
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> =
+                Reply(firstCatalog.await())
+        }
+        val store = object : PrivateStore {
+            var saved = SavedState(serverUrl = "https://reference.invalid", session = reference.session)
+            override suspend fun load() = saved
+            override suspend fun save(value: SavedState) { saved = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peer }, store, scope)
+        var polling by mutableStateOf(false)
         try {
-            compose.setFixtureContent { ChatTheme("dark") { MobileScreen(state, fixture.controller) } }
-            compose.onNodeWithTag("chats-initial-loading").assertIsDisplayed()
-            compose.runOnIdle { state = state.copy(listBusy = false, catalogCurrent = true,
-                catalog = ChatPage(1, emptyList(), listOf(Chat("reference-chat", "Saved chat", 1, "idle")), revision = "c", observedAt = 1, activityCoverage = "observed")) }
-            val chat = compose.onNodeWithText("Saved chat").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            repeat(3) {
-                compose.runOnIdle { state = state.copy(listBusy = true) }
-                compose.onNodeWithTag("chats-initial-loading").assertDoesNotExist()
-                compose.onNodeWithTag("list-loading").assertDoesNotExist()
-                assertEquals(chat, compose.onNodeWithText("Saved chat").fetchSemanticsNode().boundsInRoot)
-                compose.runOnIdle { state = state.copy(listBusy = false) }
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(if (polling) state.copy(listBusy = true) else state, controller) }
             }
-        } finally { fixture.close() }
+            val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo) and
+                hasAnyAncestor(hasTestTag("chat-list"))
+            compose.waitUntil(5000) { compose.onAllNodes(progress, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(progress, useUnmergedTree = true).assertIsDisplayed()
+            firstCatalog.complete(ChatPage(1, emptyList(), listOf(Chat("reference-chat", "Saved chat", 1, "idle")),
+                revision = "c", observedAt = 1, activityCoverage = "observed"))
+            compose.waitUntil(5000) {
+                compose.onAllNodes(progress, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() &&
+                    compose.onNodeWithText("Saved chat").isDisplayed()
+            }
+            val chat = compose.onNodeWithText("Saved chat").fetchSemanticsNode().boundsInRoot
+            repeat(3) {
+                compose.runOnIdle { polling = true }
+                compose.onNode(progress, useUnmergedTree = true).assertDoesNotExist()
+                assertEquals(chat, compose.onNodeWithText("Saved chat").fetchSemanticsNode().boundsInRoot)
+                compose.runOnIdle { polling = false }
+            }
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.cancel()
+        }
     }
     @Test fun lazyDisclosureKeepsItsArrowSlotAndAnchorThroughPendingLoadedAndRetryStates() {
         val fixture = ComposerReferenceFixture()
@@ -313,6 +346,7 @@ class HistoryReferenceScenarioTest {
             queueError = offline, composerError = offline, composerErrorIsLoad = true, freshness = "Offline · saved view", draft = "Keep my independent draft"))
         try {
             compose.setFixtureContent { ChatTheme("dark") { MobileScreen(state, fixture.controller) } }
+            compose.openRetainedChat()
             compose.onAllNodesWithText("Retry").assertCountEquals(1)
             val banner = compose.onNodeWithTag("conversation-problems").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val composer = compose.onNodeWithTag("composer-shell").assertIsDisplayed().fetchSemanticsNode().boundsInRoot

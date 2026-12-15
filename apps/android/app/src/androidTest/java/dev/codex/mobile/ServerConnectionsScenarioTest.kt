@@ -107,6 +107,7 @@ class ServerConnectionsScenarioTest {
                 val state by controller.state.collectAsState()
                 ChatTheme("dark") { MobileScreen(state, controller) }
             }
+            compose.openRetainedChat()
             compose.onNodeWithTag("draft-input").assertTextEquals(FIRST_DRAFT)
 
             openSettings(hasChat = true)
@@ -127,7 +128,7 @@ class ServerConnectionsScenarioTest {
 
             addServer(second, controller, pasteLink = true)
             compose.waitUntil(5000) { controller.state.value.catalog?.recent?.singleOrNull()?.title == second.title }
-            compose.onNodeWithTag("chat-$CHAT").performScrollTo().assertIsDisplayed().assertTextContains(second.title).assertIsEnabled().performClick()
+            openServerChat(second)
             compose.waitUntil(5000) { controller.state.value.selectedId == CHAT && controller.state.value.composer?.canSend == true }
             assertEquals("", controller.state.value.draft)
             compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement(SECOND_DRAFT)
@@ -210,8 +211,8 @@ class ServerConnectionsScenarioTest {
             compose.onNodeWithTag("draft-input").assertTextEquals(FIRST_DRAFT)
 
             second.reachability.set(ComputerReachability.Reachable)
-            openServerPicker(hasChat = true)
-            compose.onNodeWithTag("saved-server-${second.origin}").assertIsEnabled().performClick()
+            openOverview(hasChat = true)
+            openServerChat(second)
             compose.waitUntil(5000) { controller.state.value.serverUrl == second.origin && controller.state.value.selectedId == CHAT }
             compose.onNodeWithTag("draft-input").assertTextEquals(SECOND_DRAFT)
 
@@ -344,9 +345,10 @@ class ServerConnectionsScenarioTest {
         assertTrue("$title Back button should be left of the title", control.right <= text.left)
     }
 
-    private fun openServerPicker(hasChat: Boolean) {
-        openOverview(hasChat)
-        compose.onNodeWithTag("drawer-servers").assertIsDisplayed().assertIsEnabled().performClick()
+    private fun openServerChat(pc: Pc) {
+        val tag = "quick-chat-${pc.origin}-$CHAT"
+        compose.onNodeWithTag("quick-active-list").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertIsDisplayed().assertTextContains(pc.title).assertIsEnabled().performClick()
     }
 
     private fun openOverview(hasChat: Boolean) {

@@ -69,6 +69,7 @@ class ObservationOwnershipScenarioTest {
         try {
             compose.waitUntil(5000) { controller.state.value.ready }
             compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.activityCurrent && api.jobs["activity-observation-old"]?.isCompleted == true }
             api.holdOld.set(true)
             compose.runOnIdle { controller.refreshActivity(); controller.openActivityDetail("observation-old-turn", "command"); controller.openSubagents() }

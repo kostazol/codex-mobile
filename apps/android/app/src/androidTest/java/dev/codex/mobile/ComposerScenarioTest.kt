@@ -143,6 +143,7 @@ class ComposerScenarioTest {
     }
     @Test fun familiarChatAppearanceAndRealComposerControls() {
         dismissKnownLauncherAnr("start")
+        compose.openRetainedChat()
         compose.waitUntil(20000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("draft-input").assertTextContains("Remember this private draft")
         assertEquals("dark", saved().theme)

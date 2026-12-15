@@ -40,6 +40,7 @@ class ApplicationOwnershipScenarioTest {
         try {
             compose.waitUntil(5000) { c.state.value.ready }
             compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
+            compose.openRetainedChat()
             compose.runOnIdle { c.foreground() }
             compose.waitUntil(8000) { c.state.value.conversationProblemsUi().requiresPcServerChanges }
             val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -79,6 +80,7 @@ class ApplicationOwnershipScenarioTest {
         try {
             compose.waitUntil(5000) { c.state.value.ready }
             compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
+            compose.openRetainedChat()
             compose.runOnIdle { c.foreground() }
             compose.waitUntil(12000) { attempts.get() >= 4 }
             compose.onNodeWithTag("conversation-retry").assertIsDisplayed()
@@ -129,6 +131,7 @@ class ApplicationOwnershipScenarioTest {
         try {
             compose.waitUntil(5000) { c.state.value.ready }
             compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
+            compose.openRetainedChat()
             compose.runOnIdle { c.foreground() }
             compose.waitUntil(8000) { historyReads.get() >= 2 && !c.state.value.historyBusy && !c.state.value.listBusy }
             compose.runOnIdle {
@@ -144,7 +147,12 @@ class ApplicationOwnershipScenarioTest {
             compose.onNodeWithTag("conversation-problem-close").assertIsEnabled().performClick()
             // Restore only the failed source; automatic observation must accept
             // its unchanged response and remove the mounted recovery surface.
-            compose.runOnIdle { catalogRecovered.set(true) }
+            compose.runOnIdle {
+                // Initial feed browsing has its own unconditional catalog reads.
+                // Measure revisions after the conversation is visibly mounted.
+                catalogRevisions.clear()
+                catalogRecovered.set(true)
+            }
             compose.waitUntil(35000) { unchangedCatalogReads.get() > 0 && c.state.value.catalogCurrent && conversationReadFailures(c.state.value).isEmpty() }
             compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
             compose.onNodeWithTag("history-message-live").assertIsDisplayed()
@@ -194,6 +202,7 @@ class ApplicationOwnershipScenarioTest {
     private fun show(c: MobileController) {
         compose.waitUntil(5000) { c.state.value.ready }
         compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
+        compose.openRetainedChat()
         compose.waitUntil(5000) { c.state.value.composer?.canSend == true && c.state.value.questionsCurrent }
     }
     private fun answer(text: String) {
@@ -213,6 +222,7 @@ class ApplicationOwnershipScenarioTest {
             compose.runOnIdle { c.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { c.state.value.session?.serverId == fresh.session.serverId }
             compose.runOnIdle { c.select("shared-chat") }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { c.state.value.questionsCurrent && c.state.value.composer?.canSend == true }
             compose.onNodeWithTag("draft-input").performTextReplacement("Independent current draft")
             answer("New held answer"); compose.waitUntil(5000) { fresh.entered.isCompleted }

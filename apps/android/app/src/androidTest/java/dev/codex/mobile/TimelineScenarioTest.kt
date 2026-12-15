@@ -182,6 +182,7 @@ class TimelineScenarioTest {
     }
 
     @Test fun commentsToolsAndNamedAgentEventsStayChronologicalWithOlderDetailsAndReturn() {
+        compose.openRetainedChat()
         val turnId = "chat-01-turn-35"
         compose.runOnIdle { controller = ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
         waitForPage()

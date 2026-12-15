@@ -62,6 +62,7 @@ class SessionBoundaryScenarioTest {
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
             if (!revocation) {
+                compose.openRetainedChat()
                 compose.waitUntil(5000) { controller.state.value.composer?.canSend == true }
                 compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement("Synthetic original request")
                 // Text replacement opens the IME and moves the send button.
@@ -79,6 +80,7 @@ class SessionBoundaryScenarioTest {
             compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { controller.state.value.session?.serverId == fresh.serverId }
             compose.runOnIdle { controller.select("reference-chat") }
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.composer?.canSend == true }
             compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement("Keep the new draft")
             release.complete(Unit); compose.waitUntil(5000) { oldJob?.isCompleted == true }
@@ -116,6 +118,7 @@ class SessionBoundaryScenarioTest {
         val controller = MobileController({ if (it.contains("new")) next else old }, store, scope)
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.composer?.canSend == true }
             compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { controller.state.value.pairError != null && !controller.state.value.pairing }

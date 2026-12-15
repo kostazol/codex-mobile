@@ -75,6 +75,7 @@ class ReadingOwnershipScenarioTest {
         val controller = MobileController({ api }, disk, scope)
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
+            compose.openRetainedChat()
             compose.waitUntil(5000) { controller.state.value.history?.threadId == "reading-old" }
             api.revokeRoot.set(true); compose.runOnIdle { controller.retry() }
             compose.waitUntil(5000) { controller.state.value.session == null }
@@ -89,6 +90,7 @@ class ReadingOwnershipScenarioTest {
         val target = MessageMediaTarget("reading-new", "reading-turn", "source", "image-one")
         try {
             compose.waitUntil(5000) { controller.state.value.ready }; show(controller)
+            compose.openRetainedChat()
             compose.waitUntil(5000) { api.entered.isCompleted }
             compose.runOnIdle { controller.select("reading-new") }
             compose.waitUntil(5000) { controller.state.value.messageMedia[target]?.body != null }

@@ -226,6 +226,7 @@ class HistoryDesktopActivityScenarioTest {
                 val state by controller.state.collectAsState()
                 MobileScreen(state, controller)
             }
+            compose.openRetainedChat()
             compose.waitUntil(5000) {
                 val state = controller.state.value
                 state.history != null && state.timelines["turn"]?.current == true && state.activityCurrent && state.composer != null
