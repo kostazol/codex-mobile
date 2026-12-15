@@ -152,6 +152,7 @@ class QuestionAnswerFixtureTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = EncryptedStore(context)
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.openRetainedChat()
             compose.waitUntil(15000) { compose.onAllNodesWithTag("draft-input").fetchSemanticsNodes().isNotEmpty() }
             val state = runBlocking { store.load() }
             assertEquals("chat-01", state.selectedId)
@@ -212,6 +213,7 @@ class QuestionAnswerScenarioTest {
         runBlocking { EncryptedStore(context).save(fixture.copy(skippedQuestions = fixture.skippedQuestions - "chat-01")) }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.openRetainedChat()
             waitTag("answer-question")
             compose.onNodeWithTag("answer-question").performClick()
             compose.onNodeWithTag("question-prompt").assertTextEquals("Which verification should run next?")
@@ -230,6 +232,7 @@ class QuestionAnswerScenarioTest {
             assertEquals(expectedAnswer, source.questions.single { it.id == questionId }.answer)
         }
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.openRetainedChat()
             waitTag("draft-input")
             compose.onNodeWithTag("answer-question").assertDoesNotExist()
             compose.onNodeWithTag("draft-input").assertTextEquals("Remember this private draft")

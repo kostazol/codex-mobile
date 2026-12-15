@@ -69,6 +69,7 @@ class QuestionHistoryScenarioTest {
             else "Smoke test\n\nInclude the attachment flow."
         assertTrue(expectedAnswer.startsWith("Smoke test\n\n") && expectedAnswer.contains("Include the attachment flow."))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.openRetainedChat()
             try {
             scenario.onActivity { controller = ViewModelProvider(it)[MobileViewModel::class.java].controller }
             compose.waitUntil(15000) { controller.state.value.questionsCurrent && controller.state.value.questions?.questions?.any { it.id == id } == true }
@@ -108,6 +109,7 @@ class QuestionHistoryScenarioTest {
             } catch (failure: Throwable) { captureFailure(); throw failure }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.openRetainedChat()
             try {
             scenario.onActivity { controller = ViewModelProvider(it)[MobileViewModel::class.java].controller }
             compose.waitUntil(15000) { compose.onAllNodesWithTag("history-list").fetchSemanticsNodes().isNotEmpty() }
