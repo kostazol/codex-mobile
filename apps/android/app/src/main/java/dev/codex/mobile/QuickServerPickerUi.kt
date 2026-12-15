@@ -97,7 +97,7 @@ import kotlinx.coroutines.delay
                         projectPane != null && folder == null -> FeedLayerHeader(stringResource(R.string.ui_projects), { feed.back() })
                         !input.searching -> FeedHeader(
                             tasks = { (filter ?: origins.singleOrNull() ?: state.serverUrl).let { showTasks(it, null) } },
-                            projects = { feed.openProjects(newest()) }, search = input::showSearch,
+                            projects = { feed.openProjects(newest(), origins) }, search = input::showSearch,
                             settings = openSettings, close = closeSwitcher.takeIf { state.selectedId != null },
                             switcher = switcher
                         )
@@ -122,7 +122,7 @@ import kotlinx.coroutines.delay
                                 }
                             }, sources = sources)
                         } else {
-                            ServerFilterRow(state, origin, remember(projectPane) { LazyListState() }, showAll = false, choose = {
+                            ServerFilterRow(state, origin, projectPane.filterScroll, showAll = false, choose = {
                                 if (it != null) projectPane.origin = it
                             }, sources = sources, tagPrefix = "quick-browse", showStatus = true)
                         }
@@ -138,7 +138,7 @@ import kotlinx.coroutines.delay
                             openChat = { pc, chat -> focus.clearFocus(); controller.openServerChat(pc, chat) },
                             showTasks = showTasks,
                             older = { feed.selected = newest() },
-                            openProjects = { feed.openProjects(origin ?: newest(), input.query) },
+                            openProjects = { feed.openProjects(origin ?: newest(), origins, input.query) },
                             onFolderUnavailable = {
                                 if (connection != null && projectPane != null) {
                                     projectPane.lists[connection to projectPane.query.trim()]?.let {

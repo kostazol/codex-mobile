@@ -237,7 +237,7 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("drawer-projects").assertIsDisplayed().assertIsEnabled().performClick()
         waitTag("project-project-alpha")
         compose.onNodeWithTag("project-search").performTextInput("bEtA")
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("project-project-alpha").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(15000) { compose.onNodeWithTag("project-project-beta").isDisplayed() }
         compose.onNodeWithTag("project-project-alpha").assertDoesNotExist()
         compose.onNodeWithTag("project-project-beta").assertIsDisplayed()
         capture("chat-project-search.png")

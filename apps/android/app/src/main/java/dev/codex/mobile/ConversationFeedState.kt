@@ -21,7 +21,8 @@ internal fun newestProjectSource(
 }
 
 internal data class FeedFolder(val origin: String, val project: Project, val chats: FeedInput = FeedInput())
-internal class FeedProjects(origin: String, query: String) {
+internal class FeedProjects(origin: String, query: String, initialPcIndex: Int = 0) {
+    val filterScroll = LazyListState(firstVisibleItemIndex = initialPcIndex)
     var origin by mutableStateOf(origin)
     var query by mutableStateOf(query)
     val lists = mutableMapOf<Pair<FeedConnection, String>, ProjectFeedPage>()
@@ -36,10 +37,10 @@ internal class ConversationFeedState {
     val sources = mutableStateMapOf<String, CrossServerActiveSource>()
     val sourceIdentities = mutableMapOf<String, FeedConnection>()
 
-    fun openProjects(origin: String?, query: String = "") {
+    fun openProjects(origin: String?, savedOrder: List<String>, query: String = "") {
         if (origin != null) {
             folder = null
-            projects = FeedProjects(origin, query)
+            projects = FeedProjects(origin, query, savedOrder.indexOf(origin).coerceAtLeast(0))
         }
     }
 
