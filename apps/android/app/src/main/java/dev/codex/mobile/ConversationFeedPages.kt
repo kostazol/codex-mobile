@@ -161,7 +161,8 @@ import kotlinx.coroutines.withTimeoutOrNull
     val sections = rememberChatSections(origin, query, scroll)
     val visibleSources = origins.map { sources[it] ?: CrossServerActiveSource(it) }
     val unavailable = visibleSources.filter { it.status == CrossServerActiveStatus.Unavailable }
-    val page = history?.page
+    val savedPage = state.catalog?.takeIf { folder == null && origin == state.serverUrl }
+    val page = history?.page ?: savedPage
     val observed = origin?.let(sources::get)?.takeIf { it.status == CrossServerActiveStatus.Available }
     val allRows = remember(visibleSources, state.serverNames, query) {
         groupQuickServerChatRows(visibleSources) { (pc, chat) ->
@@ -187,6 +188,10 @@ import kotlinx.coroutines.withTimeoutOrNull
         if (origin == null) items(unavailable, key = { "offline-${it.origin}" }) { source ->
             Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+        if (remote == null && savedPage != null && history?.page == null && history?.error == true) item {
+            Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         if (remote == null && history?.error == true && origin != null) item {
             ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(origin)), retry = {

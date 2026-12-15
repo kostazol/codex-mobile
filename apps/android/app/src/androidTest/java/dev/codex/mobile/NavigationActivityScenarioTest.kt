@@ -84,6 +84,8 @@ class NavigationActivityScenarioTest {
         assertTrue("Unpin restores project activity order", y(first) < y(pinned))
         compose.onNodeWithTag("overview-back").performClick()
         chooseChat("chat-02")
+        compose.onNodeWithContentDescription("Back to chats").assertIsEnabled().performClick()
+        chooseChat("chat-01")
     }
 
     @Test fun fifthRecentChatRaisesTheWholeSectionByOneRow() {
@@ -95,6 +97,7 @@ class NavigationActivityScenarioTest {
         compose.onNodeWithTag("quick-server-filters").assertDoesNotExist()
         val list = compose.onNodeWithTag("chat-list")
         list.performScrollToNode(hasTestTag("load-more-chats"))
+        list.performTouchInput { swipeUp() }
         compose.onNodeWithTag("load-more-chats").assertIsDisplayed().assertIsEnabled()
         val fab = compose.onNodeWithTag("feed-new-chat").assertIsDisplayed()
         assertTrue("Scroll padding keeps the load control above the FAB",

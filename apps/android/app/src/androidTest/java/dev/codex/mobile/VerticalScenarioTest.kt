@@ -158,6 +158,7 @@ class VerticalScenarioTest {
 class OfflineScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     @Test fun lostTransportRetainsRealPersistedComposeView() {
+        if (!isBaseline()) compose.openRetainedChat()
         val controller = if (isBaseline()) null else compose.runOnIdle { ViewModelProvider(compose.activity)[MobileViewModel::class.java].controller }
         compose.waitUntil(30000) {
             if (controller == null) compose.onAllNodesWithText("Offline · saved view").fetchSemanticsNodes().isNotEmpty()
@@ -198,6 +199,7 @@ class ProcessRestoreTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     @Test fun processDeathThenCurrentSnapshotRecovery() {
         val started = Process.getStartElapsedRealtime()
+        compose.openRetainedChat()
         fun remaining(): Long {
             val time = 30_000L - (SystemClock.elapsedRealtime() - started)
             assertTrue("Cold launch did not restore a usable chat within 30 seconds", time > 0)
