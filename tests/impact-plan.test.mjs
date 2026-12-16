@@ -31,6 +31,16 @@ test('transport source auth and build changes expand reverse dependencies',()=>{
  assert(selectImpact(manifest,['server/CodexMobile.Infrastructure/Codex/NativeSourceContext.cs']).modules.includes('server-push'));
  assert(selectImpact(manifest,['apps/android/app/build.gradle.kts']).modules.includes('history'));
 });
+test('goal implementation edits select goal scenarios without editing the test files',()=>{
+ const android = 'apps/android/app/src/main/java/dev/codex/mobile/';
+ for (const file of ['GoalComposer.kt', 'ChatComposer.kt', 'ChatGoal.kt', 'ChatGoalDialog.kt']) {
+  const {modules} = selectImpact(manifest, [android + file]);
+  assert(modules.flatMap(id=>manifest.modules[id].jvm??[]).includes('GoalStateTest'), file);
+  assert(modules.flatMap(id=>manifest.modules[id].native??[]).includes('ComposerFeedbackScenarioTest'), file);
+ }
+ const {modules} = selectImpact(manifest, ['server/CodexMobile.Infrastructure/Codex/Composer/NativeGoals.cs']);
+ assert(modules.flatMap(id=>manifest.modules[id].csharp??[]).includes('GoalTests'));
+});
 test('performance consumer tests do not request APK or benchmark experiments',()=>{
  for(const file of ['scripts/impact-executors/performance-admission.mjs','scripts/performance-delivery.mjs','scripts/performance-reinspection-storage.mjs'])assert.deepEqual(selectImpact(manifest,[file]).modules,['performance-consumer']);
  assert.deepEqual(selectImpact(manifest,['scripts/composer-acceptance.mjs']).modules,['composer-reference']);

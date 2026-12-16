@@ -42,11 +42,11 @@ assertions and the frozen reference stay unchanged. Missing diagnostic retention
 or an unknown failure stops collection. A failed collection is not a C# product
 regression or a passing test execution.
 
-Reviewed class selectors must include their transitive fixture readers. The
-current source selection includes observation vectors for `ObservationHttpTests`,
-and history includes media vectors for `HistoricalMediaTests`. Their expected
-family lists were expanded in full-generator order; no prior family or test was
-removed to make fixture selection pass.
+Reviewed class selectors must include their transitive fixture readers. Source
+validation includes observation, retry and goal fixtures. History validation
+includes media fixtures. Goal and composer UI changes select both
+`GoalStateTest` and `ComposerFeedbackScenarioTest`. Bridge native source changes
+select `GoalTests` even when the test file itself is unchanged.
 
 1. Run `node scripts/mobile.mjs validation plan` before changing behavior and
    inspect changed paths, selected modules and reasons. Recheck the plan after edits.

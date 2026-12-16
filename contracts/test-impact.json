@@ -198,6 +198,7 @@
         "MessageBranchTest"
       ],
       "native": [
+        "ComposerFeedbackScenarioTest",
         "ComposerScenarioTest",
         "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
         "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls"
@@ -684,6 +685,7 @@
         "server-common"
       ],
       "csharp": [
+        "GoalTests",
         "NativeRpcTests",
         "NativeRpcUserInputTests",
         "SharedNativeQuestionRouteTests",

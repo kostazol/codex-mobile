@@ -17,7 +17,7 @@ test('reviewed C# module selectors use their owned oracle families in full-gener
     'server-push': ['queue-command', 'push-relay', 'push-bridge', 'push-observer'],
     'server-auth': ['auth'],
     'server-storage': ['queue-claim', 'storage'],
-    'server-source': ['ipc', 'status', 'owner', 'usage', 'catalog', 'observation', 'answer', 'composer', 'composer-control', 'queue-command', 'message'],
+    'server-source': ['ipc', 'status', 'owner', 'usage', 'catalog', 'observation', 'retry', 'answer', 'composer', 'composer-control', 'queue-command', 'goal', 'message'],
     'wire-protocol': ['account'],
     'server-history': ['history', 'timeline', 'native-events', 'native-history', 'lazy-projection', 'lazy-index', 'media'],
     desktop: [],
@@ -27,6 +27,7 @@ test('reviewed C# module selectors use their owned oracle families in full-gener
 });
 
 test('fixture selection keeps transitive readers and defaults to a full corpus for unknown classes', () => {
+  assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['GoalTests']), ['goal']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['DesktopProjectCreationTests']), ['lifecycle']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['PushObserverTests', 'NativeChatHttpTests']), ['queue-command', 'push-observer']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['NativeThreadTitleTests']), ['message']);
