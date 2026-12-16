@@ -34,7 +34,8 @@ internal data class QuestionView(
     val pendingAnswer: Boolean = false, val pendingAnswerQuestionId: String? = null,
     val answerUncertain: Boolean = false, val answerError: String? = null,
     val skippedQuestionIds: Set<String> = emptySet(), val requestedQuestionId: String? = null,
-    val questionAnswerReceipts: List<AcknowledgedAnswer> = emptyList()
+    val questionAnswerReceipts: List<AcknowledgedAnswer> = emptyList(),
+    val backgroundRetry: Boolean = false
 )
 
 internal class QuestionCoordinator(
@@ -216,7 +217,7 @@ internal class QuestionCoordinator(
                     val answer = acknowledged.lastOrNull { it.questionId == question.id && it.turnId == question.turnId }
                     if (question.answer == null && answer != null) question.copy(answer = answer.answer) else question
                 })
-                view = view.copy(questions = displayed, questionsCurrent = true, questionsError = nativeObservationError,
+                view = view.copy(questions = displayed, questionsCurrent = true, questionsError = nativeObservationError, backgroundRetry = false,
                     skippedQuestionIds = skippedQuestionIds(id, displayed))
                 questionsChanged()
             } catch (error: Exception) {
@@ -231,7 +232,8 @@ internal class QuestionCoordinator(
                         error.code == "desktop_incompatible" && error.requiredAction == "adapt_pc_server"
                     view = view.copy(
                         questionsCurrent = false,
-                        questionsError = if (observationLimited) null else error.message ?: "Questions could not be refreshed."
+                        questionsError = if (observationLimited) null else error.message ?: "Questions could not be refreshed.",
+                        backgroundRetry = !resetFailures && error.isTransientReadFailure()
                     )
                 }
             } finally {

@@ -6,6 +6,7 @@ data class ScreenState(
     internal val messageEdit: MessageEditState? = null,
     internal val historyResetGeneration: Int = 0,
     val readRecoveryPending: Boolean = false,
+    internal val backgroundReadErrors: Map<ConversationReadArea, String> = emptyMap(),
     val branch: BranchState? = null,
     val chatCreation: ChatCreationState? = null, val createdChatId: String? = null,
     val sessionStatus: SessionStatusPage? = null, val sessionStatusReceivedNanos: Long? = null, val sessionStatusBusy: Boolean = false, val sessionStatusError: String? = null, val sessionStatusVisible: Boolean = false,

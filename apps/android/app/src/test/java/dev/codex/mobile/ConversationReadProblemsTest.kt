@@ -20,6 +20,18 @@ class ConversationReadProblemsTest {
         assertEquals(listOf(ConversationReadArea.Queue), conversationReadFailures(partial).map { it.area })
         assertTrue(conversationReadFailures(partial.copy(queueError = null)).isEmpty())
     }
+    @Test fun onlyTransientBackgroundFailuresWithAvailableHistoryReceiveGrace() {
+        val history = HistoryPage(1, "chat", emptyList(), nextCursor = "older", revision = "h", observedAt = 1)
+        val transient = ApiFailure(503, "Connection unavailable", retryable = true)
+        assertTrue(transient.isTransientReadFailure())
+        assertFalse(ApiFailure(503, "Connection requires intervention").isTransientReadFailure())
+        val state = ScreenState(selectedId = "chat", history = history, historyError = transient.message,
+            backgroundReadErrors = mapOf(ConversationReadArea.History to transient.message))
+        assertTrue(state.conversationProblemsUi().backgroundRetryOnly)
+        assertFalse(state.copy(history = null).conversationProblemsUi().backgroundRetryOnly)
+        assertFalse(state.copy(historyError = "Certificate rejected").conversationProblemsUi().backgroundRetryOnly)
+        assertFalse(state.copy(olderError = transient.message).conversationProblemsUi().backgroundRetryOnly)
+    }
     @Test fun collapsedBodiesAndTheirMediaAreNotRecoveryTargets() {
         val group = HistoryGroup("group", "work:turn:group", "actions", 1, categories = listOf("commands"))
         val outline = TimelinePage(1, "chat", "turn", listOf(TimelineEvent("descriptor", "group", group = group)), revision = "r", observedAt = 1, grouped = true)

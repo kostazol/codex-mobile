@@ -101,7 +101,8 @@ internal fun Project.canPin(): Boolean =
     val grouped: Boolean = false, val groupId: String? = null)
 @Serializable data class TimelineSnapshot(val page: TimelinePage, val storedAt: Long, val projectionVersion: Int = 0)
 data class TimelineWindow(val page: TimelinePage? = null, val latest: TimelinePage? = null, val busy: Boolean = false,
-    val olderBusy: Boolean = false, val current: Boolean = false, val error: String? = null, val newerAvailable: Boolean = false, val failedOlder: Boolean = false)
+    val olderBusy: Boolean = false, val current: Boolean = false, val error: String? = null, val newerAvailable: Boolean = false, val failedOlder: Boolean = false,
+    val backgroundRetry: Boolean = false)
 data class ActivityDetailTarget(val threadId: String, val turnId: String, val itemId: String)
 @Serializable data class ActivityDetail(val schemaVersion: Int, val threadId: String, val turnId: String, val itemId: String,
     val kind: String, val title: String, val status: String, val command: String? = null, val output: String? = null, val exitCode: Int? = null,

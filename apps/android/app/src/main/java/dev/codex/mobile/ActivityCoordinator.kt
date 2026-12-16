@@ -17,7 +17,7 @@ internal data class ActivityReadContext(val threadId: String?, val visible: Bool
 internal data class ActivityObservation(val page: ActivityPage? = null, val busy: Boolean = false, val current: Boolean = false,
     val error: String? = null, val detailTarget: ActivityDetailTarget? = null, val detail: ActivityDetail? = null,
     val detailBusy: Boolean = false, val detailCurrent: Boolean = false, val detailError: String? = null,
-    val compatibilityIssue: DesktopCompatibilityIssue? = null)
+    val compatibilityIssue: DesktopCompatibilityIssue? = null, val backgroundRetry: Boolean = false)
 internal interface ActivityStorage {
     fun activitySnapshot(threadId: String): ActivitySnapshot?
     suspend fun rememberActivity(threadId: String, page: ActivityPage)
@@ -51,7 +51,7 @@ internal class ActivityCoordinator(
         get() = mutable.value
         set(value) { mutable.value = value; changed(value) }
 
-    fun restore(page: ActivityPage?) { view = view.copy(page = page, busy = false, current = false, error = null, compatibilityIssue = null) }
+    fun restore(page: ActivityPage?) { view = view.copy(page = page, busy = false, current = false, error = null, compatibilityIssue = null, backgroundRetry = false) }
     fun stop(except: Job? = null) {
         val prior = owner; owner = Owner()
         listOfNotNull(prior.read, prior.poll).filter { it != except }.forEach { it.cancel() }
@@ -100,7 +100,7 @@ internal class ActivityCoordinator(
                 if (save) storage.rememberActivity(id, next)
                 if (!current()) return@launch
                 requestOwner.retry.reset()
-                view = view.copy(page = next, current = true, error = null, compatibilityIssue = null)
+                view = view.copy(page = next, current = true, error = null, compatibilityIssue = null, backgroundRetry = false)
                 observed(next)
                 if (save) persistLatest()
             } catch (error: Exception) {
@@ -110,6 +110,7 @@ internal class ActivityCoordinator(
                 else {
                     requestOwner.retry.failed(error, now())
                     view = view.copy(current = false, error = error.message ?: "Activity could not be refreshed.",
+                        backgroundRetry = !resetFailures && error.isTransientReadFailure(),
                         compatibilityIssue = desktopCompatibilityIssue(error) ?: view.compatibilityIssue)
                 }
             } finally {

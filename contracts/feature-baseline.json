@@ -2106,7 +2106,7 @@
     },
     {
       "id": "conversation.read-recovery",
-      "behavior": "Current read failures share one bottom recovery surface, deduplicate equal causes, clear on successful reads and never replay commands.",
+      "behavior": "Current read failures share one bottom recovery surface, deduplicate equal causes, clear on successful reads and never replay commands. A readable chat gives short transient background failures time to recover before showing Retry.",
       "checks": [
         {
           "layer": "jvm",
@@ -2983,7 +2983,7 @@
     },
     {
       "id": "projects.create",
-      "behavior": "The feed, folder and chat-menu entry points start local drafts with explicit destination context. Only sending text or a file starts creation. The client reserves creation, durably binds the receipt to that thread and reserves its first message separately. Unknown delivery retains the exact request for reconciliation. The original conversation keeps its draft and accepted first input can generate a semantic title.",
+      "behavior": "The feed, folder and chat-menu entry points start local drafts with explicit destination context. Only sending text or a file starts creation. The client reserves creation, durably binds the receipt to that thread and reserves its first message separately. The active attempt shows progress. An unresolved outcome retains the exact request for reconciliation. The original conversation keeps its draft and accepted first input can generate a semantic title.",
       "checks": [
         {
           "layer": "jvm",

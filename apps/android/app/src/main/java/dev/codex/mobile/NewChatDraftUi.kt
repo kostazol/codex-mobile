@@ -59,8 +59,8 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
     var picker by rememberSaveable(draft.id) { mutableStateOf<String?>(null) }
     var discard by rememberSaveable(draft.id) { mutableStateOf(false) }
     val canChangeDestination = !draft.destinationLocked && !newChats.busy && newChats.recording == null
-    val recoverOperation = draft.creation != null || draft.message != null
-    val canDiscard = !newChats.busy && !recoverOperation && draft.hasContent
+    val hasPendingRequest = draft.creation != null || draft.message != null
+    val canDiscard = !newChats.busy && !hasPendingRequest && draft.hasContent
     val composerActions = remember(controller) { NewChatComposerActions(controller) }
 
     fun close() {
@@ -83,7 +83,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
             speed = null,
         ),
         composerBusy = newChats.optionsBusy,
-        settingsBusy = recoverOperation,
+        settingsBusy = hasPendingRequest,
         sending = newChats.busy,
         selectedModel = draft.selection.model,
         selectedEffort = draft.modelChoice?.effort,
@@ -113,15 +113,15 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
             }
             Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.BottomStart) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                    newChats.error?.let {
-                        ErrorCard(it, { if (recoverOperation) coordinator.submit() else coordinator.refresh() },
-                            actionLabel = stringResource(if (recoverOperation) R.string.new_chat_retry else R.string.ui_retry))
-                    }
-                    if (recoverOperation && newChats.error == null) {
-                        ErrorCard(stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
+                    when {
+                        newChats.busy -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
+                        newChats.error != null -> ErrorCard(newChats.error,
+                            { if (hasPendingRequest) coordinator.submit() else coordinator.refresh() },
+                            actionLabel = stringResource(if (hasPendingRequest) R.string.new_chat_retry else R.string.ui_retry))
+                        hasPendingRequest -> ErrorCard(
+                            stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
                             coordinator::submit, actionLabel = stringResource(R.string.new_chat_retry))
                     }
-                    if (newChats.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
                     DestinationRow(ChatGlyph.Monitor, state.serverLabel(target.origin), "new-chat-pc",
                         canChangeDestination && state.savedServers.isNotEmpty()) { keyboard?.hide(); picker = "pc" }
                     DestinationRow(ChatGlyph.Folder, draftProjectName(target), "new-chat-project", canChangeDestination) {

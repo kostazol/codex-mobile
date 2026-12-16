@@ -58,12 +58,17 @@ internal fun ScreenState.historyPagingUi(): HistoryPagingUiState {
         timelines.entries.firstOrNull { it.value.newerAvailable }?.key, retry)
 }
 
-internal data class ConversationProblemsUiState(val selectedId: String?, val readRecoveryPending: Boolean, val messages: List<String>,
-    val requiresPcServerChanges: Boolean = false)
+internal data class ConversationProblemsUiState(val selectedId: String?, val serverSelectionGeneration: Int,
+    val readRecoveryPending: Boolean, val messages: List<String>, val requiresPcServerChanges: Boolean,
+    val backgroundRetryOnly: Boolean)
 internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = historyPosition.expandedWork.toSet()): ConversationProblemsUiState {
     val compatibility = currentDesktopCompatibilityIssues()
-    val messages = conversationProblemMessages(conversationReadFailures(this, expandedWork)) + compatibility.map { it.message }
-    return ConversationProblemsUiState(selectedId, readRecoveryPending, messages.map { it.trim().replace(Regex("\\s+"), " ") }.distinct(), compatibility.isNotEmpty())
+    val failures = conversationReadFailures(this, expandedWork)
+    val messages = conversationProblemMessages(failures) + compatibility.map { it.message }
+    val backgroundRetryOnly = selectedId != null && history?.threadId == selectedId && compatibility.isEmpty() &&
+        failures.isNotEmpty() && failures.all { it.backgroundRetry }
+    return ConversationProblemsUiState(selectedId, serverSelectionGeneration, readRecoveryPending,
+        messages.map { it.trim().replace(Regex("\\s+"), " ") }.distinct(), compatibility.isNotEmpty(), backgroundRetryOnly)
 }
 
 internal interface HistoryTimelineUiActions {

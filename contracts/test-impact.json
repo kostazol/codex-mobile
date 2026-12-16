@@ -327,7 +327,8 @@
       ],
       "native": [
         "NavigationActivityScenarioTest",
-        "ChatStatusScenarioTest"
+        "ChatStatusScenarioTest",
+        "NewChatDraftFeedbackScenarioTest"
       ]
     },
     "dictation": {
@@ -464,6 +465,8 @@
       "owns": [
         "apps/android/**/DesktopCompatibility*.kt",
         "apps/android/**/res/**/desktop_compatibility.xml",
+        "apps/android/**/ConversationProblems.kt",
+        "apps/android/**/ReadRetryBackoff*.kt",
         "apps/android/**/ReadObservationScheduler.kt",
         "apps/android/**/ReadObservationSchedulerTest.kt",
         "apps/android/**/ApplicationObservationStateTest.kt",
@@ -477,6 +480,8 @@
       ],
       "jvm": [
         "ReadObservationSchedulerTest",
+        "ReadRetryBackoffTest",
+        "ConversationReadProblemsTest",
         "ApplicationObservationStateTest",
         "DesktopCompatibilityStateTest",
         "StateTest"

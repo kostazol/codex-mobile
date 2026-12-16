@@ -125,7 +125,7 @@ internal class TimelineCoordinator(
         fun stillSelected() = current(requestOwner, id)
         fun update(next: TimelineWindow) { view = view.copy(timelines = view.timelines + (turnId to next)) }
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            update(window.copy(busy = !older, olderBusy = older, error = null))
+            update(window.copy(busy = !older, olderBusy = older, error = window.error.takeIf { !explicit && !older }))
             try {
                 val cached = window.latest.takeUnless { reset || older }
                 val response = sessions.authorized { timeline(it, id, turnId, cursor, cached?.revision) }
@@ -138,12 +138,12 @@ internal class TimelineCoordinator(
                     val groups = if (merged?.grouped == true && !older && current.latest?.revision != page.revision)
                         retainHistoryGroups(windows.historyGroups, merged, current.page) else windows.historyGroups
                     val next = if (merged == null) {
-                        current.copy(latest = page, busy = false, current = false, newerAvailable = true, error = null)
+                        current.copy(latest = page, busy = false, current = false, newerAvailable = true, error = null, backgroundRetry = false)
                     } else {
                         val all = windows.timelines.mapValues { (key, value) -> if (key == turnId) merged else value.page }.values.filterNotNull()
                         val size = all.sumOf { bytes(it) } + groups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
                         if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
-                        if (older) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false)
+                        if (older) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false, backgroundRetry = false)
                         else TimelineWindow(merged, page, current = true)
                     }
                     windows.copy(timelines = windows.timelines + (turnId to next), historyGroups = groups)
@@ -161,7 +161,8 @@ internal class TimelineCoordinator(
                 if (error is ApiFailure && error.status == 401) revoked(error.message)
                 else {
                     retry.failed(error, now())
-                    update((view.timelines[turnId] ?: window).copy(current = false, error = error.message ?: "Events could not be loaded.", failedOlder = older))
+                    update((view.timelines[turnId] ?: window).copy(current = false, error = error.message ?: "Events could not be loaded.", failedOlder = older,
+                        backgroundRetry = !explicit && !older && error.isTransientReadFailure()))
                 }
             } finally {
                 if (stillSelected()) {

@@ -60,12 +60,16 @@ class ApplicationOwnershipScenarioTest {
         val reference = ComposerReferenceApi()
         val attempts = AtomicInteger()
         var offline = true
+        var failNextRead = false
         val page = HistoryPage(1, "reference-chat", listOf(Turn("turn", "completed", messages = listOf(
             Message("result", "assistant", "Retained source response")))), revision = "reconnected", observedAt = 1)
         val peer = object : MobileApi by reference {
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
                 attempts.incrementAndGet()
-                if (offline) throw transportFailure(java.net.SocketException("Synthetic lost connection"))
+                if (offline || failNextRead) {
+                    failNextRead = false
+                    throw transportFailure(java.net.SocketException("Synthetic lost connection"))
+                }
                 return Reply(page)
             }
         }
@@ -82,7 +86,13 @@ class ApplicationOwnershipScenarioTest {
             compose.setFixtureContent { val state by c.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, c) } }
             compose.openRetainedChat()
             compose.runOnIdle { c.foreground() }
-            compose.waitUntil(12000) { attempts.get() >= 4 }
+            compose.waitUntil(5000) { c.state.value.historyError != null }
+            compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
+            // Read attempts can arrive from more than one trigger. Count them and
+            // independently allow the footer its full presentation grace period.
+            compose.waitUntil(12000) {
+                attempts.get() >= 4 && compose.onAllNodesWithTag("conversation-retry").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("conversation-retry").assertIsDisplayed()
             compose.onNodeWithTag("history-message-result").assertIsDisplayed()
             // Recover the peer without touching Retry or any other UI control.
@@ -92,6 +102,12 @@ class ApplicationOwnershipScenarioTest {
             compose.onNodeWithTag("draft-input").assertTextContains("Independent recovery draft")
             compose.onNodeWithTag("history-message-result").assertIsDisplayed()
             assertEquals(reference.session.deviceId, saved.session?.deviceId)
+            // A new transient failure gets a fresh grace period after the outage clears.
+            compose.runOnIdle { failNextRead = true }
+            compose.waitUntil(8000) { c.state.value.historyError != null }
+            compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
+            compose.waitUntil(5000) { c.state.value.historyError == null }
+            compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
             capture("automatic-recovery", c, false)
         } catch (failure: Throwable) { runCatching { capture("automatic-recovery", c) }; throw failure }
         finally { compose.runOnIdle { c.background() }; scope.coroutineContext.job.cancelAndJoin() }
@@ -141,6 +157,7 @@ class ApplicationOwnershipScenarioTest {
             }
             compose.onNodeWithTag("history-message-live").assertIsDisplayed()
             compose.onNodeWithText("Fresh source response", substring = true).assertIsDisplayed()
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("conversation-retry").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("conversation-retry").assertIsDisplayed()
             compose.onNodeWithTag("conversation-problem-details").assertIsEnabled().performClick()
             compose.onNodeWithText(cause).assertIsDisplayed()

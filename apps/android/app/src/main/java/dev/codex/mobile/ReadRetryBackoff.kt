@@ -1,5 +1,8 @@
 package dev.codex.mobile
 
+internal fun Exception.isTransientReadFailure(): Boolean = this is ApiFailure && retryable &&
+    (status == 0 || status == 408 || status == 429 || status in 500..599)
+
 /** Foreground read recovery only. Never use this policy to replay a command. */
 internal class ReadRetryBackoff {
     private var failures = 0
@@ -12,8 +15,7 @@ internal class ReadRetryBackoff {
     /** Null means explicit recovery is required for this failure. */
     fun failed(error: Exception, now: Long = 0): Long? {
         failures = (failures + 1).coerceAtMost(6)
-        val transient = error is ApiFailure && error.retryable &&
-            (error.status == 0 || error.status == 408 || error.status == 429 || error.status in 500..599)
+        val transient = error.isTransientReadFailure()
         if (error is ApiFailure && !error.retryable || !transient && failures >= 3) {
             stopped = true
             return null

@@ -747,6 +747,15 @@ SHALL have a count and details. Success SHALL remove recovered failures and the
 surface when none remain. Pending recovery SHALL keep the surface mounted and
 disable duplicate retries.
 
+#### Scenario: An already readable chat has a brief background read failure
+- **WHEN** an automatically retried background read fails temporarily while a
+  snapshot for the current conversation is available
+- **THEN** Android gives automatic recovery a bounded interval before showing
+  Retry. A failure that clears during that interval does not show the surface.
+- **AND** a lasting failure becomes actionable, and a failure on the initial
+  load, an explicit read or a compatibility boundary remains immediately
+  visible.
+
 #### Scenario: A connection outage affects several observers
 - **WHEN** history, queue, questions, activity or composer observation fail with
   the same cause

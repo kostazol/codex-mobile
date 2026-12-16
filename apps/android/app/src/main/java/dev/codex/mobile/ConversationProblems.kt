@@ -14,15 +14,37 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /** A conversation host owns read recovery; explicit dialogs retain their actions. */
 internal val LocalConversationRecovery = staticCompositionLocalOf { false }
 
+// Most background observers run every five seconds. Leave time for that next read
+// to finish before advertising a manual retry for an already readable chat.
+private const val BACKGROUND_READ_GRACE_MS = 7_000L
+
 @Composable internal fun ConversationProblems(state: ConversationProblemsUiState, retry: () -> Unit) {
-    val messages = state.messages
-    var retained by remember(state.selectedId) { mutableStateOf(emptyList<String>()) }
-    var details by rememberSaveable(state.selectedId) { mutableStateOf(false) }
-    SideEffect { if (messages.isNotEmpty()) retained = messages; if (messages.isEmpty() && !state.readRecoveryPending) details = false }
+    val hasProblems = state.messages.isNotEmpty()
+    var presented by remember(state.selectedId, state.serverSelectionGeneration, hasProblems) { mutableStateOf(false) }
+    var retained by remember(state.selectedId, state.serverSelectionGeneration) { mutableStateOf(emptyList<String>()) }
+    var details by rememberSaveable(state.selectedId, state.serverSelectionGeneration) { mutableStateOf(false) }
+    LaunchedEffect(state.selectedId, state.serverSelectionGeneration, hasProblems) {
+        // Changes to the set or wording of failures do not extend an existing wait.
+        if (hasProblems && state.backgroundRetryOnly) {
+            delay(BACKGROUND_READ_GRACE_MS)
+            presented = true
+        }
+    }
+    val messages = state.messages.takeIf { presented || !state.backgroundRetryOnly || state.readRecoveryPending }.orEmpty()
+    SideEffect {
+        if (messages.isNotEmpty()) {
+            retained = messages
+            presented = true
+        } else if (!state.readRecoveryPending) {
+            details = false
+            retained = emptyList()
+        }
+    }
     val shown = messages.ifEmpty { retained.takeIf { state.readRecoveryPending }.orEmpty() }
     if (shown.isEmpty()) return
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("conversation-problems"),
@@ -36,9 +58,10 @@ internal val LocalConversationRecovery = staticCompositionLocalOf { false }
                 } else Text(stringResource(R.string.conversation_update_failed), Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 if (shown.size > 1) Text(shown.size.toString(), Modifier.testTag("conversation-problem-count"), style = MaterialTheme.typography.labelMedium)
             }
-            TextButton(onClick = retry, enabled = !state.readRecoveryPending, modifier = Modifier.width(80.dp).heightIn(min = 48.dp).testTag("conversation-retry")) {
+            TextButton(onClick = retry, enabled = !state.readRecoveryPending, contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 48.dp).testTag("conversation-retry")) {
                 if (state.readRecoveryPending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp)
-                else Text(stringResource(R.string.ui_retry))
+                else Text(stringResource(R.string.ui_retry), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

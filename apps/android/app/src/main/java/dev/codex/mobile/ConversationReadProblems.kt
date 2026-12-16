@@ -1,13 +1,19 @@
 package dev.codex.mobile
 
-internal enum class ConversationReadArea { History, Catalog, Activity, Composer, Questions, Queue, Older, Timeline, Group, Media, Detail }
+enum class ConversationReadArea { History, Catalog, Activity, Composer, Questions, Queue, Older, Timeline, Group, Media, Detail }
 internal data class ConversationReadFailure(val area: ConversationReadArea, val message: String,
-    val turnId: String? = null, val group: HistoryGroup? = null, val media: MessageMediaTarget? = null)
+    val turnId: String? = null, val group: HistoryGroup? = null, val media: MessageMediaTarget? = null,
+    val backgroundRetry: Boolean = false)
+
+internal fun ScreenState.backgroundReadErrorsWith(area: ConversationReadArea, message: String?): Map<ConversationReadArea, String> =
+    if (message == null) backgroundReadErrors - area else backgroundReadErrors + (area to message)
 
 /** Current failed observations only. Never turn this plan into a write retry. */
 internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<String> = state.historyPosition.expandedWork.toSet()): List<ConversationReadFailure> = buildList {
     if (state.selectedId == null) return@buildList
-    fun error(area: ConversationReadArea, message: String?) { if (!message.isNullOrBlank()) add(ConversationReadFailure(area, message)) }
+    fun error(area: ConversationReadArea, message: String?) {
+        if (!message.isNullOrBlank()) add(ConversationReadFailure(area, message, backgroundRetry = state.backgroundReadErrors[area] == message))
+    }
     error(ConversationReadArea.History, state.historyError)
     error(ConversationReadArea.Catalog, state.listError)
     error(ConversationReadArea.Activity, state.activityError)
@@ -17,7 +23,9 @@ internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<Stri
     error(ConversationReadArea.Older, state.olderError.takeIf { state.history?.nextCursor != null })
     val rows = conversationRows(state, expandedWork)
     val readable = historySlice(state).turns.map { it.id }.toSet()
-    state.timelines.filterKeys { it in readable }.forEach { (turnId, window) -> window.error?.let { add(ConversationReadFailure(ConversationReadArea.Timeline, it, turnId)) } }
+    state.timelines.filterKeys { it in readable }.forEach { (turnId, window) ->
+        window.error?.let { add(ConversationReadFailure(ConversationReadArea.Timeline, it, turnId, backgroundRetry = window.backgroundRetry)) }
+    }
     rows.filter { it.expanded && it.remoteGroup != null }.forEach { row ->
         val group = row.remoteGroup!!
         state.historyGroups[group.id]?.error?.let { add(ConversationReadFailure(ConversationReadArea.Group, it, row.turn.id, group)) }

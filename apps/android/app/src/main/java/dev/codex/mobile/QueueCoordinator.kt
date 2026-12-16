@@ -25,7 +25,8 @@ internal data class QueueContext(val threadId: String?, val visible: Boolean, va
 internal data class QueueObservation(val page: QueuePage? = null, val busy: Boolean = false, val current: Boolean = false,
     val error: String? = null, val mutating: Boolean = false, val pending: Boolean = false,
     val uncertain: Boolean = false, val mutationError: String? = null, val edit: QueueEditState? = null,
-    val compatibilityIssue: DesktopCompatibilityIssue? = null, val mutationCompatibilityIssue: DesktopCompatibilityIssue? = null)
+    val compatibilityIssue: DesktopCompatibilityIssue? = null, val mutationCompatibilityIssue: DesktopCompatibilityIssue? = null,
+    val backgroundRetry: Boolean = false)
 
 internal fun List<QueueItem>.canMoveQueueItem(from: Int, to: Int): Boolean =
     from in indices && to in indices && (minOf(from, to)..maxOf(from, to)).all { this[it].canMutate }
@@ -93,7 +94,7 @@ internal class QueueCoordinator(
         val requestOwner = reads
         val job = scope.launch(start = CoroutineStart.LAZY) {
             while (requestOwner === reads && context().visible && context().threadId != null && context().capabilities != null) {
-                load()
+                load(background = true)
                 delay(if (view.page?.items?.any { it.state in setOf("queued", "dispatching") } == true) 1000 else 5000)
             }
         }
@@ -111,7 +112,7 @@ internal class QueueCoordinator(
         load()
     }
     private fun invalidateRead() { val prior = reads.read; reads.read = null; prior?.cancel() }
-    private fun load() {
+    private fun load(background: Boolean = false) {
         val reading = context(); val id = reading.threadId ?: return; val requestOwner = reads
         if (!reading.visible || reading.isSubagent || reading.capabilities?.messageQueue != true || requestOwner.read?.isActive == true || isMutating(id) || !requestOwner.retry.canRead(now())) return
         val current = view.page?.takeIf { it.threadId == id }
@@ -138,12 +139,12 @@ internal class QueueCoordinator(
                     } catch (failure: Exception) {
                         if (failure is CancellationException) throw failure
                         if (!currentOwner()) return@launch
-                        view = view.copy(current = false, error = "Could not save the queue receipt. Refresh the queue to retry.")
+                        view = view.copy(current = false, error = "Could not save the queue receipt. Refresh the queue to retry.", backgroundRetry = false)
                         return@launch
                     }
                 }
                 if (!currentOwner()) return@launch
-                val refreshed = view.copy(page = next, current = true, error = null, compatibilityIssue = null)
+                val refreshed = view.copy(page = next, current = true, error = null, compatibilityIssue = null, backgroundRetry = false)
                 view = if (matchedMutation == null) refreshed else refreshed.copy(pending = false, uncertain = false, mutationError = null)
                 snapshotChanged()
             } catch (failure: Exception) {
@@ -153,6 +154,7 @@ internal class QueueCoordinator(
                 else {
                     requestOwner.retry.failed(failure, now())
                     view = view.copy(current = false, error = failure.message ?: "The Mobile queue could not be refreshed.",
+                        backgroundRetry = background && failure.isTransientReadFailure(),
                         compatibilityIssue = desktopCompatibilityIssue(failure) ?: view.compatibilityIssue)
                 }
             } finally {

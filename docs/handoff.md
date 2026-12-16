@@ -1,5 +1,32 @@
 # Local operation
 
+## Android chat recovery feedback, 2026-12-16
+
+The new chat screen used the presence of a durable create or first-message
+request to show recovery while its normal attempt was still in progress.
+Android 0.11.107 shows progress during active submission and receipt checking.
+An unresolved attempt offers recovery for the same stored request.
+
+The conversation footer previously advertised manual retry on the first
+background read failure even when a normal read was already scheduled. A
+readable chat now gives a transient background failure seven seconds to clear.
+The first retry is scheduled after one second for primary reads and ordinary
+feature observers can wait for their five-second poll. First-load, explicit
+read and permanent errors retain immediate recovery. The supplied screenshot
+identifies the aggregate footer. Available host logs and aggregate HTTP
+counters cannot identify the failed endpoint for that capture.
+
+The candidate check is `node scripts/mobile.mjs validation status`. The two
+focused emulator scenarios cover progress and exact first-message recovery,
+then transient and sustained read failures in a mounted conversation.
+
+The first sustained-outage test counted read attempts before a five-second
+wait for the footer. Some reads arrived before the presentation deadline.
+The test now waits for both outcomes within twelve seconds. The failure
+receipt and retained fixture are under the validation run
+`1d9bc6c8-7b7b-439f-9084-c6a3ba3ff254` and `.local/ui-bff-LlxPcU`.
+The fixture can be retired after the failed run is no longer needed for diagnosis.
+
 ## Shared Android composer, 2026-12-16
 
 Android 0.11.106 uses the two-line model and reasoning effort control from the

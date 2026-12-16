@@ -103,6 +103,9 @@ show the explicit model and reasoning effort before the first send.
 - **THEN** Android locks the exact destination and input, prepares attachments
   there and durably reserves creation with explicit project or projectless
   intent. Duplicate taps share the same operation.
+- **AND** Android shows progress while creation, delivery or a requested receipt
+  check is in flight. A saved request becomes actionable once the attempt ends
+  with an unresolved result.
 - **AND** Android verifies the creation receipt and saves the real thread before
   retiring the creation operation. It verifies live composer choices and
   rejects conflicts, including queue-only ownership, before reserving a separate
