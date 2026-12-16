@@ -31,15 +31,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -50,6 +54,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class AppUpdateScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val folder = TemporaryFolder()
+
+    @Before fun isolateFixtureUpdater() {
+        // The real activity also checks its release channel on start. Cancel that
+        // check so its network call cannot hold the fixture's update lock.
+        compose.runOnIdle {
+            ViewModelProvider(compose.activity)[AppUpdateViewModel::class.java].viewModelScope.cancel()
+        }
+        compose.waitUntil(5_000) { !appUpdateLock.isLocked }
+    }
 
     @Test fun discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction() {
         val application = compose.activity.application
