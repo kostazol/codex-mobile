@@ -181,6 +181,7 @@
     },
     "composer": {
       "owns": [
+        "apps/android/**/ChatComposer.kt",
         "apps/android/**/Composer*.kt",
         "apps/android/**/Editor*.kt",
         "apps/android/**/Goal*.kt",
@@ -201,7 +202,9 @@
         "ComposerFeedbackScenarioTest",
         "ComposerScenarioTest",
         "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
-        "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls"
+        "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls",
+        "ComposerReferenceScenarioTest#originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
+        "ProjectCreationScenarioTest#folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject"
       ]
     },
     "queue": {

@@ -39,7 +39,7 @@ class RemoteAppearanceRegressionTest {
         compose.waitUntil(15000) { controller.state.value.composer?.models?.any { it.id == controller.state.value.selectedModel } == true }
         val state = controller.state.value
         val model = state.composer!!.models.first { it.id == state.selectedModel }
-        compose.onNodeWithTag("model-picker").assertIsDisplayed().assertTextContains(model.label.removePrefix("GPT-").removePrefix("GPT‑"))
+        compose.onNodeWithTag("model-picker").assertIsDisplayed().assertTextContains(model.label)
         state.selectedEffort?.let { compose.onNodeWithTag("model-picker").assertTextContains(effortLabel(it), substring = true) }
         val height = compose.onNodeWithTag("composer-shell").fetchSemanticsNode().boundsInRoot.height / compose.activity.resources.displayMetrics.density
         // Expanded input and a shared action/settings row; no model footer.

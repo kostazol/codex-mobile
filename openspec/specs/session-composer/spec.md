@@ -297,6 +297,11 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 - **WHEN** the user chooses an advertised model and supported options
 - **THEN** those choices are retained for that chat and validated at submission.
 
+#### Scenario: Read the current model and reasoning effort
+- **WHEN** the expanded composer offers model settings in a new or existing chat
+- **THEN** the shared settings control shows the model name above the selected
+  reasoning effort when one is available, and either line opens the same menu.
+
 #### Scenario: Read saved settings for a separate Desktop owner
 - **WHEN** the authenticated composer reads a separately owned Desktop chat
   and native metadata provides its last persisted model or reasoning effort

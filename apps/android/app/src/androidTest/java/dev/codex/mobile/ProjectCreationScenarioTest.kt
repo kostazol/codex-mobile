@@ -195,6 +195,13 @@ class ProjectCreationScenarioTest {
         compose.onNodeWithTag("model-picker").assertIsDisplayed()
             .assertTextContains(model.label).assertTextContains(effort, substring = true)
             .assertContentDescriptionEquals(accessibleLabel)
+        val pickerChild = hasAnyAncestor(hasTestTag("model-picker"))
+        val modelBounds = compose.onNode(hasText(model.label) and pickerChild, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val effortBounds = compose.onNode(hasText(effort) and pickerChild, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Model and effort must each have space in the picker", modelBounds.width > 0f && effortBounds.width > 0f)
+        assertTrue("The effort must be below the model", modelBounds.bottom <= effortBounds.top)
     }
 
     private fun send() {

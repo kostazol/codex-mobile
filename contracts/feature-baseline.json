@@ -2401,7 +2401,7 @@
     },
     {
       "id": "composer.model-effort",
-      "behavior": "Model/effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
+      "behavior": "The expanded composer in a new or existing chat shows the model above the selected reasoning effort in one settings control. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
       "checks": [
         {
           "layer": "jvm",

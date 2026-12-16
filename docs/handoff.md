@@ -1,5 +1,22 @@
 # Local operation
 
+## Shared Android composer, 2026-12-16
+
+Android 0.11.106 uses the two-line model and reasoning effort control from the
+new chat draft in existing chats too. The full catalog label appears on the
+first line. The selected effort appears below it when available. Both open
+the same settings menu. The existing chat still collapses its editor when the
+keyboard is closed.
+
+The regression checks in `ProjectCreationScenarioTest` and
+`ComposerReferenceScenarioTest` compare the positions of both labels. The
+standalone baseline run stopped at pairing with the legacy fixture before
+reaching the composer check. Its diagnostics are in `artifacts/ui-impact`.
+The runner retained `.local/ui-bff-9G53PZ` with its instance lock for pairing
+diagnosis. Dispose of the fixture after that diagnosis through the fixture
+owner's cleanup procedure. Use `node scripts/mobile.mjs validation status`
+for the candidate run with the current C# acceptance host.
+
 ## Goal activation and editing, 2026-12-16
 
 The reported thread returned global goal tools enabled and effective thread

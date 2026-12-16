@@ -199,8 +199,9 @@ class ComposerReferenceScenarioTest {
     @Test fun originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings() = usingFixture("composer-reference-original-rows", locale = "ru", configure = {
         it.models = listOf(ComposerModel("reference-model-1", "GPT-6.1 Sol", efforts = listOf("low", "medium", "high", "xhigh", "max", "ultra"), defaultEffort = "low"))
         it.canStop = true
+        it.phase = "running"
     }) { fixture ->
-        compose.runOnIdle { fixture.controller.draft(""); fixture.controller.effort("low") }
+        compose.runOnIdle { fixture.controller.draft(""); fixture.controller.effort("xhigh") }
         compose.onNodeWithTag("model-picker").assertDoesNotExist()
         val compact = compose.onNodeWithTag("composer-shell").fetchSemanticsNode().boundsInWindow
         // The field's semantics bounds exclude its vertical padding. Compare the
@@ -218,6 +219,13 @@ class ComposerReferenceScenarioTest {
         assertTrue("Attachments share that row", kotlin.math.abs(add.center.y - mic.center.y) < 2f)
         assertTrue("Permission shield shares the row between Add and model", kotlin.math.abs(permission.center.y - mic.center.y) < 2f && add.right <= permission.left + 1f && permission.right <= model.left + 1f)
         assertTrue("Model control must not overlap microphone", model.right <= mic.left + 1f)
+        val inPicker = hasAnyAncestor(hasTestTag("model-picker"))
+        val effortText = compose.onNode(inPicker and hasText("Очень высокий", substring = true), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val modelText = compose.onNode(inPicker and hasText("GPT-6.1 Sol"), useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        assertTrue("Full model name appears above reasoning effort", modelText.width > 0f && effortText.width > 0f && modelText.bottom <= effortText.top)
+        compose.onNodeWithTag("stop-message").assertIsDisplayed().assertIsEnabled()
         capture("composer-reference-original-expanded.png")
         compose.onNodeWithTag("model-picker").performClick()
         compose.onNodeWithTag("effort-medium").assertIsDisplayed()

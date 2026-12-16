@@ -317,7 +317,7 @@ import androidx.core.view.WindowInsetsCompat
                     }
                 }, settings = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (goalEditor != null) GoalModeControl(state.goal, controller.goalActions)
-                    if (!queueOnly || queueEdit != null) Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable, compact = goalEditor != null) }
+                    if (!queueOnly || queueEdit != null) Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable) }
                 } }, replacement = if (replacingEditor) ({ RecordedDictationControls(recording!!, controller.dictationUiActions, goal = goalEditor != null) }) else null)
                 if (state.settings.composerBusy || goalEditor != null && state.goal.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -408,8 +408,8 @@ import androidx.core.view.WindowInsetsCompat
     }
 }
 
-/** One current-value chip; effort choices precede the separate model submenu. */
-@Composable private fun ComposerModelControl(state: ComposerSettingsUiState, controller: ComposerSettingsUiActions, editable: Boolean, compact: Boolean = false) {
+/** Shows the current model and effort and opens their shared settings menu. */
+@Composable private fun ComposerModelControl(state: ComposerSettingsUiState, controller: ComposerSettingsUiActions, editable: Boolean) {
     val uiResources = LocalResources.current
     var menu by rememberSaveable(state.selectedId, state.queueEdit?.contextId) { mutableStateOf<String?>(null) }
     val options = state.composer
@@ -440,29 +440,26 @@ import androidx.core.view.WindowInsetsCompat
     LaunchedEffect(menu) { scroll.scrollTo(0) }
     BackHandler(menu != null) { menu = null }
     Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Button) {
-                menu = if (state.newDraft && model == null && models.isNotEmpty()) "models" else "settings"
-                if (state.sessionConnect) controller.connectComposer()
-            }
-            .testTag("model-picker").semantics(mergeDescendants = true) { contentDescription = uiResources.getString(R.string.ui_model_settings_label, label) }, contentAlignment = Alignment.CenterEnd) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp, if (state.newDraft) Alignment.Start else Alignment.End)) {
-                if (state.newDraft) {
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text(modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (effortCaption != null) Text(effortCaption, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text(modelLabel.removePrefix("GPT-").removePrefix("GPT‑").replace('-', ' '), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
-                    if (effort != null && !compact) Text(" $effort", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Button) {
+                    menu = if (state.newDraft && model == null && models.isNotEmpty()) "models" else "settings"
+                    if (state.sessionConnect) controller.connectComposer()
                 }
+                .testTag("model-picker").semantics(mergeDescendants = true) {
+                    contentDescription = uiResources.getString(R.string.ui_model_settings_label, label)
+                }
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (effortCaption != null) Text(effortCaption, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (menu != null) ComposerSettingsPopup(onDismiss = { menu = null }, scroll = scroll) {
             if (queued != null) Text(stringResource(R.string.ui_queue_edit_note),
