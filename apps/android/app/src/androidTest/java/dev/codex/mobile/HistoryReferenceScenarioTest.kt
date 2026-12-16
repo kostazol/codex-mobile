@@ -498,7 +498,9 @@ class HistoryReferenceScenarioTest {
             compose.onNodeWithTag("file-link-preview").assertDoesNotExist()
             compose.runOnIdle { assertEquals(target, clipboard!!.getText()!!.text); assertTrue(opened.isEmpty()) }
             compose.runOnIdle { preview = true }
-            compose.onNodeWithTag("message-file-text").assertIsDisplayed().assertTextEquals("Synthetic file content")
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("markdown-file-body").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("markdown-file-body").assertIsDisplayed()
+            compose.onNodeWithText("Synthetic file content").assertIsDisplayed()
         } finally { fixture.close() }
     }
     @Test fun completedWorkDisclosureRestoresChronologyAndSingleCopyAction() {
