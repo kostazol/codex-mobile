@@ -43,7 +43,7 @@ internal class NewChatDraftCoordinator(
 
     fun start(target: NewChatDestination) {
         if (view.busy || view.active != null) return
-        val draft = NewChatDraft(UUID.randomUUID().toString(), target, now())
+        val draft = withRememberedChoice(NewChatDraft(UUID.randomUUID().toString(), target, now()))
         view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, error = null)
         refresh()
     }
@@ -66,13 +66,16 @@ internal class NewChatDraftCoordinator(
     }
 
     fun updateText(text: String) = edit { it.copy(text = text.take(16_000)) }
-    fun selectModel(model: String?) = edit { draft ->
-        val option = view.options?.models?.find { it.id == model }
-        draft.copy(selection = draft.selection.copy(model = option?.id, effort = option?.defaultEffort))
+    fun selectModel(model: String) = edit { draft ->
+        if (model == draft.selection.model || view.options?.models?.any { it.id == model && it.supportsDraftEffort() } != true)
+            draft
+        else draft.copy(selection = draft.selection.copy(model = model, effort = null), effortChosen = false)
     }
     fun selectEffort(effort: String) = edit { draft ->
         val model = view.options?.models?.firstOrNull { it.id == draft.selection.model }
-        if (effort in model?.efforts.orEmpty()) draft.copy(selection = draft.selection.copy(effort = effort)) else draft
+        if (effort.isNotBlank() && effort in model?.efforts.orEmpty())
+            draft.copy(selection = draft.selection.copy(effort = effort), effortChosen = true)
+        else draft
     }
     fun selectPermission(permission: String?) = edit { draft ->
         val allowed = view.options?.permissions?.takeIf { it.known && it.canSelect }?.available.orEmpty()
@@ -93,9 +96,15 @@ internal class NewChatDraftCoordinator(
         if (current.destinationLocked || current.destination.origin == origin || view.busy || view.recording != null) return
         val saved = storage.value
         val target = saved.lastMobileDestination(origin) ?: saved.newChatDestination(origin) ?: return
-        edit { it.copy(destination = target, selection = ComposerSelection(), uploads = emptyMap(), uploadOperations = emptyMap()) }
+        edit { withRememberedChoice(it.copy(destination = target, uploads = emptyMap(), uploadOperations = emptyMap())) }
         view = view.copy(options = null)
         refresh()
+    }
+
+    private fun withRememberedChoice(draft: NewChatDraft): NewChatDraft {
+        val choice = storage.value.lastMobileSend(draft.destination.origin)?.modelChoice
+        return draft.copy(selection = ComposerSelection(model = choice?.model, effort = choice?.effort),
+            effortChosen = choice != null)
     }
 
     fun selectProject(project: Project) = edit {
@@ -212,6 +221,8 @@ internal class NewChatDraftCoordinator(
         val initial = view.active ?: return
         val target = initial.destination
         if (view.busy || view.recording != null || !initial.hasPayload || target.projectFilter == null) return
+        if (initial.message == null && initial.creation == null &&
+            view.options?.supportsDraftChoice(initial.modelChoice) != true) return
         run {
             val source = captured(target, requireCreation = initial.thread == null && initial.creation == null)
             val verifyOwner = source.captureOwner()
@@ -250,6 +261,8 @@ internal class NewChatDraftCoordinator(
 
             if (draft.creation == null && draft.thread == null) {
                 val options = source.authorized { newComposer(it) }
+                view = view.copy(options = options.copy(speed = null, canStop = false))
+                if (!options.supportsDraftChoice(draft.modelChoice)) return@run
                 options.validateSelection(draft.selection)
                 prepareFiles(options)
                 save(draft.copy(creation = target.request(UUID.randomUUID().toString())))
@@ -276,11 +289,12 @@ internal class NewChatDraftCoordinator(
             val thread = checkNotNull(draft.thread)
             val options = source.authorized { composer(it, thread.id) }
             view = view.copy(options = options.copy(speed = null, canStop = false))
+            val choice = draft.modelChoice?.takeIf(options::supportsDraftChoice) ?: return@run
             check(!options.queueOnly && options.canSend) { options.unavailableReason ?: "The new chat cannot accept the first message. Refresh and retry." }
             options.validateSelection(draft.selection)
             prepareFiles(options)
             val selection = draft.selection
-            val message = MessageRequest(UUID.randomUUID().toString(), draft.text, selection.model, selection.effort,
+            val message = MessageRequest(UUID.randomUUID().toString(), draft.text, choice.model, choice.effort,
                 pluginIds = selection.pluginIds, attachmentIds = draft.files.map { checkNotNull(draft.uploads[it.id]).id },
                 delivery = "now", permission = selection.permission)
             save(draft.copy(message = message))
@@ -299,7 +313,7 @@ internal class NewChatDraftCoordinator(
 
     private suspend fun complete(draft: NewChatDraft, thread: Chat, verify: () -> Unit) {
         storage.commitNewChatDraft(draft, null, verify,
-            LastMobileDestination(draft.destination.copy(sourceThreadId = null), now()))
+            LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice))
         catalogJob?.cancel()
         view = NewChatDraftState(drafts = storage.value.newChatDrafts)
         open(draft.destination.origin, thread)
@@ -324,12 +338,6 @@ internal class NewChatDraftCoordinator(
 }
 
 private fun ComposerOptions.validateSelection(selection: ComposerSelection) {
-    if (selection.model != null) {
-        val model = models.find { it.id == selection.model }
-        check(model != null && (selection.effort == null || selection.effort in model.efforts)) {
-            "The selected model or effort changed. Choose an available option."
-        }
-    }
     if (selection.pluginIds.isNotEmpty())
         check(pluginsAvailable && selection.pluginIds.all { id -> plugins.any { it.id == id } }) {
             "A selected plugin is unavailable. Refresh or remove it."

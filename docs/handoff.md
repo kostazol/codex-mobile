@@ -1,5 +1,15 @@
 # Local operation
 
+## New chat model and reasoning effort, 2026-12-16
+
+Android 0.11.101 requires a supported explicit model and reasoning effort in
+the draft composer before the first send. A confirmed first send remembers the
+pair for that pairing. Pending creation and delivery still use exact receipts.
+
+Run `node scripts/mobile.mjs ui --project-create-only --csharp-server` to check
+the visible choices and the first-message request over fixture HTTP. Use
+`node scripts/mobile.mjs validation run --base f0402ca` for the scoped impact plan.
+
 ## Project history readability, 2026-12-16
 
 Android 0.11.100 shows longer titles and secondary local activity times in

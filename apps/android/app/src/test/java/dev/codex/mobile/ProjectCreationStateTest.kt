@@ -18,6 +18,7 @@ import org.junit.Test
 
 private val creationCaps = Capabilities(projects = true, createThreads = true)
 private val creationSession = Session(1, "server", "account", creationCaps, "device", "access", "refresh", Long.MAX_VALUE, Long.MAX_VALUE)
+private val firstSendChoice = NewChatModelChoice("creation-model", "high")
 private val originalChat = Chat("old", "Existing task", 1, "idle", project = "Alpha", projectId = "alpha")
 private class CreationStore(var value: SavedState = SavedState(serverUrl = "https://example.invalid", session = creationSession,
     selectedId = "old", selectedChatSummary = originalChat, drafts = mapOf("old" to "Keep my draft"),
@@ -29,7 +30,10 @@ private open class CreationApi : MobileApi {
     val requests = mutableListOf<CreateThreadRequest>()
     val created = mutableMapOf<String, Chat>()
     val messages = mutableListOf<MessageRequest>()
-    override suspend fun newComposer(token: String) = ComposerOptions(canSend = true)
+    override suspend fun newComposer(token: String) = ComposerOptions(
+        models = listOf(ComposerModel(firstSendChoice.model, "Creation test model", efforts = listOf("low", "high"), defaultEffort = "low")),
+        canSend = true,
+    )
     override suspend fun composer(token: String, id: String) = newComposer(token)
     override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
         messages += body
@@ -52,6 +56,8 @@ private open class CreationApi : MobileApi {
 class ProjectCreationStateTest {
     private fun MobileController.sendFirst(text: String = "First mobile message") {
         newChatCoordinator.updateText(text)
+        newChatCoordinator.selectModel(firstSendChoice.model)
+        newChatCoordinator.selectEffort(firstSendChoice.effort)
         newChatCoordinator.submit()
     }
     @Test fun projectlessHttpCreationOmitsTheProjectIdAndPreservesTheProjectRequestWireShape() = runBlocking {
@@ -152,7 +158,9 @@ class ProjectCreationStateTest {
         assertEquals("new-0", restored.state.value.selectedId)
         assertNull(restored.state.value.selectedChat?.projectId); assertNull(restored.state.value.selectedChat?.project)
         assertEquals(PROJECTLESS_FILTER, restoredStore.value.lastMobileDestination(restoredStore.value.serverUrl)?.projectFilter)
-        assertEquals(1, api.messages.size)
+        val sent = api.messages.single()
+        assertEquals(firstSendChoice.model, sent.model)
+        assertEquals(firstSendChoice.effort, sent.effort)
         assertEquals("Keep the independent draft", restoredStore.value.drafts[source.id])
         assertNull(restoredStore.value.pendingCreation)
     }
@@ -166,6 +174,7 @@ class ProjectCreationStateTest {
         c.createChatInCurrentProject(); runCurrent()
         c.sendFirst(); runCurrent()
         assertTrue(api.requests.isEmpty()); assertNull(store.value.pendingCreation)
+        assertEquals(firstSendChoice, c.newChatDrafts.value.active?.modelChoice)
         assertNull(c.newChatDrafts.value.active?.destination?.projectFilter)
         assertNull(c.newChatDrafts.value.active?.destination?.sourceThreadId)
         assertEquals("old", c.state.value.selectedId); assertEquals("Keep my draft", c.state.value.draft)
@@ -339,13 +348,18 @@ class ProjectCreationStateTest {
     @Test fun oldServerCannotCreateAndAnUnresolvedRequestCannotBeReplacedByAnotherProject() = runTest {
         val api = object : CreationApi() {
             var supportsComposer = false
-            override suspend fun newComposer(token: String): ComposerOptions =
-                if (supportsComposer) super.newComposer(token) else throw ApiFailure(501, "Update the PC backend.")
+            var refusedCatalog = false
+            override suspend fun newComposer(token: String): ComposerOptions {
+                if (supportsComposer) return super.newComposer(token)
+                refusedCatalog = true
+                throw ApiFailure(501, "Update the PC backend.")
+            }
             override suspend fun createThread(token: String, request: CreateThreadRequest) = super.createThread(token, request).copy(status = "uncertain", thread = null)
         }
         val store = CreationStore( CreationStore().value.copy(session = creationSession.copy(capabilities = creationCaps.copy(createThreads = false))))
         val unsupported = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
         unsupported.startNewChatDraft(projectFilter = "beta"); runCurrent(); unsupported.sendFirst(); runCurrent()
+        assertTrue(api.refusedCatalog)
         assertTrue(api.requests.isEmpty())
         assertNull(unsupported.newChatDrafts.value.active?.creation)
         store.value = store.value.copy(session = creationSession)

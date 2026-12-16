@@ -375,7 +375,8 @@ import androidx.core.view.WindowInsetsCompat
     val queued = state.queueEdit?.item?.message
     val modelId = if (queued != null) queued.model else state.selectedModel
     val effortId = if (queued != null) queued.effort else state.selectedEffort
-    val model = options?.models?.find { it.id == modelId }
+    val models = options?.models.orEmpty().let { if (state.newDraft) it.filter(ComposerModel::supportsDraftEffort) else it }
+    val model = models.find { it.id == modelId }
     val fast = model?.serviceTiers?.firstOrNull { it.id.lowercase() in setOf("fast", "priority") || it.label.lowercase() in setOf("fast", "priority") }
     val ultra = model?.serviceTiers?.firstOrNull { it.id.lowercase() == "ultrafast" || it.label.lowercase() == "ultrafast" }
     val currentTier = options?.speed?.selectedTier
@@ -385,29 +386,41 @@ import androidx.core.view.WindowInsetsCompat
     val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
     val speedEditable = editable && options?.canSend == true && knownSpeed && currentTier != "flex" && (fast != null || ultra != null)
     val speedLabel = stringResource(when { !knownSpeed -> R.string.composer_speed_unknown; currentFast -> R.string.composer_speed_fast; currentUltra -> R.string.composer_speed_ultra; currentTier == "flex" -> R.string.composer_speed_flex; else -> R.string.composer_speed_normal })
-    val modelLabel = model?.label ?: modelId ?: stringResource(when {
+    val modelLabel = model?.label ?: modelId.takeUnless { state.newDraft } ?: stringResource(when {
         queued != null -> R.string.ui_original_model
-        state.newDraft -> R.string.new_chat_as_on_pc
         state.composerBusy -> R.string.ui_loading_model
         else -> R.string.ui_choose_model
     })
-    val effort = effortId?.let { composerEffortLabel(it) }
-    val label = listOfNotNull(modelLabel, effort).joinToString(" · ")
+    val effort = effortId?.takeIf { !state.newDraft || it in model?.efforts.orEmpty() }?.let { composerEffortLabel(it) }
+    val effortCaption = if (state.newDraft && model != null && effort == null)
+        stringResource(R.string.new_chat_choose_effort) else effort
+    val label = listOfNotNull(modelLabel, effortCaption).joinToString(" · ")
     val scroll = rememberScrollState()
     LaunchedEffect(menu) { scroll.scrollTo(0) }
     BackHandler(menu != null) { menu = null }
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { menu = "settings"; if (state.sessionConnect) controller.connectComposer() }
+            .clickable(role = Role.Button) {
+                menu = if (state.newDraft && model == null && models.isNotEmpty()) "models" else "settings"
+                if (state.sessionConnect) controller.connectComposer()
+            }
             .testTag("model-picker").semantics(mergeDescendants = true) { contentDescription = uiResources.getString(R.string.ui_model_settings_label, label) }, contentAlignment = Alignment.CenterEnd) {
             Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp, if (state.newDraft) Alignment.Start else Alignment.End)) {
-                Text(modelLabel.removePrefix("GPT-").removePrefix("GPT‑").replace('-', ' '), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
-                if (effort != null && !compact) Text(" $effort", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                if (state.newDraft) ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.newDraft) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (effortCaption != null) Text(effortCaption, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(modelLabel.removePrefix("GPT-").removePrefix("GPT‑").replace('-', ' '), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
+                    if (effort != null && !compact) Text(" $effort", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                }
             }
         }
         if (menu != null) ComposerSettingsPopup(onDismiss = { menu = null }, scroll = scroll) {
@@ -429,18 +442,18 @@ import androidx.core.view.WindowInsetsCompat
                 }
             } else if (menu == "models") {
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_model)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("model-menu-back"))
-                if (state.newDraft) DropdownMenuItem(text = { Text(stringResource(R.string.new_chat_as_on_pc)) },
-                    onClick = { controller.model(""); menu = null }, enabled = editable,
-                    trailingIcon = if (state.selectedModel == null) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null)
-                options?.models.orEmpty().forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = { controller.model(option.id); menu = null }, enabled = editable,
+                models.forEach { option ->
+                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                        controller.model(option.id)
+                        menu = if (state.newDraft) "settings" else null
+                    }, enabled = editable,
                         trailingIcon = if (option.id == state.selectedModel) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
                         modifier = Modifier.testTag("model-${option.id}"))
                 }
             } else {
                 if (model?.efforts?.isNotEmpty() == true) {
                     Text(stringResource(R.string.composer_intelligence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
-                    model.efforts.forEach { effort ->
+                    model.efforts.filter { !state.newDraft || it.isNotBlank() }.forEach { effort ->
                         DropdownMenuItem(text = { Text(composerEffortLabel(effort), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { controller.effort(effort); menu = null }, enabled = editable,
                             trailingIcon = if (effort == state.selectedEffort) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
                             modifier = Modifier.testTag("effort-$effort"))
@@ -448,14 +461,14 @@ import androidx.core.view.WindowInsetsCompat
                     HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 } else if (model != null) Text(stringResource(R.string.ui_effort_unavailable), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp).testTag("effort-unavailable"))
-                DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_model), style = MaterialTheme.typography.bodyLarge); Text(modelLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { menu = "models" }, enabled = options?.models?.isNotEmpty() == true,
+                DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_model), style = MaterialTheme.typography.bodyLarge); Text(modelLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { menu = "models" }, enabled = models.isNotEmpty(),
                     trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("model-menu"))
                 if (showSpeed) {
                     DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_speed), style = MaterialTheme.typography.bodyLarge); Text(speedLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                         onClick = { menu = "speed" }, enabled = speedEditable, trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("speed-menu"))
                     if (!knownSpeed) DropdownMenuItem(text = { Text(stringResource(R.string.composer_settings_refresh)) }, onClick = controller::connectComposer, enabled = !state.composerBusy && !state.settingsBusy, modifier = Modifier.testTag("speed-refresh"))
                 }
-                if (options?.models.isNullOrEmpty()) {
+                if (models.isEmpty()) {
                     Text(if (state.composerBusy) stringResource(R.string.ui_models_loading) else if (state.composerErrorIsLoad) state.composerError ?: stringResource(R.string.ui_models_failed) else stringResource(R.string.ui_models_empty),
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
                     DropdownMenuItem(text = { Text(stringResource(R.string.ui_retry)) }, onClick = controller::refreshComposer, enabled = !state.composerBusy, modifier = Modifier.testTag("model-retry"))

@@ -928,8 +928,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private fun rememberMobileSendDestination(threadId: String) {
         val pairing = saved.newChatDestination(saved.serverUrl) ?: return
         val target = knownChat(threadId)?.let { draftDestinationForChat(pairing, it) } ?: pairing
-        saved = saved.copy(lastMobileDestinations = saved.lastMobileDestinations +
-            (pairing.origin to LastMobileDestination(target, now())))
+        saved = saved.recordMobileDestination(LastMobileDestination(target, now()))
         scheduleSave()
     }
 

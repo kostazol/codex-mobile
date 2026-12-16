@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.dp
     val known = observed?.known == true
     val choices = observed?.available.orEmpty().filter { it in PERMISSION_PRESETS }.distinct()
     val canPick = editable && known && observed?.canSelect == true
-    val label = if (state.newDraft && state.selectedPermission == null) stringResource(R.string.new_chat_as_on_pc) else permissionLabel(selected)
+    val label = if (state.newDraft && state.selectedPermission == null)
+        stringResource(R.string.composer_permission_keep_current) else permissionLabel(selected)
     val scroll = rememberScrollState()
     BackHandler(permissionMenuOpen) { permissionMenuOpen = false }
     Box {

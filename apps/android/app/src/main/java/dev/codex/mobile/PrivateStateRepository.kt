@@ -308,8 +308,8 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
             if (draft != null && state.newChatProfile(draft.destination.origin)?.let(draft.destination::matches) != true)
                 throw CancellationException("The selected PC pairing changed.")
             val retained = if (draft != null) state.newChatDrafts + (id to draft) else state.newChatDrafts - id
-            return state.copy(newChatDrafts = retained, lastMobileDestinations = if (destination == null)
-                state.lastMobileDestinations else state.lastMobileDestinations + (destination.destination.origin to destination))
+            val next = state.copy(newChatDrafts = retained)
+            return if (destination == null) next else next.recordMobileDestination(destination)
         }
         commit(verify, ::update) { latest, _ -> update(latest) }
     }

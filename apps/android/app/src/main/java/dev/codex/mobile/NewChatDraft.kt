@@ -30,14 +30,26 @@ data class NewChatDraft(
     val creation: CreateThreadRequest? = null, val thread: Chat? = null, val message: MessageRequest? = null,
     val uploads: Map<String, Attachment> = emptyMap(),
     val uploadOperations: Map<String, String> = emptyMap(),
+    val effortChosen: Boolean = false,
 ) {
     val hasContent get() = text.isNotBlank() || files.isNotEmpty() || creation != null || thread != null || message != null
     val hasPayload get() = text.isNotBlank() || files.isNotEmpty()
     val destinationLocked get() = creation != null || thread != null || message != null
+    internal val modelChoice: NewChatModelChoice?
+        get() {
+            val model = selection.model?.takeIf { it.isNotBlank() } ?: return null
+            val effort = selection.effort?.takeIf { effortChosen && it.isNotBlank() } ?: return null
+            return NewChatModelChoice(model, effort)
+        }
 }
 
 @Serializable
-data class LastMobileDestination(val destination: NewChatDestination, val sentAt: Long)
+data class NewChatModelChoice(val model: String, val effort: String)
+
+@Serializable
+data class LastMobileDestination(
+    val destination: NewChatDestination, val sentAt: Long, val modelChoice: NewChatModelChoice? = null,
+)
 
 internal data class NewChatDraftState(
     val drafts: Map<String, NewChatDraft> = emptyMap(), val activeId: String? = null,
@@ -56,7 +68,21 @@ internal fun SavedState.newChatDestination(origin: String): NewChatDestination? 
 }
 
 internal fun SavedState.lastMobileDestination(origin: String): NewChatDestination? =
-    lastMobileDestinations[origin]?.destination?.takeIf { target -> newChatProfile(origin)?.let(target::matches) == true }
+    lastMobileSend(origin)?.destination
+
+internal fun SavedState.lastMobileSend(origin: String): LastMobileDestination? =
+    lastMobileDestinations[origin]?.takeIf { record -> newChatProfile(origin)?.let(record.destination::matches) == true }
+
+internal fun SavedState.recordMobileDestination(record: LastMobileDestination): SavedState {
+    val origin = record.destination.origin
+    val modelChoice = record.modelChoice ?: lastMobileSend(origin)?.modelChoice
+    return copy(lastMobileDestinations = lastMobileDestinations + (origin to record.copy(modelChoice = modelChoice)))
+}
+
+internal fun ComposerOptions.supportsDraftChoice(choice: NewChatModelChoice?): Boolean =
+    choice != null && models.any { it.id == choice.model && choice.effort in it.efforts }
+
+internal fun ComposerModel.supportsDraftEffort(): Boolean = id.isNotBlank() && efforts.any { it.isNotBlank() }
 
 internal fun NewChatDestination.withProject(filter: String?, name: String?, threadId: String? = null) =
     copy(projectFilter = filter, projectName = name.takeUnless { filter == PROJECTLESS_FILTER }, sourceThreadId = threadId)

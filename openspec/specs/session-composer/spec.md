@@ -55,18 +55,24 @@ connection, conversation and read/action source.
 
 ### Requirement: Local new chat drafts and first send
 
-Android SHALL start a fresh private draft for New chat from the conversation
-feed, a project shortcut or a conversation menu. Each draft SHALL retain its
-own text, locally staged files, exact saved PC identity and explicit destination.
-Opening, editing, dismissing or discarding a draft SHALL perform no thread
-creation, resume, settings write or automatic upload. Draft options use the
-selected PC's authenticated read-only catalog. The default uses PC settings.
+Android SHALL start a private local draft for New chat from the feed, project
+or conversation menu. It retains text, staged files, saved PC identity and
+destination. Opening, editing, dismissing or discarding it SHALL perform no
+thread creation, resume, settings write or automatic upload. Android SHALL
+show the explicit model and reasoning effort before the first send.
 
 #### Scenario: Open the draft editor
 - **WHEN** a new draft opens and Android focuses its input
 - **THEN** the New chat title and Back stay visible in the header.
 - **AND** the PC and project selectors are visible immediately above the
   composer, including while the on-screen keyboard is open.
+
+#### Scenario: Choose the model and reasoning effort
+- **WHEN** a draft opens or the selected PC changes
+- **THEN** Android loads choices from that PC's authenticated read-only catalog.
+- **AND** a fresh draft may reuse the last explicit pair from a confirmed first
+  send for the same pairing. A missing or unavailable choice must be selected
+  before sending.
 
 #### Scenario: Resolve and change a destination
 - **WHEN** the user starts from an exact folder or confirmed chat membership
@@ -86,14 +92,14 @@ selected PC's authenticated read-only catalog. The default uses PC settings.
   The user can explicitly discard a saved draft.
 
 #### Scenario: Send the first message
-- **WHEN** the user sends text or a file
+- **WHEN** the user sends text or a file with a supported model and effort
 - **THEN** Android locks the exact destination and input, prepares attachments
   there and durably reserves creation with explicit project or projectless
   intent. Duplicate taps share the same operation.
 - **AND** Android verifies the creation receipt and saves the real thread before
   retiring the creation operation. It verifies live composer choices and
   rejects conflicts, including queue-only ownership, before reserving a separate
-  first-message operation on that exact PC and thread.
+  first-message operation with both values on that exact PC and thread.
 - **AND** accepted send opens that conversation and retires the draft.
 
 #### Scenario: A creation or first-message acknowledgement is missing

@@ -77,7 +77,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
         composer = (newChats.options ?: ComposerOptions()).copy(
             fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }
                 ?: FileUploadPolicy("chunks-v1", 0),
-            canSend = newChats.options != null && target.projectFilter != null,
+            canSend = newChats.options?.supportsDraftChoice(draft.modelChoice) == true && target.projectFilter != null,
             canStop = false,
             queueOnly = false,
             speed = null,
@@ -86,7 +86,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
         settingsBusy = recoverOperation,
         sending = newChats.busy,
         selectedModel = draft.selection.model,
-        selectedEffort = draft.selection.effort,
+        selectedEffort = draft.modelChoice?.effort,
         selectedPluginIds = draft.selection.pluginIds,
         selectedPermission = draft.selection.permission,
         recordedDictation = newChats.recording,
@@ -236,7 +236,7 @@ private class NewChatComposerActions(private val controller: MobileController) :
         override fun recordedDictationError(message: String, questionId: String?, turnId: String?,
             queueItemId: String?, queueEditContextId: String?) = drafts.showError(message)
     }
-    override fun model(id: String) = drafts.selectModel(id.takeIf { it.isNotEmpty() })
+    override fun model(id: String) = drafts.selectModel(id)
     override fun effort(value: String) = drafts.selectEffort(value)
     override fun permission(value: String?) = drafts.selectPermission(value)
     override fun changeSpeed(tier: String?) = Unit
