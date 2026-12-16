@@ -1,5 +1,15 @@
 # Local operation
 
+## Project history readability, 2026-12-16
+
+Android 0.11.100 shows longer titles and secondary local activity times in
+project and No project histories. The folder heading identifies the PC and
+project once. The date sections still collapse independently.
+
+Run `node scripts/mobile.mjs ui --project-create-only --csharp-server` to
+capture both histories. Use `node scripts/mobile.mjs validation run --base
+4ddfdbe` for the scoped impact plan.
+
 ## New chat layout, 2026-12-16
 
 Android 0.11.99 restores the visible New chat title and places its destination

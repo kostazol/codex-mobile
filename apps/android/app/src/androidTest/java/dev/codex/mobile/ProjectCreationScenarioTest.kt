@@ -1,5 +1,8 @@
 package dev.codex.mobile
 
+import android.icu.text.SimpleDateFormat
+import android.icu.util.TimeZone
+import android.text.format.DateFormat
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
@@ -15,6 +18,10 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 
 /** Local drafting and first send over authenticated C# fixture HTTP. */
 class ProjectCreationScenarioTest {
@@ -39,6 +46,52 @@ class ProjectCreationScenarioTest {
         waitTag(project)
         compose.onNodeWithTag(project).assertIsEnabled().performClick()
         waitTag("feed-new-chat")
+    }
+
+    private fun assertFolderHistory(projectId: String?, projectName: String, chatId: String) {
+        val privateState = saved()
+        val session = requireNotNull(privateState.session)
+        val page = runBlocking {
+            requireNotNull(HttpApi(privateState.serverUrl)
+                .projectChats(session.accessToken, projectId, projectless = projectId == null).body)
+        }
+        val chat = (page.priority + page.recent).single { it.id == chatId }
+        val pcName = controller().state.value.serverLabel(privateState.serverUrl)
+        val header = compose.activity.getString(R.string.feed_folder_title, pcName, projectName)
+        compose.onNodeWithText(header, useUnmergedTree = true).assertIsDisplayed()
+
+        val rowTag = "chat-${chat.id}"
+        waitTag(rowTag)
+        val withinRow = hasAnyAncestor(hasTestTag(rowTag))
+        val title = compose.onNode(hasText(chat.title) and withinRow, useUnmergedTree = true).assertIsDisplayed()
+        val caption = compose.onNode(hasTestTag("chat-activity-time") and withinRow, useUnmergedTree = true)
+            .assertIsDisplayed().assertTextEquals(expectedActivityCaption(chat.updatedAt))
+        assertTrue("The timestamp must be below the title",
+            title.fetchSemanticsNode().boundsInRoot.bottom <= caption.fetchSemanticsNode().boundsInRoot.top)
+        val contrast = textContrast(caption)
+        assertTrue("The timestamp must be legible and visually quieter than the title",
+            contrast >= 4.5f && contrast < textContrast(title))
+        for (label in listOf(pcName, projectName)) {
+            compose.onNode(hasText(label) and withinRow, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    private fun expectedActivityCaption(updatedAt: Long): String {
+        val activity = compose.activity
+        val locale = activity.resources.configuration.locales[0]
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val day = Instant.ofEpochMilli(updatedAt).atZone(zone).toLocalDate()
+        val date = when {
+            day == today || day == today.minusDays(1) -> ""
+            day.year == today.year -> "MMMd"
+            else -> "yMMMd"
+        }
+        val time = if (DateFormat.is24HourFormat(activity)) "Hm" else "hm"
+        val pattern = DateFormat.getBestDateTimePattern(locale, date + time)
+        return SimpleDateFormat(pattern, locale).apply {
+            timeZone = TimeZone.getTimeZone(zone.id)
+        }.format(Date(updatedAt))
     }
 
     private fun assertDraftLayoutWithKeyboard(pcName: String, projectName: String) {
@@ -74,6 +127,10 @@ class ProjectCreationScenarioTest {
     }
 
     private fun assertTextContrast(text: SemanticsNodeInteraction, label: String) {
+        assertTrue("$label must render legible text", textContrast(text) >= 4.5f)
+    }
+
+    private fun textContrast(text: SemanticsNodeInteraction): Float {
         val pixels = text.captureToImage().toPixelMap()
         var darkest = 1f
         var lightest = 0f
@@ -82,7 +139,7 @@ class ProjectCreationScenarioTest {
             darkest = minOf(darkest, luminance)
             lightest = maxOf(lightest, luminance)
         }
-        assertTrue("$label must render legible text", (lightest + .05f) / (darkest + .05f) >= 4.5f)
+        return (lightest + .05f) / (darkest + .05f)
     }
 
     private fun receiveCreatedThread(controller: MobileController, original: String?, text: String): String {
@@ -116,6 +173,8 @@ class ProjectCreationScenarioTest {
         val original = controller.state.value.selectedId
         val before = catalog()
         openProjectFolder("project-none")
+        assertFolderHistory(null, compose.activity.getString(R.string.ui_no_project), "chat-25")
+        capture("project-create-projectless-folder.png")
         compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
         waitTag("new-chat-draft")
         compose.onNodeWithTag("new-chat-project").assertTextContains("No project")
@@ -156,6 +215,7 @@ class ProjectCreationScenarioTest {
         val original = controller.state.value.selectedId
         val before = catalog()
         openProjectFolder("project-project-beta")
+        assertFolderHistory("project-beta", "Project Beta", "chat-19")
         capture("project-create-folder.png")
         compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
         waitTag("new-chat-draft")

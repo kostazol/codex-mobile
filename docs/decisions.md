@@ -8,6 +8,10 @@ Projects. Keep the existing conversation mounted behind the switcher while
 the user browses. Projects chooses its initial PC once from the currently
 available feed summaries. Pin order belongs to each PC's Projects list.
 
+Project and No project histories keep the PC and folder in the header.
+Rows can show two lines of title and use secondary text for the last local
+activity. The date headings remain separate, collapsible groups.
+
 Local search keeps the loaded catalog immediately usable. An explicit PC or
 folder search traverses the authenticated native catalog with its own cursor
 and terminal coverage. History pagination stays independent.

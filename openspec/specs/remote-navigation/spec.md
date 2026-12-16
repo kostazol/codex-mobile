@@ -597,6 +597,14 @@ One saved PC SHALL keep ordinary catalog search and paging without a PC filter.
 - **AND** selecting a PC removes repeated PC labels and retains the project.
   Search matches loaded titles, projects and PC names before the ten-row limit.
 
+#### Scenario: Scan a project history
+
+- **WHEN** Android shows conversations in a project or No project
+- **THEN** the header identifies the PC and folder. Conversation titles may
+  wrap to two lines, with known last activity shown beneath as secondary text.
+- **AND** today and yesterday show the local time. Older activity includes the
+  local date. The caption uses the phone's clock format and omits unknown times.
+
 #### Scenario: Find chats by local activity date
 
 - **WHEN** a chat list shows priority and recent rows

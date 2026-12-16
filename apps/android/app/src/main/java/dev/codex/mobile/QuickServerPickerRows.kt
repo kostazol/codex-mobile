@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -87,7 +89,7 @@ internal fun LazyListScope.chatSections(
     openTask: ((String, String) -> Unit)?,
     serverName: (String) -> String? = { null },
     rowKey: (String, Chat) -> String = { _, chat -> "chat:${chat.id}" },
-    showTaskProject: Boolean = true,
+    folderHistory: Boolean = false,
     row: @Composable (String, Chat) -> Unit
 ) {
     fun section(group: ChatDateGroup?, key: String, entries: List<GroupedChatRow>, first: Boolean) {
@@ -100,7 +102,8 @@ internal fun LazyListScope.chatSections(
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)
                 .semantics { heading() }.testTag(key),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                Text(label, style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (folderHistory) FontWeight.SemiBold else FontWeight.Medium,
                     modifier = Modifier.weight(1f, fill = false))
                 ChatIcon(if (expanded) ChatGlyph.ChevronDown else ChatGlyph.ChevronRight,
                     modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.secondary)
@@ -117,8 +120,9 @@ internal fun LazyListScope.chatSections(
             val taskKey = "task:$origin\u0000$id"
             val open = sections.taskExpanded(taskKey)
             item(key = taskKey, contentType = "scheduled-group") {
-                val summary = if (showTaskProject) entry else entry.copy(chat = entry.chat.copy(project = null))
-                ScheduledGroupHeader(summary, serverName(origin), open) { sections.toggleTask(taskKey) }
+                ScheduledGroupHeader(entry, serverName(origin), open, sections.takeIf { folderHistory }) {
+                    sections.toggleTask(taskKey)
+                }
             }
             if (open) {
                 if (openTask != null) item(key = "details:$taskKey", contentType = "scheduled-details") {
@@ -146,7 +150,7 @@ internal fun LazyListScope.chatSections(
 }
 
 @Composable internal fun ScheduledGroupHeader(
-    entry: GroupedChatRow, serverName: String?, expanded: Boolean, toggle: () -> Unit
+    entry: GroupedChatRow, serverName: String?, expanded: Boolean, folderCalendar: ChatSections?, toggle: () -> Unit
 ) {
     val chat = entry.chat
     val label = chat.automationName ?: stringResource(R.string.scheduled_unnamed)
@@ -162,7 +166,8 @@ internal fun LazyListScope.chatSections(
         ScheduledClock(Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (serverName != null || !chat.project.isNullOrBlank()) ChatContextLine(serverName, chat.project)
+            if (folderCalendar != null) ChatActivityLine(chat, folderCalendar)
+            else if (serverName != null || !chat.project.isNullOrBlank()) ChatContextLine(serverName, chat.project)
         }
         if (chat.queued) ChatIcon(ChatGlyph.Queue, modifier = Modifier.size(18.dp), tint = colors.secondary)
         ChatStatus(chat, "$tag-status")
@@ -184,7 +189,8 @@ internal fun LazyListScope.chatSections(
 }
 
 @Composable internal fun ChatRow(chat: Chat, selected: Boolean, select: (String) -> Unit,
-    serverName: String? = null, testTag: String = "chat-${chat.id}", enabled: Boolean = true) {
+    serverName: String? = null, testTag: String = "chat-${chat.id}", enabled: Boolean = true,
+    folderCalendar: ChatSections? = null) {
     val colors = MaterialTheme.colorScheme
     val status = chatStatusDescription(chat)
     Surface(shape = RoundedCornerShape(16.dp), color = if (selected) colors.surfaceContainerLow else Color.Transparent,
@@ -194,20 +200,42 @@ internal fun LazyListScope.chatSections(
                 if (status.isNotEmpty()) stateDescription = status
             }.testTag(testTag)) {
         Column(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.Center) {
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(chat.title, style = MaterialTheme.typography.bodyLarge, letterSpacing = .1.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    maxLines = if (folderCalendar != null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (chat.queued) ChatIcon(ChatGlyph.Queue, modifier = Modifier.size(18.dp), tint = colors.secondary)
                 ChatStatus(chat)
             }
-            val project = chat.project?.takeIf(String::isNotBlank)
-            if (serverName != null || project != null) {
-                Spacer(Modifier.height(3.dp))
-                ChatContextLine(serverName, project)
+            if (folderCalendar != null) {
+                ChatActivityLine(chat, folderCalendar)
+            } else {
+                val project = chat.project?.takeIf(String::isNotBlank)
+                if (serverName != null || project != null) ChatContextLine(serverName, project)
             }
         }
+    }
+}
+
+@Composable private fun ChatActivityLine(chat: Chat, calendar: ChatSections) {
+    if (chat.updatedAt <= 0) return
+    val locale = LocalConfiguration.current.locales[0]
+    val time = if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm"
+    val activity = Instant.ofEpochMilli(chat.updatedAt).atZone(calendar.zone)
+    val skeleton = when (calendar.group(chat)) {
+        ChatDateGroup.Today, ChatDateGroup.Yesterday -> time
+        else -> if (activity.year == calendar.today.year) "MMMd$time" else "yMMMd$time"
+    }
+    val formatter = remember(locale, skeleton) {
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+    }
+    val color = MaterialTheme.colorScheme.secondary
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ScheduledClock(Modifier.size(16.dp), color)
+        Text(formatter.format(activity), style = MaterialTheme.typography.labelLarge, color = color,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat-activity-time"))
     }
 }
 

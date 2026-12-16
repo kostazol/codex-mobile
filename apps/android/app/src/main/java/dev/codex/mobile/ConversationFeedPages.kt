@@ -223,12 +223,11 @@ import kotlinx.coroutines.withTimeoutOrNull
         chatSections(sections, rows, showTasks,
             serverName = { if (origin == null) state.serverLabel(it) else null },
             rowKey = { pc, chat -> "$pc\u0000${chat.id}" },
-            showTaskProject = folder == null) { pc, chat ->
-            ChatRow(if (folder == null) chat else chat.copy(project = null),
-                selected = pc == state.serverUrl && chat.id == state.selectedId, select = { openChat(pc, chat) },
+            folderHistory = folder != null) { pc, chat ->
+            ChatRow(chat, selected = pc == state.serverUrl && chat.id == state.selectedId, select = { openChat(pc, chat) },
                 serverName = if (origin == null) state.serverLabel(pc) else null,
                 testTag = if (origins.size > 1) "quick-chat-$pc-${chat.id}" else "chat-${chat.id}",
-                enabled = !state.serverSwitchBusy)
+                enabled = !state.serverSwitchBusy, folderCalendar = sections.takeIf { folder != null })
         }
         if (remote == null && loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         val exhausted = if (remote == null) {
