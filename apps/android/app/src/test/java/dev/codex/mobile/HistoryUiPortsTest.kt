@@ -17,7 +17,7 @@ class HistoryUiPortsTest {
         val source = Message("first", "user", "Original", editableStart = true)
         val turn = Turn("old", "completed", messages = listOf(source))
         val history = HistoryPage(1, "chat", listOf(turn), revision = "h1", observedAt = 1)
-        val activity = ActivityPage(1, "chat", "latest", "idle", emptyList(), revision = "a1", observedAt = 1)
+        val activity = ActivityPage(1, "chat", "latest", "idle", emptyList(), revision = "a1", observedAt = 1, canEditMessages = true)
         val state = ScreenState(session = session, selectedId = "chat", history = history,
             activity = activity, activityCurrent = true, draft = "Independent draft")
         for (status in listOf("completed", "failed", "interrupted")) {
@@ -25,6 +25,8 @@ class HistoryUiPortsTest {
             assertTrue(terminal.historyMessageUi(turn.id, source).canEdit)
         }
         assertFalse(state.copy(activityCurrent = false).historyMessageUi(turn.id, source).canEdit)
+        assertTrue(state.copy(activity = activity.copy(phase = "unknown")).historyMessageUi(turn.id, source).canEdit)
+        assertFalse(state.copy(activity = activity.copy(phase = "unknown", canEditMessages = false)).historyMessageUi(turn.id, source).canEdit)
         assertFalse(state.copy(activity = activity.copy(phase = "running")).historyMessageUi(turn.id, source).canEdit)
         assertFalse(state.copy(isSubagent = true).historyMessageUi(turn.id, source).canEdit)
         assertFalse(state.historyMessageUi(turn.id, source.copy(editableStart = false)).canEdit)

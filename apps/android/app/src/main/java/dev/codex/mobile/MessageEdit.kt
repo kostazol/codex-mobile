@@ -28,7 +28,9 @@ data class MessageEditState internal constructor(
 
 internal fun ScreenState.canEditSentMessage(turnId: String, message: Message): Boolean =
     message.editableStart && message.role == "user" && !message.truncated && message.questionReplies.isEmpty() &&
-        !isSubagent && activityCurrent && activity?.let { it.threadId == selectedId && it.phase == "idle" } == true &&
+        !isSubagent && activityCurrent && activity?.let {
+            it.threadId == selectedId && it.canEditMessages && (it.phase == "idle" || it.phase == "unknown")
+        } == true &&
         history?.let { page -> page.threadId == selectedId && page.turns.any { it.id == turnId && it.status in setOf("completed", "failed", "interrupted") } } == true &&
         !sending && !pendingSend && !pendingStop && !commandUncertain && !continuingInterruptedTurn &&
         !pendingQueueMutation && !queueMutating && !queueMutationUncertain && recordedDictation == null &&

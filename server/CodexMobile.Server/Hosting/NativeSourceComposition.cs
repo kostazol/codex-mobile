@@ -91,7 +91,8 @@ public static class NativeSourceComposition
             var children = new NativeSubagents(context, observations, clock);
             var storedContext = new NativeStoredContext(settings.CodexHome);
             var sharedInput = sharedMode ? new SharedNativeQuestions(context, rpc, storedContext) : null;
-            var activity = new NativeActivity(context, observations, clock, owners, children, sharedContinuation: sharedMode); var questions = new NativeQuestions(context, observations, clock, owners, sharedInput);
+            var activity = new NativeActivity(context, observations, clock, owners, children, sharedContinuation: sharedMode, sharedMessageEditing: sharedMode);
+            var questions = new NativeQuestions(context, observations, clock, owners, sharedInput);
             void Invalidate(string id, string epoch)
             {
                 activity.Invalidate(id); questions.Invalidate(id);

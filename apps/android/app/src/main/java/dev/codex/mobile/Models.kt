@@ -77,7 +77,7 @@ internal fun Project.canPin(): Boolean =
     val items: List<ActivityItem>, val truncated: Boolean = false, val revision: String, val observedAt: Long,
     val progress: ActivityProgress? = null, val participants: List<ActivityParticipant> = emptyList(), val participantsTruncated: Boolean = false,
     val goalKnown: Boolean = false, val goal: ThreadGoal? = null, val failure: TurnFailure? = null,
-    val canContinue: Boolean = false)
+    val canContinue: Boolean = false, val canEditMessages: Boolean = false)
 @Serializable data class TurnFailure(val turnId: String, val kind: String, val canRetry: Boolean = false)
 @Serializable data class ThreadGoal(val objective: String, val truncated: Boolean = false, val status: String,
     val tokensUsed: Long = 0, val tokenBudget: Long? = null, val timeUsedSeconds: Long = 0)

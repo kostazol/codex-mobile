@@ -809,8 +809,11 @@ uncertain receipt without redispatch. Omitting `continueInterrupted` retains
 capacity retry behavior.
 
 History messages with `editableStart: true` identify a native prompt that started
-its turn. The flag is advisory and absent for unsupported history. The caller
-must obtain `{revision,laterTurnCount}` and explicitly confirm the rollback
+its turn. The flag is advisory and absent for unsupported history. Current
+compact activity advertises `canEditMessages: true` for eligible shared chats.
+An unloaded chat keeps its ordinary activity phase and can still be previewed.
+Only the confirmed mutation may resume it. The caller obtains
+`{revision,laterTurnCount}` and explicitly confirms the rollback
 before posting `{operationId,turnId,messageId,revision,text}`. The text must
 contain a non-whitespace character. The ordinary message request text and body
 bounds apply. The selected turn, its response and every later turn are removed

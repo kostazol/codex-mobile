@@ -45,6 +45,9 @@ class MessageEditScenarioTest {
         val api = object : MobileApi by delegate {
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> =
                 Reply(HistoryPage(1, id, turns, revision = historyRevision, observedAt = 1))
+            override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> =
+                Reply(ActivityPage(1, id, later.id, "unknown", emptyList(), revision = "cold-edit-ready",
+                    observedAt = 1, canEditMessages = true))
             override suspend fun messageEditPreview(token: String, id: String, turnId: String, messageId: String): MessageEditPreview {
                 assertEquals("reference-chat", id)
                 assertEquals(older.id, turnId)

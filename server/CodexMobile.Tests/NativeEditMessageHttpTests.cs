@@ -8,6 +8,7 @@ using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Chats;
 using CodexMobile.Infrastructure.Codex.Composer;
 using CodexMobile.Infrastructure.Codex.History;
+using CodexMobile.Infrastructure.Codex.Observation;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -249,6 +250,11 @@ public sealed class NativeEditMessageHttpTests
         await using var peer = new EditPeer(runtime: "notLoaded", foreignOwner: foreignOwner);
         await using var server = new ServerFixture { OverrideSource = peer.Source };
         using var phone = (await server.Phone()).Client;
+        var activity = await phone.GetFromJsonAsync<ActivitySnapshot>(
+            $"/v1/threads/{Chat}/activity?view=compact", ApiJson.Wire, ct);
+        Assert.NotNull(activity);
+        Assert.Equal("unknown", activity.Phase);
+        Assert.True(activity.CanEditMessages);
         var preview = await Preview(phone, ct);
         Assert.Empty(peer.Mutations);
 
@@ -314,7 +320,8 @@ public sealed class NativeEditMessageHttpTests
             Edit = new(native.Context, sessions);
             Source = new(native.Context, native.Observations, native.Clock, edit: Edit,
                 history: new NativeHistory(native.Context, native.Clock, editMessages: true),
-                timeline: new NativeTimeline(native.Context, native.Observations, native.Clock));
+                timeline: new NativeTimeline(native.Context, native.Observations, native.Clock),
+                activity: new NativeActivity(native.Context, native.Observations, native.Clock, sharedMessageEditing: true));
             native.Thread = Metadata(runtime);
             native.ExtraSend = Respond;
 

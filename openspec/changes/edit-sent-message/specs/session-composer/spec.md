@@ -9,6 +9,10 @@ boundary again before any rollback. The confirmation SHALL explain that the
 selected turn reruns, identify how many later turns will be removed and state
 that changes to local files remain.
 
+An eligible unloaded chat SHALL be previewable without resuming it or changing
+its general activity phase. The confirmed edit may resume it through the native
+writer admission before attempting any rollback.
+
 #### Scenario: Edit an earlier answered prompt
 
 - **WHEN** the user confirms an edit at a supported shared App Server turn boundary

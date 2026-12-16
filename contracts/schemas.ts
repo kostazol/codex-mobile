@@ -64,6 +64,7 @@ capabilitiesSchema.properties.createThreads = bool;
 capabilitiesSchema.properties.messageBranching = bool;
 message.properties.branchable = bool;
 message.properties.editableStart = bool;
+activitySchema.properties.canEditMessages = bool;
 commandSchema.properties.thread = chat;
 activityItemSchema.properties.groupable = bool;
 timelinePageSchema.properties.events = array(timelineEventSchema, 512);

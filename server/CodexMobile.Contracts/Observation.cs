@@ -9,6 +9,7 @@ public sealed record ActivitySnapshot([property: JsonPropertyOrder(0)] int Schem
 {
     [JsonPropertyOrder(4), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TurnFailure? Failure { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool CanContinue { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool CanEditMessages { get; init; }
 }
 public sealed record PendingQuestion(string Id, string TurnId, string Question, string[] Options, string? Answer)
 {
