@@ -318,14 +318,17 @@ internal fun inlineMarkdown(
         is MarkdownBlock.Table -> MarkdownTable(block, renderInline, search, tableScroll ?: rememberScrollState())
         is MarkdownBlock.ListBlock -> MarkdownList(block.items, renderInline, search)
         is MarkdownBlock.Desktop -> DesktopMarkupBlock(block.markup, openThread)
-        is MarkdownBlock.Visualization -> fileLinks[block.target]?.let { open ->
-            FilledTonalButton(
-                onClick = open,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
-            ) {
-                Text(stringResource(R.string.ui_visualization_open))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
+        is MarkdownBlock.Visualization -> {
+            val open = fileLinks[block.target]
+            if (open != null) {
+                FilledTonalButton(
+                    onClick = open,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
+                ) {
+                    Text(stringResource(R.string.ui_visualization_open))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
+                }
             }
         }
         is MarkdownBlock.Paragraph -> SelectionContainer {
