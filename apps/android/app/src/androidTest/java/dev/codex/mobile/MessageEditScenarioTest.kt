@@ -27,10 +27,13 @@ class MessageEditScenarioTest {
         val resources = base.createConfigurationContext(configuration).resources
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val id = "reference-chat"
+        fun turn(turnId: String, vararg messages: Message) = Turn(turnId, "completed", messages = messages.toList(),
+            outline = TimelinePage(1, id, turnId, messages.map { TimelineEvent(it.id, "message", message = it) },
+                revision = "outline-$turnId", observedAt = 1, grouped = true))
         val original = Message("user-old", "user", "Original prompt", editableStart = true)
-        val older = Turn("turn-old", "completed", messages = listOf(original, Message("answer-old", "assistant", "Original answer")))
-        val later = Turn("turn-later", "completed", messages = listOf(Message("later-answer", "assistant", "Later answer")))
-        val replacement = Turn("turn-replacement", "completed", messages = listOf(Message("user-new", "user", "Corrected prompt", editableStart = true)))
+        val older = turn("turn-old", original, Message("answer-old", "assistant", "Original answer"))
+        val later = turn("turn-later", Message("later-answer", "assistant", "Later answer"))
+        val replacement = turn("turn-replacement", Message("user-new", "user", "Corrected prompt", editableStart = true))
         val requested = CompletableDeferred<MessageEditRequest>()
         val acknowledge = CompletableDeferred<Unit>()
         val delegate = ComposerReferenceApi()
@@ -46,7 +49,7 @@ class MessageEditScenarioTest {
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> =
                 Reply(HistoryPage(1, id, turns, revision = historyRevision, observedAt = 1))
             override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> =
-                Reply(ActivityPage(1, id, later.id, "unknown", emptyList(), revision = "cold-edit-ready",
+                Reply(ActivityPage(1, id, turns.last().id, "unknown", emptyList(), revision = "cold-edit-${turns.last().id}",
                     observedAt = 1, canEditMessages = true))
             override suspend fun messageEditPreview(token: String, id: String, turnId: String, messageId: String): MessageEditPreview {
                 assertEquals("reference-chat", id)
@@ -82,7 +85,9 @@ class MessageEditScenarioTest {
                     }
                 }
             }
-            compose.onNodeWithTag("history-edit-${original.id}").performScrollTo().assertIsEnabled().performClick()
+            val pencil = "history-edit-${original.id}"
+            compose.onNodeWithTag("history-list").performScrollToNode(hasTestTag(pencil))
+            compose.onNodeWithTag(pencil).assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitUntil(5000) { controller.state.value.messageEdit?.preview != null }
             compose.onNodeWithText("Редактировать отправленное сообщение").assertIsDisplayed()
             compose.onNodeWithText("Из чата будет удалён 1 последующий ход.").assertIsDisplayed()
