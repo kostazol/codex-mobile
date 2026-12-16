@@ -2,13 +2,32 @@
 
 ## Start here
 
-Use this checkout as the source of truth. Read the affected OpenSpec capability,
-API contract, code and tests before changing behavior. Write repository prose in
-English. Keep detailed topic rules in [domain workflows](docs/agent-workflows.md).
+Start new chats in the primary working directory of this repository. Read the
+affected OpenSpec capability, API contract, code and tests before changing
+behavior. Write repository prose in English. Keep detailed topic rules in
+[domain workflows](docs/agent-workflows.md).
+
+## Checkout and branch ownership
+
+- At the start of a task, check the working directory, branch, Git status and
+  upstream repository. Confirm the source commit against the target branch or
+  release when the task depends on one. A branch name such as `main` is local
+  to its repository and does not identify a published release.
+- Use a task branch in the primary working directory for code changes. Switch
+  only when the checkout is available and the switch preserves existing work.
+  Coordinate with the owner of any active task or unrelated edits before
+  switching or editing overlapping files. Stage only changes owned by the task.
+- Keep one regular development checkout. Get the owner's approval before
+  creating another clone or Git worktree. A dirty checkout calls for ownership
+  and scope checks in the primary directory.
+- Use maintained runners for temporary build and validation snapshots. At
+  closeout, retain required evidence and unpublished commits and remove
+  finished task copies under the workspace cleanup rules.
 
 | Task | Start with |
 | --- | --- |
 | Build, verify or release | [Validation and delivery](docs/test-validation.md), [tool registry](docs/tooling.md) |
+| Scratch space, generated artifacts and finished worktrees | [Workspace cleanup](docs/tooling.md#workspace-cleanup) |
 | Runtime status, activation, recovery | [Restart/update algorithm](docs/pc-server-lifecycle.md), [current handoff](docs/handoff.md), [hosting inventory](docs/hosting-inventory.md) |
 | Feature behavior or API | [OpenSpec capabilities](openspec/specs/), [API contracts](contracts/README.md), [decisions](docs/decisions.md) |
 | Existing regression coverage | [Feature baseline](contracts/feature-baseline.json), [test impact matrix](contracts/test-impact.json) |
@@ -120,10 +139,19 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   for .NET launches. Every manual probe, first-use command and helper with a
   custom `DOTNET_CLI_HOME` must pass `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` to
   the child, including helpers that filter or replace the environment.
+- Use one managed Android 35 Google Play AVD, `codex-play-api35`, for routine
+  UI, upgrade, performance and live FCM checks. On a new machine use
+  `bootstrap --ui` with the project's wrapper. The first UI run creates the
+  profile. Use separate reference profiles only for explicit original-app
+  research and apply the workspace cleanup rules to temporary profiles.
 - Before committing, check the repository's Git author/committer identity. Use a
   neutral project identity or an explicitly approved noreply address. Keep
   credentials, keys, private state, transcripts and extracted reference packages
   outside Git, fixtures and hosted artifacts.
+- At task closeout, including failed or cancelled runs, apply the
+  [workspace cleanup rules](docs/tooling.md#workspace-cleanup) to the resources
+  the task created, including temporary Android device profiles. Verify removal
+  and record each deferred item with its path, reason and condition for removal.
 - Leave a short current handoff with results, known limits and the next concrete
   command. Keep dated records separate and link them where useful.
 

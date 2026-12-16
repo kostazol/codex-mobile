@@ -16,9 +16,13 @@ internal data class ComposerUiState(
     val selectedPluginIds: List<String>, val sending: Boolean, val pendingSend: Boolean,
     val pendingStop: Boolean, val commandUncertain: Boolean, val isSubagent: Boolean,
     val recordedDictation: RecordedDictationState?, val pendingCommand: PendingCommand?,
+    val continuation: InterruptedContinuationUiState? = null, val continuingInterruptedTurn: Boolean = false,
 ) {
     val selectedId get() = settings.selectedId
     val connection get() = dictation.connection
+    val continueAction get() = continuation?.takeIf {
+        queueUi.queueEdit == null && goal.goalEditor == null && draft.isBlank() && attachments.isEmpty() && !pendingSend && !pendingStop
+    }
 }
 
 internal fun ScreenState.composerUi(): ComposerUiState {
@@ -26,7 +30,8 @@ internal fun ScreenState.composerUi(): ComposerUiState {
     return ComposerUiState(ComposerSettingsUiState(selectedId, queueEdit, composer, composerBusy,
         composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy, selectedModel, selectedEffort, selectedPermission,
         session?.capabilities?.sessionConnect == true, recordedDictation != null), queueState, queueState.goal, dictationUi(), draft,
-        attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation, pendingCommand)
+        attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation,
+        pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn)
 }
 
 internal interface ComposerSettingsUiActions {
@@ -53,6 +58,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun send()
     fun sendNow()
     fun stop()
+    fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String): Boolean
     fun retryCommand(threadId: String?, pending: PendingCommand?): Boolean
     fun confirmDeliveryReviewed(threadId: String?, pending: PendingCommand)
 }
@@ -77,6 +83,7 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun send() { controller.send() }
     override fun sendNow() { controller.sendNow() }
     override fun stop() { controller.stop() }
+    override fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String) = controller.continueInterruptedTurn(owner, turnId)
     override fun retryCommand(threadId: String?, pending: PendingCommand?) = controller.retryCommand(threadId, pending)
     override fun confirmDeliveryReviewed(threadId: String?, pending: PendingCommand) { controller.confirmDeliveryReviewed(threadId, pending) }
 }

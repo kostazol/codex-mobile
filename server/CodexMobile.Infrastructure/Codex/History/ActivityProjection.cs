@@ -46,6 +46,8 @@ public static class ActivityProjection
         var id = Text(Field(turn, "id")); if (Text(Field(turn, "status")) != "failed" || id is null || !Identifier(id)) return null;
         return new(id, Text(Field(Field(turn, "error"), "codexErrorInfo")) switch { "serverOverloaded" => "capacity", "usageLimitExceeded" => "usage_limit", _ => "failed" });
     }
+    public static string? InterruptedTurnId(JsonElement turn) =>
+        Text(Field(turn, "status")) == "interrupted" && Text(Field(turn, "id")) is { } id && Identifier(id) ? id : null;
     public static ActivityProjectionResult Project(JsonElement[] native, int limit = 20, string? turnStatus = null, int textBytes = 2048, AttachmentContext? context = null)
     {
         var items = new List<ActivityItem>(); var positions = new Dictionary<string, int>(StringComparer.Ordinal); var omitted = false;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_continue_response">Continue response</string>
+    <string name="ui_continuing_response">Continuing response</string>
+    <string name="ui_continue_response_failed">Could not continue the response. Try again.</string>
+    <string name="ui_continue_response_uncertain">The PC did not confirm continuation. Check the conversation on the PC.</string>
+</resources>

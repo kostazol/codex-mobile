@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +23,32 @@ class ComposerLocaleScenarioTest {
 
     @Test fun unsupportedSystemLocaleFallsBackToConsistentEnglish() =
         checkMenu("de-DE", "Add to this chat", "Attach files", "Choose files from your device", "Goal", "Plugins", "Choose plugins for this chat", "Search plugins", "Done")
+
+    @Test fun playContinuesTheExactStoppedResponseFromTheRussianComposer() {
+        val fixture = ComposerReferenceFixture()
+        val gate = CompletableDeferred<Unit>()
+        try {
+            fixture.api.stoppedTurnId = "reference-stopped"
+            fixture.api.continuationGate = gate
+            fixture.show(compose, locale = "ru-RU", fontScale = 1.3f)
+            compose.runOnIdle { fixture.controller.foreground() }
+            compose.waitUntil(5000) { fixture.controller.state.value.composerUi().continuation != null }
+            compose.onNodeWithTag("continue-response").assertDoesNotExist()
+            compose.onNodeWithTag("send-message").assertIsEnabled()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft").performTextClearance()
+            val play = compose.onNode(hasTestTag("continue-response") and hasContentDescription("Продолжить ответ"))
+            play.assertIsDisplayed().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { fixture.controller.state.value.continuingInterruptedTurn }
+            compose.onNodeWithTag("continue-response").assertIsNotEnabled()
+            compose.runOnIdle {
+                assertEquals(listOf("reference-chat" to "reference-stopped"), fixture.api.continuations)
+                assertTrue(fixture.api.sent.isEmpty())
+                gate.complete(Unit)
+            }
+            compose.waitUntil(5000) { fixture.controller.state.value.activity?.phase == "running" }
+            compose.onNodeWithTag("continue-response").assertDoesNotExist()
+        } finally { fixture.close() }
+    }
 
     @Test fun russianQueueOnlyComposerExplainsInheritedDesktopSettings() {
         val fixture = ComposerReferenceFixture()

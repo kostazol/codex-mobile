@@ -444,6 +444,32 @@
       ]
     },
     {
+      "id": "chat.interrupted-continuation",
+      "behavior": "The empty composer offers Play for the current idle, interrupted turn. One click starts an empty continuation in the same chat and retains the original input. The exact turn receipt prevents a repeat dispatch. Draft and editor actions remain available.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "continuationRequiresACurrentIdleTurnAndLeavesIndependentDraftsAvailable"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "continuationReceiptOnlyLocksItsExactTurn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CommandTransportTest",
+          "test": "olderActivityPagesDefaultToNoContinuation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "playContinuesTheExactStoppedResponseFromTheRussianComposer"
+        }
+      ]
+    },
+    {
       "id": "storage.protected-journal-admission",
       "behavior": "Only previously committed rows other than the committing key may be archived. Saturated active work and storage-only settlements cannot expose a refused command as unknown or remove a new fork checkpoint; exact retries, reopen, source/payload binding and ordinary compaction remain intact.",
       "checks": [

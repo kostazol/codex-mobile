@@ -772,7 +772,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/metadata` | Bearer access | `name` and `sizeBytes` for the exact authorized attachment |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/download` | Bearer access | Stream of the authorized attachment with `Content-Length` and `Content-Disposition` |
 | GET `/v1/threads/{id}/activity?view=compact` | Bearer access | Current turn, owner phase, optional published progress, verified participants, goal, and a bounded terminal failure. The `items` array is empty. |
-| POST `/v1/threads/{id}/retry-turn` | Bearer access | Request an empty continuation for the supplied latest failed Desktop turn after a capacity error |
+| POST `/v1/threads/{id}/retry-turn` | Bearer access | Continue an exact latest turn after an interruption or a Desktop capacity error |
 | GET `/v1/threads/{id}/activity/detail?turnId=…&itemId=…` | Bearer access | On-demand command/output text for the exact selected source item, at most 64 KiB |
 | GET `/v1/threads/{id}/questions` | Bearer access | Current active-turn questions with bounded, contiguous later-receipt coverage |
 | POST `/v1/threads/{id}/questions/observe` | Bearer access | Attach shared App Server observation to the exact waiting `{turnId}`. Returns `204` and the client refreshes the question page. |
@@ -795,6 +795,16 @@ phone may use the host's current account; logout from Codex is not device revoca
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after
 the latest turn changes. Only a new dispatch checks the current Desktop failure.
+
+Compact activity adds the optional `canContinue: true` for the latest
+`turnId` when the supported owner reports an idle chat and native history
+shows that turn as interrupted. Send `{turnId, continueInterrupted:true}` to
+request a continuation. The Bridge checks the exact latest turn and owner
+again before starting with empty input and inherited settings. Both paths
+return a journaled `retry_turn` receipt. The interruption request has a separate
+identity from capacity retry, and repeating it returns the same accepted or
+uncertain receipt without redispatch. Omitting `continueInterrupted` retains
+capacity retry behavior.
 
 The new chat composer catalog uses the selected PC's current authenticated
 source. It returns installed plugins, supported models and reasoning efforts,

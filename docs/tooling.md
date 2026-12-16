@@ -4,6 +4,48 @@ Use [impact validation](test-validation.md) for the normal development and
 release path. This registry describes the tools and command ownership. The
 checked-in locks are authoritative for versions, sources and integrity.
 
+## Workspace cleanup
+
+- Record the task's scratch paths, processes and Git worktrees when creating
+  them. Use one task-owned directory under `.local` for ad hoc transient copies
+  and keep using the existing output locations of maintained runners. Share a
+  compatible pinned tool cache across checkouts when the launcher supports it.
+- In `finally` and at closeout, stop the task's own test processes through
+  their normal teardown. Remove its scratch directories, staging extracts,
+  duplicate builds and interim logs once their consumers have finished. On
+  failure, retain the bounded diagnostics required to reproduce or resume the
+  issue. Record the retained path and the event that makes it disposable.
+- Keep the installed configuration, runtime and state, production `.local/bff`,
+  pairing, signing material, private source data, backups, rollback packages and
+  activation receipts. Preserve exact inputs and raw evidence still referenced
+  by a validation, release, upgrade baseline or handoff. Reclaim old artifact
+  copies after checking those references and verifying the required copy.
+- Reuse the runner's managed `codex-play-api35` device profile for ordinary UI,
+  signed upgrades, performance and live FCM checks. Share a compatible
+  `CODEX_MOBILE_TOOLS` root for sequential work across checkouts. Treat profiles
+  created in a task's isolated tools root as temporary, including profiles
+  with the standard names. Record the `.avd` directory and matching `.ini`,
+  and save the required logs, screenshots and receipts outside the guest.
+  Close the emulator and ADB processes the task owns, then remove the
+  temporary pair and verify both paths. Retain guest data only for a named
+  pending check, upgrade or diagnosis, and record its path and condition for
+  removal in the handoff.
+- Keep the active SDKs, package caches and managed base emulator profiles.
+  Review project-local download archives, partial downloads and old build
+  outputs for removal when the installed tools or verified replacement are
+  available and no active job owns them. Use the existing
+  [fixture cleanup](#local-c-test-fixtures) command for C# synthetic corpora.
+- For a finished worktree, check its tracked, untracked and ignored contents,
+  references from other tasks, and reachability of its HEAD from a durable ref
+  outside the worktree. Retain unpublished work and required artifacts first.
+  Use `git worktree remove` without force and `git branch -d` for merged local
+  branches. Check remote branches separately before any remote deletion.
+- Limit manual cleanup to reviewed paths inside the selected checkout. Resolve
+  each target, check for links and junctions in the path and its children, and
+  remove the exact entries. Keep unknown, shared and active items for their
+  owner. Verify removed paths and Git refs. After a large run, check the size of
+  the retained task outputs along with `.local` and `.tools`.
+
 ## Set up the selected work
 
 Run from a full Git clone. On Windows, use `scripts/mobile.ps1`. On Linux,

@@ -9,6 +9,7 @@ using CodexMobile.Core;
 using CodexMobile.Core.Commands;
 using CodexMobile.Core.Persistence;
 using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.Composer;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -69,6 +70,78 @@ internal sealed class RetryPeer : INativeCommandOwner, IAsyncDisposable
 
 public sealed class NativeTurnRetryTests
 {
+    [Fact(Timeout = 30000)]
+    public async Task DesktopContinuationStartsOneEmptyTurnAndReplaysAcrossPairedDevices()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new RetryPeer { Latest = LatestTurn("stopped-turn", "interrupted") };
+        await using var server = new ServerFixture { OverrideSource = peer.Source };
+        using var first = (await server.Phone()).Item1;
+        using var second = (await server.Phone()).Item1;
+        var request = new { turnId = "stopped-turn", continueInterrupted = true };
+        using var sent = await first.PostAsJsonAsync("/v1/threads/chat/retry-turn", request, ct);
+        sent.EnsureSuccessStatusCode();
+        var receipt = await sent.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct);
+        Assert.Equal(CommandState.Accepted, receipt!.Status);
+
+        peer.Latest = LatestTurn("later-turn", "completed");
+        using var replayed = await second.PostAsJsonAsync("/v1/threads/chat/retry-turn", request, ct);
+        replayed.EnsureSuccessStatusCode();
+        var replay = await replayed.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct);
+        Assert.Equal(receipt.OperationId, replay!.OperationId);
+        var command = Assert.Single(peer.Commands)["params"]!["turnStart"]!;
+        Assert.Equal("chat", command["request"]!["threadId"]!.GetValue<string>());
+        Assert.Empty(command["request"]!["input"]!.AsArray());
+        Assert.Null(command["request"]!["turnTrigger"]);
+        Assert.True(command["context"]!["inheritThreadSettings"]!.GetValue<bool>());
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SharedContinuationConfirmsTheExactIdleTailAndStartsWithoutResuming()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        await using var sessions = new NativeSessionConnection(peer.Context, peer.Rpc, peer.Observations, sharedDesktop: true);
+        await using var retry = new NativeTurnRetry(peer.Context, null, sharedSessions: sessions);
+        peer.Thread = JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = "idle" } });
+        var latest = LatestTurn("stopped-turn", "interrupted");
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, latest);
+                    break;
+                case "turn/start":
+                    stream.Reply(request, new { turn = new { id = "continued-turn" } });
+                    break;
+                default: throw new InvalidOperationException("Unexpected continuation request.");
+            }
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var stale = await retry.PrepareTurnContinuationAsync("chat", "stopped-turn", epoch, ct);
+        latest = LatestTurn("later-turn", "completed");
+        Assert.Equal("turn_continuation_stale", (await Assert.ThrowsAsync<PreDispatchRetry>(() => stale(() => { }))).Code);
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start");
+
+        latest = LatestTurn("stopped-turn", "interrupted");
+        var play = await retry.PrepareTurnContinuationAsync("chat", "stopped-turn", epoch, ct);
+        using (sessions.HoldOwnerMutation("chat"))
+        {
+            Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAsync<PreDispatchRetry>(() => play(() => { }))).Code);
+            Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start");
+        }
+        await play(() => { });
+        var start = Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start").GetProperty("params");
+        Assert.Equal("chat", start.GetProperty("threadId").GetString());
+        Assert.Empty(start.GetProperty("input").EnumerateArray());
+        Assert.Equal(2, start.EnumerateObject().Count());
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "thread/resume");
+    }
+
+    private static JsonElement LatestTurn(string id, string status) =>
+        JsonSerializer.SerializeToElement(new { data = new[] { new { id, status } } });
+
     [Fact(Timeout = 30000)]
     public async Task SourceFacadeClosesReadAndCommandAdmissionBeforeReturningItsDisposal()
     {

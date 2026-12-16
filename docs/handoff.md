@@ -1,5 +1,28 @@
 # Local operation
 
+## Continuing an interrupted response, 2026-12-16
+
+The Android composer offers Play for the latest interrupted turn when its
+current owner supports continuation. The Bridge starts one empty turn in the
+same chat and keeps a cross-device receipt. The stopped turn and its user
+input remain in history.
+
+The focused HTTP regression failed on the previous route, which interpreted
+the new request as a capacity retry. Seven focused C# cases passed after the
+change. A stock 0.178.0 App Server with a loopback model completed a second turn
+in the same thread, saw the original prompt once and recorded only assistant
+output for the continuation. Its isolated profile was removed. The local
+receipt is `.local/stopped-turn-actions/native-result.json`.
+
+Desktop 26.1212.4238.0 exposed no sent-message editor in its connected
+app-tools catalog. App Server 0.178.0 can revert from a selected turn onward,
+including during active execution. Revert lacks an atomic precondition for an
+idle thread with an unchanged history tail. The Mobile composer keeps sent
+history read-only on this combination. [App Server revert contract](https://learn.chatgpt.com/docs/app-server#revert-thread-history)
+
+Run `node scripts/mobile.mjs validation run --base 4bda6c6f` for current
+admission. Installed continuation and physical-phone acceptance remain pending.
+
 ## Automatic new chat model and reasoning effort, 2026-12-16
 
 Android 0.11.102 suggests the latest observed pair for the selected PC and

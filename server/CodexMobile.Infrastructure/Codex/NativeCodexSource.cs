@@ -120,6 +120,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public Task ObserveQuestionsAsync(string id, string turnId, CommandContext authority, CancellationToken ct) =>
         questions?.ObserveQuestionsAsync(id, turnId, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Native question observation is unavailable."));
     public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnRetryAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Retry is unavailable for this session."));
+    public Task<Func<Action, Task>> PrepareTurnContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnContinuationAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing an interrupted turn is unavailable for this session."));
     public Task AnswerAsync(string id, AnswerRequest request, CommandContext authority, CancellationToken ct) => answers?.AnswerAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to answer questions."));
     public Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct) =>
         messages?.NewComposerAsync(epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the new chat composer."));

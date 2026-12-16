@@ -692,6 +692,22 @@ Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
 - **THEN** the native turn is interrupted and the native queue remains authoritative;
   the client does not invent an unsupported server pause action.
 
+#### Scenario: Continue the interrupted turn from the empty composer
+- **WHEN** fresh activity identifies the latest turn as interrupted and the
+  current idle owner supports continuing it
+- **THEN** Android shows an accessible Continue action in the empty composer.
+  Drafted text, attachments and open editors retain their ordinary actions.
+- **AND** one explicit click requests an empty next turn in the same chat with
+  its current settings and preserves the previous message, partial history and
+  queue.
+
+#### Scenario: The stopped turn changes or dispatch becomes uncertain
+- **WHEN** the final pre-dispatch observation sees a newer turn, an owner
+  without idle authority, or a request waiting for a response
+- **THEN** the Bridge refuses the stale continuation.
+- **AND** a repeated request for an accepted or uncertain operation returns its
+  existing receipt. Android refreshes status and keeps duplicate dispatch locked.
+
 #### Scenario: Send two follow-ups during work
 - **WHEN** the user submits two messages while the session is working
 - **THEN** both remain queued in order without being injected into the active turn.

@@ -47,16 +47,18 @@ public sealed class CommandAdmission(SourceBoundary source, DeviceAuthorization 
 public interface ITurnRetrySource
 {
     Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct);
+    Task<Func<Action, Task>> PrepareTurnContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+        Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing an interrupted turn is unavailable for this session."));
 }
 
-/// <summary>One durable continuation per source/failed turn across all paired devices.</summary>
+/// <summary>Durable receipts for capacity retries and interrupted continuations across paired devices.</summary>
 public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
 {
     public static void Validate(string id, string turnId) => ActivityDetailQuery.Validate(id, turnId, "_");
-    public async Task<CommandResult> ExecuteAsync(string id, string turnId, CommandContext context, CancellationToken ct)
+    public async Task<CommandResult> ExecuteAsync(string id, string turnId, CommandContext context, CancellationToken ct, bool continueInterrupted = false)
     {
         Validate(id, turnId);
-        var intent = JsonSerializer.SerializeToElement(new { thread = id, turnId, kind = "retry_turn" }, ApiJson.Wire);
+        var intent = JsonSerializer.SerializeToElement(new { thread = id, turnId, kind = continueInterrupted ? "continue_interrupted_turn" : "retry_turn" }, ApiJson.Wire);
         var operation = LegacyJson.Revision(intent); var scope = context.Epoch + ":turn-retry";
         async Task<CommandResult?> Replay()
         {
@@ -65,7 +67,12 @@ public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
         }
         if (await Replay().ConfigureAwait(false) is { } prior) return prior;
         Func<Action, Task> dispatch;
-        try { dispatch = await source.PrepareTurnRetryAsync(id, turnId, context.Epoch, ct).ConfigureAwait(false); }
+        try
+        {
+            dispatch = await (continueInterrupted
+                ? source.PrepareTurnContinuationAsync(id, turnId, context.Epoch, ct)
+                : source.PrepareTurnRetryAsync(id, turnId, context.Epoch, ct)).ConfigureAwait(false);
+        }
         catch
         {
             // Another device may have admitted the same intent during preparation.

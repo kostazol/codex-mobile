@@ -10,7 +10,26 @@ internal fun ScreenState.activityUi() = ActivityUiState(selectedId, activityDeta
     activityDetailBusy, activityDetailError, activityDetailCurrent, session?.capabilities?.activityDetails == true, messageMediaUi())
 
 data class TurnRetryState(val threadId: String, val turnId: String, val busy: Boolean, val locked: Boolean = false,
-    val uncertain: Boolean = false, val failed: Boolean = false)
+    val uncertain: Boolean = false, val failed: Boolean = false, val continuingInterrupted: Boolean = false)
+
+internal data class InterruptedContinuationUiState(val owner: HistoryThreadOwner, val turnId: String,
+    val enabled: Boolean, val attempt: TurnRetryState?)
+
+internal val ScreenState.continuingInterruptedTurn: Boolean
+    get() = turnRetry?.let { it.threadId == selectedId && it.continuingInterrupted && it.busy } == true
+
+internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiState? {
+    val page = activity?.takeIf { activityCurrent && it.threadId == selectedId && it.canContinue && it.phase == "idle" }
+        ?: return null
+    val turnId = page.turnId?.takeIf { it.isNotBlank() } ?: return null
+    if (session?.capabilities?.commands != true || isSubagent) return null
+    val attempt = turnRetry?.takeIf { it.threadId == page.threadId && it.turnId == turnId && it.continuingInterrupted }
+    val enabled = attempt?.let { it.busy || it.locked } != true && !continuingInterruptedTurn &&
+        !sending && !settingsBusy && !pendingSend && !pendingStop && !commandUncertain &&
+        !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
+        queueEdit == null && goalEditor == null && recordedDictation == null
+    return InterruptedContinuationUiState(historyThreadOwner(), turnId, enabled, attempt)
+}
 
 internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,
     val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null, val retry: TurnRetryState? = null)
@@ -24,7 +43,7 @@ internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
         if (activityCurrent) activity?.items?.lastOrNull { it.status == "running" } else null,
         activity?.progress?.takeIf { it.text.isNotBlank() }, activityError,
         activity?.failure?.takeUnless { phase == "running" }?.let { it.copy(canRetry = it.canRetry && activityCurrent && !isSubagent) },
-        turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId })
+        turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId && !it.continuingInterrupted })
 }
 
 internal interface ActivityUiActions {

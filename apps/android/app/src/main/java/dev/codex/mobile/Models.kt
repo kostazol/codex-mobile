@@ -12,9 +12,9 @@ val WireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 const val MAX_ATTACHMENT_NAME_LENGTH = 160
 const val MAX_COMPOSER_PLUGINS = 8
 const val PROJECTLESS_FILTER = "__projectless__"
-// v1 decoders discarded goal fields but retained the server ETag. Force a full
-// read on upgrade; 304 cannot recover fields an older APK never stored.
-internal const val ACTIVITY_PROJECTION_VERSION = 4
+// Force a full read when adding activity fields. A 304 cannot recover fields
+// an older APK discarded while storing the server ETag.
+internal const val ACTIVITY_PROJECTION_VERSION = 5
 
 @Serializable data class Capabilities(
     val renameThreads: Boolean = false,
@@ -75,7 +75,8 @@ internal fun Project.canPin(): Boolean =
 @Serializable data class ActivityPage(val schemaVersion: Int, val threadId: String, val turnId: String? = null, val phase: String,
     val items: List<ActivityItem>, val truncated: Boolean = false, val revision: String, val observedAt: Long,
     val progress: ActivityProgress? = null, val participants: List<ActivityParticipant> = emptyList(), val participantsTruncated: Boolean = false,
-    val goalKnown: Boolean = false, val goal: ThreadGoal? = null, val failure: TurnFailure? = null)
+    val goalKnown: Boolean = false, val goal: ThreadGoal? = null, val failure: TurnFailure? = null,
+    val canContinue: Boolean = false)
 @Serializable data class TurnFailure(val turnId: String, val kind: String, val canRetry: Boolean = false)
 @Serializable data class ThreadGoal(val objective: String, val truncated: Boolean = false, val status: String,
     val tokensUsed: Long = 0, val tokenBudget: Long? = null, val timeUsedSeconds: Long = 0)
@@ -297,6 +298,7 @@ interface MobileApi {
     suspend fun send(token: String, id: String, body: MessageRequest): CommandResult = throw ApiFailure(501, "Sending is unavailable on this backend.")
     suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? = null
     suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Retry is unavailable.")
+    suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Continuation is unavailable.")
     suspend fun stop(token: String, id: String, operationId: String): CommandResult = throw ApiFailure(501, "Stopping is unavailable on this backend.")
     suspend fun uploadSource(token: String, source: AttachmentSource, operationId: String, progress: (Long) -> Unit): Attachment =
         throw ApiFailure(501, "File attachments are unavailable.")

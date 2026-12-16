@@ -14,7 +14,7 @@ public static class TurnRetryEndpoints
         app.MapPost("/v1/threads/{id}/retry-turn", async (string id, HttpContext http, TurnRetry retry, CommandAdmission admission, LazyHistoryIndex history, CancellationToken ct) =>
         {
             var context = admission.Capture((string)http.Items[SourceFence.EpochKey]!, http.User.FindFirstValue(ClaimTypes.NameIdentifier)!, http.Request.Headers.Authorization.ToString()[7..]);
-            var result = await retry.ExecuteAsync(id, (string)http.Items["Bff.RetryTurn"]!, context, ct);
+            var result = await retry.ExecuteAsync(id, (string)http.Items["Bff.RetryTurn"]!, context, ct, http.Items["Bff.ContinueInterrupted"] is true);
             if (result.Status == CommandState.Accepted) history.Invalidate(id);
             return TypedResults.Ok(result);
         }).AddEndpointFilter(async (context, next) =>
@@ -22,6 +22,11 @@ public static class TurnRetryEndpoints
             var http = context.HttpContext; var body = await RequestFields.LimitedJsonAsync(http.Request, 8192, http.RequestAborted);
             if (body.ValueKind != System.Text.Json.JsonValueKind.Object || !body.TryGetProperty("turnId", out _)) throw ApiFault.InvalidRequest();
             var turn = RequestFields.CoercedString(body.GetProperty("turnId"));
+            if (body.TryGetProperty("continueInterrupted", out var continuation))
+            {
+                if (continuation.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)) throw ApiFault.InvalidRequest();
+                http.Items["Bff.ContinueInterrupted"] = continuation.GetBoolean();
+            }
             TurnRetry.Validate((string)http.Request.RouteValues["id"]!, turn); http.Items["Bff.RetryTurn"] = turn; return await next(context);
         }).WithSourceFence();
     }

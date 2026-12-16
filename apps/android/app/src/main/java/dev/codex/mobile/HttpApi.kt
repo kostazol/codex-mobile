@@ -557,6 +557,10 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     }
     override suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult =
         WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token, body = mapOf("turnId" to turnId), httpClient = commandClient).text)
+    override suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult =
+        WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token,
+            jsonBody = JsonObject(mapOf("turnId" to JsonPrimitive(turnId), "continueInterrupted" to JsonPrimitive(true))).toString(),
+            httpClient = commandClient).text)
     override suspend fun stop(token: String, id: String, operationId: String): CommandResult = WireJson.decodeFromString(request(threadRoute(id) + "/stop", token, body = mapOf("operationId" to operationId), httpClient = commandClient).text)
     override suspend fun dictationAvailable(token: String): Boolean =
         WireJson.decodeFromString<DictationStatusResponse>(request("/v1/dictation/status", token, responseBytes = 1024).text).available

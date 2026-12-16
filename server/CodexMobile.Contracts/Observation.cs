@@ -8,6 +8,7 @@ public sealed record ActivitySnapshot([property: JsonPropertyOrder(0)] int Schem
     [property: JsonPropertyOrder(9)] bool ParticipantsTruncated, [property: JsonPropertyOrder(10)] bool GoalKnown, [property: JsonPropertyOrder(11)] ThreadGoal? Goal, [property: JsonPropertyOrder(12)] string Revision, [property: JsonPropertyOrder(13)] long ObservedAt)
 {
     [JsonPropertyOrder(4), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TurnFailure? Failure { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool CanContinue { get; init; }
 }
 public sealed record PendingQuestion(string Id, string TurnId, string Question, string[] Options, string? Answer)
 {

@@ -13,6 +13,45 @@ class HistoryUiPortsTest {
     private val question = MessageQuestion("q", "A source question")
     private val message = Message("assistant", "assistant", "Source result", questions = listOf(question), branchable = true)
 
+    @Test fun continuationRequiresACurrentIdleTurnAndLeavesIndependentDraftsAvailable() {
+        val activity = ActivityPage(1, "chat", "stopped", "idle", emptyList(), revision = "r1", observedAt = 1, canContinue = true)
+        val state = ScreenState(session = session.copy(capabilities = session.capabilities.copy(commands = true)),
+            selectedId = activity.threadId, activity = activity, activityCurrent = true)
+        val continuation = checkNotNull(state.composerUi().continueAction)
+        assertEquals("stopped", continuation.turnId)
+        assertEquals(state.historyThreadOwner(), continuation.owner)
+        assertTrue(continuation.enabled)
+        assertNull(state.copy(activityCurrent = false).composerUi().continueAction)
+        assertNull(state.copy(selectedId = "other").composerUi().continueAction)
+        assertNull(state.copy(isSubagent = true).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(phase = "running")).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(turnId = null)).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(canContinue = false)).composerUi().continueAction)
+        assertNull(state.copy(pendingStop = true).composerUi().continueAction)
+        assertFalse(state.copy(pendingQueueMutation = true).composerUi().continueAction!!.enabled)
+
+        val draft = state.copy(draft = "Independent draft").composerUi()
+        assertNull(draft.continueAction)
+        assertEquals("Independent draft", draft.draft)
+        assertNull(state.copy(attachments = listOf(DraftAttachment("file", "Draft attachment", "text/plain"))).composerUi().continueAction)
+    }
+
+    @Test fun continuationReceiptOnlyLocksItsExactTurn() {
+        val activity = ActivityPage(1, "chat", "stopped", "idle", emptyList(), revision = "r1", observedAt = 1, canContinue = true)
+        val attempt = TurnRetryState("chat", "stopped", busy = true, continuingInterrupted = true)
+        val state = ScreenState(session = session.copy(capabilities = session.capabilities.copy(commands = true)),
+            selectedId = activity.threadId, activity = activity, activityCurrent = true, turnRetry = attempt)
+        val busy = state.composerUi()
+        assertTrue(busy.continuingInterruptedTurn)
+        assertFalse(busy.continueAction!!.enabled)
+
+        val uncertain = state.copy(turnRetry = attempt.copy(busy = false, locked = true, uncertain = true))
+        val action = checkNotNull(uncertain.composerUi().continueAction)
+        assertTrue(action.attempt!!.uncertain)
+        assertFalse(action.enabled)
+        assertTrue(uncertain.copy(activity = activity.copy(turnId = "later")).composerUi().continueAction!!.enabled)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun threadLinksRejectStaleOwnersAndKeepTheSourceWhenTheTargetIsUnavailable() = runTest {
         val target = "019a0000-0000-7000-8000-000000000001"

@@ -91,7 +91,7 @@ public static class NativeSourceComposition
             var children = new NativeSubagents(context, observations, clock);
             var storedContext = new NativeStoredContext(settings.CodexHome);
             var sharedInput = sharedMode ? new SharedNativeQuestions(context, rpc, storedContext) : null;
-            var activity = new NativeActivity(context, observations, clock, owners, children); var questions = new NativeQuestions(context, observations, clock, owners, sharedInput);
+            var activity = new NativeActivity(context, observations, clock, owners, children, sharedContinuation: sharedMode); var questions = new NativeQuestions(context, observations, clock, owners, sharedInput);
             void Invalidate(string id, string epoch)
             {
                 activity.Invalidate(id); questions.Invalidate(id);
@@ -101,7 +101,7 @@ public static class NativeSourceComposition
             var sessions = new NativeSessionConnection(context, rpc, observations, desktop is null ? null : clock, sharedDesktop: sharedMode);
             var ownerCommands = desktop is null ? null : new DesktopOwnerCommands(ipc!, id => sessions.HoldOwnerMutation(id));
             var commands = desktop is null ? null : new NativeDesktopCommandOwner(owners!, desktop, ownerCommands!);
-            var retry = commands is null ? null : new NativeTurnRetry(context, commands, Invalidate);
+            var retry = commands is null && !sharedMode ? null : new NativeTurnRetry(context, commands, Invalidate, sharedMode ? sessions : null);
             var messageOwner = desktop is null ? null : new NativeMessageOwner(owners!, ownerCommands!);
             var titles = new NativeThreadTitles(context, new NativeTitleGeneration(context, rpc, observations), Invalidate);
             var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);

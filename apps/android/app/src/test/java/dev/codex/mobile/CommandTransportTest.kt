@@ -27,6 +27,12 @@ class CommandTransportTest {
         assertFalse(WireJson.decodeFromString<QueueItem>(row.dropLast(1) + ""","canMutate":false}""").canMutate)
     }
 
+    @Test fun olderActivityPagesDefaultToNoContinuation() {
+        val page = """{"schemaVersion":1,"threadId":"chat","turnId":"turn","phase":"idle","items":[],"revision":"r","observedAt":1}"""
+        assertFalse(WireJson.decodeFromString<ActivityPage>(page).canContinue)
+        assertTrue(WireJson.decodeFromString<ActivityPage>(page.dropLast(1) + ""","canContinue":true}""").canContinue)
+    }
+
     @Test fun legacyMessagesInheritPermissionsAndOnlyAnExplicitChoiceAddsTheWireField() {
         val inherited = MessageRequest("legacy-operation", "Keep native settings")
         val json = WireJson.parseToJsonElement(WireJson.encodeToString(MessageRequest.serializer(), inherited)).jsonObject

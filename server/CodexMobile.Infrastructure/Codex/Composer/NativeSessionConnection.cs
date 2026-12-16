@@ -28,10 +28,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     private sealed class Access
     {
         internal int Mutations;
-        internal bool Archiving;
-        internal bool ResumingForSend;
+        internal Admission? Exclusive;
     }
-    private enum Admission { Mutation, Archive, ReleasedSend }
+    private enum Admission { Mutation, Archive, ReleasedSend, Continuation }
     private sealed class SessionHold(NativeSessionConnection owner, (string Id, long Generation) key, Access access, Admission admission) : IDisposable
     {
         internal IDisposable? Native;
@@ -44,13 +43,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
             {
                 lock (owner.gate)
                 {
-                    switch (admission)
-                    {
-                        case Admission.Archive: access.Archiving = false; break;
-                        case Admission.ReleasedSend: access.ResumingForSend = false; break;
-                        default: access.Mutations--; break;
-                    }
-                    if (!access.Archiving && !access.ResumingForSend && access.Mutations == 0) owner.admissions.Remove(key);
+                    if (admission == Admission.Mutation) access.Mutations--;
+                    else access.Exclusive = null;
+                    if (access.Exclusive is null && access.Mutations == 0) owner.admissions.Remove(key);
                 }
             }
         }
@@ -69,23 +64,29 @@ public sealed class NativeSessionConnection : IAsyncDisposable
             if (closed) throw ApiFault.SourceChanged();
             var key = (id, generation);
             if (!admissions.TryGetValue(key, out var access)) access = new();
-            if (access.Archiving)
-                throw new ApiFault(409, "archive_in_progress", "This chat is being archived. No command was sent. Refresh before changing it.", true);
-            if (access.ResumingForSend) throw HandoffWaiting();
+            switch (access.Exclusive)
+            {
+                case Admission.Archive:
+                    throw new ApiFault(409, "archive_in_progress", "This chat is being archived. No command was sent. Refresh before changing it.", true);
+                case Admission.ReleasedSend: throw HandoffWaiting();
+                case Admission.Continuation: throw ContinuationBusy();
+            }
             switch (admission)
             {
                 case Admission.Archive:
                     if (access.Mutations != 0)
                         throw new ApiFault(409, "archive_busy", "A command is already being admitted for this chat. Wait for it to settle before archiving.", true);
-                    access.Archiving = true;
                     break;
                 case Admission.ReleasedSend:
                     // The enqueue route already holds its mutation admission.
                     if (access.Mutations != 1) throw HandoffWaiting();
-                    access.ResumingForSend = true;
+                    break;
+                case Admission.Continuation:
+                    if (access.Mutations != 0) throw ContinuationBusy();
                     break;
                 default: access.Mutations++; break;
             }
+            if (admission != Admission.Mutation) access.Exclusive = admission;
             admissions[key] = access;
             return new(this, key, access, admission);
         }
@@ -118,6 +119,8 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     internal IDisposable HoldArchive(string id, NativeReadScope scope) => Enter(id, scope, Admission.Archive);
 
     internal IDisposable HoldReleasedSend(string id, NativeReadScope scope) => Enter(id, scope, Admission.ReleasedSend);
+    internal IDisposable HoldContinuation(string id, NativeReadScope scope) => Enter(id, scope, Admission.Continuation);
+    private static ApiFault ContinuationBusy() => new(409, "turn_continuation_busy", "A chat command is still being admitted. Refresh and try again.", true);
     internal static ApiFault HandoffWaiting(string? reason = null) => new(422, "desktop_handoff_waiting",
         reason ?? "The chat is not ready to continue on the phone. No message was sent. Your draft has been kept.");
 

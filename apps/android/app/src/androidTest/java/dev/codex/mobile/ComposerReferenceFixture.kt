@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,7 +86,21 @@ internal class ComposerReferenceApi(sessionConnect: Boolean = false) : MobileApi
     var goalContractTransitions = emptyMap<String, GoalPage>()
     val goalMutations = mutableListOf<GoalMutation>()
     var phase = "idle"
-    override suspend fun activity(token: String, id: String, revision: String?) = Reply(ActivityPage(1, id, phase = phase, items = emptyList(), revision = "$phase-${goalMutations.size}", observedAt = 1, goalKnown = true, goal = goal))
+    var stoppedTurnId: String? = null
+    var continuationGate: CompletableDeferred<Unit>? = null
+    val continuations = mutableListOf<Pair<String, String>>()
+    override suspend fun activity(token: String, id: String, revision: String?) = Reply(ActivityPage(1, id,
+        turnId = stoppedTurnId, phase = phase, items = emptyList(), revision = "$phase-${goalMutations.size}-${stoppedTurnId.orEmpty()}",
+        observedAt = 1, goalKnown = true, goal = goal, canContinue = phase == "idle" && stoppedTurnId != null))
+    override suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult {
+        check(id == "reference-chat" && turnId == stoppedTurnId && phase == "idle")
+        continuations += id to turnId
+        continuationGate?.await()
+        stoppedTurnId = null
+        phase = "running"
+        canStop = true
+        return CommandResult("reference-continuation", "accepted", "retry_turn")
+    }
     override suspend fun goal(token: String, id: String) = goalContract?.copy(threadId = id) ?: GoalPage(id, "goal-${goalMutations.size}", goal,
         if (!goalControls || goal == null) emptyList() else listOf("edit", "remove", if (goal!!.status == "active") "pause" else "resume"),
         if (goalControls) null else "Unsupported session connection", canCreate = goalControls && goal == null)

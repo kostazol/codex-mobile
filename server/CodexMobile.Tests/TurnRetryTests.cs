@@ -44,6 +44,20 @@ internal sealed class RetryFixtureSource : ICodexSource, ITurnRetrySource
 public sealed class TurnRetryTests
 {
     [Fact(Timeout = 30000)]
+    public async Task InterruptedContinuationDoesNotFallBackToCapacityRetry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new RetryFixtureSource();
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        using var response = await client.PostAsJsonAsync("/v1/threads/chat/retry-turn", new { turnId = "stopped-turn", continueInterrupted = true }, ct);
+        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
+        Assert.Equal(0, source.Prepared);
+        Assert.Equal(0, source.Dispatched);
+    }
+
+    [Fact(Timeout = 30000)]
     public async Task RetryInvalidatesOnlyItsChatAndCannotInterruptAnotherOpenHistoryGroup()
     {
         var ct = TestContext.Current.CancellationToken; var history = new LazyHistoryPeer(); var retry = new RetryFixtureSource();

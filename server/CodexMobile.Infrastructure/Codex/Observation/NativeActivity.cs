@@ -4,6 +4,7 @@ using CodexMobile.Core;
 using CodexMobile.Core.Observation;
 using CodexMobile.Core.Subagents;
 using CodexMobile.Infrastructure.Codex.History;
+using CodexMobile.Infrastructure.Codex.Subagents;
 using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 
 namespace CodexMobile.Infrastructure.Codex.Observation;
@@ -15,9 +16,10 @@ public sealed class NativeActivity : IActivitySource, IAsyncDisposable
     private readonly TimeProvider clock;
     private readonly INativeReadOwner? owners;
     private readonly ISubagentSource? subagents;
+    private readonly bool sharedContinuation;
     private readonly NativeReadCache<ActivitySnapshot> reads;
-    public NativeActivity(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, INativeReadOwner? owners = null, ISubagentSource? subagents = null)
-    { this.context = context; this.observations = observations; this.clock = clock; this.owners = owners; this.subagents = subagents; reads = new(context, clock, 16, TimeSpan.FromSeconds(2)); }
+    public NativeActivity(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, INativeReadOwner? owners = null, ISubagentSource? subagents = null, bool sharedContinuation = false)
+    { this.context = context; this.observations = observations; this.clock = clock; this.owners = owners; this.subagents = subagents; this.sharedContinuation = sharedContinuation; reads = new(context, clock, 16, TimeSpan.FromSeconds(2)); }
     public Task<ActivitySnapshot> ActivityAsync(string id, string epoch, CancellationToken ct)
     { ActivityQuery.Validate(id); return reads.ReadAsync(id, epoch, (scope, token) => Read(id, scope, token), ct); }
     private async Task<NativeReadResult<ActivitySnapshot>> Read(string id, NativeReadScope scope, CancellationToken ct)
@@ -51,7 +53,10 @@ public sealed class NativeActivity : IActivitySource, IAsyncDisposable
             catch { context.Check(scope); participants = participants with { ParticipantsTruncated = true }; }
         }
         var more = UsageProjection.Truthy(Field(source, "nextCursor")); var failure = ActivityProjection.Failure(turn); if (failure?.Kind == "capacity" && phase != "running" && owner is not null) failure = failure with { CanRetry = true };
-        var value = new ActivitySnapshot(1, id, turnId, phase, projected.Items, projected.Truncated || more, LiveActivityProjection.Progress(rows), participants.Participants, participants.ParticipantsTruncated || more, goal.GoalKnown, goal.Goal, "", clock.GetUtcNow().ToUnixTimeMilliseconds()) { Failure = failure };
+        var canContinue = phase == "idle" && ActivityProjection.InterruptedTurnId(turn) is not null &&
+            (owner is { ActiveTurnId: null } && DesktopStatusProjection.Text(owner.Settings["resumeState"]) == "resumed" ||
+             sharedContinuation && NativeThreadReads.QuietRuntime(metadata, "idle") && !SubagentProjection.IsSubagent(metadata));
+        var value = new ActivitySnapshot(1, id, turnId, phase, projected.Items, projected.Truncated || more, LiveActivityProjection.Progress(rows), participants.Participants, participants.ParticipantsTruncated || more, goal.GoalKnown, goal.Goal, "", clock.GetUtcNow().ToUnixTimeMilliseconds()) { Failure = failure, CanContinue = canContinue };
         while (DataBytes(value) > 64000 && value.Items.Length > 0) value = value with { Items = value.Items[1..], Truncated = true };
         while (DataBytes(value) > 64000 && value.Participants.Length > 0) value = value with { Participants = value.Participants[1..], ParticipantsTruncated = true };
         context.Check(scope); return new(value with { Revision = Revision(Data(value)) }, NativeThreadReads.Guard(owner));

@@ -122,7 +122,7 @@ import androidx.core.view.WindowInsetsCompat
         }
         fileTarget = null
     }
-    val locked = state.sending || state.settings.settingsBusy || state.pendingSend || state.pendingStop || state.commandUncertain || goalEditor != null && (state.goal.goalBusy || state.goal.goalPending)
+    val locked = state.sending || state.continuingInterruptedTurn || state.settings.settingsBusy || state.pendingSend || state.pendingStop || state.commandUncertain || goalEditor != null && (state.goal.goalBusy || state.goal.goalPending)
     val editLocked = queueEdit != null && (state.queueUi.queueMutating || state.queueUi.pendingQueueMutation || state.queueUi.queueMutationUncertain)
     val editable = !locked && state.recordedDictation == null && queueEdit == null
     val dictationEnabled = !locked && !editLocked && state.recordedDictation == null && (queueEdit == null || state.queueUi.queueEditError == null)
@@ -133,8 +133,15 @@ import androidx.core.view.WindowInsetsCompat
     val editorEditable = !locked && !editLocked && (state.recordedDictation == null || recording?.canEditDraft == true)
     val unavailableSelectedPlugins = queueEdit == null && goalEditor == null && options?.pluginsAvailable == false && state.selectedPluginIds.isNotEmpty()
     val hasPayload = if (goalEditor != null) goalEditor.text.isNotBlank() else state.draft.isNotBlank() || state.attachments.isNotEmpty()
-    val canSend = if (queueEdit != null) state.queueUi.queueEditCanSave else if (goalEditor != null) state.goal.goalComposerCanSubmit && !locked else (options?.canSend == true || state.pendingSend) && (state.pendingSend || (hasPayload && !unavailableSelectedPlugins && state.attachments.none { it.uploading || it.error != null })) && !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingStop && state.recordedDictation == null
-    val canStop = showStop && !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingSend && state.recordedDictation == null
+    val canSend = !state.continuingInterruptedTurn && when {
+        queueEdit != null -> state.queueUi.queueEditCanSave
+        goalEditor != null -> state.goal.goalComposerCanSubmit && !locked
+        else -> (options?.canSend == true || state.pendingSend) &&
+            (state.pendingSend || (hasPayload && !unavailableSelectedPlugins && state.attachments.none { it.uploading || it.error != null })) &&
+            !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingStop && state.recordedDictation == null
+    }
+    val canStop = showStop && !state.sending && !state.continuingInterruptedTurn && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingSend && state.recordedDictation == null
+    val continuation = state.continueAction
     val openSheet: (String) -> Unit = { keyboard?.hide(); sheet = it }
     val hasQueue = state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
     val hasTray = hasQueue || state.goal.hasGoalTray()
@@ -189,6 +196,15 @@ import androidx.core.view.WindowInsetsCompat
                 modifier = Modifier.testTag("composer-queue-send-unavailable"),
                 actionLabel = stringResource(R.string.ui_refresh),
             )
+        }
+        val continuationFeedback = when {
+            state.continuation?.attempt?.uncertain == true -> R.string.ui_continue_response_uncertain
+            state.continuation?.attempt?.failed == true -> R.string.ui_continue_response_failed
+            else -> null
+        }
+        continuationFeedback?.let {
+            Text(stringResource(it), modifier = Modifier.testTag("continue-response-feedback"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         if (hasTray) ChatQueue(state.queueUi, controller.queueActions, maxListHeight = if (imeVisible) 120.dp else 180.dp, attached = true)
         Surface(shape = if (hasTray) RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("composer-shell")) {
@@ -271,7 +287,17 @@ import androidx.core.view.WindowInsetsCompat
                     }, trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = dictation.start, enabled = dictationEnabled, modifier = Modifier.testTag("voice-input")) { ComposerIcon(ChatGlyph.Mic, if (queueEdit != null) stringResource(R.string.ui_dictate_edit) else if (goalEditor != null) stringResource(R.string.goal_dictate) else stringResource(R.string.ui_dictate_message)) }
-                        if (queueEdit == null && goalEditor == null && showStop && (!hasPayload || state.pendingStop) && !state.pendingSend) ComposerPrimaryAction(onClick = stop, enabled = canStop, modifier = Modifier.testTag("stop-message")) { ChatIcon(ChatGlyph.Stop, if (state.pendingStop) stringResource(R.string.ui_retry_stop) else stringResource(R.string.ui_stop)) }
+                        if (continuation != null) ComposerPrimaryAction(onClick = {
+                            keyboard?.hide()
+                            if (controller.continueInterruptedTurn(continuation.owner, continuation.turnId)) onSend()
+                        }, enabled = continuation.enabled, modifier = Modifier.testTag("continue-response")) {
+                            if (continuation.attempt?.busy == true) {
+                                val label = stringResource(R.string.ui_continuing_response)
+                                CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = label },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 2.dp)
+                            } else ComposerIcon(ChatGlyph.Play, stringResource(R.string.ui_continue_response))
+                        }
+                        else if (queueEdit == null && goalEditor == null && showStop && (!hasPayload || state.pendingStop) && !state.pendingSend) ComposerPrimaryAction(onClick = stop, enabled = canStop, modifier = Modifier.testTag("stop-message")) { ChatIcon(ChatGlyph.Stop, if (state.pendingStop) stringResource(R.string.ui_retry_stop) else stringResource(R.string.ui_stop)) }
                         else ComposerPrimaryAction(onClick = {
                             keyboard?.hide()
                             when {

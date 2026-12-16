@@ -139,7 +139,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val commands: CommandCoordinator = CommandCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
-            CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy, reading.queueEdit != null,
+            CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn, reading.queueEdit != null,
                 reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId))
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         refreshDraft = { id -> if (state.value.selectedId == id) mutable.value = mutable.value.copy(draft = saved.drafts[id].orEmpty(), attachments = visibleAttachments(id)) },
@@ -152,7 +152,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         context = {
             val reading = state.value
             QueueContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, commands.isPending(reading.selectedId),
-                reading.sending, reading.pendingSend, reading.pendingStop, reading.recordedDictation, reading.composer?.queueOnly == true)
+                reading.sending || reading.continuingInterruptedTurn, reading.pendingSend, reading.pendingStop, reading.recordedDictation, reading.composer?.queueOnly == true)
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         snapshotChanged = {
             val reading = state.value
@@ -1065,13 +1065,25 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     fun retryTurn(turnId: String) {
         val current = state.value
-        val id = current.selectedId ?: return
         val progress = current.activityProgressUi()
         if (progress.failure?.turnId != turnId || !progress.failure.canRetry ||
-            progress.retry?.let { it.busy || it.locked } == true) return
+            progress.retry?.let { it.busy || it.locked } == true || current.continuingInterruptedTurn) return
+        submitTurnRetry(current, turnId, continuingInterrupted = false)
+    }
+
+    internal fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String): Boolean {
+        val current = state.value
+        val continuation = current.composerUi().continueAction ?: return false
+        if (!visible || !canChangeServer() || continuation.owner != owner || continuation.turnId != turnId || !continuation.enabled) return false
+        submitTurnRetry(current, turnId, continuingInterrupted = true)
+        return true
+    }
+
+    private fun submitTurnRetry(current: ScreenState, turnId: String, continuingInterrupted: Boolean) {
+        val id = current.selectedId ?: return
         val epoch = accountGeneration
         val generation = selectionGeneration
-        val attempt = TurnRetryState(id, turnId, busy = true)
+        val attempt = TurnRetryState(id, turnId, busy = true, continuingInterrupted = continuingInterrupted)
         mutable.value = current.copy(turnRetry = attempt)
         scope.launch {
             fun stillSelected() = epoch == accountGeneration && generation == selectionGeneration && state.value.selectedId == id
@@ -1081,13 +1093,28 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                     if (ownsAttempt()) mutable.value = mutable.value.copy(turnRetry = null)
                     return@launch
                 }
-                val result = authorized { this.retryTurn(it, id, turnId) }
+                val result = authorized {
+                    if (continuingInterrupted) {
+                        if (!visible || !canChangeServer() || !stillSelected() || state.value.composerUi().continueAction?.turnId != turnId) {
+                            throw CancellationException("Continuation target changed.")
+                        }
+                        this.continueInterruptedTurn(it, id, turnId)
+                    } else this.retryTurn(it, id, turnId)
+                }
                 require(result.action == "retry_turn" && result.status in setOf("accepted", "uncertain"))
                 if (ownsAttempt()) mutable.value = mutable.value.copy(turnRetry =
-                    TurnRetryState(id, turnId, busy = false, locked = true, uncertain = result.status == "uncertain"))
+                    attempt.copy(busy = false, locked = true, uncertain = result.status == "uncertain"))
             } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (ownsAttempt()) mutable.value = mutable.value.copy(turnRetry = TurnRetryState(id, turnId, busy = false, failed = true))
+                if (error is CancellationException) {
+                    if (continuingInterrupted && ownsAttempt()) mutable.value = mutable.value.copy(turnRetry = null)
+                    throw error
+                }
+                if (ownsAttempt()) {
+                    val latest = state.value
+                    val issue = if (continuingInterrupted && stillSelected()) desktopCompatibilityIssue(error) else null
+                    mutable.value = latest.copy(turnRetry = attempt.copy(busy = false, failed = issue == null),
+                        composerCompatibilityIssue = issue ?: latest.composerCompatibilityIssue)
+                }
             } finally {
                 if (stillSelected()) observations.refresh()
             }

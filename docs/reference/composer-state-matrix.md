@@ -36,6 +36,7 @@ change the visual inventory or accept a new original baseline.
 | C01 | Empty idle editor | Shape, padding, placeholder, current model/effort, attachment/mic controls, disabled send behavior. |
 | C02 | Short and multiline draft | Expansion limit, scrolling, focus, keyboard, send target and retained draft. |
 | C03 | Active response, empty/drafted editor | Stop, Queue and immediate steering entry points; their exact meanings and transitions. |
+| C04 | Confirmed interrupted turn | User-requested Desktop-style Play in the empty editor, a continuation in the same chat with no duplicate input, and ordinary Send when a draft exists. |
 | M01 | Open model selector | Discovery path, current selection, model labels, groups/order, dismissal and Back. |
 | M02 | Long catalog, model change | Reach last model and effort choices; original selection defaults and draft preservation. |
 | M03 | Open/change effort | Available levels per model; current selection; model without effort support. |

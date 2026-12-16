@@ -74,6 +74,23 @@ internal sealed class ObservationPeer : INativeReadOwner, ISubagentSource, IAsyn
 
 public sealed class NativeObservationTests
 {
+    [Theory]
+    [InlineData("idle", "interrupted", true)]
+    [InlineData("notLoaded", "interrupted", false)]
+    [InlineData("active", "interrupted", false)]
+    [InlineData("idle", "completed", false)]
+    public async Task ContinuedActivityRequiresAnInterruptedTailFromTheLoadedIdleWriter(string runtime, string status, bool canContinue)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new ObservationPeer(desktop: false);
+        await using var activity = new NativeActivity(peer.Native.Context, peer.Native.Observations, peer.Clock, sharedContinuation: true);
+        peer.Native.Thread = JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = runtime } });
+        peer.Latest = JsonSerializer.SerializeToElement(new { data = new[] { new { id = "turn", status } } });
+        var page = await activity.ActivityAsync("chat", await peer.Start(), ct);
+        Assert.Equal("turn", page.TurnId);
+        Assert.Equal(canContinue, page.CanContinue);
+    }
+
     [Fact(Timeout = 30000)]
     public async Task ScopedObservationInvalidationPreservesOtherChatsAndCannotRecacheAnOldWorker()
     {

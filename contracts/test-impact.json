@@ -197,6 +197,7 @@
       ],
       "native": [
         "ComposerScenarioTest",
+        "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
         "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls"
       ]
     },
@@ -709,6 +710,8 @@
         "NativeMessageTests",
         "NativeMessageHttpTests",
         "NativeObservationTests",
+        "NativeTurnRetryTests",
+        "TurnRetryTests",
         "NativeQuestionAnswerTests",
         "NativeThreadTitleTests",
         "NativeTitleGenerationTests",
