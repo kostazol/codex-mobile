@@ -196,6 +196,39 @@ public sealed class NativeEditMessageHttpTests
     }
 
     [Theory(Timeout = 30000)]
+    [InlineData("start-receipt-pending")]
+    [InlineData("start-receipt-empty")]
+    [InlineData("start-receipt-awaiting-summary")]
+    [InlineData("start-receipt-after-prelude")]
+    [InlineData("start-already-completed")]
+    public async Task EditWaitsForTheExactInitiatingReceiptWithoutRepeatingEitherNativeWrite(string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new EditPeer { Outcome = outcome };
+        await using var server = new ServerFixture { OverrideSource = peer.Source };
+        using var phone = (await server.Phone()).Client;
+        using var otherPhone = (await server.Phone()).Client;
+        var request = Request(await Preview(phone, ct));
+
+        using var posted = await phone.PostAsJsonAsync(Route, request, ApiJson.Wire, ct);
+        posted.EnsureSuccessStatusCode();
+        var receipt = await posted.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct);
+        Assert.NotNull(receipt);
+        Assert.Equal(CommandAction.EditMessage, receipt.Action);
+        Assert.Equal(CommandState.Accepted, receipt.Status);
+        Assert.Equal(request.OperationId, receipt.OperationId);
+
+        var reads = outcome == "start-already-completed" ? 1 : 2;
+        Assert.Equal(reads, peer.ReplacementReads);
+        if (outcome == "start-receipt-awaiting-summary") Assert.Equal(1, peer.ReplacementSummaryReads);
+        using var replay = await otherPhone.PostAsJsonAsync(Route, request, ApiJson.Wire, ct);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(receipt, await replay.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct));
+        Assert.Equal(reads, peer.ReplacementReads);
+        Assert.Equal(new[] { "thread/revert", "turn/start" }, peer.Mutations.Select(Method));
+    }
+
+    [Theory(Timeout = 30000)]
     [InlineData("revert-rejected")]
     [InlineData("revert-unconfirmed")]
     [InlineData("revert-error-unconfirmed")]
@@ -203,6 +236,8 @@ public sealed class NativeEditMessageHttpTests
     [InlineData("start-rejected")]
     [InlineData("start-unconfirmed")]
     [InlineData("start-mismatched-client-unconfirmed")]
+    [InlineData("start-mismatched-text-unconfirmed")]
+    [InlineData("start-steered-before-input-unconfirmed")]
     public async Task EditFailuresKeepTheirReceiptWithoutRepeatingEitherNativeWrite(string outcome)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -237,6 +272,8 @@ public sealed class NativeEditMessageHttpTests
             ? new[] { "thread/revert", "turn/start" }
             : new[] { "thread/revert" };
         Assert.Equal(writes, peer.Mutations.Select(Method));
+        if (outcome is "start-mismatched-client-unconfirmed" or "start-mismatched-text-unconfirmed" or "start-steered-before-input-unconfirmed")
+            Assert.Equal(1, peer.ReplacementReads);
         Assert.Contains(Before, peer.TurnIds);
         Assert.Equal(outcome == "revert-rejected", peer.TurnIds.Contains(Target, StringComparer.Ordinal));
     }
@@ -309,6 +346,8 @@ public sealed class NativeEditMessageHttpTests
         public NativeCodexSource Source { get; }
         public NativeEditMessage Edit { get; }
         public string Outcome { get; init; } = "accepted";
+        public int ReplacementReads { get; private set; }
+        public int ReplacementSummaryReads { get; private set; }
         public JsonElement[] Mutations => native.Requests.Where(frame => Method(frame) is
             "thread/revert" or "turn/start" or "thread/resume" or "thread/fork" or "turn/steer" or "turn/interrupt").ToArray();
         public string[] TurnIds => turns.Select(turn => turn.id).ToArray();
@@ -388,17 +427,36 @@ public sealed class NativeEditMessageHttpTests
                     break;
                 case "thread/turns/list":
                     if (parameters.GetProperty("itemsView").GetString() == "summary")
+                    {
+                        if (turns.FirstOrDefault()?.id == "replacement-turn") ReplacementSummaryReads++;
                         ReplyPage(stream, frame, parameters, turns.Select(turn => new
                         {
                             turn.id, turn.status, itemsView = "summary",
                             items = items[turn.id].Select(row => JsonSerializer.SerializeToElement(row).GetProperty("item")).ToArray()
                         }));
+                    }
                     else
                         ReplyPage(stream, frame, parameters, turns);
                     break;
                 case "thread/items/list":
-                    var rows = parameters.TryGetProperty("turnId", out var turnId)
-                        ? items[turnId.GetString()!]
+                    var queriedTurn = parameters.TryGetProperty("turnId", out var turnId) ? turnId.GetString() : null;
+                    if (queriedTurn == "replacement-turn")
+                    {
+                        ReplacementReads++;
+                        if (Outcome == "start-receipt-pending" && ReplacementReads == 1)
+                        {
+                            stream.Error(frame, -32600, "turn not found: replacement-turn");
+                            break;
+                        }
+                        if ((Outcome == "start-receipt-empty" && ReplacementReads == 1) ||
+                            (Outcome == "start-receipt-awaiting-summary" && ReplacementSummaryReads == 0))
+                        {
+                            ReplyPage(stream, frame, parameters, Array.Empty<object>());
+                            break;
+                        }
+                    }
+                    var rows = queriedTurn is not null
+                        ? items[queriedTurn]
                         : turns.AsEnumerable().Reverse().SelectMany(turn => items[turn.id]).ToArray();
                     var sort = parameters.TryGetProperty("sortDirection", out var direction) ? direction.GetString() : "asc";
                     ReplyPage(stream, frame, parameters, sort == "desc" ? rows.Reverse() : rows);
@@ -426,17 +484,32 @@ public sealed class NativeEditMessageHttpTests
                         stream.Error(frame, -32600, "Synthetic replacement refused.");
                         break;
                     }
-                    turns.Insert(0, new("replacement-turn", "inProgress"));
-                    items["replacement-turn"] =
+                    const string replacement = "replacement-turn";
+                    turns.Insert(0, new(replacement, Outcome == "start-already-completed" ? "completed" : "inProgress"));
+                    var clientId = parameters.GetProperty("clientUserMessageId").GetString();
+                    var replacementInput = parameters.GetProperty("input").Clone();
+                    var receipt = Row(replacement, new { id = "replacement-input", type = "userMessage", clientId, content = replacementInput });
+                    var prelude = new List<object>();
+                    switch (Outcome)
+                    {
+                        case "start-receipt-after-prelude":
+                            prelude.AddRange(Enumerable.Range(1, 8).Select(index =>
+                                Row(replacement, new { id = $"hook-{index}", type = "hookPrompt", text = "Synthetic hook message." })));
+                            break;
+                        case "start-mismatched-client-unconfirmed":
+                            prelude.Add(Row(replacement, new { id = "external-input", type = "userMessage", clientId = "an-external-edit", content = replacementInput }));
+                            break;
+                        case "start-mismatched-text-unconfirmed":
+                            prelude.Add(Row(replacement, new { id = "external-input", type = "userMessage", clientId, content = new[] { Text("Different text.") } }));
+                            break;
+                        case "start-steered-before-input-unconfirmed":
+                            prelude.Add(Row(replacement, new { id = "external-steer", type = "steeringUserMessage", clientId, status = "accepted", input = replacementInput }));
+                            break;
+                    }
+                    items[replacement] =
                     [
-                        Row("replacement-turn", new
-                        {
-                            id = "replacement-input", type = "userMessage",
-                            clientId = Outcome == "start-mismatched-client-unconfirmed"
-                                ? "an-external-edit"
-                                : parameters.GetProperty("clientUserMessageId").GetString(),
-                            content = parameters.GetProperty("input").Clone()
-                        })
+                        .. prelude,
+                        receipt
                     ];
                     if (Outcome == "start-unconfirmed") stream.Reply(frame, new { });
                     else stream.Reply(frame, new { turn = turns[0] });

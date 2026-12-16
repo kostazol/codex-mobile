@@ -16,6 +16,9 @@ public sealed class NativeEditMessage(NativeSourceContext context, NativeSession
 {
     private const int PageSize = 25;
     private const int MaximumPages = 20;
+    private const int ConfirmPageSize = 8;
+    private const int ConfirmPages = 4;
+    private const int ConfirmAttempts = 12;
     private readonly NativeActionLifetime actions = new();
 
     private sealed record Turn(string Id, string Fingerprint);
@@ -206,9 +209,10 @@ public sealed class NativeEditMessage(NativeSourceContext context, NativeSession
                 }, ct).ConfigureAwait(false);
             var turn = Field(response, "turn");
             var newId = Text(Field(turn, "id"));
-            if (newId is null || !Identifier(newId) || Text(Field(turn, "status")) != "inProgress" ||
+            if (newId is null || !Identifier(newId) ||
+                (Text(Field(turn, "status")) != "inProgress" && !NativeEditInput.Terminal(turn)) ||
                 newId == target.Predecessor?.Id || target.Removed.Any(candidate => candidate.Id == newId))
-                throw Unknown();
+                throw Unknown("owner_ack_invalid");
             await ConfirmStarted(id, newId, request, scope, ct).ConfigureAwait(false);
         }
         catch (Exception failure) when (!startDispatched || failure is ApiFault { OwnerDiagnostic: "native_start_refused" })
@@ -221,19 +225,78 @@ public sealed class NativeEditMessage(NativeSourceContext context, NativeSession
     private async Task ConfirmStarted(string id, string turnId, EditMessageRequest request, NativeReadScope scope, CancellationToken ct)
     {
         // The native start response also represents a steer if another client
-        // won the start race. Only the exact initiating user item proves a send.
-        for (var attempt = 0; attempt < 5; attempt++)
+        // won the start race. Its new history can lag the acknowledgement.
+        // Retrying reads is safe, but only the exact initiating item proves a send.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(8));
+        try
         {
-            var first = await ReadItem(id, turnId, "asc", scope, ct).ConfigureAwait(false);
-            var content = Field(first, "content");
-            if (Text(Field(first, "type")) == "userMessage" && Text(Field(first, "clientId")) == request.OperationId &&
-                content.ValueKind == JsonValueKind.Array && content.GetArrayLength() > 0 &&
-                Text(Field(content[0], "type")) == "text" && Text(Field(content[0], "text")) == request.Text)
-                return;
-            if (first.ValueKind != JsonValueKind.Undefined) break;
-            if (attempt < 4) await Task.Delay(TimeSpan.FromMilliseconds(100), ct).ConfigureAwait(false);
+            for (var attempt = 0; attempt < ConfirmAttempts; attempt++)
+            {
+                budget.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    if (await HasInitiatingItem(id, turnId, request, scope, budget.Token).ConfigureAwait(false))
+                        return;
+                }
+                catch (ApiFault failure) when (ConfirmReadPending(failure)) { context.Check(scope); }
+                if (attempt + 1 == ConfirmAttempts) break;
+
+                // The native turn summary can populate newly stored items that the
+                // exact item page does not expose yet. Only the item page is proof.
+                try
+                {
+                    await context.ReadAsync(scope, "thread/turns/list",
+                        new { threadId = id, limit = 1, sortDirection = "desc", itemsView = "summary", deferImages = true },
+                        budget.Token).ConfigureAwait(false);
+                }
+                catch (ApiFault failure) when (ConfirmReadPending(failure)) { context.Check(scope); }
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(750, 150 * (attempt + 1))), budget.Token).ConfigureAwait(false);
+            }
         }
-        throw Unknown();
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unknown("owner_transport"); }
+        throw Unknown("owner_transport");
+    }
+
+    private static bool ConfirmReadPending(ApiFault failure) =>
+        failure is { Status: 503, Code: "codex_read_failed" or "source_busy" };
+
+    private async Task<bool> HasInitiatingItem(string id, string turnId, EditMessageRequest request, NativeReadScope scope, CancellationToken ct)
+    {
+        string? cursor = null;
+        var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+        var seenItems = new HashSet<string>(StringComparer.Ordinal);
+        for (var page = 0; page < ConfirmPages; page++)
+        {
+            var reply = await context.ReadAsync(scope, "thread/items/list",
+                new { threadId = id, turnId, limit = ConfirmPageSize, sortDirection = "asc", cursor }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var rows = Page(reply, ConfirmPageSize);
+            TimelineProjection.ValidateTurnScope(turnId, rows);
+            foreach (var row in rows)
+            {
+                var item = LiveActivityProjection.Item(row);
+                var itemId = Text(Field(item, "id"));
+                var type = Text(Field(item, "type"));
+                if (!LiveActivityProjection.SourceId(itemId) || type is null || !seenItems.Add(itemId!))
+                    throw Unknown("owner_ack_invalid");
+                if (type == "steeringUserMessage") throw Unknown("owner_ack_invalid");
+                if (type != "userMessage") continue;
+                var clientId = Text(Field(item, "clientId"));
+                var content = Field(item, "content");
+                if (clientId is not null && clientId != request.OperationId) throw Unknown("owner_ack_invalid");
+                if (clientId is null || (content.ValueKind == JsonValueKind.Array && content.GetArrayLength() == 0)) return false;
+                if (content.ValueKind != JsonValueKind.Array ||
+                    Text(Field(content[0], "type")) != "text" || Text(Field(content[0], "text")) != request.Text)
+                    throw Unknown("owner_ack_invalid");
+                return true;
+            }
+            cursor = Cursor(reply, "nextCursor");
+            if (cursor is null) return false;
+            if (rows.Length == 0 || !seenCursors.Add(cursor)) throw Unknown("owner_ack_invalid");
+        }
+        // Additional leading rows would exceed the proof read budget.
+        throw Unknown("owner_ack_invalid");
     }
 
     private static Turn ReadTurn(JsonElement item) =>
@@ -255,6 +318,8 @@ public sealed class NativeEditMessage(NativeSourceContext context, NativeSession
 
     private static ApiFault Stale() => new(409, "edit_message_stale", "The chat history changed or could not be verified. Refresh before editing.");
     private static ApiFault Busy() => new(409, "edit_message_busy", "Wait for the chat and its queue to become idle before editing.", true);
-    private static ApiFault Unknown() => new(504, "command_outcome_unknown", "The edit has an unknown outcome. Refresh the chat before taking another action.");
+    private static ApiFault Unknown(string? diagnostic = null) =>
+        new(504, "command_outcome_unknown", "The edit has an unknown outcome. Refresh the chat before taking another action.")
+        { OwnerDiagnostic = diagnostic };
     public ValueTask DisposeAsync() => actions.DisposeAsync();
 }
