@@ -29,8 +29,11 @@
     <string name="goal_edit_action">Edit goal</string>
     <string name="goal_edit_resumes">Saving the objective resumes the goal. Pausing a goal does not interrupt the current command.</string>
     <string name="goal_connection_unavailable">Open Codex Desktop on your PC to resume or change the goal. This connection only supports viewing goals in the mobile app due to an implementation limitation.</string>
+    <string name="goal_tools_disabled">Goal tools are disabled in this chat.</string>
+    <string name="goal_tools_unverified">Could not check whether goal tools are enabled in this chat. Try again.</string>
     <string name="goal_removed">The goal has been removed.</string>
     <string name="goal_too_long">The objective is too long to edit here.</string>
+    <string name="goal_shorten_objective">Shorten the goal before submitting it.</string>
     <string name="goal_pending_review">The last change has not been confirmed. Refresh and review the goal before making another change.</string>
     <string name="goal_retry">Check last change</string>
     <string name="goal_reviewed">I reviewed the goal</string>

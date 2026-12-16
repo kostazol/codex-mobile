@@ -11,12 +11,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+private val GoalComposerDraft.objectiveTooLong get() = text.toByteArray().size > 16_000
+
 internal val ScreenState.goalComposerCanSubmit: Boolean get() {
     val draft = goalEditor ?: return false
     val page = goalPage?.takeIf { it.threadId == selectedId } ?: return false
     val available = if (draft.action == "create" && page.goal == null) page.canCreate else "edit" in page.actions
     return queueEdit == null && !isSubagent && !goalBusy && !goalPending && recordedDictation == null && available &&
-        draft.expectedRevision == page.revision && draft.text.isNotBlank() && draft.text.toByteArray().size <= 16000 && draft.text.trim() != page.goal?.objective
+        draft.expectedRevision == page.revision && draft.text.isNotBlank() && !draft.objectiveTooLong && draft.text.trim() != page.goal?.objective
 }
 
 @Composable internal fun GoalModeControl(state: GoalUiState, controller: GoalUiActions) {
@@ -36,16 +38,27 @@ internal val ScreenState.goalComposerCanSubmit: Boolean get() {
     val page = state.currentPage
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (state.recordedDictation != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { ChatIcon(ChatGlyph.Goal, modifier = Modifier.size(17.dp)); Text(stringResource(R.string.chat_goal), style = MaterialTheme.typography.labelMedium) }
-        if (draft.action == "edit") Text(stringResource(R.string.goal_edit_action), style = MaterialTheme.typography.labelMedium, modifier = Modifier.testTag("goal-edit-context"))
-        if (state.controlsUnavailable) Text(stringResource(R.string.goal_connection_unavailable), style = MaterialTheme.typography.bodySmall)
-        if (page != null && page.goal == null && !page.canCreate && page.unavailableReason == null) Text(stringResource(R.string.goal_create_unavailable), style = MaterialTheme.typography.bodySmall)
+        if (draft.action == "edit") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.goal_edit_action), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f).testTag("goal-edit-context"))
+                TextButton(onClick = controller::cancelGoalComposer,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("goal-edit-cancel")) {
+                    Text(stringResource(R.string.ui_cancel))
+                }
+            }
+        }
+        if (draft.objectiveTooLong) Text(stringResource(R.string.goal_shorten_objective), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        val unavailable = state.unavailableMessage()
+        if (unavailable != null) Text(unavailable, style = MaterialTheme.typography.bodySmall)
+        if (page != null && page.goal == null && !page.canCreate && unavailable == null) Text(stringResource(R.string.goal_create_unavailable), style = MaterialTheme.typography.bodySmall)
         if (page != null && draft.expectedRevision != null && draft.expectedRevision != page.revision) {
             Text(stringResource(R.string.goal_changed), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = controller::reviewGoalComposer, enabled = !state.isSubagent && !state.goalBusy && !state.goalPending &&
                 if (draft.action == "edit") "edit" in page.actions else page.canCreate || "edit" in page.actions,
                 modifier = Modifier.testTag("goal-rebase-draft")) { Text(stringResource(R.string.goal_rebase)) }
         }
-        state.goalError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("goal-error")) }
+        state.errorMessage()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("goal-error")) }
         if (state.goalPending) {
             Text(stringResource(R.string.goal_pending_review), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = controller::retryGoal, enabled = !state.goalBusy) { Text(stringResource(R.string.goal_retry)) }

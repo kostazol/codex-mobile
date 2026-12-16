@@ -19,7 +19,7 @@ export interface ActivityItem { id: string; kind: 'reasoning' | 'tool' | 'plan';
 export interface ActivityProgress { itemId: string; text: string; truncated: boolean }
 export interface ThreadGoal { objective: string; truncated: boolean; status: 'active' | 'paused' | 'blocked' | 'usageLimited' | 'budgetLimited' | 'complete'; tokensUsed: number; tokenBudget: number | null; timeUsedSeconds: number }
 export type GoalAction = 'edit' | 'pause' | 'resume' | 'remove';
-export interface GoalPage { threadId: string; revision: string; goal: ThreadGoal | null; actions: GoalAction[]; canCreate?: boolean; unavailableReason: string | null; editUnavailableReason: string | null }
+export interface GoalPage { threadId: string; revision: string; goal: ThreadGoal | null; actions: GoalAction[]; canCreate?: boolean; unavailableReason: string | null; editUnavailableReason: string | null; unavailableCode?: 'goal_tools_disabled' | 'goal_tools_unverified' }
 export interface GoalMutation { operationId: string; expectedRevision: string; action: GoalAction | 'create'; objective?: string }
 export interface ActivityParticipant { agent: SubagentSummary; eventId: string; event: 'started' | 'updated' | 'interrupted' | 'completed' | 'unknown' }
 export interface TurnFailure { turnId: string; kind: 'capacity' | 'usage_limit' | 'failed'; canRetry?: boolean }

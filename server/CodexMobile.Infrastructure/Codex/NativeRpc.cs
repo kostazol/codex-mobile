@@ -18,7 +18,7 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
     {
         "account/read", "account/rateLimits/read", "thread/list", "thread/read", "thread/turns/list", "thread/items/list",
         "model/list", "plugin/installed", "configRequirements/read", "config/read", "thread/loaded/list", "thread/goal/get", "thread/queue/list",
-        "thread/items/read", "project/list", "project/read"
+        "thread/items/read", "project/list", "project/read", "experimentalFeature/list"
     };
     private static readonly IReadOnlyDictionary<NativeCommand, string> CommandMethods = new Dictionary<NativeCommand, string>
     {

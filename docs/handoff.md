@@ -1,5 +1,27 @@
 # Local operation
 
+## Goal activation and editing, 2026-12-16
+
+The reported thread returned global goal tools enabled and effective thread
+goal tools disabled on the installed shared App Server 0.178.0. Its stored
+active goal had zero tokens and zero time. Native history showed a later user
+message and a completed ordinary turn with no goal completion. The check used
+read-only calls against that exact thread.
+
+An isolated native loopback test reproduced the inert goal with the thread
+flag disabled. With the flag enabled, the same native binary started a goal
+turn, continued into a second turn and accepted the model's completion tool
+call. Both isolated threads were archived and their profile was removed.
+Evidence is in `.local/goal-lifecycle-native/native-result.json`.
+[Native goal runtime](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/ext/goal/src/runtime.rs)
+
+The candidate checks the effective thread capability before activating a
+goal and retains supported pause and remove actions for a saved goal. Android
+0.11.105 preloads the typed draft on Plus → Goal, offers an explicit Cancel
+while editing and displays the reason when the thread has goal tools disabled.
+A completed or removed goal retires older in-flight reads. The Bridge leaves
+goal scheduling, completion and the thread's feature selection to App Server.
+
 ## Editing a sent message, 2026-12-16
 
 The Android 0.11.104 candidate adds a pencil to supported initiating messages

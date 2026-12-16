@@ -29,6 +29,7 @@ internal data class GoalView(
     val goalPage: GoalPage? = null,
     val goalBusy: Boolean = false,
     val goalError: String? = null,
+    val goalErrorCode: String? = null,
     val goalPending: Boolean = false,
     val goalVisible: Boolean = false,
     val goalEditor: GoalComposerDraft? = null,
@@ -72,6 +73,11 @@ internal class GoalCoordinator(
 
     fun invalidateOwnership() {
         if (view.goalPage == null && !view.goalVisible && view.goalEditor == null && !view.goalBusy) return
+        invalidateObservedGoal()
+    }
+
+    fun invalidateObservedGoal() {
+        // A goal response sampled before this activity transition cannot restore older actions.
         readGeneration++
         view = view.copy(goalPage = null)
         if (context().visible) refreshGoal()
@@ -80,7 +86,7 @@ internal class GoalCoordinator(
     fun editDraft(value: String) {
         val id = context().threadId ?: return
         val current = view.goalEditor ?: return
-        if (view.goalBusy || view.goalPending || value.toByteArray().size > 16000) return
+        if (view.goalBusy || view.goalPending || value.length > MAX_GOAL_DRAFT_LENGTH) return
         val draft = current.copy(text = value)
         storage.setGoalDraft(id, draft)
         view = view.copy(goalEditor = draft)
@@ -89,15 +95,20 @@ internal class GoalCoordinator(
 
     fun openGoal() { if (context().threadId != null) { view = view.copy(goalVisible = true); refreshGoal() } }
     fun closeGoal() { view = view.copy(goalVisible = false) }
-    fun beginGoalComposer(edit: Boolean = false) {
+    fun beginGoalComposer(edit: Boolean, messageDraft: String) {
         val current = view; val id = context().threadId ?: return
         if (context().isSubagent || context().queueEditing || current.goalBusy || (storage.pendingGoal(id) != null) || context().commandPending) return
         val page = current.goalPage?.takeIf { it.threadId == id }
-        if (edit && (page?.goal == null || "edit" !in page.actions)) return
+        val draft = if (edit) {
+            val goal = page?.goal ?: return
+            if ("edit" !in page.actions) return
+            GoalComposerDraft(UUID.randomUUID().toString(), "edit", goal.objective, page.revision)
+        } else {
+            GoalComposerDraft(UUID.randomUUID().toString(), text = messageDraft)
+        }
         resetDictation()
-        val draft = GoalComposerDraft(UUID.randomUUID().toString(), if (edit) "edit" else "create", if (edit) page!!.goal!!.objective else "", if (edit) page!!.revision else null)
         storage.setGoalDraft(id, draft)
-        view = view.copy(goalEditor = draft, goalVisible = false, goalReplacementVisible = false, goalError = null)
+        view = view.copy(goalEditor = draft, goalVisible = false, goalReplacementVisible = false, goalError = null, goalErrorCode = null)
         scheduleSave(); refreshGoal()
     }
     fun cancelGoalComposer() {
@@ -105,7 +116,7 @@ internal class GoalCoordinator(
         resetDictation()
         val retained = storage.goalDraft(id)?.takeIf { (storage.pendingGoal(id) != null) }?.copy(active = false)
         storage.setGoalDraft(id, retained)
-        view = view.copy(goalEditor = null, goalReplacementVisible = false, goalError = null)
+        view = view.copy(goalEditor = null, goalReplacementVisible = false, goalError = null, goalErrorCode = null)
         scheduleSave()
     }
     fun reviewGoalComposer() {
@@ -114,7 +125,7 @@ internal class GoalCoordinator(
         if (current.goalBusy || current.goalPending || context().isSubagent || (if (draft.action == "edit") "edit" !in page.actions else !page.canCreate && "edit" !in page.actions)) return
         val reviewed = draft.copy(expectedRevision = page.revision)
         storage.setGoalDraft(id, reviewed)
-        view = view.copy(goalEditor = reviewed, goalReplacementVisible = false, goalError = null); scheduleSave()
+        view = view.copy(goalEditor = reviewed, goalReplacementVisible = false, goalError = null, goalErrorCode = null); scheduleSave()
     }
     fun dismissGoalReplacement() { view = view.copy(goalReplacementVisible = false) }
     fun submitGoalComposer(replaceConfirmed: Boolean = false) {
@@ -129,7 +140,7 @@ internal class GoalCoordinator(
         val id = context().threadId ?: return
         if (goalJobs[id]?.isActive == true) return
         val generation = context().selection; val epoch = owner; val requestGeneration = readGeneration
-        view = view.copy(goalPage = null, goalBusy = true, goalError = null, goalPending = (storage.pendingGoal(id) != null))
+        view = view.copy(goalPage = null, goalBusy = true, goalError = null, goalErrorCode = null, goalPending = (storage.pendingGoal(id) != null))
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val running = currentCoroutineContext()[Job]
             fun ownsJob() = epoch === owner && goalJobs[id] === running
@@ -144,7 +155,7 @@ internal class GoalCoordinator(
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                if (ownsJob() && currentRead()) view = view.copy(goalError = error.message ?: "Goal could not be refreshed.")
+                if (ownsJob() && currentRead()) view = view.copy(goalError = error.message ?: "Goal could not be refreshed.", goalErrorCode = (error as? ApiFailure)?.code)
             } finally { if (ownsJob()) {
                 goalJobs.remove(id)
                 if (currentRead()) view = view.copy(goalBusy = false)
@@ -157,7 +168,7 @@ internal class GoalCoordinator(
     fun mutateGoal(action: String, objective: String? = null, expectedRevision: String? = null) {
         val id = context().threadId ?: return
         val page = view.goalPage?.takeIf { it.threadId == id } ?: return
-        if (expectedRevision != null && expectedRevision != page.revision) { view = view.copy(goalError = "The goal changed while editing. Your draft is preserved; review the current goal before saving."); return }
+        if (expectedRevision != null && expectedRevision != page.revision) { view = view.copy(goalError = "The goal changed while editing. Your draft is preserved; review the current goal before saving.", goalErrorCode = null); return }
         val available = if (action == "create") page.canCreate && page.goal == null else action in page.actions
         if (context().isSubagent || view.goalBusy || (storage.pendingGoal(id) != null) || !available || storage.pendingGoalCount >= 20) return
         if (action in setOf("edit", "create") && (objective.isNullOrBlank() || objective.toByteArray().size > 16000)) return
@@ -170,16 +181,17 @@ internal class GoalCoordinator(
         val id = context().threadId ?: return
         if (view.goalBusy || view.goalPage?.threadId != id) return
         storage.setPendingGoal(id, null)
-        view = view.copy(goalPending = false, goalError = null); scheduleSave()
+        view = view.copy(goalPending = false, goalError = null, goalErrorCode = null); scheduleSave()
     }
     private fun sendGoal(id: String, request: GoalMutation) {
         if (goalJobs[id]?.isActive == true || context().isSubagent) return
         val generation = context().selection; val epoch = owner
-        view = view.copy(goalBusy = true, goalPending = true, goalError = null)
+        view = view.copy(goalBusy = true, goalPending = true, goalError = null, goalErrorCode = null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val running = currentCoroutineContext()[Job]
             fun ownsJob() = epoch === owner && goalJobs[id] === running
             var failure: String? = null
+            var failureCode: String? = null
             try {
                 persistLatest() // The operation ID survives process death before dispatch.
                 if (!ownsJob()) return@launch
@@ -199,12 +211,13 @@ internal class GoalCoordinator(
                 if (error is CancellationException) throw error
                 if (!ownsJob()) return@launch
                 failure = error.message ?: "The goal change could not be confirmed. Refresh and review it."
+                failureCode = (error as? ApiFailure)?.code
                 if (error is ApiFailure && error.status in 400..499 && error.status != 408) { storage.setPendingGoal(id, null); persistLatest() }
             } finally {
                 if (ownsJob()) {
                     goalJobs.remove(id)
                     if (generation == context().selection && context().threadId == id) {
-                        view = view.copy(goalBusy = false, goalPage = null, goalError = failure, goalPending = (storage.pendingGoal(id) != null))
+                        view = view.copy(goalBusy = false, goalPage = null, goalError = failure, goalErrorCode = failureCode, goalPending = (storage.pendingGoal(id) != null))
                         if (failure == null) { refreshGoal(); activityChanged() }
                     } else if (context().visible && context().threadId == id) {
                         view = view.copy(goalBusy = false, goalPage = null, goalPending = (storage.pendingGoal(id) != null))

@@ -22,6 +22,7 @@ private class GoalApi : MobileApi {
     var capabilities = Capabilities()
     var queueOnly = false
     var page = GoalPage("one", "v1", ThreadGoal("Synthetic objective", status = "paused"), listOf("resume", "remove", "edit"))
+    var activityGoal: ThreadGoal? = null
     val writes = mutableListOf<GoalMutation>()
     var beforeWrite: suspend () -> Unit = {}
     var beforeRead: suspend () -> Unit = {}
@@ -35,6 +36,9 @@ private class GoalApi : MobileApi {
     override suspend fun refresh(token: String, operationId: String) = goalSession()
     override suspend fun identity(token: String) = Identity(1, "server", "account", capabilities)
     override suspend fun composer(token: String, id: String) = ComposerOptions(canSend = true, queueOnly = queueOnly)
+    override suspend fun activity(token: String, id: String, revision: String?) = Reply(ActivityPage(1, id,
+        phase = "idle", items = emptyList(), revision = activityGoal?.status ?: "absent", observedAt = 1,
+        goalKnown = true, goal = activityGoal))
     override suspend fun transcribe(token: String, operationId: String, wav: ByteArray) = DictationResult(operationId, "Spoken goal")
     override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), emptyList(), revision = "chats", observedAt = 1, activityCoverage = "observed"))
     override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id, emptyList(), revision = "history", observedAt = 1))
@@ -178,7 +182,7 @@ class GoalStateTest {
         val store = GoalStore().apply { value = value.copy(attachments = mapOf("one" to listOf(attachment)), composerSelections = mapOf("one" to ComposerSelection("synthetic-model", "low", pluginIds = listOf("synthetic-plugin")))) }
         val c = MobileController({ api }, store, backgroundScope)
         runCurrent(); c.beginGoalComposer(); runCurrent()
-        assertEquals("", c.state.value.goalEditor!!.text)
+        assertEquals("Keep my message", c.state.value.goalEditor!!.text)
         c.draft("Replacement objective"); runCurrent(); c.send(); runCurrent()
         assertTrue(c.state.value.goalReplacementVisible); assertTrue(api.writes.isEmpty())
         c.dismissGoalReplacement(); runCurrent(); assertEquals("Replacement objective", c.state.value.goalEditor!!.text)
@@ -188,6 +192,83 @@ class GoalStateTest {
         assertEquals("Keep my message", c.state.value.draft)
         assertEquals(listOf(attachment), store.value.attachments["one"])
         assertEquals(listOf("synthetic-plugin"), c.state.value.selectedPluginIds)
+    }
+
+    @Test fun plusGoalPreservesALongMultibyteDraftUntilItFitsTheGoalLimit() = runTest {
+        val text = "я".repeat(9000)
+        val api = GoalApi().apply { page = GoalPage("one", "empty", canCreate = true) }
+        val store = GoalStore().apply { value = value.copy(drafts = mapOf("one" to text)) }
+        val controller = MobileController({ api }, store, backgroundScope)
+        runCurrent(); controller.beginGoalComposer(); runCurrent()
+        assertEquals(text, controller.state.value.goalEditor?.text)
+        controller.send(); runCurrent()
+        assertTrue(api.writes.isEmpty())
+        advanceTimeBy(121); runCurrent()
+        assertEquals(text, privateStateForWrite(store.value, 1).goalDrafts["one"]?.text)
+
+        val shorter = text.take(8000)
+        controller.draft(shorter); controller.send(); runCurrent()
+        assertEquals(shorter, api.writes.single().objective)
+        assertEquals(text, controller.state.value.draft)
+    }
+
+    @Test fun observedGoalCompletionInvalidatesAnOlderInFlightGoalRead() = runTest {
+        val active = ThreadGoal("Synthetic objective", status = "active")
+        val api = GoalApi().apply {
+            capabilities = Capabilities(activity = true)
+            activityGoal = active
+            page = GoalPage("one", "active", active, listOf("pause"))
+        }
+        val store = GoalStore().apply { value = value.copy(session = goalSession().copy(capabilities = api.capabilities)) }
+        val controller = MobileController({ api }, store, backgroundScope)
+        runCurrent(); controller.foreground(); runCurrent()
+        val staleRead = CompletableDeferred<Unit>()
+        val currentRead = CompletableDeferred<Unit>()
+        var reads = 0
+        api.beforeRead = {
+            when (++reads) {
+                1 -> staleRead.await()
+                2 -> currentRead.await()
+                else -> Unit
+            }
+        }
+        controller.refreshGoal(); runCurrent()
+        assertEquals(1, reads)
+
+        val complete = active.copy(status = "complete")
+        api.activityGoal = complete
+        api.page = GoalPage("one", "complete", complete)
+        controller.refreshActivity(); runCurrent()
+        assertEquals(complete, controller.state.value.goalUi().visibleGoal())
+        assertNull(controller.state.value.goalPage)
+
+        staleRead.complete(Unit); runCurrent()
+        assertEquals(2, reads)
+        assertNull(controller.state.value.goalPage)
+        assertEquals(complete, controller.state.value.goalUi().visibleGoal())
+        currentRead.complete(Unit); runCurrent()
+        assertEquals(complete, controller.state.value.goalPage?.goal)
+        assertEquals(emptyList<String>(), controller.state.value.goalPage?.actions)
+        assertFalse(controller.state.value.goalBusy)
+
+        api.page = GoalPage("one", "removed", canCreate = true)
+        controller.refreshGoal(); runCurrent()
+        assertEquals(complete, controller.state.value.activity?.goal)
+        assertFalse(controller.state.value.goalUi().hasGoalTray())
+    }
+
+    @Test fun preDispatchGoalCapabilityRefusalPreservesDraftAndExposesItsReason() = runTest {
+        val api = GoalApi().apply {
+            page = GoalPage("one", "empty", canCreate = true)
+            beforeWrite = { throw ApiFailure(409, "Goal tools are disabled in this chat.", code = "goal_tools_disabled") }
+        }
+        val store = GoalStore()
+        val controller = MobileController({ api }, store, backgroundScope)
+        runCurrent(); controller.beginGoalComposer(); runCurrent(); controller.send(); runCurrent()
+        assertEquals("goal_tools_disabled", controller.state.value.goalUi().goalErrorCode)
+        assertEquals("Keep my message", controller.state.value.goalEditor?.text)
+        assertEquals("Keep my message", controller.state.value.draft)
+        assertTrue(store.value.pendingGoals.isEmpty())
     }
     @Test fun goalComposerSurvivesRestartAndRequiresReviewOfAChangedGoal() = runTest {
         val api = GoalApi(); val store = GoalStore(); val c = MobileController({ api }, store, backgroundScope)
@@ -209,7 +290,7 @@ class GoalStateTest {
         val api = GoalApi(); val store = GoalStore(); val c = MobileController({ api }, store, backgroundScope)
         runCurrent(); c.beginGoalComposer(); runCurrent()
         c.dictating(true); c.appendDictation("Dictated goal"); runCurrent()
-        assertEquals("Dictated goal", c.state.value.goalEditor!!.text)
+        assertEquals("Keep my message Dictated goal", c.state.value.goalEditor!!.text)
         assertEquals("Keep my message", c.state.value.draft)
         c.dictating(true); c.cancelGoalComposer(); runCurrent(); c.appendDictation("Late recording"); runCurrent()
         assertNull(c.state.value.goalEditor); assertEquals("Keep my message", c.state.value.draft)

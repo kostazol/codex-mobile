@@ -13,7 +13,7 @@
     <string name="goal_load_retry">Повторить загрузку</string>
     <string name="goal_replace_title">Заменить текущую цель?</string>
     <string name="goal_replace_description">Новый текст заменит сохранённую цель. Чат и его сообщения останутся.</string>
-    <string name="goal_active">Выполняется</string>
+    <string name="goal_active">Активна</string>
     <string name="goal_paused">Приостановлена</string>
     <string name="goal_blocked">Заблокирована</string>
     <string name="goal_complete">Завершена</string>
@@ -29,8 +29,11 @@
     <string name="goal_edit_action">Изменить цель</string>
     <string name="goal_edit_resumes">Сохранение текста возобновляет цель. Пауза цели не прерывает текущую команду.</string>
     <string name="goal_connection_unavailable">Откройте Codex Desktop на ПК, чтобы продолжить или изменить цель. В мобильном приложении для этого подключения доступен только просмотр целей — ограничение текущей реализации.</string>
+    <string name="goal_tools_disabled">В этом чате отключены инструменты для целей.</string>
+    <string name="goal_tools_unverified">Не удалось проверить, включены ли инструменты для целей в этом чате. Попробуйте ещё раз.</string>
     <string name="goal_removed">Цель удалена.</string>
     <string name="goal_too_long">Текст цели слишком длинный для редактирования здесь.</string>
+    <string name="goal_shorten_objective">Сократите текст цели перед отправкой.</string>
     <string name="goal_pending_review">Последнее изменение не подтверждено. Обновите и проверьте цель перед следующим изменением.</string>
     <string name="goal_retry">Проверить последнее изменение</string>
     <string name="goal_reviewed">Я проверил цель</string>

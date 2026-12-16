@@ -10,7 +10,7 @@ namespace CodexMobile.Infrastructure.Codex.Observation;
 public sealed record GoalObservation(bool GoalKnown, ThreadGoal? Goal);
 public static class GoalProjection
 {
-    public static GoalPage Page(string id, JsonElement source, string? unavailable = null)
+    public static GoalPage Page(string id, JsonElement source, string? unavailable = null, ApiFault? activationUnavailable = null)
     {
         var observation = Project(id, source, 16000);
         if (!observation.GoalKnown) throw new ApiFault(503, "goal_unavailable", "The current goal could not be read. Refresh before changing it.", true);
@@ -23,12 +23,16 @@ public static class GoalProjection
         var version = Revision(new JsonObject { ["threadId"] = id, ["goal"] = controls });
         var goal = observation.Goal; var editUnavailable = goal?.Objective.StartsWith("Read the Codex goal objective file at ", StringComparison.Ordinal) == true ? "File-backed goals must be edited on the PC." : goal?.Truncated == true ? "The objective is too long to edit here." : null;
         var actions = new List<string>();
+        var canActivate = unavailable is null && activationUnavailable is null;
         if (goal is not null && unavailable is null)
         {
-            actions.Add("remove"); if (editUnavailable is null) actions.Add("edit");
-            if (goal.Status == "active") actions.Add("pause"); else if (goal.Status is "paused" or "blocked" or "usageLimited") actions.Add("resume");
+            actions.Add("remove");
+            if (canActivate && editUnavailable is null) actions.Add("edit");
+            if (goal.Status == "active") actions.Add("pause");
+            else if (canActivate && goal.Status is "paused" or "blocked" or "usageLimited") actions.Add("resume");
         }
-        return new(id, version, goal, actions.ToArray(), goal is null && unavailable is null, unavailable, editUnavailable);
+        return new(id, version, goal, actions.ToArray(), goal is null && canActivate,
+            unavailable ?? activationUnavailable?.Message, editUnavailable) { UnavailableCode = activationUnavailable?.Code };
     }
     private static long? Nonnegative(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number) && number is >= 0 and <= 9007199254740991 && number == Math.Truncate(number) ? (long)number : null;
     public static GoalObservation Project(string id, JsonElement source, int limit = 2048)

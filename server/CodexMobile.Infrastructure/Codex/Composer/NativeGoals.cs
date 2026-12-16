@@ -21,9 +21,10 @@ public sealed class NativeGoals(NativeSourceContext source, NativeSessionConnect
     public Task<GoalPage> GoalAsync(string id, string epoch, CancellationToken ct) => actions.Run(async owned =>
     {
         QuestionQuery.Validate(id); var scope = source.Capture(epoch); await source.RequireAsync(scope, owned).ConfigureAwait(false);
-        return await Read(id, scope, owned).ConfigureAwait(false);
+        return await Read(id, scope, owned, includeActivationAvailability: true).ConfigureAwait(false);
     }, ct);
-    private async Task<GoalPage> Read(string id, NativeReadScope scope, CancellationToken ct, bool changing = false)
+    private async Task<GoalPage> Read(string id, NativeReadScope scope, CancellationToken ct,
+        bool changing = false, bool includeActivationAvailability = false)
     {
         var thread = await NativeThreadReads.Metadata(source, scope, id, ct).ConfigureAwait(false);
         var owner = owners is null ? null : await owners.OwnerAsync(id, scope, thread, ct).ConfigureAwait(false);
@@ -41,11 +42,45 @@ public sealed class NativeGoals(NativeSourceContext source, NativeSessionConnect
         {
             NativeThreadReads.Guard(owner)!();
             if (changing) throw new ApiFault(409, "goal_controls_unavailable", "Goal controls are unavailable on this session connection. The installed host protocol does not expose them.");
+            unavailable = "Goal controls are unavailable on this session connection.";
         }
         var raw = await source.ReadAsync(scope, "thread/goal/get", new { threadId = id }, ct).ConfigureAwait(false);
+        ApiFault? activationUnavailable = null;
+        if (includeActivationAvailability && unavailable is null &&
+            Text(Field(Field(thread, "status"), "type")) is "idle" or "active" or "systemError")
+            activationUnavailable = await ActivationUnavailable(id, scope, ct).ConfigureAwait(false);
         if (owner is not null) NativeThreadReads.Guard(owner)!(); source.Check(scope);
-        return GoalProjection.Page(id, raw, owner is null ? unavailable : "Goal controls are unavailable on this session connection.");
+        return GoalProjection.Page(id, raw, unavailable, activationUnavailable);
     }
+
+    private async Task<ApiFault?> ActivationUnavailable(string id, NativeReadScope scope, CancellationToken ct)
+    {
+        // The global goal API can persist an active goal even when this loaded
+        // thread has disabled the runtime and goal tools in its own config.
+        try
+        {
+            var response = await source.ReadAsync(scope, "experimentalFeature/list", new { threadId = id }, ct).ConfigureAwait(false);
+            var rows = Field(response, "data");
+            if (Bytes(response) <= 256 * 1024 && rows.ValueKind == JsonValueKind.Array &&
+                Field(response, "nextCursor").ValueKind == JsonValueKind.Null)
+            {
+                var matching = rows.EnumerateArray().Where(row => Text(Field(row, "name")) == "goals").Take(2).ToArray();
+                if (matching.Length == 1)
+                {
+                    var enabled = Field(matching[0], "enabled").ValueKind;
+                    if (enabled == JsonValueKind.True) return null;
+                    if (enabled == JsonValueKind.False)
+                        return new ApiFault(409, "goal_tools_disabled", "Goal tools are disabled in this chat.");
+                }
+            }
+        }
+        catch (ApiFault failure) when (failure.Code != "source_changed")
+        {
+            source.Check(scope);
+        }
+        return new ApiFault(409, "goal_tools_unverified", "Could not check whether goal tools are enabled in this chat. Try again.", true);
+    }
+
     public Task MutateGoalAsync(string id, GoalMutation request, CommandContext authority, CancellationToken ct) => actions.Run(async owned =>
     {
         QuestionQuery.Validate(id); GoalText.Validate(request); Lane lane;
@@ -66,6 +101,11 @@ public sealed class NativeGoals(NativeSourceContext source, NativeSessionConnect
                 if (rechecked.Revision != before.Revision) throw new ApiFault(409, "goal_conflict", "The goal changed. Refresh it.");
             }
             await sessions.PrepareAsync(id, scope, authority, owned).ConfigureAwait(false);
+            if (request.Action is "create" or "edit" or "resume")
+            {
+                var unavailable = await ActivationUnavailable(id, scope, owned).ConfigureAwait(false);
+                if (unavailable is not null) throw unavailable;
+            }
             var current = await Read(id, scope, owned, changing: true).ConfigureAwait(false);
             if (current.Revision != before.Revision) throw new ApiFault(409, "goal_conflict", "The goal changed. Refresh it.");
             var writes = request.Action is "create" or "edit"; var status = request.Action == "pause" ? "paused" : "active";

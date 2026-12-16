@@ -158,7 +158,12 @@ import androidx.core.view.WindowInsetsCompat
         if (queueEdit != null) { draftValue = draftValue.copy(composition = null); editorFocus.requestFocus(); keyboard?.show() }
     }
     LaunchedEffect(goalEditor?.contextId) {
-        if (goalEditor != null) { sheet = null; editorFocus.requestFocus(); keyboard?.show() }
+        if (goalEditor != null) {
+            sheet = null
+            draftValue = draftValue.copy(composition = null)
+            editorFocus.requestFocus()
+            keyboard?.show()
+        }
     }
     LaunchedEffect(goalEditor?.contextId, state.goal.activityCurrent) {
         if (goalEditor != null && state.goal.activityCurrent && state.goal.goalPage == null && !state.goal.goalBusy) controller.goalActions.refreshGoal()
@@ -333,7 +338,17 @@ import androidx.core.view.WindowInsetsCompat
                             sheet = null; fileTarget = target; filePicker.launch(arrayOf("*/*"))
                         }
                     }
-                    if (state.goal.canBeginGoalComposer || goalEditor != null) item { OptionRow(stringResource(R.string.chat_goal), stringResource(R.string.goal_mode_description), goalEditor != null, "composer-goal", enabled = editable && !state.isSubagent && !state.goal.goalPending && !state.goal.goalBusy) { sheet = null; if (goalEditor != null) controller.goalActions.cancelGoalComposer() else controller.goalActions.beginGoalComposer() } }
+                    item {
+                        val unavailableGoal = goalCapabilityMessage(state.goal.currentPage?.unavailableCode)
+                        if (state.goal.canBeginGoalComposer || goalEditor != null || unavailableGoal != null) {
+                            OptionRow(stringResource(R.string.chat_goal), unavailableGoal ?: stringResource(R.string.goal_mode_description),
+                                goalEditor != null, "composer-goal", enabled = editable && !state.isSubagent && !state.goal.goalPending &&
+                                    !state.goal.goalBusy && (goalEditor != null || state.goal.canBeginGoalComposer)) {
+                                sheet = null
+                                if (goalEditor != null) controller.goalActions.cancelGoalComposer() else controller.goalActions.beginGoalComposer()
+                            }
+                        }
+                    }
                     item { OptionRow(stringResource(R.string.ui_plugins), stringResource(if (options?.pluginsAvailable == false) R.string.ui_plugins_unavailable_note else R.string.ui_plugins_note), false, "plugin-picker", enabled = editable && goalEditor == null && options != null) { pluginQuery = ""; sheet = "plugins" } }
                     if (!state.settings.newDraft && !queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }
                     if ((hasPayload || goalEditor != null) && showStop) item { OptionRow(stringResource(if (state.pendingStop) R.string.ui_retry_stop else R.string.ui_stop), null, false, "stop-message", enabled = canStop) { sheet = null; stop() } }

@@ -613,12 +613,17 @@ unsupported languages fall back to English. The add menu orders Attach files,
 Goal, Plugins. This changes neither the wire contract nor source-provided content.
 Native Plus → Goal and Edit goal select a separate intent in the same message
 editor. Send in that intent invokes this goal operation, never message delivery
-or enqueue. Goal drafts/receipts remain separate from normal drafts and files.
+or enqueue. Plus → Goal starts with a copy of the message text. Edit goal uses
+the current objective and Cancel restores the original message draft. Goal
+drafts and receipts stay separate from normal drafts and files.
 Explicit replacement consent uses edit with the reviewed current revision; the
 wire contract itself is unchanged by the editor relocation.
 GET returns GoalPage: full bounded objective (16,000 UTF-8 bytes), native status,
 usage, opaque control revision, allowed actions and explicit availability reasons.
-`canCreate` is true only for a known empty writable goal.
+`canCreate` requires a known empty writable goal. On a loaded thread, explicit
+native goal-tool disablement removes create, edit and resume and leaves eligible
+pause/remove controls available. The optional `unavailableCode` lets the client
+localize a thread-specific reason.
 The current goal page controls the available actions independently of a cached
 composer mode. The client retains the revision check for an edited objective.
 It never resumes a session. POST accepts operationId, expectedRevision, action
@@ -631,6 +636,10 @@ Create inherits the current session settings and sets an active objective withou
 introducing a token budget. Edit activates the goal; pause only pauses continuation and does not interrupt
 the current turn. Resume is available for paused/blocked/usageLimited, not
 budgetLimited/complete. Clear does not delete history or queued messages.
+Before activating a goal, the Bridge requires a positive thread-scoped native
+goal-tool check. Failure reports `goal_tools_disabled` or
+`goal_tools_unverified` before writing. App Server owns automatic goal turns
+and goal completion. An active goal alone conveys no turn execution.
 Long and file-backed objectives are not inline-editable. Usage-only updates do
 not invalidate an editor; objective/status/budget/creation changes do. Per-chat
 serialization and fresh checks narrow races; native set/clear lacks atomic CAS.

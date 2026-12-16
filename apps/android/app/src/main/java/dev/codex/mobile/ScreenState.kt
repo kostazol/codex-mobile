@@ -34,6 +34,7 @@ data class ScreenState(
     val projectChatsError: String? = null, val projectChatsCurrent: Boolean = false,
     val activity: ActivityPage? = null, val activityBusy: Boolean = false, val activityError: String? = null, val activityCurrent: Boolean = false,
     val goalPage: GoalPage? = null, val goalBusy: Boolean = false, val goalError: String? = null, val goalPending: Boolean = false, val goalVisible: Boolean = false,
+    internal val goalErrorCode: String? = null,
     val goalEditor: GoalComposerDraft? = null, val goalReplacementVisible: Boolean = false,
     val timelines: Map<String, TimelineWindow> = emptyMap(), val historyGroups: Map<String, TimelineWindow> = emptyMap(),
     val selectedChatSummary: Chat? = null,

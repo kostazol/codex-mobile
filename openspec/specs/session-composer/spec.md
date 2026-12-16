@@ -1113,6 +1113,19 @@ delegate old source signatures to those same projections without new policy.
 - **WHEN** a queued message or goal uses the editor while a main draft exists
 - **THEN** text/settings remain in their original contexts, cancellation restores
   the main draft, and explicit goal commands do not enter the message queue.
+- **AND** Plus → Goal preloads the current message text in the goal editor.
+  Edit goal preloads the saved objective and offers an explicit Cancel action
+  that restores the message draft without changing the saved goal.
+
+#### Scenario: An App Server thread has goal tools disabled
+- **WHEN** the installed App Server supports goals but the selected thread
+  has goal tools disabled
+- **THEN** Mobile shows the thread-specific reason and the Bridge refuses
+  creation, edits that activate the goal, and resume before the native goal
+  write. A saved goal remains visible with supported pause and remove actions.
+- **AND** successful activation on an eligible thread delegates automatic
+  continuation and completion to the native runtime. The goal status and the
+  current turn are independent observations.
 
 #### Scenario: A question is answered through its UI port
 - **WHEN** the current answer is submitted

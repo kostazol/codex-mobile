@@ -10,6 +10,8 @@ draft, attachments, settings and queued messages.
 - **WHEN** the user selects Plus → Goal or Edit goal in details
 - **THEN** the same mounted input becomes the goal editor, with a visible mode
   indicator, and editing preloads the current objective/revision.
+- **AND** selecting Plus → Goal preloads the current message text. An explicit
+  Cancel action exits the goal editor and restores the independent message draft.
 
 #### Scenario: Replace an existing goal from Plus
 - **WHEN** goal intent contains a different objective while a goal already exists

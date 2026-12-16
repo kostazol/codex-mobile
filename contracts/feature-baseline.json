@@ -3073,7 +3073,7 @@
     },
     {
       "id": "goals.actions",
-      "behavior": "Supported goal controls preserve state; unsupported connections stay explicitly read-only. The current goal page governs its actions when composer capabilities lag behind.",
+      "behavior": "Plus → Goal keeps the typed text and Cancel restores the independent message draft. Fresh goal observations retire stale actions. Thread-scoped native availability governs activation while supported pause and remove remain available for saved goals.",
       "checks": [
         {
           "layer": "jvm",
@@ -3108,6 +3108,21 @@
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "plusGoalPreservesALongMultibyteDraftUntilItFitsTheGoalLimit"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "observedGoalCompletionInvalidatesAnOlderInFlightGoalRead"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
+          "test": "preDispatchGoalCapabilityRefusalPreservesDraftAndExposesItsReason"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.GoalStateTest",
           "test": "uncertainGoalCanLeaveComposerWithoutLosingItsReceiptOrRetainedObjective"
         },
         {
@@ -3129,6 +3144,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
           "test": "goalModeConfirmsReplacementBeforeChangingAnExistingGoal"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerFeedbackScenarioTest",
+          "test": "disabledGoalToolsShowLocalizedGuidanceAndKeepCleanupActions"
         },
         {
           "layer": "node",

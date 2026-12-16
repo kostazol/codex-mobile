@@ -33,6 +33,7 @@ class ComposerFeedbackScenarioTest {
             compose.waitUntil(5000) { f.controller.state.value.goalEditor != null && !f.controller.state.value.goalBusy }
             compose.onNodeWithTag("composer-goal-mode").assertIsDisplayed()
             assertEquals(editorId, compose.onNodeWithTag("draft-input").fetchSemanticsNode().id)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
             compose.onNodeWithTag("draft-input").performTextReplacement("Keep this separate goal draft")
             assertEquals("Keep this independent draft", f.controller.state.value.draft)
             compose.onNodeWithTag("model-picker").assertIsDisplayed()
@@ -98,7 +99,8 @@ class ComposerFeedbackScenarioTest {
             compose.onNodeWithTag("composer-add").performClick()
             compose.onNodeWithTag("composer-goal").performClick()
             compose.waitUntil(5000) { f.controller.state.value.goalPage?.canCreate == true }
-            compose.onNodeWithTag("send-message").assertIsNotEnabled()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
+            compose.onNodeWithTag("send-message").assertIsEnabled()
             compose.onNodeWithTag("draft-input").performTextReplacement("New synthetic objective")
             compose.onNodeWithTag("draft-input").assertTextContains("New synthetic objective")
             capture("goal-create-editor.png")
@@ -109,6 +111,14 @@ class ComposerFeedbackScenarioTest {
             tap("goal-edit")
             compose.waitUntil(5000) { f.controller.state.value.goalEditor?.action == "edit" && !f.controller.state.value.goalBusy }
             compose.onNodeWithTag("goal-dialog").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("New synthetic objective").performTextReplacement("Discard this objective change")
+            tap("goal-edit-cancel", scroll = false)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
+            assertEquals("New synthetic objective", f.controller.state.value.goalPage?.goal?.objective)
+            assertEquals(listOf("create"), f.api.goalMutations.map { it.action })
+            tap("goal-details", scroll = false)
+            tap("goal-edit")
+            compose.waitUntil(5000) { f.controller.state.value.goalEditor?.action == "edit" && !f.controller.state.value.goalBusy }
             compose.onNodeWithTag("draft-input").assertTextEquals("New synthetic objective").performTextReplacement("Revised synthetic objective")
             tap("send-message", scroll = false)
             compose.waitUntil(5000) { f.controller.state.value.goalPage?.goal?.objective == "Revised synthetic objective" && !f.controller.state.value.goalBusy }
@@ -187,6 +197,26 @@ class ComposerFeedbackScenarioTest {
             compose.onNodeWithText("Close").performClick()
             compose.runOnIdle { f.controller.select(null) }
             compose.onNodeWithTag("chat-goal").assertDoesNotExist()
+            assertTrue(f.api.goalMutations.isEmpty())
+        } finally { f.close() }
+    }
+
+    @Test fun disabledGoalToolsShowLocalizedGuidanceAndKeepCleanupActions() {
+        val f = ComposerReferenceFixture()
+        try {
+            val active = ThreadGoal("Synthetic saved objective", status = "active")
+            f.api.goal = active
+            f.api.goalContract = GoalPage("reference-chat", "tools-disabled", active, listOf("pause", "remove"),
+                unavailableReason = "Goal tools are disabled in this chat.", unavailableCode = "goal_tools_disabled")
+            f.api.queueItems = listOf(QueueItem("queued", MessageRequest("synthetic", "Queued"), emptyList(), "queued", createdAt = 1))
+            f.show(compose, locale = "ru")
+            compose.waitUntil(5000) { f.controller.state.value.goalPage?.unavailableCode == "goal_tools_disabled" }
+            compose.onNodeWithTag("goal-row-unavailable").assertTextEquals("В этом чате отключены инструменты для целей.")
+            compose.onNodeWithTag("goal-pause").assertIsEnabled()
+            compose.onNodeWithTag("goal-details").performClick()
+            compose.waitUntil(5000) { !f.controller.state.value.goalBusy }
+            compose.onNodeWithTag("goal-edit").assertIsNotEnabled()
+            compose.onNodeWithTag("goal-remove").assertIsEnabled()
             assertTrue(f.api.goalMutations.isEmpty())
         } finally { f.close() }
     }

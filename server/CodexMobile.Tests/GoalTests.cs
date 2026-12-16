@@ -23,6 +23,8 @@ internal sealed class GoalPeer : INativeReadOwner, IAsyncDisposable
     internal NativeCodexSource Source { get; }
     internal JsonNode? Current;
     internal List<JsonElement> Writes { get; } = [];
+    internal List<JsonElement> FeatureReads { get; } = [];
+    internal bool? GoalToolsEnabled { get; set; } = true;
     internal JsonElement Config { get; }
     private readonly NativeSessionConnection sessions;
     private readonly bool desktop;
@@ -39,6 +41,12 @@ internal sealed class GoalPeer : INativeReadOwner, IAsyncDisposable
                 if (Flag("readFailure") || Flag("lostReadback") && GoalReads > 2) { stream.Error(request, -32000, "Synthetic missing readback"); return; }
                 if (Flag("readInvalid")) { stream.Reply(request, new { }); return; }
                 stream.Reply(request, new JsonObject { ["goal"] = Current?.DeepClone() }); return;
+            }
+            if (method == "experimentalFeature/list")
+            {
+                FeatureReads.Add(parameters.Clone());
+                stream.Reply(request, new { data = new[] { new { name = "goals", enabled = GoalToolsEnabled, defaultEnabled = true } }, nextCursor = (string?)null });
+                return;
             }
             Writes.Add(request.Clone());
             if (method == "thread/resume")
@@ -147,6 +155,76 @@ public sealed class GoalTests
             Assert.DoesNotContain(peer.Native.Requests, value => value.GetProperty("method").GetString() is "turn/start" or "thread/fork" or "thread/goal/delete");
         }
     }
+    [Theory(Timeout = 30000)]
+    [InlineData("create")]
+    [InlineData("edit")]
+    [InlineData("resume")]
+    public async Task DisabledThreadGoalToolsRefuseActivationWhilePreservingExistingGoalControls(string action)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var rows = await Cases(ct);
+        await using var peer = new GoalPeer(SessionGoalCase(rows, action)) { GoalToolsEnabled = false };
+        var authority = await peer.Authority(ct);
+        var page = await peer.Goals.GoalAsync("chat", authority.Epoch, ct);
+        Assert.False(page.CanCreate);
+        Assert.DoesNotContain("edit", page.Actions);
+        Assert.DoesNotContain("resume", page.Actions);
+        Assert.Equal(action switch { "create" => [], "edit" => ["remove", "pause"], _ => new[] { "remove" } }, page.Actions);
+        var publicPage = JsonSerializer.SerializeToElement(page, ApiJson.Wire);
+        Assert.Equal("goal_tools_disabled", publicPage.GetProperty("unavailableCode").GetString());
+        Assert.Equal("Goal tools are disabled in this chat.", page.UnavailableReason);
+        Assert.Empty(peer.Writes);
+
+        var input = new GoalMutation(Guid.NewGuid().ToString(), page.Revision, action, action == "resume" ? null : "Fixture objective");
+        var refused = await Assert.ThrowsAsync<ApiFault>(() => peer.Goals.MutateGoalAsync("chat", input, authority, ct));
+        Assert.Equal("goal_tools_disabled", refused.Code);
+        Assert.All(peer.FeatureReads, parameters => Assert.Equal("chat", parameters.GetProperty("threadId").GetString()));
+        Assert.DoesNotContain(peer.Native.Requests, request => request.GetProperty("method").GetString() is "thread/goal/set" or "turn/start");
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("pause")]
+    [InlineData("remove")]
+    public async Task DisabledGoalToolsNeverPreventStoppingAnExistingGoal(string action)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var rows = await Cases(ct);
+        await using var peer = new GoalPeer(SessionGoalCase(rows, action)) { GoalToolsEnabled = false };
+        var authority = await peer.Authority(ct);
+        var page = await peer.Goals.GoalAsync("chat", authority.Epoch, ct);
+        Assert.Contains(action, page.Actions);
+        await peer.Goals.MutateGoalAsync("chat", new(Guid.NewGuid().ToString(), page.Revision, action), authority, ct);
+        Assert.Single(peer.FeatureReads);
+        Assert.Equal(action == "remove" ? "thread/goal/clear" : "thread/goal/set", peer.Writes[^1].GetProperty("method").GetString());
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task UnloadedGoalPageStaysReadOnlyAndActivationRequiresScopedProofAfterResume()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var rows = await Cases(ct);
+        await using var peer = new GoalPeer(SessionGoalCase(rows, "create")) { GoalToolsEnabled = null };
+        peer.Native.Thread = JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = "notLoaded" } });
+        var authority = await peer.Authority(ct);
+        var page = await peer.Goals.GoalAsync("chat", authority.Epoch, ct);
+        Assert.True(page.CanCreate);
+        Assert.Empty(peer.FeatureReads);
+        Assert.Empty(peer.Writes);
+
+        var input = new GoalMutation(Guid.NewGuid().ToString(), page.Revision, "create", "Fixture objective");
+        var refused = await Assert.ThrowsAsync<ApiFault>(() => peer.Goals.MutateGoalAsync("chat", input, authority, ct));
+        Assert.Equal("goal_tools_unverified", refused.Code);
+        Assert.True(refused.Retryable);
+        var methods = peer.Native.Requests.Select(request => request.GetProperty("method").GetString()).ToList();
+        Assert.Contains("thread/resume", methods);
+        Assert.True(methods.IndexOf("thread/resume") < methods.IndexOf("experimentalFeature/list"));
+        Assert.DoesNotContain("thread/goal/set", methods);
+    }
+
+    private static JsonElement SessionGoalCase(JsonDocument rows, string action) =>
+        rows.RootElement.GetProperty("native").EnumerateArray().First(value =>
+            value.GetProperty("route").GetString() == "session" && value.GetProperty("config").GetProperty("name").GetString() == action);
+
     [Fact(Timeout = 60000)]
     public async Task GoalHttpMatchesActualFastifyValidationOrderedHashesAndKnownOrUncertainReplay()
     {

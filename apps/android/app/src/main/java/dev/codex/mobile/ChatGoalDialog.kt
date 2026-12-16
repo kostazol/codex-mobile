@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun ChatGoalDialog(state: GoalUiState, controller: GoalUiActions) {
     if (!state.goalVisible || state.selectedId == null) return
     val page = state.currentPage
-    val goal = if (page != null) page.goal else state.visibleGoal()
+    val goal = state.visibleGoal()
     var removeRevision by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
     val enabled = !state.goalBusy && !state.goalPending && !state.isSubagent
     AlertDialog(onDismissRequest = controller::closeGoal, modifier = Modifier.testTag("goal-dialog"),
@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.dp
             }
             if (state.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (page != null && page.goal == null) Text(stringResource(R.string.goal_empty))
-            if (state.controlsUnavailable) Text(stringResource(R.string.goal_connection_unavailable), style = MaterialTheme.typography.bodySmall)
+            state.unavailableMessage()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             page?.editUnavailableReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            state.goalError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("goal-error")) }
+            state.errorMessage()?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("goal-error")) }
             if (state.goalPending) {
                 Text(stringResource(R.string.goal_pending_review), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = controller::retryGoal, enabled = !state.goalBusy) { Text(stringResource(R.string.goal_retry)) }

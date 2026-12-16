@@ -122,9 +122,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             saved = saved.copy(selectedChatSummary = summary ?: saved.selectedChatSummary)
             mutable.value = mutable.value.copy(selectedChatSummary = summary ?: state.value.selectedChatSummary)
             if (previousPhase != null && previousPhase != next.phase) refreshComposer()
-        }, persistLatest = ::persistReadSnapshot, revoked = ::clearPrivate,
-        changed = { next -> mutable.value = mutable.value.copy(activity = next.page, activityBusy = next.busy, activityCurrent = next.current, activityError = next.error, activityCompatibilityIssue = next.compatibilityIssue,
-            activityDetailTarget = next.detailTarget, activityDetail = next.detail, activityDetailBusy = next.detailBusy, activityDetailCurrent = next.detailCurrent, activityDetailError = next.detailError) })
+        }, persistLatest = ::persistReadSnapshot, revoked = ::clearPrivate, changed = ::applyActivityObservation)
     private val navigationWindows = RetainedHistoryWindows()
     private val agents = SubagentsCoordinator(sessions, scope, now,
         context = { SubagentsReadContext(state.value.selectedId, visible, saved.session?.capabilities) },
@@ -291,7 +289,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         },
         activityChanged = ::refreshActivity,
         changed = { next -> mutable.value = mutable.value.copy(goalPage = next.goalPage, goalBusy = next.goalBusy,
-            goalError = next.goalError, goalPending = next.goalPending, goalVisible = next.goalVisible,
+            goalError = next.goalError, goalErrorCode = next.goalErrorCode, goalPending = next.goalPending, goalVisible = next.goalVisible,
             goalEditor = next.goalEditor, goalReplacementVisible = next.goalReplacementVisible) })
     private val questions: QuestionCoordinator = QuestionCoordinator(sessions, persistence, scope, now,
         context = {
@@ -1250,6 +1248,20 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private fun startActivityPolling() = observations.startPolling()
     fun refreshActivity() = observations.refresh()
 
+    private fun applyActivityObservation(next: ActivityObservation) {
+        val previous = state.value
+        mutable.value = previous.copy(activity = next.page, activityBusy = next.busy, activityCurrent = next.current,
+            activityError = next.error, activityCompatibilityIssue = next.compatibilityIssue, activityDetailTarget = next.detailTarget,
+            activityDetail = next.detail, activityDetailBusy = next.detailBusy, activityDetailCurrent = next.detailCurrent, activityDetailError = next.detailError)
+        val observed = next.page?.takeIf { next.current && it.threadId == previous.selectedId && it.goalKnown } ?: return
+        val prior = previous.activity?.takeIf { previous.activityCurrent && it.threadId == observed.threadId && it.goalKnown }
+        val before = if (prior != null) prior.goal else previous.goalPage?.takeIf { it.threadId == observed.threadId }?.goal
+        val after = observed.goal
+        if ((prior == null && (before != null || after != null)) || before?.status != after?.status || before?.objective != after?.objective) {
+            goals.invalidateObservedGoal()
+        }
+    }
+
     internal suspend fun readSelectedWorkingDirectory(expectedThreadId: String): String? {
         val account = accountGeneration
         val selection = selectionGeneration
@@ -1332,7 +1344,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun openGoal() = goals.openGoal()
     fun closeGoal() = goals.closeGoal()
     fun beginGoalComposer(edit: Boolean = false) {
-        if (state.value.goalUi().canBeginGoalComposer) goals.beginGoalComposer(edit)
+        val current = state.value
+        if (current.goalUi().canBeginGoalComposer) goals.beginGoalComposer(edit, current.draft)
     }
     fun cancelGoalComposer() = goals.cancelGoalComposer()
     fun reviewGoalComposer() = goals.reviewGoalComposer()

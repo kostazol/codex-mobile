@@ -212,9 +212,10 @@ data class ChatCreationState(val request: CreateThreadRequest, val busy: Boolean
 @Serializable data class PendingBranch(val sourceId: String, val request: BranchRequest)
 data class BranchState(val pending: PendingBranch, val busy: Boolean = false, val error: String? = null, val uncertain: Boolean = false, val created: Chat? = null)
 @Serializable data class PendingCommand(val operationId: String, val action: String, val message: MessageRequest? = null, val uncertain: Boolean = false)
-@Serializable data class GoalPage(val threadId: String, val revision: String, val goal: ThreadGoal? = null, val actions: List<String> = emptyList(), val unavailableReason: String? = null, val editUnavailableReason: String? = null, val canCreate: Boolean = false)
+@Serializable data class GoalPage(val threadId: String, val revision: String, val goal: ThreadGoal? = null, val actions: List<String> = emptyList(), val unavailableReason: String? = null, val editUnavailableReason: String? = null, val canCreate: Boolean = false, val unavailableCode: String? = null)
 @Serializable data class GoalMutation(val operationId: String, val expectedRevision: String, val action: String, val objective: String? = null)
 @Serializable data class RenameThreadRequest(val operationId: String, val name: String)
+internal const val MAX_GOAL_DRAFT_LENGTH = 16_000
 @Serializable data class GoalComposerDraft(val contextId: String, val action: String = "create", val text: String = "", val expectedRevision: String? = null, val active: Boolean = true)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class SavedState(
@@ -454,7 +455,7 @@ private fun boundServerState(value: SavedState, now: Long): SavedState {
         }.takeLast(8).associate { it.toPair() },
         pendingGoals = value.pendingGoals.entries.filter { it.key.length <= 128 && it.value.operationId.length <= 128 && it.value.expectedRevision.length <= 128 && (it.value.objective?.toByteArray()?.size ?: 0) <= 16000 }.takeLast(20).associate { it.toPair() },
         pendingRenames = value.pendingRenames.filter { (id, request) -> id.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && request.operationId.length == 36 && validChatName(request.name) }.entries.toList().takeLast(20).associate { it.toPair() },
-        goalDrafts = value.goalDrafts.entries.filter { (id, draft) -> id.length in 1..128 && draft.contextId.length in 1..128 && draft.action in setOf("create", "edit") && draft.text.toByteArray().size <= 16000 && (draft.expectedRevision == null || draft.expectedRevision.length in 1..128) }.takeLast(20).associate { it.toPair() },
+        goalDrafts = value.goalDrafts.entries.filter { (id, draft) -> id.length in 1..128 && draft.contextId.length in 1..128 && draft.action in setOf("create", "edit") && draft.text.length <= MAX_GOAL_DRAFT_LENGTH && (draft.expectedRevision == null || draft.expectedRevision.length in 1..128) }.takeLast(20).associate { it.toPair() },
         parentChats = parentChats, selectedSubagent = selectedSubagent,
         historyPositions = value.historyPositions.entries.toList().takeLast(20).associate { (id, position) ->
             id to position.copy(index = position.index.coerceIn(0, 10000), offset = position.offset.coerceIn(0, 1000000), anchorKey = position.anchorKey?.take(1280)) })
