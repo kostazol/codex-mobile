@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_file_preview">Просмотр</string>
+    <string name="markdown_file_source">Исходник</string>
+    <string name="markdown_file_source_only">Файл показан в виде исходника.</string>
+    <string name="markdown_file_search">Найти в файле</string>
+    <string name="markdown_file_close_search">Закрыть поиск</string>
+    <string name="markdown_file_match_count">%1$d / %2$d</string>
+    <string name="markdown_file_previous">Предыдущее совпадение</string>
+    <string name="markdown_file_next">Следующее совпадение</string>
+    <string name="markdown_file_outline">Оглавление</string>
+    <string name="markdown_file_copy">Копировать исходник Markdown</string>
+    <string name="markdown_file_close">Закрыть</string>
+</resources>

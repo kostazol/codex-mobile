@@ -142,7 +142,7 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
         } else controller.closeMessagePreview()
     }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).testTag("message-media-preview"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp).testTag("message-media-preview"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = controller::closeMessagePreview, modifier = Modifier.size(48.dp).testTag("message-media-close")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_attachment)) }
                     Text(attachment.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -164,6 +164,9 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
                             style = MaterialTheme.typography.bodyMedium
                         )
                         bitmap != null -> ZoomableMessageImage(bitmap, attachment.name, transform) { transform = it }
+                        body != null && attachment.isMarkdownFile(body) -> key(state.owner.connection, target, body) {
+                            MarkdownFilePreview(body, Modifier.fillMaxSize())
+                        }
                         media?.body?.mimeType?.startsWith("text/") == true && media.body.bytes.size <= 512 * 1024 -> SelectionContainer {
                             Text(media.body.bytes.toString(Charsets.UTF_8), Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("message-file-text"), style = MaterialTheme.typography.bodyMedium)
                         }

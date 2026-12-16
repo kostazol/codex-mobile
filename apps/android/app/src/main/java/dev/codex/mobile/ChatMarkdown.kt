@@ -5,7 +5,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -13,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -20,6 +24,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -33,19 +38,24 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private sealed interface MarkdownBlock {
+internal sealed interface MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock
     data class Heading(val text: String, val level: Int) : MarkdownBlock
-    data class Code(val text: String, val language: String) : MarkdownBlock
+    data class Code(val text: String, val language: String, val copyText: String? = text, val wrap: Boolean = false) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class ListBlock(val items: MutableList<MarkdownListItem>) : MarkdownBlock
-    data class Table(val rows: List<List<String>>) : MarkdownBlock
+    data class Table(
+        val rows: List<List<String>>,
+        val hasHeader: Boolean = true,
+        val columns: Int = rows.maxOfOrNull { it.size } ?: 0,
+        val scrollGroup: Int? = null,
+    ) : MarkdownBlock
     data class Visualization(val target: String) : MarkdownBlock
     data class Desktop(val markup: HistoryDesktopMarkup) : MarkdownBlock
     data object Rule : MarkdownBlock
 }
 
-private data class MarkdownListItem(val marker: String, val text: String)
+internal data class MarkdownListItem(val marker: String, val text: String)
 private val standaloneFileLink = Regex(""" {0,3}\[[^\]\r\n]+\]\(<([^>\r\n]+)>\)[ \t]*""")
 private val fenceLine = Regex("""[ \t]*(`{3,}|~{3,})(.*)""")
 
@@ -76,12 +86,13 @@ private fun codeSpanAfter(line: String, initial: Int): Int {
 }
 
 /** Render Markdown natively and recognize only source-backed visualization actions. */
-private fun markdownBlocks(text: String, visualizationTargets: Set<String>, renderDesktopMarkup: Boolean): List<MarkdownBlock> {
+internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = emptySet(), renderDesktopMarkup: Boolean = false): List<MarkdownBlock> {
     val lines = text.replace("\r\n", "\n").lines()
     val result = mutableListOf<MarkdownBlock>()
     var index = 0
     val heading = Regex("^(#{1,6})\\s+(.+)$")
     val bullet = Regex("^\\s*([-*+] |[0-9]+[.)] )(.+)$")
+    val tableDivider = Regex(":?-{3,}:?")
     fun tableCells(line: String) = line.trim().trim('|').split('|').map(String::trim)
     fun visualizationTarget(line: String): String? {
         if (visualizationTargets.isEmpty()) return null
@@ -111,7 +122,7 @@ private fun markdownBlocks(text: String, visualizationTargets: Set<String>, rend
                 result += MarkdownBlock.Desktop(desktop)
                 index++
             }
-            index + 1 < lines.size && line.contains('|') && tableCells(lines[index + 1]).all { it.matches(Regex(":?-{3,}:?")) } -> {
+            index + 1 < lines.size && line.contains('|') && tableCells(lines[index + 1]).all(tableDivider::matches) -> {
                 val rows = mutableListOf(tableCells(line)); index += 2
                 while (index < lines.size && '|' in lines[index] && desktopMarkup(lines[index]) == null) rows += tableCells(lines[index++])
                 result += MarkdownBlock.Table(rows)
@@ -135,7 +146,7 @@ private fun markdownBlocks(text: String, visualizationTargets: Set<String>, rend
                     if (next.isBlank() || openingFence(next) != null || heading.matches(next) ||
                         bullet.matches(next) || next.trimStart().startsWith("> ") || visualizationTarget(next) != null ||
                         codeSpan == 0 && desktopMarkup(next) != null ||
-                        (index + 1 < lines.size && next.contains('|') && tableCells(lines[index + 1]).all { it.matches(Regex(":?-{3,}:?")) })
+                        (index + 1 < lines.size && next.contains('|') && tableCells(lines[index + 1]).all(tableDivider::matches))
                     ) break
                     paragraph += next
                     if (renderDesktopMarkup) codeSpan = codeSpanAfter(next, codeSpan)
@@ -186,7 +197,9 @@ internal fun inlineMarkdown(
                 append(input[index + 1]); index += 2; continue
             }
             if (input[index] == '`') {
-                val length = input.substring(index).takeWhile { it == '`' }.length
+                var markerEnd = index + 1
+                while (input.getOrNull(markerEnd) == '`') markerEnd++
+                val length = markerEnd - index
                 val marker = "`".repeat(length)
                 val end = input.indexOf(marker, index + length)
                 if (end > index + length) {
@@ -284,36 +297,82 @@ internal fun inlineMarkdown(
     Column(modifier) {
         blocks.forEachIndexed { index, block ->
             if (index > 0) Spacer(Modifier.height(20.dp))
-            when (block) {
-                is MarkdownBlock.Code -> CodeBlock(block.text, block.language)
-                is MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
-                is MarkdownBlock.Table -> MarkdownTable(block.rows, renderInline)
-                is MarkdownBlock.ListBlock -> MarkdownList(block.items, renderInline)
-                is MarkdownBlock.Desktop -> DesktopMarkupBlock(block.markup, openThread)
-                is MarkdownBlock.Visualization -> {
-                    val open = fileLinks[block.target]
-                    if (open != null) {
-                        FilledTonalButton(
-                            onClick = open,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
-                        ) {
-                            Text(stringResource(R.string.ui_visualization_open))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
-                        }
-                    }
-                }
-                else -> SelectionContainer {
-                    when (block) {
-                        is MarkdownBlock.Paragraph -> Text(renderInline(block.text), style = MaterialTheme.typography.bodyLarge)
-                        is MarkdownBlock.Heading -> Text(renderInline(block.text), style = if (block.level <= 2) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                        is MarkdownBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.width(3.dp).fillMaxHeight().background(colors.outlineVariant, RoundedCornerShape(2.dp))); Text(renderInline(block.text), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge) }
-                        else -> Unit
-                    }
-                }
+            MarkdownBlockContent(block, renderInline, fileLinks, openThread)
+        }
+    }
+}
+
+@Composable internal fun MarkdownBlockContent(
+    block: MarkdownBlock,
+    renderInline: (String) -> AnnotatedString,
+    fileLinks: Map<String, () -> Unit> = emptyMap(),
+    openThread: ((String) -> Unit)? = null,
+    search: MarkdownBlockSearch? = null,
+    tableScroll: ScrollState? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    when (block) {
+        is MarkdownBlock.Code -> CodeBlock(block, search)
+        is MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
+        is MarkdownBlock.Table -> MarkdownTable(block, renderInline, search, tableScroll ?: rememberScrollState())
+        is MarkdownBlock.ListBlock -> MarkdownList(block.items, renderInline, search)
+        is MarkdownBlock.Desktop -> DesktopMarkupBlock(block.markup, openThread)
+        is MarkdownBlock.Visualization -> fileLinks[block.target]?.let { open ->
+            FilledTonalButton(
+                onClick = open,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
+            ) {
+                Text(stringResource(R.string.ui_visualization_open))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
+            }
+        }
+        is MarkdownBlock.Paragraph -> SelectionContainer {
+            MarkdownText(renderInline(block.text), typography.bodyLarge, search?.matches(0))
+        }
+        is MarkdownBlock.Heading -> SelectionContainer {
+            val style = if (block.level <= 2) typography.titleLarge else typography.titleMedium
+            MarkdownText(renderInline(block.text), style.copy(fontWeight = FontWeight.SemiBold), search?.matches(0), Modifier.padding(top = 4.dp))
+        }
+        is MarkdownBlock.Quote -> SelectionContainer {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.width(3.dp).fillMaxHeight().background(colors.outlineVariant, RoundedCornerShape(2.dp)))
+                MarkdownText(renderInline(block.text), typography.bodyLarge.copy(color = colors.onSurfaceVariant), search?.matches(0))
             }
         }
     }
+}
+
+@Composable internal fun MarkdownText(
+    text: AnnotatedString,
+    style: TextStyle,
+    search: MarkdownTextSearch?,
+    modifier: Modifier = Modifier,
+) {
+    if (search == null) {
+        Text(text, modifier, style = style)
+        return
+    }
+    val colors = MaterialTheme.colorScheme
+    val markedText = remember(text, search, colors) {
+        buildAnnotatedString {
+            append(text)
+            for (range in search.ranges) {
+                val style = if (range == search.active) SpanStyle(color = colors.onPrimaryContainer, background = colors.primaryContainer)
+                    else SpanStyle(color = colors.onSecondaryContainer, background = colors.secondaryContainer)
+                addStyle(style, range.first, range.last + 1)
+            }
+        }
+    }
+    val requester = remember { BringIntoViewRequester() }
+    var matchBounds by remember(search.active, text) { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(search.active, matchBounds) {
+        matchBounds?.let { requester.bringIntoView(it) }
+    }
+    Text(markedText, modifier.bringIntoViewRequester(requester), style = style, onTextLayout = { layout ->
+        matchBounds = search.active?.first?.let(layout::getBoundingBox)
+    })
 }
 
 @Composable private fun DesktopMarkupBlock(markup: HistoryDesktopMarkup, openThread: ((String) -> Unit)?) {
@@ -344,13 +403,13 @@ internal fun inlineMarkdown(
     }
 }
 
-@Composable private fun MarkdownList(items: List<MarkdownListItem>, renderInline: (String) -> AnnotatedString) {
+@Composable private fun MarkdownList(items: List<MarkdownListItem>, renderInline: (String) -> AnnotatedString, search: MarkdownBlockSearch?) {
     val style = MaterialTheme.typography.bodyLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (item in items) {
+            for ((index, item) in items.withIndex()) {
                 // Compose inserts a newline between selected Text nodes. Keep each marker with its item.
                 val prefix = "${item.marker} "
                 val width = measurer.measure(prefix, style = style, softWrap = false).size.width
@@ -361,32 +420,50 @@ internal fun inlineMarkdown(
                         append(renderInline(item.text))
                     }
                 }
-                Text(text, modifier = Modifier.fillMaxWidth(), style = style)
+                MarkdownText(text, style, search?.matches(index), Modifier.fillMaxWidth())
             }
         }
     }
 }
 
-@Composable private fun CodeBlock(code: String, language: String) {
+@Composable private fun CodeBlock(block: MarkdownBlock.Code, search: MarkdownBlockSearch?) {
     val clipboard = LocalClipboardManager.current
-    var copied by remember(code) { mutableStateOf(false) }
+    var copied by remember(block.copyText) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(language.ifBlank { stringResource(R.string.semantic_code) }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { clipboard.setText(AnnotatedString(code)); copied = true }) { ChatIcon(if (copied) ChatGlyph.Check else ChatGlyph.Copy, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(if (copied) R.string.ui_copied else R.string.ui_copy), style = MaterialTheme.typography.labelMedium) }
+            if (block.copyText != null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(block.language.ifBlank { stringResource(R.string.semantic_code) }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { clipboard.setText(AnnotatedString(block.copyText)); copied = true }) { ChatIcon(if (copied) ChatGlyph.Check else ChatGlyph.Copy, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(if (copied) R.string.ui_copied else R.string.ui_copy), style = MaterialTheme.typography.labelMedium) }
             }
-            SelectionContainer { Text(code, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.horizontalScroll(rememberScrollState()).padding(14.dp)) }
+            SelectionContainer {
+                val style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 21.sp)
+                val layout = if (block.wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
+                Box(layout.padding(14.dp)) {
+                    MarkdownText(AnnotatedString(block.text), style, search?.matches(0))
+                }
+            }
         }
     }
 }
 
-@Composable private fun MarkdownTable(rows: List<List<String>>, renderInline: (String) -> AnnotatedString) {
-    val columns = rows.maxOfOrNull { it.size } ?: return
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
-        rows.forEachIndexed { index, row ->
-            Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)) {
-                repeat(columns) { cell -> SelectionContainer { Text(renderInline(row.getOrElse(cell) { "" }), style = MaterialTheme.typography.bodyMedium, fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.width(180.dp).padding(12.dp)) } }
+@Composable private fun MarkdownTable(
+    block: MarkdownBlock.Table,
+    renderInline: (String) -> AnnotatedString,
+    search: MarkdownBlockSearch?,
+    scroll: ScrollState,
+) {
+    var textIndex = 0
+    Column(Modifier.horizontalScroll(scroll)) {
+        block.rows.forEachIndexed { index, row ->
+            val header = block.hasHeader && index == 0
+            val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal)
+            Row(Modifier.background(if (header) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)) {
+                repeat(block.columns) { column ->
+                    val slot = if (column < row.size) textIndex++ else null
+                    SelectionContainer {
+                        MarkdownText(renderInline(row.getOrElse(column) { "" }), style, slot?.let { search?.matches(it) }, Modifier.width(180.dp).padding(12.dp))
+                    }
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }

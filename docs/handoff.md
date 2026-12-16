@@ -1,5 +1,17 @@
 # Local operation
 
+## Android Markdown attachment reader, 2026-12-17
+
+The attachment viewer opens UTF-8 Markdown in formatted or source mode. Both
+modes search locally and jump between matches. The formatted view has a
+heading outline. The existing external reader and save actions use the
+original attachment bytes. This change uses the installed Bridge contract.
+
+The in-app text limit is 512 KiB. Extremely wide rows use source view.
+Document rendering makes no requests for linked resources. See
+`MarkdownFileDocumentTest` and `MarkdownFilePreviewScenarioTest`. The current
+check is `node scripts/mobile.mjs validation status`.
+
 ## Android chat recovery feedback, 2026-12-16
 
 The new chat screen used the presence of a durable create or first-message

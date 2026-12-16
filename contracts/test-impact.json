@@ -234,8 +234,10 @@
         "apps/android/**/ImagePreview*.kt",
         "apps/android/**/ViewedImage*.kt",
         "apps/android/**/MessageMedia*.kt",
+        "apps/android/**/MarkdownFile*.kt",
         "apps/android/**/ChatMessageAttachments.kt",
         "apps/android/**/res/**/file_download.xml",
+        "apps/android/**/res/**/markdown_file.xml",
         "apps/android/**/Visualization*.kt",
         "apps/android/**/assets/visualization/**",
         "apps/android/**/res/**/visualization.xml",
@@ -249,6 +251,7 @@
         "android-storage"
       ],
       "jvm": [
+        "MarkdownFileDocumentTest",
         "ImagePreviewTransformTest",
         "ViewedImageTest",
         "MessageMediaStateTest",
@@ -256,6 +259,7 @@
         "AttachmentTransferTest"
       ],
       "native": [
+        "MarkdownFilePreviewScenarioTest",
         "ImagePreviewScenarioTest",
         "MessageMediaDownloadScenarioTest",
         "VisualizationPreviewScenarioTest",

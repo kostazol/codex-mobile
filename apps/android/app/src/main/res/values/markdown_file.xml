@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_file_preview">Preview</string>
+    <string name="markdown_file_source">Source</string>
+    <string name="markdown_file_source_only">This document is shown as source.</string>
+    <string name="markdown_file_search">Find in file</string>
+    <string name="markdown_file_close_search">Close search</string>
+    <string name="markdown_file_match_count">%1$d / %2$d</string>
+    <string name="markdown_file_previous">Previous match</string>
+    <string name="markdown_file_next">Next match</string>
+    <string name="markdown_file_outline">Contents</string>
+    <string name="markdown_file_copy">Copy Markdown source</string>
+    <string name="markdown_file_close">Close</string>
+</resources>

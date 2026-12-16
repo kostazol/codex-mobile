@@ -780,10 +780,11 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (attachmentsOnly) {
     const imagePreviewMs = await instrumentation('ImagePreviewScenarioTest', [], 'ImagePreviewScenarioTest', 2);
-  const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
+    const markdownPreviewMs = await instrumentation('MarkdownFilePreviewScenarioTest');
+    const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
     for (const name of ['message-file-image-preview.png', 'message-image-rotated.png', 'message-attachments.png', 'message-image-preview.png', 'message-attachment-only.png', 'message-attachment-missing.png', 'message-file-reader.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-    const result = { passed: true, scope: 'Historical attachment diagnostic only; not full acceptance', codexSource: 'synthetic mock', attachmentsMs, imagePreviewMs, verticalMs, ...buildEvidence };
+    const result = { passed: true, scope: 'Historical attachment diagnostic only; not full acceptance', codexSource: 'synthetic mock', attachmentsMs, imagePreviewMs, markdownPreviewMs, verticalMs, ...buildEvidence };
     await writeFile(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
     await unlink(path.join(out, 'failure.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
     console.log(JSON.stringify(result, null, 2));
@@ -948,6 +949,7 @@ try {
   const questionHistoryMs = await instrumentation('QuestionHistoryScenarioTest', ['-e', 'historyAlreadyAnswered', 'true']);
   for (const name of ['question-history-pending.png', 'question-history-answered.png', 'question-history-details.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const imagePreviewMs = await instrumentation('ImagePreviewScenarioTest', [], 'ImagePreviewScenarioTest', 2);
+  await instrumentation('MarkdownFilePreviewScenarioTest');
   await waitDeviceRateWindow('after questions and image fixtures before attachment acceptance');
   const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
   for (const name of ['message-file-image-preview.png', 'message-image-rotated.png', 'message-attachments.png', 'message-image-preview.png', 'message-attachment-only.png', 'message-attachment-missing.png', 'message-file-reader.png'])

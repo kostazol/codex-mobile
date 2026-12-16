@@ -2523,6 +2523,27 @@
       ]
     },
     {
+      "id": "attachments.markdown-viewer",
+      "behavior": "Open authorized Markdown attachments with formatted and source views, local text search in each mode, and a heading outline. Preserve original export and refuse unsupported in-app previews.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MarkdownFileDocumentTest",
+          "test": "recognizesAuthenticatedMarkdownWithGenericMimeAndRefusesBinaryOrOversizedPreviews"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MarkdownFileDocumentTest",
+          "test": "indexesVisibleTextSourceTableCodeAndOutlineInDocumentOrder"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MarkdownFilePreviewScenarioTest",
+          "test": "genericMarkdownAttachmentSupportsReadingSearchAndSource"
+        }
+      ]
+    },
+    {
       "id": "attachments.image-viewer",
       "behavior": "Generic workspace PNG files open in the bounded native viewer by content signature, with pinch zoom in/out, bounded pan, double-tap fit/zoom and four clockwise 90-degree positions; ordinary files and explicit original export remain available.",
       "checks": [

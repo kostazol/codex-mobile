@@ -745,6 +745,12 @@ on that button loads the bytes in the same isolated viewer without external
 resources. System Back restores the file preview. Reopening the file requires
 a fresh tap to run scripts. Download still saves the original bytes.
 
+Android renders authorized UTF-8 Markdown preview bytes locally, including
+`application/octet-stream` bodies for `.md` and `.markdown` files. The native
+Markdown viewer accepts up to 512 KiB and exposes source, search and headings
+without additional attachment or file requests. Existing export and download
+actions use the original bytes.
+
 The C# DTOs and route handlers define the current PC API. The TypeScript DTOs and
 response schemas support the frozen test oracle and its synthetic fixtures, which
 include the historical standalone queue response.
