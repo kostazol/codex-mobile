@@ -188,6 +188,8 @@ const scenarioFrames = new Map([
   ['ScheduledTasksScenarioTest#singlePcOffersCreationAndEditsOnlyWhenSupported', ['scheduled-create.png']],
   ['CompactWorkScenarioTest#oneRowOpensTheOriginalStepsAndBothAgentsWithoutEagerReads',
     ['history-compact.png', 'history-expanded.png']],
+  ['ProjectCreationScenarioTest#folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject', ['project-create-folder.png']],
+  ['ProjectCreationScenarioTest#projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership', ['project-create-projectless-folder.png']],
 ]);
 async function instrumentation(className, extra = [], evidenceName = className, expectedTests = 1) {
   const started = Date.now();
@@ -818,7 +820,7 @@ try {
       await waitDeviceRateWindow('before independent chat branching acceptance');
       await instrumentation('MessageBranchScenarioTest');
       for (const name of ['message-branch-action.png', 'message-branch-result.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-      for (const name of ['project-create-folder.png', 'project-create-projectless-folder.png', 'project-create-empty.png', 'project-create-menu.png', 'project-create-menu-result.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
+      for (const name of ['project-create-empty.png', 'project-create-menu.png', 'project-create-menu-result.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
     } else if (lazyHistoryOnly) {
       timelineOwnershipMs = await instrumentation('TimelineOwnershipScenarioTest', [], 'TimelineOwnershipScenarioTest', 2);
       lazyHistoryMs = await instrumentation('LazyHistoryScenarioTest', [], 'LazyHistoryScenarioTest', 2);

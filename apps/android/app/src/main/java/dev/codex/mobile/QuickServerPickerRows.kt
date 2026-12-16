@@ -234,7 +234,8 @@ internal fun LazyListScope.chatSections(
     val color = MaterialTheme.colorScheme.secondary
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         ScheduledClock(Modifier.size(16.dp), color)
-        Text(formatter.format(activity), style = MaterialTheme.typography.labelLarge, color = color,
+        Text(formatter.format(activity), style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Normal, letterSpacing = .2.sp, color = color,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat-activity-time"))
     }
 }
