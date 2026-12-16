@@ -10,8 +10,10 @@ export interface ThreadSummary {
 export interface HistoryAttachment { linkTarget?: string; id: string; itemId: string; name: string; kind: 'image' | 'file'; mimeType: string | null; canOpen: boolean; unavailableReason: string | null; size?: number | null }
 export interface MessageQuestion { id: string; question: string; options: string[]; truncated: boolean }
 export interface QuestionReply { questionId: string; question: string; answer: string; truncated: boolean }
-export interface Message { id: string; role: 'user' | 'assistant' | 'tool'; text: string; truncated: boolean; branchable?: boolean; attachments?: HistoryAttachment[]; attachmentsTruncated?: boolean; questions?: MessageQuestion[]; questionReplies?: QuestionReply[] }
+export interface Message { id: string; role: 'user' | 'assistant' | 'tool'; text: string; truncated: boolean; branchable?: boolean; editableStart?: boolean; attachments?: HistoryAttachment[]; attachmentsTruncated?: boolean; questions?: MessageQuestion[]; questionReplies?: QuestionReply[] }
 export interface BranchRequest { operationId: string; turnId: string; messageId: string }
+export interface EditMessagePreview { revision: string; laterTurnCount: number }
+export interface EditMessageRequest { operationId: string; turnId: string; messageId: string; revision: string; text: string }
 export interface RenameThreadRequest { operationId: string; name: string }
 export interface ActivityItem { id: string; kind: 'reasoning' | 'tool' | 'plan'; title: string; text: string; status: 'running' | 'completed' | 'failed' | 'unknown'; truncated: boolean; image?: HistoryAttachment; groupable?: boolean }
 export interface ActivityProgress { itemId: string; text: string; truncated: boolean }
@@ -76,7 +78,7 @@ export interface ComposerOptions {
 export interface MessageRequest { operationId: string; text: string; model: string | null; effort: string | null; mode?: 'default' | 'plan'; pluginIds: string[]; attachmentIds: string[]; delivery?: 'queue' | 'now'; permission?: PermissionPreset }
 export type CreateThreadRequest = { operationId: string; fromThreadId?: string } &
   ({ projectId: string; projectless?: never } | { projectless: true; projectId?: never });
-export interface CommandResult { operationId: string; status: 'accepted' | 'uncertain'; action: 'send' | 'steer' | 'stop' | 'answer' | 'queue' | 'settings' | 'create' | 'branch' | 'retry_turn'; thread?: ThreadSummary }
+export interface CommandResult { operationId: string; status: 'accepted' | 'uncertain'; action: 'send' | 'steer' | 'stop' | 'answer' | 'queue' | 'settings' | 'create' | 'branch' | 'retry_turn' | 'edit_message'; thread?: ThreadSummary }
 export interface MessageReceipt { receipt: { operationId: string; status: 'accepted'; action: 'send' | 'steer' | 'queue' } | null }
 export interface ArchiveThreadRequest { operationId: string }
 export interface ArchiveThreadResult { operationId: string; status: 'accepted' | 'uncertain'; threadId: string; archived: boolean | null }

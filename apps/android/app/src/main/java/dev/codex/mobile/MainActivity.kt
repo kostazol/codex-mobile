@@ -354,7 +354,7 @@ class MainActivity : ComponentActivity() {
             val insets = PaddingValues(bottom = padding.calculateBottomPadding())
             Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
                 key(state.serverUrl, state.session.serverId, state.session.deviceId, state.session.accountEpoch, serverGeneration, state.selectedId) {
-                    HistoryScreen(state, controller, padding.calculateTopPadding())
+                    key(state.historyResetGeneration) { HistoryScreen(state, controller, padding.calculateTopPadding()) }
                 }
             }
         }
@@ -413,6 +413,9 @@ class MainActivity : ComponentActivity() {
     if (state.chatCreation != null) ChatCreationDialog(state.chatCreation, controller.chatCreationUiActions)
     state.chatRename?.let { ChatRenameDialog(it, controller.chatRenameUiActions) }
     state.branch?.let { BranchDialog(it, controller.branchUiActions) }
+    state.messageEdit?.takeIf { it.visible }?.let {
+        MessageEditDialog(it, controller, controller.canSaveMessageEdit(it.contextId))
+    }
     MessageAttachmentPreview(state.messageMediaUi(includePreview = true), controller.messageMediaUiActions)
 }
 
@@ -656,6 +659,11 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("message-sending"))
                 }
                 ConversationProblems(state.conversationProblemsUi(expandedWork.toSet()), controller::retryConversationProblems)
+                state.messageEdit?.takeUnless { it.visible }?.let { edit ->
+                    TextButton(onClick = { controller.resumeMessageEdit(edit.contextId) }, modifier = Modifier.testTag("edit-message-resume")) {
+                        Text(stringResource(R.string.edit_message_resume))
+                    }
+                }
                 if (state.isSubagent) SubagentReadOnlyNotice()
                 else ChatComposer(state.composerUi(), controller.composerUiActions, onSend = {
                     readingMode(true)

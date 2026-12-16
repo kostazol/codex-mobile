@@ -14,7 +14,8 @@ public enum CommandAction
     [JsonStringEnumMemberName("settings")] Settings,
     [JsonStringEnumMemberName("create")] Create,
     [JsonStringEnumMemberName("branch")] Branch,
-    [JsonStringEnumMemberName("retry_turn")] RetryTurn
+    [JsonStringEnumMemberName("retry_turn")] RetryTurn,
+    [JsonStringEnumMemberName("edit_message")] EditMessage
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CommandState>))]
@@ -37,6 +38,8 @@ public sealed record ThreadSummary(string Id, string Title, double UpdatedAt, st
 }
 
 public sealed record BranchRequest(string OperationId, string TurnId, string MessageId);
+public sealed record EditMessagePreview(string Revision, int LaterTurnCount);
+public sealed record EditMessageRequest(string OperationId, string TurnId, string MessageId, string Revision, string Text);
 public sealed record CommandResult(string OperationId, CommandState Status, CommandAction Action)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ThreadSummary? Thread { get; init; }

@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
         }
         }
         MessageAttachments(message, turnId, state.media, controller.media)
+        if (state.canEdit) IconButton(
+            onClick = { controller.editSentMessage(state.threadOwner, turnId, message) },
+            modifier = Modifier.align(Alignment.End).size(48.dp).testTag("history-edit-${message.id}"),
+        ) { ChatIcon(ChatGlyph.Edit, stringResource(R.string.edit_message_title), modifier = Modifier.size(22.dp)) }
         }
     } else if (message.role == "tool") {
         var expanded by rememberSaveable(message.id) { mutableStateOf(false) }

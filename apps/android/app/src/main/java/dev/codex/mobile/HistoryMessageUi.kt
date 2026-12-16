@@ -18,18 +18,20 @@ internal data class HistoryThreadOwner(val connection: UiConnection, val deviceI
 internal fun ScreenState.historyThreadOwner() = HistoryThreadOwner(uiConnection(), session?.deviceId, selectedId, serverSelectionGeneration)
 
 internal data class HistoryMessageUiState(val message: Message, val media: MessageMediaUiState,
-    val questions: List<HistoryQuestionUiState>, val canBranch: Boolean, val branchBusy: Boolean, val threadOwner: HistoryThreadOwner)
+    val questions: List<HistoryQuestionUiState>, val canBranch: Boolean, val branchBusy: Boolean, val threadOwner: HistoryThreadOwner,
+    val canEdit: Boolean = false)
 
 internal fun ScreenState.historyMessageUi(turnId: String, source: Message): HistoryMessageUiState {
     val message = questionHistoryMessage(source)
     return HistoryMessageUiState(message, messageMediaUi(), message.questions.map { historyQuestionUi(turnId, it) },
-        canBranchMessage(this, turnId, message), branch?.busy == true, historyThreadOwner())
+        canBranchMessage(this, turnId, message), branch?.busy == true, historyThreadOwner(), canEditSentMessage(turnId, source))
 }
 
 internal interface HistoryMessageUiActions {
     val media: MessageMediaUiActions
     fun openHistoryQuestion(questionId: String, turnId: String)
     fun branchFromMessage(turnId: String, message: Message)
+    fun editSentMessage(owner: HistoryThreadOwner, turnId: String, message: Message)
     suspend fun openHistoryThread(owner: HistoryThreadOwner, threadId: String): Boolean
 }
 
@@ -37,5 +39,6 @@ internal class ControllerHistoryMessageUiActions(private val controller: MobileC
     override val media get() = controller.messageMediaUiActions
     override fun openHistoryQuestion(questionId: String, turnId: String) { controller.openHistoryQuestion(questionId, turnId) }
     override fun branchFromMessage(turnId: String, message: Message) { controller.branchFromMessage(turnId, message) }
+    override fun editSentMessage(owner: HistoryThreadOwner, turnId: String, message: Message) { controller.openMessageEdit(owner, turnId, message) }
     override suspend fun openHistoryThread(owner: HistoryThreadOwner, threadId: String) = controller.openHistoryThread(owner, threadId)
 }

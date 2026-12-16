@@ -2,7 +2,7 @@ package dev.codex.mobile
 
 internal const val MAX_MESSAGE_MEDIA_BYTES = 8 * 1024 * 1024
 internal const val MAX_MESSAGE_MEDIA_CACHE_BYTES = 16 * 1024 * 1024
-internal const val HISTORY_PROJECTION_VERSION = 8
+internal const val HISTORY_PROJECTION_VERSION = 9
 
 private val visualizationLinkTarget = Regex("codex-visualization:[a-f0-9]{64}")
 

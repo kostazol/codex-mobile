@@ -17,7 +17,7 @@ public enum NativeCommand
 {
     CreateThread, ForkThread, RenameThread, ResumeThread, UpdateSettings,
     StartTurn, SteerTurn, InterruptTurn, SetGoal, ClearGoal,
-    AddQueueItem, UpdateQueueItem, DeleteQueueItem, ReorderQueue, StartQueuedTurn, UnsubscribeThread, ArchiveThread
+    AddQueueItem, UpdateQueueItem, DeleteQueueItem, ReorderQueue, StartQueuedTurn, UnsubscribeThread, ArchiveThread, RevertThread
 }
 
 public sealed record RpcNotification(string Method, JsonElement? Parameters);

@@ -2,12 +2,14 @@ using System.Text.Json;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Core.History;
+using CodexMobile.Infrastructure.Codex.Observation;
+using CodexMobile.Infrastructure.Codex.Subagents;
 using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 
 namespace CodexMobile.Infrastructure.Codex.History;
 
 /// <summary>Ten-turn summaries with an optional newest-turn tail; never an owner read.</summary>
-public sealed class NativeHistory(NativeSourceContext context, TimeProvider clock, NativeHistoryAttachments? attachments = null) : IHistorySource, IAsyncDisposable
+public sealed class NativeHistory(NativeSourceContext context, TimeProvider clock, NativeHistoryAttachments? attachments = null, bool editMessages = false) : IHistorySource, IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -58,7 +60,8 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
                 catch (Exception error) when (error is not OperationCanceledException && error is not ApiFault { Code: "source_changed" }) { context.Check(scope); incomplete = true; }
             }
             var all = items.SelectMany(value => value).ToArray(); var mediaContext = attachments is not null ? await attachments.ContextAsync(id, all, scope, lifetime.Token).ConfigureAwait(false) : new AttachmentContext();
-            var projected = turns.Select((turn, index) => HistoryProjection.Turn(turn, mediaContext, items[index])).ToArray();
+            var editable = editMessages && turns.Any(NativeEditInput.Terminal) && await EditableAsync(id, scope).ConfigureAwait(false);
+            var projected = turns.Select((turn, index) => HistoryProjection.Turn(turn, mediaContext, items[index], editable)).ToArray();
             if (incomplete && projected.Length > 0) projected[0] = projected[0] with { Truncated = true, ActivityTruncated = true };
             var next = Field(source, "nextCursor"); var nextCursor = UsageProjection.Truthy(next) ? Text(next) ?? throw new ApiFault(502, "history_source_invalid", "Codex supplied an invalid history cursor.") : null;
             if (nextCursor is not null && !CursorRules.WithinBudget(nextCursor)) throw new ApiFault(502, "source_budget_exceeded", "History cursor exceeded its mobile budget.");
@@ -67,6 +70,18 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
             lock (gate) if (!Current(scope)) throw ApiFault.SourceChanged(); return page;
         }
         finally { lock (gate) if (Current(scope)) pending.Remove(key); }
+    }
+    private async Task<bool> EditableAsync(string id, NativeReadScope scope)
+    {
+        try
+        {
+            var thread = await NativeThreadReads.Metadata(context, scope, id, lifetime.Token).ConfigureAwait(false);
+            // A retained earlier history page carries the prompt boundary across
+            // runtime changes. The current activity and edit RPC gate idleness.
+            return NativeEditInput.SupportedThread(thread) && !SubagentProjection.IsSubagent(thread);
+        }
+        catch (Exception error) when (error is not OperationCanceledException && error is not ApiFault { Code: "source_changed" })
+        { context.Check(scope); return false; }
     }
     private static JsonElement[] Items(JsonElement turn)
     {

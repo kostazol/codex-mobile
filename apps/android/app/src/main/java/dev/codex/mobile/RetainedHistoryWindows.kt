@@ -5,6 +5,7 @@ internal class RetainedHistoryWindows {
     private val history = linkedMapOf<String, HistoryPage>()
     private val timelines = linkedMapOf<String, Map<String, TimelineWindow>>()
     fun clear() { history.clear(); timelines.clear() }
+    fun forget(threadId: String) { history.remove(threadId); timelines.remove(threadId) }
     fun retainOnly(threadIds: Set<String>) { history.keys.retainAll(threadIds); timelines.keys.retainAll(threadIds) }
     fun takeHistory(threadId: String) = history.remove(threadId)
     fun takeTimelines(threadId: String?) = threadId?.let { timelines.remove(it) }

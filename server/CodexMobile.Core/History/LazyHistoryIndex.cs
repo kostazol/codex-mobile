@@ -155,7 +155,16 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
             if (page.OlderCursor is null) { complete = true; break; } if (!cursors.Add(page.OlderCursor)) throw LazyGroupProjection.Unavailable(); cursor = page.OlderCursor;
         }
         if (!complete) throw LazyGroupProjection.Unavailable(); pages.Reverse();
-        return LazyGroupProjection.Build(scope.Epoch, id, turn, fingerprint, Clone(pages.SelectMany(page => page).ToArray()), partial, clock.GetUtcNow().ToUnixTimeMilliseconds(), sourceEventKinds);
+        var ordered = pages.SelectMany(page => page).ToArray();
+        var editable = turn.Messages.FirstOrDefault(message => message.Role == "user" && message.EditableStart);
+        if (editable is not null)
+        {
+            var index = Array.FindIndex(ordered, value =>
+                value.Message is { Role: "user" } candidate && candidate.Id == editable.Id && candidate.Text == editable.Text);
+            if (index >= 0 && ordered[index].Message is { } message)
+                ordered[index] = ordered[index] with { Message = message with { EditableStart = true } };
+        }
+        return LazyGroupProjection.Build(scope.Epoch, id, turn, fingerprint, Clone(ordered), partial, clock.GetUtcNow().ToUnixTimeMilliseconds(), sourceEventKinds);
     }
     public ValueTask DisposeAsync() { lock (gate) { closed = true; return new(disposal ??= Task.Run(Drain)); } }
     private async Task Drain()

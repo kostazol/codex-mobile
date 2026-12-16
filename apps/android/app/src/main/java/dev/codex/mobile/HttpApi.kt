@@ -125,7 +125,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     // Keep observation budgets short and never replay a command on transport loss.
     private val commandClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
     private data class Raw(val text: String, val unchanged: Boolean, val status: Int)
-    private suspend fun request(route: String, token: String? = null, body: Map<String, String>? = null, cursor: String? = null, revision: String? = null, jsonBody: String? = null, projectId: String? = null, projectless: Boolean = false, turnId: String? = null, itemId: String? = null, httpClient: OkHttpClient = client, query: String? = null, responseBytes: Int = 128 * 1024, rawHttpErrors: Boolean = false): Raw {
+    private suspend fun request(route: String, token: String? = null, body: Map<String, String>? = null, cursor: String? = null, revision: String? = null, jsonBody: String? = null, projectId: String? = null, projectless: Boolean = false, turnId: String? = null, itemId: String? = null, httpClient: OkHttpClient = client, query: String? = null, responseBytes: Int = 128 * 1024, rawHttpErrors: Boolean = false, messageId: String? = null): Raw {
         require(projectId == null || !projectless)
         val url = (base + route).toHttpUrl().newBuilder().apply {
             if (cursor != null) addQueryParameter("cursor", cursor)
@@ -134,6 +134,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
             if (projectless) addQueryParameter("projectless", "true")
             if (turnId != null) addQueryParameter("turnId", turnId)
             if (itemId != null) addQueryParameter("itemId", itemId)
+            if (messageId != null) addQueryParameter("messageId", messageId)
         }.build()
         val builder = Request.Builder().url(url)
         if (token != null) builder.header("Authorization", "Bearer $token")
@@ -557,6 +558,12 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     }
     override suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult =
         WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token, body = mapOf("turnId" to turnId), httpClient = commandClient).text)
+    override suspend fun messageEditPreview(token: String, id: String, turnId: String, messageId: String): MessageEditPreview =
+        WireJson.decodeFromString(request(threadRoute(id) + "/edit-message", token, turnId = turnId,
+            messageId = messageId, responseBytes = 4096).text)
+    override suspend fun editMessage(token: String, id: String, body: MessageEditRequest): CommandResult =
+        WireJson.decodeFromString(request(threadRoute(id) + "/edit-message", token, jsonBody = WireJson.encodeToString(body),
+            httpClient = commandClient, responseBytes = 4096).text)
     override suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult =
         WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token,
             jsonBody = JsonObject(mapOf("turnId" to JsonPrimitive(turnId), "continueInterrupted" to JsonPrimitive(true))).toString(),

@@ -14,6 +14,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CommandTransportTest {
+    @Test fun oldHistoryDefaultsToReadOnlyMessages() {
+        val message = """{"id":"user","role":"user","text":"Original"}"""
+        assertFalse(WireJson.decodeFromString<Message>(message).editableStart)
+        assertTrue(WireJson.decodeFromString<Message>(message.dropLast(1) + ""","editableStart":true}""").editableStart)
+        assertEquals(MessageEditIssue.Uncertain, messageEditWriteIssue(ApiFailure(503, "Unknown", code = "operation_storage_unavailable")))
+        assertEquals(MessageEditIssue.Refused, messageEditWriteIssue(ApiFailure(409, "Stale", code = "edit_message_stale")))
+        assertEquals(MessageEditIssue.Resend, messageEditWriteIssue(ApiFailure(409, "Resend", code = "edit_message_resend_required")))
+    }
+
     @Test fun queueOnlyIsOptionalAndPreservesExistingComposerCapabilities() {
         val older = WireJson.decodeFromString<ComposerOptions>("""{"canSend":true,"canStop":true}""")
         assertFalse(older.queueOnly)

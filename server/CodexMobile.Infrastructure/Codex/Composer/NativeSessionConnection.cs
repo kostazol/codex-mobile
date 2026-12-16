@@ -30,7 +30,7 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         internal int Mutations;
         internal Admission? Exclusive;
     }
-    private enum Admission { Mutation, Archive, ReleasedSend, Continuation }
+    private enum Admission { Mutation, Archive, ReleasedSend, Continuation, MessageEdit }
     private sealed class SessionHold(NativeSessionConnection owner, (string Id, long Generation) key, Access access, Admission admission) : IDisposable
     {
         internal IDisposable? Native;
@@ -70,6 +70,7 @@ public sealed class NativeSessionConnection : IAsyncDisposable
                     throw new ApiFault(409, "archive_in_progress", "This chat is being archived. No command was sent. Refresh before changing it.", true);
                 case Admission.ReleasedSend: throw HandoffWaiting();
                 case Admission.Continuation: throw ContinuationBusy();
+                case Admission.MessageEdit: throw MessageEditBusy();
             }
             switch (admission)
             {
@@ -83,6 +84,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
                     break;
                 case Admission.Continuation:
                     if (access.Mutations != 0) throw ContinuationBusy();
+                    break;
+                case Admission.MessageEdit:
+                    if (access.Mutations != 0) throw MessageEditBusy();
                     break;
                 default: access.Mutations++; break;
             }
@@ -120,7 +124,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
 
     internal IDisposable HoldReleasedSend(string id, NativeReadScope scope) => Enter(id, scope, Admission.ReleasedSend);
     internal IDisposable HoldContinuation(string id, NativeReadScope scope) => Enter(id, scope, Admission.Continuation);
+    internal IDisposable HoldMessageEdit(string id, NativeReadScope scope) => Enter(id, scope, Admission.MessageEdit);
     private static ApiFault ContinuationBusy() => new(409, "turn_continuation_busy", "A chat command is still being admitted. Refresh and try again.", true);
+    private static ApiFault MessageEditBusy() => new(409, "edit_message_busy", "A chat command is still being admitted. Refresh and try again.", true);
     internal static ApiFault HandoffWaiting(string? reason = null) => new(422, "desktop_handoff_waiting",
         reason ?? "The chat is not ready to continue on the phone. No message was sent. Your draft has been kept.");
 

@@ -1,5 +1,31 @@
 # Local operation
 
+## Editing a sent message, 2026-12-16
+
+The Android 0.11.104 candidate adds a pencil to supported initiating messages
+in idle chats. The confirmation shows how many later turns the edit will
+remove. The Bridge checks the confirmed history, then reverts and starts the
+corrected prompt in the same chat. The main draft stays separate from the
+saved correction. Local file changes remain.
+
+The shared App Server 0.178.0 loopback check preserved the earlier turn,
+reverted across a stored compaction checkpoint and accepted the corrected
+prompt in the same chat. The isolated chat was archived and its test profile
+was removed. All 26 focused HTTP, native-adapter and history-projection cases
+passed. The bounded evidence is in `.local/stopped-turn-actions/edit-completed-smoke/edit-completed-full.json`
+and `.local/edit-sent-message/focused-server-final`.
+
+The native API has no atomic expected-tail condition. The Bridge excludes its
+own concurrent writes and rechecks the native history immediately before
+reverting. An independent native writer can still race. Prompts with
+unsupported structured input are unavailable for editing.
+
+Run `node scripts/mobile.mjs validation run --base 04b76b51` for current
+candidate admission and use the [installed lifecycle](pc-server-lifecycle.md)
+with the matching runtime receipt. On this checkout the pinned .NET 10.0.405
+SDK is under `.tools/sdk-10.0.405/dotnet`. Add it only to the launched
+process's PATH when running the wrapper.
+
 ## Continuing an interrupted response, 2026-12-16
 
 The Android composer offers Play for the latest interrupted turn when its

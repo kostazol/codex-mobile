@@ -13,6 +13,27 @@ class HistoryUiPortsTest {
     private val question = MessageQuestion("q", "A source question")
     private val message = Message("assistant", "assistant", "Source result", questions = listOf(question), branchable = true)
 
+    @Test fun sentMessageEditRequiresMarkedTerminalUserInputInTheCurrentIdleChat() {
+        val source = Message("first", "user", "Original", editableStart = true)
+        val turn = Turn("old", "completed", messages = listOf(source))
+        val history = HistoryPage(1, "chat", listOf(turn), revision = "h1", observedAt = 1)
+        val activity = ActivityPage(1, "chat", "latest", "idle", emptyList(), revision = "a1", observedAt = 1)
+        val state = ScreenState(session = session, selectedId = "chat", history = history,
+            activity = activity, activityCurrent = true, draft = "Independent draft")
+        for (status in listOf("completed", "failed", "interrupted")) {
+            val terminal = state.copy(history = history.copy(turns = listOf(turn.copy(status = status))))
+            assertTrue(terminal.historyMessageUi(turn.id, source).canEdit)
+        }
+        assertFalse(state.copy(activityCurrent = false).historyMessageUi(turn.id, source).canEdit)
+        assertFalse(state.copy(activity = activity.copy(phase = "running")).historyMessageUi(turn.id, source).canEdit)
+        assertFalse(state.copy(isSubagent = true).historyMessageUi(turn.id, source).canEdit)
+        assertFalse(state.historyMessageUi(turn.id, source.copy(editableStart = false)).canEdit)
+        assertFalse(state.historyMessageUi(turn.id, source.copy(role = "assistant")).canEdit)
+        assertFalse(state.historyMessageUi(turn.id, source.copy(truncated = true)).canEdit)
+        assertFalse(state.historyMessageUi("another-turn", source).canEdit)
+        assertEquals("Independent draft", state.draft)
+    }
+
     @Test fun continuationRequiresACurrentIdleTurnAndLeavesIndependentDraftsAvailable() {
         val activity = ActivityPage(1, "chat", "stopped", "idle", emptyList(), revision = "r1", observedAt = 1, canContinue = true)
         val state = ScreenState(session = session.copy(capabilities = session.capabilities.copy(commands = true)),

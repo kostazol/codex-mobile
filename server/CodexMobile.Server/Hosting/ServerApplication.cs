@@ -67,7 +67,7 @@ public static class ServerApplication
         app.UseMiddleware<MobileIngressBoundary>();
         app.UseAuthentication(); app.UseAuthorization();
         app.UseMiddleware<RequestSourceCapture>();
-        app.MapHost(); app.MapAuthorization(); app.MapStatus(); app.MapCatalog(); app.MapScheduledTasks(); app.MapSubagents(); app.MapActivityDetails(); app.MapAttachmentUploads(); app.MapHistoricalMedia(); app.MapHistory(); app.MapObservations(); app.MapTurnRetry(); app.MapQuestionAnswers(); app.MapComposer(); app.MapChatCommands(); app.MapGoals(); app.MapChatLifecycle(); app.MapChatArchive(); app.MapPcQueue(); app.MapStorage(); app.MapDiagnostics();
+        app.MapHost(); app.MapAuthorization(); app.MapStatus(); app.MapCatalog(); app.MapScheduledTasks(); app.MapSubagents(); app.MapActivityDetails(); app.MapAttachmentUploads(); app.MapHistoricalMedia(); app.MapHistory(); app.MapObservations(); app.MapTurnRetry(); app.MapEditMessage(); app.MapQuestionAnswers(); app.MapComposer(); app.MapChatCommands(); app.MapGoals(); app.MapChatLifecycle(); app.MapChatArchive(); app.MapPcQueue(); app.MapStorage(); app.MapDiagnostics();
         app.MapDictation();
         app.MapPush();
         app.MapPushDiagnostics();

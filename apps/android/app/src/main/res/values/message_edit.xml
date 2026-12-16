@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_message_title">Edit sent message</string>
+    <string name="edit_message_text">Message</string>
+    <string name="edit_message_consent">Saving replaces this message and runs the response again. Changes already made to files stay in place.</string>
+    <plurals name="edit_message_later_turns">
+        <item quantity="one">%d later turn will be removed from this chat.</item>
+        <item quantity="other">%d later turns will be removed from this chat.</item>
+    </plurals>
+    <string name="edit_message_save">Save and run again</string>
+    <string name="edit_message_close">Close</string>
+    <string name="edit_message_copy">Copy corrected text</string>
+    <string name="edit_message_discard">Discard correction</string>
+    <string name="edit_message_resume">Open message correction</string>
+    <string name="edit_message_check_preview">Check availability</string>
+    <string name="edit_message_check_history">Refresh chat</string>
+    <string name="edit_message_preview_unavailable">Could not verify that this message can be edited.</string>
+    <string name="edit_message_refused">The chat changed or became busy. Check it again before saving.</string>
+    <string name="edit_message_uncertain">The PC did not confirm the edit. Refresh the chat to see what happened. Your corrected text is available here.</string>
+    <string name="edit_message_resend">The PC rolled back the conversation. Copy your corrected text and send it again when ready.</string>
+    <string name="edit_message_storage">Could not save your correction on this device.</string>
+</resources>

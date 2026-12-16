@@ -773,6 +773,8 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/download` | Bearer access | Stream of the authorized attachment with `Content-Length` and `Content-Disposition` |
 | GET `/v1/threads/{id}/activity?view=compact` | Bearer access | Current turn, owner phase, optional published progress, verified participants, goal, and a bounded terminal failure. The `items` array is empty. |
 | POST `/v1/threads/{id}/retry-turn` | Bearer access | Continue an exact latest turn after an interruption or a Desktop capacity error |
+| GET `/v1/threads/{id}/edit-message?turnId=…&messageId=…` | Bearer access | Read-only confirmation revision and later-turn count for a supported initiating message |
+| POST `/v1/threads/{id}/edit-message` | Bearer access + operation UUID | Revert from the confirmed turn and start the corrected prompt in the same chat. Returns a journaled `CommandResult`. |
 | GET `/v1/threads/{id}/activity/detail?turnId=…&itemId=…` | Bearer access | On-demand command/output text for the exact selected source item, at most 64 KiB |
 | GET `/v1/threads/{id}/questions` | Bearer access | Current active-turn questions with bounded, contiguous later-receipt coverage |
 | POST `/v1/threads/{id}/questions/observe` | Bearer access | Attach shared App Server observation to the exact waiting `{turnId}`. Returns `204` and the client refreshes the question page. |
@@ -805,6 +807,23 @@ return a journaled `retry_turn` receipt. The interruption request has a separate
 identity from capacity retry, and repeating it returns the same accepted or
 uncertain receipt without redispatch. Omitting `continueInterrupted` retains
 capacity retry behavior.
+
+History messages with `editableStart: true` identify a native prompt that started
+its turn. The flag is advisory and absent for unsupported history. The caller
+must obtain `{revision,laterTurnCount}` and explicitly confirm the rollback
+before posting `{operationId,turnId,messageId,revision,text}`. The text must
+contain a non-whitespace character. The ordinary message request text and body
+bounds apply. The selected turn, its response and every later turn are removed
+from the conversation before the corrected prompt starts. Local file changes
+remain. The original source-approved attachments are reused.
+
+The Bridge rechecks the owner, idle state, pending work and history revision
+before dispatch. The pinned App Server has no atomic expected-tail condition.
+An independent writer on the shared App Server may race the final check. The
+exact operation UUID binds its immutable payload to a receipt. A lost
+acknowledgement yields `status: "uncertain"` without replay. A confirmed rollback
+followed by a known replacement refusal yields `409 edit_message_resend_required`
+and the client retains the correction for explicit recovery.
 
 The new chat composer catalog uses the selected PC's current authenticated
 source. It returns installed plugins, supported models and reasoning efforts,

@@ -24,6 +24,7 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
     {
         [NativeCommand.UnsubscribeThread] = "thread/unsubscribe",
         [NativeCommand.ArchiveThread] = "thread/archive",
+        [NativeCommand.RevertThread] = "thread/revert",
         [NativeCommand.CreateThread] = "thread/start", [NativeCommand.ForkThread] = "thread/fork", [NativeCommand.RenameThread] = "thread/name/set",
         [NativeCommand.ResumeThread] = "thread/resume", [NativeCommand.UpdateSettings] = "thread/settings/update", [NativeCommand.StartTurn] = "turn/start",
         [NativeCommand.SteerTurn] = "turn/steer", [NativeCommand.InterruptTurn] = "turn/interrupt", [NativeCommand.SetGoal] = "thread/goal/set",
@@ -107,6 +108,15 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
     private static ApiFault CommandRefusal(Pending pending, int code, string detail)
     {
         // Match only the App Server's explicit pre-mutation refusals.
+        if (pending.Method == CommandMethods[NativeCommand.RevertThread])
+        {
+            if (code is -32601 or -32602 ||
+                code == -32600 && detail is "ephemeral threads do not support thread/revert" or "thread/revert only supports paginated threads")
+                return new ApiFault(501, "edit_revert_refused", "The App Server does not support editing this chat history.");
+            // Revert can shut down a live runtime before returning a native
+            // error. The remaining error codes cannot prove non-delivery.
+            return UnknownCommand();
+        }
         if (code == -32600 && pending.Method == CommandMethods[NativeCommand.UpdateQueueItem] &&
             pending.QueueItem is { Length: > 0 } item && detail == $"queued submission not found: {item}")
             return new ApiFault(409, "queue_item_unavailable", "The queued message was already removed or consumed.");
@@ -116,7 +126,11 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
         if (code == -32600 && pending.ExpectedTurn is { Length: > 0 } expected && SteerTargetChanged(detail, expected))
             return new ApiFault(409, "session_state_changed", "The running turn changed. Refresh the session.");
         return new ApiFault(409, detail.Contains("already has an active writer", StringComparison.OrdinalIgnoreCase) ? "session_in_use" : "command_rejected",
-            "The session server rejected the operation. Refresh the session before retrying.");
+            "The session server rejected the operation. Refresh the session before retrying.")
+        {
+            OwnerDiagnostic = pending.Method == CommandMethods[NativeCommand.StartTurn] && code is -32600 or -32601 or -32602
+                ? "native_start_refused" : null
+        };
     }
 
     private static bool SteerTargetChanged(string detail, string expected)

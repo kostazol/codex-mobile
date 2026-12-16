@@ -15,7 +15,7 @@ public static class HistoryProjection
         JsonValueKind.Null => NullKey, JsonValueKind.Undefined => MissingKey, _ => value
     };
     internal static object ItemKey(JsonElement item) => Key(Field(item, "id"));
-    public static HistoryTurn Turn(JsonElement turn, AttachmentContext? context = null, JsonElement[]? itemOverride = null)
+    public static HistoryTurn Turn(JsonElement turn, AttachmentContext? context = null, JsonElement[]? itemOverride = null, bool editable = false)
     {
         var source = Field(turn, "items"); if (UsageProjection.Truthy(source) && source.ValueKind != JsonValueKind.Array) throw new ApiFault(502, "history_source_invalid", "The source supplied unavailable turn items.");
         var items = itemOverride ?? (source.ValueKind == JsonValueKind.Array ? source.EnumerateArray().ToArray() : []); var messages = new List<JsonElement>(); var positions = new Dictionary<object, int>();
@@ -33,7 +33,17 @@ public static class HistoryProjection
             for (var index = messages.Count - 1; index >= 0 && keep.Count < 4; index--) keep.Add(index);
             selected = messages.Where((_, index) => keep.Contains(index)).ToList();
         }
-        var projected = selected.Select((item, index) => MessageProjection.Project(item, String(Field(turn, "id")) + "-" + index, context)).ToArray();
+        // The native summary explicitly selects the first user input. An item
+        // obtained from the clipped descending tail alone cannot prove this.
+        var editableStart = editable && NativeEditInput.Terminal(turn) && Text(Field(turn, "itemsView")) is "summary" or "full" &&
+            source.ValueKind == JsonValueKind.Array && source.GetArrayLength() > 0 && NativeEditInput.TryRead(source[0], out _)
+            ? Text(Field(source[0], "id")) : null;
+        var projected = selected.Select((item, index) =>
+        {
+            var message = MessageProjection.Project(item, String(Field(turn, "id")) + "-" + index, context);
+            return editableStart == message.Id && NativeEditInput.TryRead(item, out _) &&
+                !message.Truncated && message.AttachmentsTruncated != true ? message with { EditableStart = true } : message;
+        }).ToArray();
         var activity = ActivityProjection.Project(items, 2, Text(Field(turn, "status")), 1024, context); var start = Field(turn, "startedAt");
         return new(String(Field(turn, "id")), String(Field(turn, "status")), start.ValueKind == JsonValueKind.Number ? start.GetDouble() * 1000 : null, projected, items.Length != selected.Count || projected.Any(message => message.Truncated || message.AttachmentsTruncated == true))
         { Activity = activity.Items, ActivityTruncated = activity.Truncated };

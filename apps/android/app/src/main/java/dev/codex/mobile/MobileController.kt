@@ -139,7 +139,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val commands: CommandCoordinator = CommandCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
-            CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn, reading.queueEdit != null,
+            CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn || reading.messageEdit?.saving == true, reading.queueEdit != null,
                 reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId))
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         refreshDraft = { id -> if (state.value.selectedId == id) mutable.value = mutable.value.copy(draft = saved.drafts[id].orEmpty(), attachments = visibleAttachments(id)) },
@@ -152,7 +152,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         context = {
             val reading = state.value
             QueueContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, commands.isPending(reading.selectedId),
-                reading.sending || reading.continuingInterruptedTurn, reading.pendingSend, reading.pendingStop, reading.recordedDictation, reading.composer?.queueOnly == true)
+                reading.sending || reading.continuingInterruptedTurn || reading.messageEdit?.saving == true, reading.pendingSend, reading.pendingStop, reading.recordedDictation, reading.composer?.queueOnly == true)
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         snapshotChanged = {
             val reading = state.value
@@ -229,7 +229,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 cancelRecordedDictation()
                 observations.stop(); observations.restore(null)
                 saved = saved.copy(selectedId = null, selectedChatSummary = null)
-                mutable.value = mutable.value.copy(selectedId = null, selectedChatSummary = null, history = null, retainedHistory = false, historyBusy = false, activity = null, activityBusy = false, activityCurrent = false, listError = "This chat is no longer available.")
+                mutable.value = mutable.value.copy(selectedId = null, selectedChatSummary = null, messageEdit = null, history = null, retainedHistory = false, historyBusy = false, activity = null, activityBusy = false, activityCurrent = false, listError = "This chat is no longer available.")
                 showComposerDraft(null)
             }
             override fun stopped() { mutable.value = mutable.value.copy(historyBusy = false, olderBusy = false) }
@@ -240,6 +240,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private var changingServer = false
     private var readRecoveryJob: Job? = null
     private var branchJob: Job? = null
+    private var messageEditJob: Job? = null
     private var listPageJob: Job? = null
     private var saveJob: Job? = null
     private var composerJob: Job? = null
@@ -360,6 +361,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private fun restoreServerScreen(pairError: String? = null, switchError: String? = null) {
         newChatCoordinator.restore()
         val selected = saved.selectedId
+        if (selected != null && saved.messageEdits[selected]?.recovery != null) forgetEditedHistory(selected)
         val history = saved.snapshots[selected]?.page
         mutable.value = ScreenState(ready = true, session = saved.session, serverUrl = saved.serverUrl, catalog = saved.catalog,
             savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration,
@@ -377,6 +379,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         timeline.restore(state.value.timelines, state.value.historyGroups)
         observations.restore(state.value.activity)
         showComposerDraft(selected)
+        restoreMessageEdit(selected)
     }
     private suspend fun persist() {
         val epoch = accountGeneration
@@ -762,7 +765,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearMessageMedia(currentJob)
         voice.clear(currentJob)
         rootHistory.stop(currentJob); timeline.clear(currentJob); observations.clear(currentJob); agents.clear(currentJob); commands.clear(currentJob); queueState.clear(currentJob); accountGeneration++; selectionGeneration++; status.clear(currentJob); navigationWindows.clear()
-        listOfNotNull(branchJob, listPageJob, saveJob, composerJob, composerConnectJob).filter { it != currentJob }.forEach { it.cancel() }
+        listOfNotNull(branchJob, messageEditJob, listPageJob, saveJob, composerJob, composerConnectJob).filter { it != currentJob }.forEach { it.cancel() }
+        messageEditJob = null
         composerLoadError = null; desktopHandoffError = null; nextDesktopComposerReadAt = 0; composerRetry.reset()
         projectState.clear(currentJob)
         chatNames.clear(currentJob)
@@ -974,6 +978,211 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal fun finishNewChatDictation() = newChatVoice.finish()
     internal fun sendNewChatDictation() = newChatVoice.finish(sendAfter = true)
     internal fun retryNewChatDictation() = newChatVoice.retry()
+    private fun restoreMessageEdit(id: String?) {
+        val current = state.value
+        val edit = id?.let { saved.messageEdits[it] }?.let {
+            MessageEditState(UUID.randomUUID().toString(), current.historyThreadOwner(), it.turnId, it.messageId,
+                original = null, text = it.text, visible = false, issue = when (it.recovery) {
+                    "uncertain" -> MessageEditIssue.Uncertain
+                    "resend" -> MessageEditIssue.Resend
+                    else -> null
+                })
+        }
+        mutable.value = current.copy(messageEdit = edit)
+    }
+
+    private fun sentMessage(current: ScreenState, turnId: String, messageId: String): Message? =
+        turnEvents(current, turnId).firstNotNullOfOrNull { it.message?.takeIf { message -> message.id == messageId } }
+            ?: current.history?.turns?.firstOrNull { it.id == turnId }?.messages?.firstOrNull { it.id == messageId }
+
+    internal fun openMessageEdit(owner: HistoryThreadOwner, turnId: String, message: Message) {
+        val current = state.value
+        if (!visible || !canChangeServer() || current.historyThreadOwner() != owner || messageEditJob?.isActive == true) return
+        val source = sentMessage(current, turnId, message.id) ?: return
+        if (source != message || !current.canEditSentMessage(turnId, source)) return
+        val edit = current.messageEdit?.copy(original = source.text, visible = true) ?: MessageEditState(
+            UUID.randomUUID().toString(), owner, turnId, message.id, source.text, source.text)
+        mutable.value = current.copy(messageEdit = edit)
+        checkMessageEdit(edit.contextId)
+    }
+
+    internal fun resumeMessageEdit(contextId: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        if (!visible || !canChangeServer()) return
+        mutable.value = state.value.copy(messageEdit = edit.copy(visible = true))
+        if (!edit.recovery) checkMessageEdit(contextId)
+    }
+
+    private fun activeMessageEdit(contextId: String): MessageEditState? = state.value.let { current ->
+        current.messageEdit?.takeIf { it.contextId == contextId && it.owner == current.historyThreadOwner() }
+    }
+
+    internal fun closeMessageEdit(contextId: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        if (edit.saving) return
+        mutable.value = state.value.copy(messageEdit = edit.takeIf { it.recovery || it.text != it.original }?.copy(visible = false))
+    }
+
+    internal fun discardMessageEdit(contextId: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        val id = edit.owner.threadId ?: return
+        if (edit.saving || !edit.recovery && edit.text == edit.original) return
+        saved = saved.copy(messageEdits = saved.messageEdits - id)
+        mutable.value = state.value.copy(messageEdit = null)
+        scheduleSave()
+    }
+
+    internal fun messageEditText(contextId: String, text: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        if (!edit.visible || edit.saving || edit.recovery || text.codePointCount(0, text.length) > 16_000) return
+        mutable.value = state.value.copy(messageEdit = edit.copy(text = text))
+        val id = edit.owner.threadId ?: return
+        val record = saved.messageEdits[id]?.takeIf { it.recovery == null && it.messageId == edit.messageId && it.turnId == edit.turnId }
+            ?: return
+        saved = saved.copy(messageEdits = saved.messageEdits + (id to record.copy(text = text)))
+        scheduleSave()
+    }
+
+    internal fun checkMessageEdit(contextId: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        val id = edit.owner.threadId ?: return
+        if (!visible || !canChangeServer() || !edit.visible || edit.loading || edit.saving || messageEditJob?.isActive == true) return
+        if (edit.recovery) {
+            invalidateEditedHistory(id)
+            return
+        }
+        val selection = selectionGeneration
+        mutable.value = state.value.copy(messageEdit = edit.copy(preview = null, loading = true, issue = null))
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val preview = authorized {
+                    if (selection != selectionGeneration || activeMessageEdit(contextId)?.visible != true) throw CancellationException()
+                    messageEditPreview(it, id, edit.turnId, edit.messageId)
+                }
+                require(preview.revision.length in 1..128 && preview.revision.isNotBlank() && preview.laterTurnCount >= 0)
+                activeMessageEdit(contextId)?.let { latest ->
+                    if (selection == selectionGeneration) mutable.value = state.value.copy(messageEdit = latest.copy(preview = preview))
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (selection == selectionGeneration && activeMessageEdit(contextId) != null) {
+                    if (error is ApiFailure && error.status == 401) clearPrivate(error.message)
+                    else activeMessageEdit(contextId)?.let { latest ->
+                        mutable.value = state.value.copy(messageEdit = latest.copy(issue = MessageEditIssue.PreviewUnavailable),
+                            composerCompatibilityIssue = desktopCompatibilityIssue(error) ?: state.value.composerCompatibilityIssue)
+                    }
+                }
+            } finally {
+                activeMessageEdit(contextId)?.let { latest ->
+                    mutable.value = state.value.copy(messageEdit = latest.copy(loading = false))
+                }
+            }
+        }
+        messageEditJob = job
+        job.start()
+    }
+
+    internal fun canSaveMessageEdit(contextId: String): Boolean {
+        val edit = activeMessageEdit(contextId) ?: return false
+        val current = state.value
+        val source = sentMessage(current, edit.turnId, edit.messageId) ?: return false
+        return visible && canChangeServer() && current.canEditSentMessage(edit.turnId, source)
+    }
+
+    internal fun saveMessageEdit(contextId: String) {
+        val edit = activeMessageEdit(contextId) ?: return
+        val id = edit.owner.threadId ?: return
+        val preview = edit.preview ?: return
+        if (!edit.visible || !edit.canSave || !canSaveMessageEdit(contextId) || messageEditJob?.isActive == true) return
+        if (id !in saved.messageEdits && saved.messageEdits.size >= 8) {
+            mutable.value = state.value.copy(messageEdit = edit.copy(issue = MessageEditIssue.Storage))
+            return
+        }
+        val request = MessageEditRequest(UUID.randomUUID().toString(), edit.turnId, edit.messageId, preview.revision, edit.text)
+        val fence = SavedMessageEdit(edit.turnId, edit.messageId, edit.text, "uncertain")
+        val epoch = accountGeneration
+        val selection = selectionGeneration
+        saved = saved.copy(messageEdits = saved.messageEdits + (id to fence))
+        mutable.value = state.value.copy(messageEdit = edit.copy(saving = true, issue = null))
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            var dispatched = false
+            fun ownsFence() = epoch == accountGeneration && saved.messageEdits[id] == fence
+            fun settle(issue: MessageEditIssue?, recovery: String? = null) {
+                if (!ownsFence()) return
+                saved = saved.copy(messageEdits = if (issue == null) saved.messageEdits - id
+                    else saved.messageEdits + (id to fence.copy(recovery = recovery)))
+                val current = state.value
+                val displayed = current.messageEdit
+                if (current.selectedId == id && displayed?.turnId == edit.turnId && displayed.messageId == edit.messageId) {
+                    mutable.value = current.copy(messageEdit = issue?.let {
+                        displayed.copy(saving = false, preview = null, issue = it)
+                    })
+                }
+                if (issue == null || recovery != null) invalidateEditedHistory(id)
+                scheduleSave()
+            }
+            try {
+                persist()
+                if (!ownsFence()) return@launch
+                val result = authorized {
+                    if (dispatched || !ownsFence() || selection != selectionGeneration || !canSaveMessageEdit(contextId)) throw CancellationException()
+                    dispatched = true
+                    editMessage(it, id, request)
+                }
+                require(result.operationId == request.operationId && result.action == "edit_message" && result.status in setOf("accepted", "uncertain"))
+                if (result.status == "accepted") settle(null) else settle(MessageEditIssue.Uncertain, "uncertain")
+            } catch (error: Exception) {
+                if (!ownsFence()) return@launch
+                if (!dispatched) settle(if (error is CancellationException) MessageEditIssue.Refused else MessageEditIssue.Storage)
+                else if (error is ApiFailure && error.status == 401) clearPrivate(error.message)
+                else when (messageEditWriteIssue(error)) {
+                    MessageEditIssue.Resend -> settle(MessageEditIssue.Resend, "resend")
+                    MessageEditIssue.Refused -> settle(MessageEditIssue.Refused)
+                    else -> settle(MessageEditIssue.Uncertain, "uncertain")
+                }
+                if (error is CancellationException) throw error
+                desktopCompatibilityIssue(error)?.takeIf { epoch == accountGeneration && state.value.selectedId == id }?.let {
+                    mutable.value = state.value.copy(composerCompatibilityIssue = it)
+                }
+            }
+        }
+        messageEditJob = job
+        job.start()
+    }
+
+    private fun forgetEditedHistory(id: String) {
+        persistence.forgetHistory(id)
+        saved = saved.copy(timelines = saved.timelines - id, historyPositions = saved.historyPositions - id)
+        navigationWindows.forget(id)
+    }
+
+    private fun invalidateEditedHistory(id: String) {
+        val selected = state.value.selectedId == id
+        if (selected) {
+            rootHistory.stop()
+            timeline.restore(emptyMap(), emptyMap())
+            observations.stop()
+            observations.clearDetails()
+            observations.restore(null)
+            questions.select(id)
+            clearMessageMedia()
+        }
+        forgetEditedHistory(id)
+        if (selected) {
+            val current = state.value
+            mutable.value = current.copy(history = null, retainedHistory = false, historyError = null, olderError = null,
+                historyPosition = HistoryPosition(), historyResetGeneration = current.historyResetGeneration + 1)
+            if (visible) {
+                rootHistory.requestLatest(reset = true)
+                startTimelinePolling()
+                startActivityPolling()
+                observations.refresh()
+                questions.startPolling()
+            }
+        }
+        scheduleSave()
+    }
+
     fun branchFromMessage(turnId: String, message: Message) {
         val snapshot = state.value; val id = snapshot.selectedId ?: return
         if (!canBranchMessage(snapshot, turnId, message) || branchJob?.isActive == true) return
@@ -1238,6 +1447,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         timeline.restore(state.value.timelines, state.value.historyGroups)
         observations.restore(state.value.activity)
         showComposerDraft(id)
+        restoreMessageEdit(id)
         scheduleSave()
         if (visible) foreground(validateIdentity = validateIdentity, preserveHistory = restoredHistory != null)
     }

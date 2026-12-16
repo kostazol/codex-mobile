@@ -48,7 +48,8 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
 @Serializable data class ParentChat(val chat: Chat, val subagent: SubagentSummary? = null, val branchChildId: String? = null)
 @Serializable data class Message(val id: String, val role: String, val text: String, val truncated: Boolean = false,
     val attachments: List<MessageAttachment> = emptyList(), val attachmentsTruncated: Boolean = false,
-    val questions: List<MessageQuestion> = emptyList(), val questionReplies: List<QuestionReply> = emptyList(), val branchable: Boolean = false)
+    val questions: List<MessageQuestion> = emptyList(), val questionReplies: List<QuestionReply> = emptyList(), val branchable: Boolean = false,
+    val editableStart: Boolean = false)
 @Serializable data class MessageQuestion(val id: String, val question: String, val options: List<String> = emptyList(), val truncated: Boolean = false)
 @Serializable data class QuestionReply(val questionId: String, val question: String, val answer: String, val truncated: Boolean = false)
 @Serializable data class MessageAttachment(val id: String, val itemId: String, val name: String, val kind: String,
@@ -197,6 +198,9 @@ data class QueueEditState(val threadId: String, val itemId: String, val text: St
 data class DictationTarget(val threadId: String, val questionId: String? = null, val turnId: String? = null, val queueItemId: String? = null, val queueEditContextId: String? = null)
 data class RecordedDictationState(val target: DictationTarget, val phase: String, val durationMs: Long = 0, val level: Float = 0f, val error: String? = null, val canRetry: Boolean = false, val canEditDraft: Boolean = false, val stoppedForSilence: Boolean = false, val problem: DictationProblem? = null)
 @Serializable data class CommandResult(val operationId: String, val status: String, val action: String)
+@Serializable data class MessageEditPreview(val revision: String, val laterTurnCount: Int)
+@Serializable data class MessageEditRequest(val operationId: String, val turnId: String, val messageId: String, val revision: String, val text: String)
+@Serializable data class SavedMessageEdit(val turnId: String, val messageId: String, val text: String, val recovery: String? = null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class CreateThreadRequest(val operationId: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val projectId: String? = null,
@@ -239,6 +243,7 @@ data class BranchState(val pending: PendingBranch, val busy: Boolean = false, va
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDrafts: Map<String, NewChatDraft> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDefault: NewChatDefault? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val messageEdits: Map<String, SavedMessageEdit> = emptyMap(),
 )
 
 internal fun SavedState.serverOrigins(): List<String> =
@@ -297,6 +302,10 @@ interface MobileApi {
     suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = throw ApiFailure(501, "Update the PC backend to change speed.")
     suspend fun send(token: String, id: String, body: MessageRequest): CommandResult = throw ApiFailure(501, "Sending is unavailable on this backend.")
     suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? = null
+    suspend fun messageEditPreview(token: String, id: String, turnId: String, messageId: String): MessageEditPreview =
+        throw ApiFailure(501, "Editing a sent message is unavailable.")
+    suspend fun editMessage(token: String, id: String, body: MessageEditRequest): CommandResult =
+        throw ApiFailure(501, "Editing a sent message is unavailable.")
     suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Retry is unavailable.")
     suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Continuation is unavailable.")
     suspend fun stop(token: String, id: String, operationId: String): CommandResult = throw ApiFailure(501, "Stopping is unavailable on this backend.")
@@ -439,6 +448,10 @@ private fun boundServerState(value: SavedState, now: Long): SavedState {
         questionDrafts = questionDrafts, acknowledgedAnswers = acknowledgedAnswers, skippedQuestions = skippedQuestions,
         pendingAnswers = value.pendingAnswers.entries.toList().takeLast(20).associate { it.toPair() },
         pendingQueueMutations = value.pendingQueueMutations.entries.toList().takeLast(20).associate { it.toPair() },
+        messageEdits = value.messageEdits.entries.filter { (id, edit) ->
+            id.length in 1..128 && edit.turnId.length in 1..128 && edit.messageId.length in 1..512 &&
+                edit.text.codePointCount(0, edit.text.length) <= 16_000 && edit.recovery in setOf(null, "uncertain", "resend")
+        }.takeLast(8).associate { it.toPair() },
         pendingGoals = value.pendingGoals.entries.filter { it.key.length <= 128 && it.value.operationId.length <= 128 && it.value.expectedRevision.length <= 128 && (it.value.objective?.toByteArray()?.size ?: 0) <= 16000 }.takeLast(20).associate { it.toPair() },
         pendingRenames = value.pendingRenames.filter { (id, request) -> id.matches(Regex("[a-zA-Z0-9_-]{1,128}")) && request.operationId.length == 36 && validChatName(request.name) }.entries.toList().takeLast(20).associate { it.toPair() },
         goalDrafts = value.goalDrafts.entries.filter { (id, draft) -> id.length in 1..128 && draft.contextId.length in 1..128 && draft.action in setOf("create", "edit") && draft.text.toByteArray().size <= 16000 && (draft.expectedRevision == null || draft.expectedRevision.length in 1..128) }.takeLast(20).associate { it.toPair() },

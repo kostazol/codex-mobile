@@ -2727,6 +2727,22 @@
       ]
     },
     {
+      "id": "history.edit-sent-message",
+      "behavior": "Edit a source-verified initiating prompt in an idle chat. Confirm the selected and later turns, keep the same chat and earlier history, and preserve the correction after an uncertain or partial edit.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "sentMessageEditRequiresMarkedTerminalUserInputInTheCurrentIdleChat"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MessageEditScenarioTest",
+          "test": "russianEditConfirmationReplacesHistoryAndPreservesTheComposerDraft"
+        }
+      ]
+    },
+    {
       "id": "history.interactive-html",
       "behavior": "Source-backed visualizations open directly in the isolated viewer. Ordinary HTML files start with scripts disabled. Eligible workspace links offer a separate interactive preview. Back restores the file and reopening requires another explicit tap.",
       "checks": [

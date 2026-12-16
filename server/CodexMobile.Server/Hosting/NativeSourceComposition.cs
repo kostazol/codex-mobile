@@ -102,6 +102,7 @@ public static class NativeSourceComposition
             var ownerCommands = desktop is null ? null : new DesktopOwnerCommands(ipc!, id => sessions.HoldOwnerMutation(id));
             var commands = desktop is null ? null : new NativeDesktopCommandOwner(owners!, desktop, ownerCommands!);
             var retry = commands is null && !sharedMode ? null : new NativeTurnRetry(context, commands, Invalidate, sharedMode ? sessions : null);
+            var edit = sharedMode ? new NativeEditMessage(context, sessions, Invalidate) : null;
             var messageOwner = desktop is null ? null : new NativeMessageOwner(owners!, ownerCommands!);
             var titles = new NativeThreadTitles(context, new NativeTitleGeneration(context, rpc, observations), Invalidate);
             var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
@@ -126,11 +127,15 @@ public static class NativeSourceComposition
                     background is null ? null : () => background.Record("queue"), inputPreparer: new NativeQueueInputPreparer(executable.Resolve, attachmentFiles));
             }
             var answers = new NativeQuestionAnswers(context, questions, commands, messages, Invalidate, sharedInput);
-            var result = new NativeCodexSource(context, observations, clock, catalog, children, new NativeActivityDetails(context, clock), media, uploads: uploads is not null, timeline: new NativeTimeline(context, observations, clock, attachments), history: new NativeHistory(context, clock, attachments), activity: activity, questions: questions, retry: retry, answers: answers, messages: messages, queues: queue, goals: new NativeGoals(context, sessions, messageOwner, Invalidate), chats: new NativeChatLifecycle(context, observations, catalog, sessions, clock, memberships), dictation: localCodexLb ? null : provider.GetRequiredService<NativeDictation>(),
+            var result = new NativeCodexSource(context, observations, clock, catalog, children, new NativeActivityDetails(context, clock), media,
+                uploads: uploads is not null, timeline: new NativeTimeline(context, observations, clock, attachments),
+                history: new NativeHistory(context, clock, attachments, editMessages: edit is not null), activity: activity, questions: questions,
+                retry: retry, answers: answers, messages: messages, queues: queue, goals: new NativeGoals(context, sessions, messageOwner, Invalidate),
+                chats: new NativeChatLifecycle(context, observations, catalog, sessions, clock, memberships), dictation: localCodexLb ? null : provider.GetRequiredService<NativeDictation>(),
                 pushSubscriptions: () => new NativePushSubscriptions(new NativePushReader(context, owners).Capture,
                     sharedMode ? null : new DesktopPushSubscriptions(context, () => new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock),
                     clock, () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("push")), startProjectMemberships: memberships.Start,
-                archive: archive) { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
+                archive: archive, edit: edit) { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
             return result;
         });
         services.AddSingleton<ISessionStatusSource>(provider => provider.GetRequiredService<ICodexSource>() as ISessionStatusSource ?? new UnsupportedStatusSource());

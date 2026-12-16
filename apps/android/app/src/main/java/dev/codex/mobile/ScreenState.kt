@@ -3,6 +3,8 @@ package dev.codex.mobile
 data class ScreenState(
     val privateClearPending: Boolean = false, val privateClearBusy: Boolean = false, val remoteLogoutPending: Boolean = false,
     internal val chatRename: ChatRenameState? = null,
+    internal val messageEdit: MessageEditState? = null,
+    internal val historyResetGeneration: Int = 0,
     val readRecoveryPending: Boolean = false,
     val branch: BranchState? = null,
     val chatCreation: ChatCreationState? = null, val createdChatId: String? = null,

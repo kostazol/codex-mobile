@@ -27,7 +27,7 @@ internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiS
     val enabled = attempt?.let { it.busy || it.locked } != true && !continuingInterruptedTurn &&
         !sending && !settingsBusy && !pendingSend && !pendingStop && !commandUncertain &&
         !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
-        queueEdit == null && goalEditor == null && recordedDictation == null
+        queueEdit == null && goalEditor == null && recordedDictation == null && messageEdit?.saving != true
     return InterruptedContinuationUiState(historyThreadOwner(), turnId, enabled, attempt)
 }
 

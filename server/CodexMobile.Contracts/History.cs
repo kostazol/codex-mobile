@@ -19,6 +19,7 @@ public sealed record HistoryMessage([property: JsonPropertyOrder(0)] string Id, 
     [JsonPropertyOrder(6), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? AttachmentsTruncated { get; init; }
     [JsonPropertyOrder(7), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MessageQuestion[]? Questions { get; init; }
     [JsonPropertyOrder(8), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public QuestionReply[]? QuestionReplies { get; init; }
+    [JsonPropertyOrder(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool EditableStart { get; init; }
 }
 public sealed record ActivityItem(string Id, string Kind, string Title, string Text, string Status, bool Truncated)
 {
