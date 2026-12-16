@@ -20,8 +20,26 @@ including during active execution. Revert lacks an atomic precondition for an
 idle thread with an unchanged history tail. The Mobile composer keeps sent
 history read-only on this combination. [App Server revert contract](https://learn.chatgpt.com/docs/app-server#revert-thread-history)
 
-Run `node scripts/mobile.mjs validation run --base 4bda6c6f` for current
-admission. Installed continuation and physical-phone acceptance remain pending.
+Commit `bbd6ac89` passed normal impact validation against `4bda6c6f`.
+The 0.11.103 preview APK has version code 117. All 1,973 C# cases and the
+selected API 35 emulator checks passed, including the Russian Play action.
+The [local APK](../apps/android/app/build/outputs/apk/preview/app-preview.apk)
+has SHA-256 `77715eb0cd20149b8efae6754b5534ef04ec58eab49566e1c467fc0a94fc9027`.
+
+The runtime-only transaction installed `bbd6ac89` on port 8787. It retained
+the shared Desktop, App Server 0.178.0, startup supervision, permanent phone
+pairing and three independent active turns. The installed readback passed
+200, 401 and 404 checks and confirmed the candidate bytes. Keep the activation
+receipt under `.local/stopped-turn-actions/runtime-tools/activation-boundary-ePYSuY/server-readback.json`
+and the matching rollback package until a later verified activation supersedes
+them. The continuation evidence comes from the isolated App Server and emulator.
+Use the installed CLI's `status` and `startup status` with the settings from
+`.local/csharp-production-launch.json` for fresh readback.
+
+The primary checkout is on `codex/stopped-turn-actions`. The pre-existing
+tracked and untracked changes from local `main` are recoverable in stash
+`d7f2fcc7`. Keep the admitted validation receipts and their reused raw results
+under `.local/impact-validation` while they support this installed runtime.
 
 ## Automatic new chat model and reasoning effort, 2026-12-16
 
