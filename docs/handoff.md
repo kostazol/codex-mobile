@@ -22,6 +22,30 @@ while editing and displays the reason when the thread has goal tools disabled.
 A completed or removed goal retires older in-flight reads. The Bridge leaves
 goal scheduling, completion and the thread's feature selection to App Server.
 
+The normal impact gate passed for source `e6c42513`. It covered 2,013 C# tests,
+607 JVM tests, 101 main Android emulator scenarios, the selected Android
+profiles and security. The numbered-list selection case initially encountered
+a stale UiAutomator object and passed with the same signed APK on retry.
+Retained runs are `.local/impact-validation/runs/41a12647-8a01-44cd-85c4-179a6985dd08`
+and `.local/impact-validation/runs/7ef27b51-3725-4233-aa5f-53a918cffbce`.
+The local [signed APK](../apps/android/app/build/outputs/apk/preview/app-preview.apk)
+has version code 119 and SHA-256
+`6d590b2a554f5dad355e1bbd870596f773ee531e1642f3a463e03e735c9bae86`.
+
+The installed Bridge backend on port 8787 runs `e6c42513`. Activation
+verified permanent pairing, private endpoint boundaries and continuity of
+one independent turn on shared App Server 0.178.0. The authenticated goal page
+for the reported thread returned `goal_tools_disabled` with pause and remove
+available. The temporary pairing was revoked. Readback is under
+`.local/goal-lifecycle-update/runtime-tools/activation-boundary-T9wInC`
+and `.local/goal-lifecycle-update/installed-check`.
+
+Two generated synthetic corpora from SDK discovery failures remain under
+`.local/server-compatibility/b734ae74-73a2-4611-8e70-d314cc85ad16` and
+`.local/server-compatibility/768a53e8-b056-4bb5-9f75-da97b81053b5`. The maintained
+`node scripts/mobile.mjs server-fixture-cleanup` preview can select them after
+the 48-hour retention window.
+
 ## Editing a sent message, 2026-12-16
 
 The Android 0.11.104 candidate adds a pencil to supported initiating messages
