@@ -50,6 +50,8 @@ class ServerConnectionsScenarioTest {
             capabilities = reference.session.capabilities.copy(dictation = transcriptionAvailable != false))
         val pairCount = AtomicInteger()
         val logoutCount = AtomicInteger()
+        val defaultsReads = AtomicInteger()
+        val defaultModel = ComposerModel("$name-fallback", "$name reasoning", efforts = listOf("low", "high"), defaultEffort = "low")
         val reachability = AtomicReference(ComputerReachability.Reachable)
         val api = object : MobileApi by reference {
             override suspend fun computerReachability() = reachability.get()
@@ -82,9 +84,82 @@ class ServerConnectionsScenarioTest {
                     revision = "$title-list", observedAt = 1, activityCoverage = "complete"))
             }
 
+            override suspend fun newComposer(token: String): ComposerOptions {
+                assertEquals(session.accessToken, token)
+                defaultsReads.incrementAndGet()
+                if (reachability.get() == ComputerReachability.Unreachable)
+                    throw ApiFailure(503, "Synthetic PC is offline")
+                return ComposerOptions(models = listOf(defaultModel))
+            }
+
             override suspend fun logout(token: String) {
                 logoutCount.incrementAndGet()
             }
+        }
+    }
+
+    @Test fun canSaveAndClearTheInactivePcNewChatFallbackFromSettings() = runBlocking<Unit> {
+        val active = Pc("active")
+        val inspected = Pc("inspected")
+        val servers = listOf(active, inspected).associateBy { it.origin }
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = object : ContextWrapper(base) {
+            override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "new-chat-default-settings").apply { mkdirs() }
+        }
+        val disk = EncryptedStore(isolated)
+        disk.save(SavedState(serverUrl = active.origin, session = active.session, selectedId = CHAT,
+            drafts = mapOf(CHAT to FIRST_DRAFT), inactiveServers = listOf(SavedState(serverUrl = inspected.origin, session = inspected.session))))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ servers.getValue(it).api }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(state, controller) }
+            }
+            openSettings(hasChat = false)
+            compose.onNodeWithTag("settings-computers").performScrollTo().assertIsEnabled().performClick()
+            val pc = compose.onNodeWithTag("saved-server-${inspected.origin}")
+            pc.performScrollTo().assertIsEnabled().performClick()
+            val setting = compose.onNodeWithTag("settings-new-chat-default")
+            val automatic = compose.activity.getString(R.string.new_chat_default_automatic)
+            val effort = compose.activity.getString(R.string.composer_effort_high)
+            val generation = controller.state.value.serverSelectionGeneration
+            setting.performScrollTo().assertIsDisplayed().assertTextContains(automatic)
+            assertEquals(0, inspected.defaultsReads.get())
+            setting.assertIsEnabled().performClick()
+            val model = inspected.defaultModel
+            val modelTag = "settings-new-chat-default-model-${model.id}"
+            compose.waitUntil(5000) { inspected.defaultsReads.get() == 1 }
+            val sheet = compose.onNodeWithTag("settings-new-chat-default-sheet")
+            sheet.performScrollToNode(hasTestTag(modelTag))
+            compose.onNodeWithTag(modelTag).assertIsEnabled().performClick()
+            val effortTag = "settings-new-chat-default-effort-high"
+            sheet.performScrollToNode(hasTestTag(effortTag))
+            compose.onNodeWithTag(effortTag).assertIsEnabled().performClick()
+            setting.assertTextContains(compose.activity.getString(R.string.new_chat_default_pair, model.label, effort))
+            compose.waitUntil(5000) {
+                runBlocking { disk.load().newChatDefaultChoice(inspected.origin) } == NewChatModelChoice(model.id, "high")
+            }
+            assertEquals(null, disk.load().newChatDefaultChoice(active.origin))
+
+            compose.onNodeWithTag("settings-back").assertIsEnabled().performClick()
+            pc.performScrollTo().assertIsEnabled().performClick()
+            setting.performScrollTo().assertTextContains(compose.activity.getString(R.string.new_chat_default_pair, model.id, effort))
+            assertEquals(1, inspected.defaultsReads.get())
+            inspected.reachability.set(ComputerReachability.Unreachable)
+            setting.assertIsEnabled().performClick()
+            compose.waitUntil(5000) { inspected.defaultsReads.get() == 2 }
+            compose.onNodeWithTag("settings-new-chat-default-automatic").assertIsEnabled().performClick()
+            setting.assertTextContains(automatic)
+            compose.waitUntil(5000) { runBlocking { disk.load().newChatDefaultChoice(inspected.origin) } == null }
+            assertEquals(active.origin, controller.state.value.serverUrl)
+            assertEquals(generation, controller.state.value.serverSelectionGeneration)
+            assertEquals(FIRST_DRAFT, disk.load().drafts[CHAT])
+            assertEquals(0, active.defaultsReads.get())
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
         }
     }
 

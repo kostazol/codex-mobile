@@ -17,9 +17,10 @@ folder search traverses the authenticated native catalog with its own cursor
 and terminal coverage. History pagination stays independent.
 
 New chat keeps input on the phone until Send. The authenticated draft composer
-is a read-only host catalog. The first message carries an explicit model and
-reasoning effort. Android can remember the pair after a confirmed first send
-on the same pairing and checks it against the current catalog. The client
+is a read-only host catalog. The first message carries a visible model and
+reasoning effort. Android suggests a supported pair from the most recently
+active chat in the chosen project. A PC-specific preference and the catalog
+provide defaults if that pair cannot be used. The client
 records creation and the first message as separate operations. Between them
 it durably records the created
 thread and checks that thread's composer. Unknown message delivery is settled

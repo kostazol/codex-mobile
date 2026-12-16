@@ -10,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class NewChatDraftCoordinator(
     private val sessions: SessionRepository,
@@ -43,7 +44,7 @@ internal class NewChatDraftCoordinator(
 
     fun start(target: NewChatDestination) {
         if (view.busy || view.active != null) return
-        val draft = withRememberedChoice(NewChatDraft(UUID.randomUUID().toString(), target, now()))
+        val draft = NewChatDraft(UUID.randomUUID().toString(), target, now())
         view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, error = null)
         refresh()
     }
@@ -67,9 +68,8 @@ internal class NewChatDraftCoordinator(
 
     fun updateText(text: String) = edit { it.copy(text = text.take(16_000)) }
     fun selectModel(model: String) = edit { draft ->
-        if (model == draft.selection.model || view.options?.models?.any { it.id == model && it.supportsDraftEffort() } != true)
-            draft
-        else draft.copy(selection = draft.selection.copy(model = model, effort = null), effortChosen = false)
+        if (model == draft.selection.model) draft
+        else view.options?.models?.find { it.id == model }?.defaultDraftChoice()?.let(draft::withModelChoice) ?: draft
     }
     fun selectEffort(effort: String) = edit { draft ->
         val model = view.options?.models?.firstOrNull { it.id == draft.selection.model }
@@ -96,19 +96,26 @@ internal class NewChatDraftCoordinator(
         if (current.destinationLocked || current.destination.origin == origin || view.busy || view.recording != null) return
         val saved = storage.value
         val target = saved.lastMobileDestination(origin) ?: saved.newChatDestination(origin) ?: return
-        edit { withRememberedChoice(it.copy(destination = target, uploads = emptyMap(), uploadOperations = emptyMap())) }
+        edit {
+            it.copy(destination = target, selection = ComposerSelection(), effortChosen = false,
+                uploads = emptyMap(), uploadOperations = emptyMap())
+        }
         view = view.copy(options = null)
         refresh()
     }
 
-    private fun withRememberedChoice(draft: NewChatDraft): NewChatDraft {
-        val choice = storage.value.lastMobileSend(draft.destination.origin)?.modelChoice
-        return draft.copy(selection = ComposerSelection(model = choice?.model, effort = choice?.effort),
-            effortChosen = choice != null)
-    }
-
-    fun selectProject(project: Project) = edit {
-        if (it.destinationLocked || view.recording != null) it else it.copy(destination = it.destination.withProject(project.id, project.name))
+    fun selectProject(project: Project) {
+        val current = view.active ?: return
+        if (view.busy || view.recording != null || current.destinationLocked) return
+        val target = current.destination.withProject(project.id, project.name)
+        if (target == current.destination) return
+        val changedScope = target.projectFilter != current.destination.projectFilter
+        edit {
+            val next = it.copy(destination = target)
+            if (changedScope) next.withModelChoice(null) else next
+        }
+        if (changedScope) view = view.copy(options = null)
+        refresh()
     }
 
     fun showError(message: String?) { view = view.copy(error = message) }
@@ -143,15 +150,24 @@ internal class NewChatDraftCoordinator(
         view = view.copy(optionsBusy = true, error = null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val options = captured(target, requireCreation = thread == null && draft.creation == null).authorized { token ->
+                val source = captured(target, requireCreation = thread == null && draft.creation == null)
+                val options = source.authorized { token ->
                     if (thread == null) newComposer(token) else composer(token, thread.id)
                 }
+                val recent = if (!draft.destinationLocked && !options.supportsDraftChoice(draft.modelChoice))
+                    source.recentProjectChoice(target) else null
                 currentCoroutineContext().ensureActive()
-                if (view.activeId == draft.id && view.active?.destination?.origin == target.origin)
-                    view = view.copy(options = options.copy(speed = null, canStop = false))
+                val current = view.active?.takeIf { it.id == draft.id && it.destination == target && it.thread == thread }
+                    ?: return@launch
+                verify(target)
+                if (!view.busy && current.creation == null && current.message == null) {
+                    val next = resolveChoice(current, options, recent)
+                    if (next != current) publishLocal(next)
+                }
+                view = view.copy(options = options.copy(speed = null, canStop = false))
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (view.activeId == draft.id && view.active?.destination?.origin == target.origin)
+                if (view.activeId == draft.id && view.active?.destination == target)
                     view = view.copy(error = error.message ?: "The selected PC is unavailable.")
             } finally {
                 if (catalogJob == currentCoroutineContext()[Job]) view = view.copy(optionsBusy = false)
@@ -159,6 +175,39 @@ internal class NewChatDraftCoordinator(
         }
         catalogJob = job
         job.start()
+    }
+
+    private suspend fun AuthorizedSession.recentProjectChoice(target: NewChatDestination): NewChatModelChoice? {
+        val project = target.projectFilter ?: return null
+        return withTimeoutOrNull(2_500) {
+            try {
+                authorized { token ->
+                    val projectless = project == PROJECTLESS_FILTER
+                    val page = projectChats(token, project.takeUnless { projectless }, projectless).body ?: return@authorized null
+                    val candidate = (page.priority + page.recent).asSequence().filter { chat ->
+                        if (projectless) chat.projectId == null && chat.project == null else chat.projectId == project
+                    }.maxByOrNull(Chat::updatedAt) ?: return@authorized null
+                    composer(token, candidate.id).observedDraftChoice()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun resolveChoice(draft: NewChatDraft, options: ComposerOptions, recent: NewChatModelChoice? = null): NewChatDraft {
+        if (options.supportsDraftChoice(draft.modelChoice)) return draft
+        val target = draft.destination
+        val saved = storage.value
+        val remembered = saved.lastMobileSend(target.origin)?.takeIf {
+            recent == null && it.modelChoiceProject != null && it.modelChoiceProject == target.projectFilter
+        }?.modelChoice
+        val choice = listOf(recent, saved.newChatDefaultChoice(target.origin), remembered, options.observedDraftChoice())
+            .firstOrNull(options::supportsDraftChoice)
+            ?: options.models.firstNotNullOfOrNull(ComposerModel::defaultDraftChoice)
+        return choice?.let(draft::withModelChoice) ?: draft
     }
 
     private fun captured(target: NewChatDestination, requireCreation: Boolean = false): AuthorizedSession {
@@ -223,6 +272,7 @@ internal class NewChatDraftCoordinator(
         if (view.busy || view.recording != null || !initial.hasPayload || target.projectFilter == null) return
         if (initial.message == null && initial.creation == null &&
             view.options?.supportsDraftChoice(initial.modelChoice) != true) return
+        catalogJob?.cancel()
         run {
             val source = captured(target, requireCreation = initial.thread == null && initial.creation == null)
             val verifyOwner = source.captureOwner()
@@ -262,7 +312,11 @@ internal class NewChatDraftCoordinator(
             if (draft.creation == null && draft.thread == null) {
                 val options = source.authorized { newComposer(it) }
                 view = view.copy(options = options.copy(speed = null, canStop = false))
-                if (!options.supportsDraftChoice(draft.modelChoice)) return@run
+                if (!options.supportsDraftChoice(draft.modelChoice)) {
+                    val next = resolveChoice(draft, options)
+                    if (next != draft) save(next)
+                    return@run
+                }
                 options.validateSelection(draft.selection)
                 prepareFiles(options)
                 save(draft.copy(creation = target.request(UUID.randomUUID().toString())))
@@ -289,7 +343,12 @@ internal class NewChatDraftCoordinator(
             val thread = checkNotNull(draft.thread)
             val options = source.authorized { composer(it, thread.id) }
             view = view.copy(options = options.copy(speed = null, canStop = false))
-            val choice = draft.modelChoice?.takeIf(options::supportsDraftChoice) ?: return@run
+            val choice = draft.modelChoice?.takeIf(options::supportsDraftChoice)
+            if (choice == null) {
+                val next = resolveChoice(draft, options)
+                if (next != draft) save(next)
+                return@run
+            }
             check(!options.queueOnly && options.canSend) { options.unavailableReason ?: "The new chat cannot accept the first message. Refresh and retry." }
             options.validateSelection(draft.selection)
             prepareFiles(options)
@@ -313,7 +372,8 @@ internal class NewChatDraftCoordinator(
 
     private suspend fun complete(draft: NewChatDraft, thread: Chat, verify: () -> Unit) {
         storage.commitNewChatDraft(draft, null, verify,
-            LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice))
+            LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice,
+                draft.destination.projectFilter.takeIf { draft.modelChoice != null }))
         catalogJob?.cancel()
         view = NewChatDraftState(drafts = storage.value.newChatDrafts)
         open(draft.destination.origin, thread)

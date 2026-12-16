@@ -32,9 +32,12 @@ private open class CreationApi : MobileApi {
     val messages = mutableListOf<MessageRequest>()
     override suspend fun newComposer(token: String) = ComposerOptions(
         models = listOf(ComposerModel(firstSendChoice.model, "Creation test model", efforts = listOf("low", "high"), defaultEffort = "low")),
+        selectedModel = firstSendChoice.model, selectedEffort = firstSendChoice.effort,
         canSend = true,
     )
     override suspend fun composer(token: String, id: String) = newComposer(token)
+    override suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String?, revision: String?) =
+        Reply(ChatPage(1, emptyList(), emptyList(), revision = "empty-folder", observedAt = 1000, activityCoverage = "observed"))
     override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
         messages += body
         return CommandResult(body.operationId, "accepted", "send")
@@ -56,8 +59,6 @@ private open class CreationApi : MobileApi {
 class ProjectCreationStateTest {
     private fun MobileController.sendFirst(text: String = "First mobile message") {
         newChatCoordinator.updateText(text)
-        newChatCoordinator.selectModel(firstSendChoice.model)
-        newChatCoordinator.selectEffort(firstSendChoice.effort)
         newChatCoordinator.submit()
     }
     @Test fun projectlessHttpCreationOmitsTheProjectIdAndPreservesTheProjectRequestWireShape() = runBlocking {
@@ -214,6 +215,7 @@ class ProjectCreationStateTest {
             assertEquals("First mobile message", restored.newChatDrafts.value.active?.text)
             assertEquals(1, api.requests.size)
             restored.newChatCoordinator.selectProject(Project("alpha", "Alpha"))
+            runCurrent()
             restored.newChatCoordinator.submit()
             runCurrent()
             assertEquals(2, api.requests.size)

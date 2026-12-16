@@ -48,7 +48,7 @@ class ProjectCreationScenarioTest {
         waitTag("feed-new-chat")
     }
 
-    private fun assertFolderHistory(projectId: String?, projectName: String, chatId: String) {
+    private fun assertFolderHistory(projectId: String?, projectName: String, chatId: String): Chat {
         val privateState = saved()
         val session = requireNotNull(privateState.session)
         val page = runBlocking {
@@ -74,6 +74,13 @@ class ProjectCreationScenarioTest {
         for (label in listOf(pcName, projectName)) {
             compose.onNode(hasText(label) and withinRow, useUnmergedTree = true).assertDoesNotExist()
         }
+        return page.recent.first()
+    }
+
+    private fun readChatChoice(chatId: String): NewChatModelChoice = runBlocking {
+        val state = saved()
+        val options = HttpApi(state.serverUrl).composer(requireNotNull(state.session).accessToken, chatId)
+        NewChatModelChoice(requireNotNull(options.selectedModel), requireNotNull(options.selectedEffort))
     }
 
     private fun expectedActivityCaption(updatedAt: Long): String {
@@ -157,54 +164,36 @@ class ProjectCreationScenarioTest {
         compose.onNodeWithTag("draft-input").assertIsEnabled().performTextReplacement(text)
     }
 
-    private fun chooseExplicitModelAndEffort(controller: MobileController) {
-        compose.waitUntil(10000) {
-            val draft = controller.newChatDrafts.value
-            draft.active?.hasPayload == true && !draft.optionsBusy &&
-                draft.options?.models?.any { it.id == MODEL_ID } == true
-        }
-        val initial = requireNotNull(controller.newChatDrafts.value.active).selection
-        if (initial.model == null) {
-            assertNull(initial.effort)
-            compose.onNodeWithTag("send-message").assertIsNotEnabled()
-        }
-
+    private fun overrideModelAndEffort(controller: MobileController, initialChoice: NewChatModelChoice) {
+        assertDisplayedChoice(controller, initialChoice)
+        compose.onNodeWithTag("send-message").assertIsEnabled()
         compose.onNodeWithTag("model-picker").assertIsDisplayed().assertIsEnabled().performClick()
-        if (initial.model != null) compose.onNodeWithTag("model-menu").assertIsEnabled().performClick()
-        if (initial.model == MODEL_ID) {
-            // A previous method can leave the verified pair in this paired app.
-            chooseModel("example-fast")
-            compose.onNodeWithTag("model-menu").assertIsEnabled().performClick()
-        }
-        chooseModel(MODEL_ID)
-        val effortTag = "effort-$EFFORT_ID"
+        compose.onNodeWithTag("model-menu").assertIsEnabled().performClick()
+        val modelTag = "model-${manualChoice.model}"
+        waitTag(modelTag)
+        compose.onNodeWithTag(modelTag).assertIsDisplayed().assertIsEnabled().performClick()
+        val effortTag = "effort-${manualChoice.effort}"
         waitTag(effortTag)
-        val modelOnly = requireNotNull(controller.newChatDrafts.value.active).selection
-        assertEquals(MODEL_ID, modelOnly.model)
-        assertNull(modelOnly.effort)
-        compose.onNodeWithTag("send-message").assertIsNotEnabled()
+        assertEquals(NewChatModelChoice(manualChoice.model, "high"), controller.newChatDrafts.value.active?.modelChoice)
         compose.onNodeWithTag(effortTag).assertIsDisplayed().assertIsEnabled().performClick()
-        assertExplicitSelection(controller)
+        assertDisplayedChoice(controller, manualChoice)
         compose.onNodeWithTag("send-message").assertIsEnabled()
     }
 
-    private fun chooseModel(modelId: String) {
-        val tag = "model-$modelId"
-        waitTag(tag)
-        compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
-    }
-
-    private fun assertExplicitSelection(controller: MobileController) {
+    private fun assertDisplayedChoice(controller: MobileController, choice: NewChatModelChoice) {
         compose.waitUntil(10000) {
             val draft = controller.newChatDrafts.value
-            val selection = draft.active?.selection
-            selection?.model == MODEL_ID && selection.effort == EFFORT_ID &&
-                !draft.optionsBusy && draft.options?.models?.any { it.id == MODEL_ID } == true
+            draft.active?.modelChoice == choice && !draft.optionsBusy && draft.options?.supportsDraftChoice(choice) == true
         }
-        val effort = compose.activity.getString(R.string.composer_effort_xhigh)
-        val accessibleLabel = compose.activity.getString(R.string.ui_model_settings_label, "$MODEL_LABEL · $effort")
+        val model = requireNotNull(controller.newChatDrafts.value.options).models.single { it.id == choice.model }
+        val effort = compose.activity.getString(when (choice.effort) {
+            "medium" -> R.string.composer_effort_medium
+            "xhigh" -> R.string.composer_effort_xhigh
+            else -> error("Unexpected fixture reasoning effort ${choice.effort}")
+        })
+        val accessibleLabel = compose.activity.getString(R.string.ui_model_settings_label, "${model.label} · $effort")
         compose.onNodeWithTag("model-picker").assertIsDisplayed()
-            .assertTextContains(MODEL_LABEL).assertTextContains(effort, substring = true)
+            .assertTextContains(model.label).assertTextContains(effort, substring = true)
             .assertContentDescriptionEquals(accessibleLabel)
     }
 
@@ -213,12 +202,12 @@ class ProjectCreationScenarioTest {
         compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
     }
 
-    private fun assertExplicitMessageReceipt(controller: MobileController, threadId: String, text: String) {
+    private fun assertExplicitMessageReceipt(controller: MobileController, threadId: String, text: String, choice: NewChatModelChoice) {
         // The synthetic C# source exposes the same operation ID as the first history turn.
         val turn = requireNotNull(controller.state.value.history).turns.single { item ->
             item.messages.any { it.role == "user" && it.text == text }
         }
-        val request = MessageRequest(turn.id, text, model = MODEL_ID, effort = EFFORT_ID, delivery = "now")
+        val request = MessageRequest(turn.id, text, model = choice.model, effort = choice.effort, delivery = "now")
         val state = saved()
         val receipt = runBlocking {
             HttpApi(state.serverUrl).messageReceipt(requireNotNull(state.session).accessToken, threadId, request)
@@ -240,7 +229,8 @@ class ProjectCreationScenarioTest {
         val original = controller.state.value.selectedId
         val before = catalog()
         openProjectFolder("project-none")
-        assertFolderHistory(null, compose.activity.getString(R.string.ui_no_project), "chat-25")
+        val latestProjectlessChat = assertFolderHistory(null, compose.activity.getString(R.string.ui_no_project), "chat-25")
+        val projectlessChoice = readChatChoice(latestProjectlessChat.id)
         capture("project-create-projectless-folder.png")
         compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
         waitTag("new-chat-draft")
@@ -255,10 +245,10 @@ class ProjectCreationScenarioTest {
         waitTag("new-chat-draft")
         val firstMessage = "An independent phone task"
         writeDraft(firstMessage)
-        chooseExplicitModelAndEffort(controller)
+        overrideModelAndEffort(controller, projectlessChoice)
         send()
         val first = receiveCreatedThread(controller, original, firstMessage)
-        assertExplicitMessageReceipt(controller, first, firstMessage)
+        assertExplicitMessageReceipt(controller, first, firstMessage, manualChoice)
         assertNull(controller.state.value.selectedChat?.projectId)
         assertEquals(setOf(first), catalog() - before)
 
@@ -271,11 +261,12 @@ class ProjectCreationScenarioTest {
         assertEquals(first, controller.state.value.selectedId)
         assertEquals(setOf(first), catalog() - before)
         val secondMessage = "A second independent phone task"
-        assertExplicitSelection(controller)
+        val secondChoice = readChatChoice(first)
+        assertDisplayedChoice(controller, secondChoice)
         writeDraft(secondMessage)
         send()
         val second = receiveCreatedThread(controller, first, secondMessage)
-        assertExplicitMessageReceipt(controller, second, secondMessage)
+        assertExplicitMessageReceipt(controller, second, secondMessage, secondChoice)
         assertNull(controller.state.value.selectedChat?.projectId)
         assertEquals(setOf(first, second), catalog() - before)
         assertEquals("Keep the independent draft", saved().drafts[first])
@@ -288,7 +279,8 @@ class ProjectCreationScenarioTest {
         val original = controller.state.value.selectedId
         val before = catalog()
         openProjectFolder("project-project-beta")
-        assertFolderHistory("project-beta", "Project Beta", "chat-19")
+        val latestProjectChat = assertFolderHistory("project-beta", "Project Beta", "chat-19")
+        val projectChoice = readChatChoice(latestProjectChat.id)
         capture("project-create-folder.png")
         compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
         waitTag("new-chat-draft")
@@ -297,7 +289,8 @@ class ProjectCreationScenarioTest {
         capture("project-create-empty.png")
         val firstMessage = "New project task from the phone"
         writeDraft(firstMessage)
-        chooseExplicitModelAndEffort(controller)
+        assertDisplayedChoice(controller, projectChoice)
+        compose.onNodeWithTag("send-message").assertIsEnabled()
         val localId = requireNotNull(controller.newChatDrafts.value.activeId)
         assertEquals(original, controller.state.value.selectedId)
         assertEquals(before, catalog())
@@ -306,7 +299,7 @@ class ProjectCreationScenarioTest {
         assertEquals(before, catalog())
         compose.onNodeWithTag("resume-new-chat-$localId").assertIsEnabled().performClick()
         compose.onNodeWithTag("draft-input").assertTextContains(firstMessage)
-        assertExplicitSelection(controller)
+        assertDisplayedChoice(controller, projectChoice)
         val first = try {
             send()
             receiveCreatedThread(controller, original, firstMessage)
@@ -321,7 +314,7 @@ class ProjectCreationScenarioTest {
             runCatching { capture("project-create-send-failure.png") }
             throw failure
         }
-        assertExplicitMessageReceipt(controller, first, firstMessage)
+        assertExplicitMessageReceipt(controller, first, firstMessage, projectChoice)
         assertEquals("project-beta", controller.state.value.selectedChat?.projectId)
 
         compose.onNodeWithTag("header-overflow").performClick()
@@ -332,11 +325,11 @@ class ProjectCreationScenarioTest {
         assertEquals("project-beta", controller.newChatDrafts.value.active?.destination?.projectFilter)
         assertEquals(setOf(first), catalog() - before)
         val secondMessage = "A second task in the same project"
-        assertExplicitSelection(controller)
+        assertDisplayedChoice(controller, projectChoice)
         writeDraft(secondMessage)
         send()
         val second = receiveCreatedThread(controller, first, secondMessage)
-        assertExplicitMessageReceipt(controller, second, secondMessage)
+        assertExplicitMessageReceipt(controller, second, secondMessage, projectChoice)
         capture("project-create-menu-result.png")
         assertEquals("project-beta", controller.state.value.selectedChat?.projectId)
         assertEquals(setOf(first, second), catalog() - before)
@@ -344,8 +337,6 @@ class ProjectCreationScenarioTest {
     }
 
     private companion object {
-        const val MODEL_ID = "example-reasoning"
-        const val MODEL_LABEL = "Example Reasoning"
-        const val EFFORT_ID = "xhigh"
+        val manualChoice = NewChatModelChoice("example-reasoning", "xhigh")
     }
 }

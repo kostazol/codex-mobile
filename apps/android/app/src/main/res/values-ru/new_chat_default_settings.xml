@@ -1,0 +1,10 @@
+<resources>
+    <string name="new_chat_default_title">По умолчанию для новых чатов</string>
+    <string name="new_chat_default_automatic">Автоматически</string>
+    <string name="new_chat_default_pair">%1$s · %2$s</string>
+    <string name="new_chat_default_description">Применяется, когда в недавних чатах проекта нет доступной модели с уровнем рассуждения.</string>
+    <string name="new_chat_default_effort_for">Уровень рассуждения для %1$s</string>
+    <string name="new_chat_default_update_pc">Обновите сервер этого ПК, чтобы выбрать значение по умолчанию.</string>
+    <string name="new_chat_default_unavailable">Сохранённая модель или уровень рассуждения недоступны на этом ПК.</string>
+    <string name="new_chat_default_save_failed">Не удалось сохранить выбор. Откройте настройки снова и повторите попытку.</string>
+</resources>

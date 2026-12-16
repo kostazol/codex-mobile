@@ -319,6 +319,9 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         }
         ServerSwitchStatus(state)
         if (active) DesktopApplicationSettingsRoute(controller.desktopApplicationState, controller.desktopApplicationActions)
+        controller.browseConnection(origin)?.let { connection ->
+            NewChatDefaultSetting(connection, state.serverLabel(origin), controller)
+        }
         if (showNotifications != null) {
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 SettingsRow(ChatGlyph.Bell, R.string.push_settings_title,

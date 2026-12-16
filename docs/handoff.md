@@ -1,5 +1,14 @@
 # Local operation
 
+## Automatic new chat model and reasoning effort, 2026-12-16
+
+Android 0.11.102 suggests the latest observed pair for the selected PC and
+project. Settings → Computers → selected PC holds the optional fallback choice.
+The draft always shows the actual pair before sending.
+
+Run `node scripts/mobile.mjs validation run --base 44bc8c2` for the scoped impact
+plan, including the project and projectless fixture journeys.
+
 ## New chat model and reasoning effort, 2026-12-16
 
 Android 0.11.101 requires a supported explicit model and reasoning effort in

@@ -1,0 +1,10 @@
+<resources>
+    <string name="new_chat_default_title">Default for new chats</string>
+    <string name="new_chat_default_automatic">Automatic</string>
+    <string name="new_chat_default_pair">%1$s · %2$s</string>
+    <string name="new_chat_default_description">Used when the project has no available model and reasoning effort from recent chats.</string>
+    <string name="new_chat_default_effort_for">Reasoning effort for %1$s</string>
+    <string name="new_chat_default_update_pc">Update this PC’s server to choose a default.</string>
+    <string name="new_chat_default_unavailable">The saved model or reasoning effort is unavailable on this PC.</string>
+    <string name="new_chat_default_save_failed">Could not save this default. Open these settings again and retry.</string>
+</resources>

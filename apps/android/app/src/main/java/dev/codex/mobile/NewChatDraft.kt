@@ -41,14 +41,23 @@ data class NewChatDraft(
             val effort = selection.effort?.takeIf { effortChosen && it.isNotBlank() } ?: return null
             return NewChatModelChoice(model, effort)
         }
+
+    internal fun withModelChoice(choice: NewChatModelChoice?) =
+        copy(selection = selection.copy(model = choice?.model, effort = choice?.effort), effortChosen = choice != null)
 }
 
 @Serializable
 data class NewChatModelChoice(val model: String, val effort: String)
 
 @Serializable
+data class NewChatDefault(val target: NewChatDestination, val choice: NewChatModelChoice)
+
+internal data class NewChatDefaultOptions(val target: NewChatDestination, val models: List<ComposerModel>)
+
+@Serializable
 data class LastMobileDestination(
     val destination: NewChatDestination, val sentAt: Long, val modelChoice: NewChatModelChoice? = null,
+    val modelChoiceProject: String? = null,
 )
 
 internal data class NewChatDraftState(
@@ -73,16 +82,39 @@ internal fun SavedState.lastMobileDestination(origin: String): NewChatDestinatio
 internal fun SavedState.lastMobileSend(origin: String): LastMobileDestination? =
     lastMobileDestinations[origin]?.takeIf { record -> newChatProfile(origin)?.let(record.destination::matches) == true }
 
+internal fun SavedState.newChatDefaultChoice(origin: String): NewChatModelChoice? {
+    val profile = newChatProfile(origin) ?: return null
+    return profile.newChatDefault?.takeIf { it.target.matches(profile) }?.choice
+}
+
 internal fun SavedState.recordMobileDestination(record: LastMobileDestination): SavedState {
     val origin = record.destination.origin
-    val modelChoice = record.modelChoice ?: lastMobileSend(origin)?.modelChoice
-    return copy(lastMobileDestinations = lastMobileDestinations + (origin to record.copy(modelChoice = modelChoice)))
+    val previous = lastMobileSend(origin)?.takeIf {
+        it.modelChoiceProject != null && it.modelChoiceProject == record.destination.projectFilter
+    }
+    val next = if (record.modelChoice != null || previous == null) record else
+        record.copy(modelChoice = previous.modelChoice, modelChoiceProject = previous.modelChoiceProject)
+    return copy(lastMobileDestinations = lastMobileDestinations + (origin to next))
 }
 
 internal fun ComposerOptions.supportsDraftChoice(choice: NewChatModelChoice?): Boolean =
-    choice != null && models.any { it.id == choice.model && choice.effort in it.efforts }
+    choice != null && choice.model.isNotBlank() && choice.effort.isNotBlank() &&
+        models.any { it.id == choice.model && choice.effort in it.efforts }
 
 internal fun ComposerModel.supportsDraftEffort(): Boolean = id.isNotBlank() && efforts.any { it.isNotBlank() }
+
+internal fun ComposerModel.defaultDraftChoice(): NewChatModelChoice? {
+    if (id.isBlank()) return null
+    val effort = defaultEffort?.takeIf { it.isNotBlank() && it in efforts } ?: efforts.firstOrNull { it.isNotBlank() }
+    return effort?.let { NewChatModelChoice(id, it) }
+}
+
+internal fun ComposerOptions.observedDraftChoice(): NewChatModelChoice? =
+    completeDraftChoice(selectedModel, selectedEffort)
+        ?: lastSavedDesktopSettings?.let { completeDraftChoice(it.model, it.effort) }
+
+private fun completeDraftChoice(model: String?, effort: String?): NewChatModelChoice? =
+    if (model.isNullOrBlank() || effort.isNullOrBlank()) null else NewChatModelChoice(model, effort)
 
 internal fun NewChatDestination.withProject(filter: String?, name: String?, threadId: String? = null) =
     copy(projectFilter = filter, projectName = name.takeUnless { filter == PROJECTLESS_FILTER }, sourceThreadId = threadId)

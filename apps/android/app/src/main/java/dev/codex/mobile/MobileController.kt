@@ -932,6 +932,34 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         scheduleSave()
     }
 
+    internal fun newChatDefault(origin: String): NewChatModelChoice? = saved.newChatDefaultChoice(origin)
+
+    internal suspend fun newChatDefaultOptions(origin: String): NewChatDefaultOptions {
+        val target = saved.newChatDestination(origin)
+            ?: throw ApiFailure(503, "Choose a paired PC.")
+        val source = sessions.captureServer(origin)
+        val models = source.authorized { token ->
+            newComposer(token).models.filter(ComposerModel::supportsDraftEffort).distinctBy(ComposerModel::id)
+        }
+        if (saved.newChatProfile(origin)?.let(target::matches) != true)
+            throw ApiFailure(409, "The selected PC pairing changed.")
+        return NewChatDefaultOptions(target, models)
+    }
+
+    internal fun setNewChatDefault(options: NewChatDefaultOptions, choice: NewChatModelChoice?): Boolean {
+        val target = options.target
+        val profile = saved.newChatProfile(target.origin)?.takeIf(target::matches) ?: return false
+        if (choice != null && !ComposerOptions(models = options.models).supportsDraftChoice(choice)) return false
+        val updated = choice?.let { NewChatDefault(target, it) }
+        if (profile.newChatDefault == updated) return true
+        saved = if (saved.serverUrl == target.origin && saved.session != null) saved.copy(newChatDefault = updated)
+        else saved.copy(inactiveServers = saved.inactiveServers.map {
+            if (target.matches(it)) it.copy(newChatDefault = updated) else it
+        })
+        scheduleSave()
+        return true
+    }
+
     internal fun resumeNewChatDraft(id: String) {
         if (!canChangeServer()) return
         cancelRecordedDictation()

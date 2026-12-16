@@ -236,7 +236,8 @@ data class BranchState(val pending: PendingBranch, val busy: Boolean = false, va
     @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pinnedProjects: List<Project> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDrafts: Map<String, NewChatDraft> = emptyMap(),
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap()
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDefault: NewChatDefault? = null,
 )
 
 internal fun SavedState.serverOrigins(): List<String> =

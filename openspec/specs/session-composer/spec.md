@@ -67,12 +67,19 @@ show the explicit model and reasoning effort before the first send.
 - **AND** the PC and project selectors are visible immediately above the
   composer, including while the on-screen keyboard is open.
 
-#### Scenario: Choose the model and reasoning effort
+#### Scenario: Suggest the model and reasoning effort
 - **WHEN** a draft opens or the selected PC changes
 - **THEN** Android loads choices from that PC's authenticated read-only catalog.
-- **AND** a fresh draft may reuse the last explicit pair from a confirmed first
-  send for the same pairing. A missing or unavailable choice must be selected
-  before sending.
+- **AND** an unconfigured draft uses the supported observed pair from the most
+  recently active chat in the selected project, including explicit No project.
+  Changing the project recomputes the pair for that destination.
+- **AND** if the observed pair is missing or unavailable, Android uses the
+  supported default configured for that PC pairing. If no configured default
+  works and no pair was observed, it may reuse a confirmed Mobile pair for the
+  exact project. Otherwise it uses the catalog's available model and effort.
+- **AND** Android displays the concrete pair and lets the user change it. A
+  manually selected model starts at its supported catalog effort. An existing
+  draft retains valid choices when reopened.
 
 #### Scenario: Resolve and change a destination
 - **WHEN** the user starts from an exact folder or confirmed chat membership
@@ -100,6 +107,8 @@ show the explicit model and reasoning effort before the first send.
   retiring the creation operation. It verifies live composer choices and
   rejects conflicts, including queue-only ownership, before reserving a separate
   first-message operation with both values on that exact PC and thread.
+- **AND** if the pair becomes unavailable after the user taps Send, Android
+  shows a supported replacement before it accepts another tap to submit.
 - **AND** accepted send opens that conversation and retires the draft.
 
 #### Scenario: A creation or first-message acknowledgement is missing

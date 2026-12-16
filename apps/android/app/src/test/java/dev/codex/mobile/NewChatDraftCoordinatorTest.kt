@@ -1,10 +1,13 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +28,7 @@ class NewChatDraftCoordinatorTest {
         drafts.start(fixture.destination(fixture.home))
         val first = drafts.state.value.activeId
         runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "low"), drafts.state.value.active?.modelChoice)
         drafts.close()
         runCurrent()
         assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
@@ -139,10 +143,15 @@ class NewChatDraftCoordinatorTest {
         assertEquals("note.txt", fixture.disk.saved.newChatDrafts[id]?.files?.single()?.name)
         drafts.selectPc(fixture.office); runCurrent()
         drafts.selectProject(Project(PROJECTLESS_FILTER, "")); runCurrent()
-        drafts.selectModelAndEffort("model-b", "xhigh")
+        drafts.selectModel("model-b")
+        assertEquals(NewChatModelChoice("model-b", "medium"), drafts.state.value.active?.modelChoice)
+        drafts.selectEffort("xhigh")
         drafts.close(); runCurrent()
         assertTrue(fixture.homePeer.uploads.isEmpty() && fixture.officePeer.uploads.isEmpty())
 
+        fixture.officePeer.folders[PROJECTLESS_FILTER] =
+            folder(Chat("office-latest", "Latest work", 350, "idle", projectMembershipKnown = true))
+        fixture.officePeer.lastSettings["office-latest"] = NewChatModelChoice("model-a", "high")
         val afterRestart = fixture.start(backgroundScope, files)
         afterRestart.resume(id); runCurrent()
         afterRestart.submit(); runCurrent()
@@ -159,6 +168,7 @@ class NewChatDraftCoordinatorTest {
     @Test fun missingOrIncompleteModelChoiceCannotUploadOrCreateAThread() = runTest {
         val fixture = Fixture()
         val peer = fixture.homePeer
+        peer.models = listOf(ComposerModel("no-effort", "Model without advertised effort"))
         val files = NewChatFiles(folder.newFolder(), StandardTestDispatcher(testScheduler))
         val drafts = fixture.start(backgroundScope, files)
         drafts.start(fixture.destination(fixture.home)); runCurrent()
@@ -166,13 +176,8 @@ class NewChatDraftCoordinatorTest {
         drafts.stage(listOf(AttachmentSource("note.txt", "text/plain", bytes.size.toLong()) { bytes.inputStream() }))
         runCurrent()
 
-        drafts.submit(); runCurrent()
-        drafts.selectModel("model-a")
-        assertNull(drafts.state.value.active?.selection?.effort)
-        drafts.submit(); runCurrent()
-        drafts.selectEffort("high")
-        drafts.selectModel("model-b")
-        assertNull(drafts.state.value.active?.selection?.effort)
+        assertNull(drafts.state.value.active?.modelChoice)
+        drafts.selectModel("no-effort")
         drafts.submit(); runCurrent()
 
         assertTrue(peer.uploads.isEmpty())
@@ -196,18 +201,116 @@ class NewChatDraftCoordinatorTest {
         restored.start(fixture.destination(fixture.home)); runCurrent()
         assertEquals("model-b", restored.state.value.active?.selection?.model)
         assertEquals("xhigh", restored.state.value.active?.selection?.effort)
+        restored.selectProject(Project("another-project", "Another project")); runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "low"), restored.state.value.active?.modelChoice)
         restored.selectPc(fixture.office); runCurrent()
-        assertNull(restored.state.value.active?.selection?.model)
-        assertNull(restored.state.value.active?.selection?.effort)
+        assertEquals(NewChatModelChoice("model-a", "low"), restored.state.value.active?.modelChoice)
         restored.selectPc(fixture.home); runCurrent()
         assertEquals("model-b", restored.state.value.active?.selection?.model)
         assertEquals("xhigh", restored.state.value.active?.selection?.effort)
 
-        fixture.disk.saved = fixture.disk.saved.copy(session = fixture.homePeer.session.copy(deviceId = "replacement-device"))
+        val savedWithProjectEvidence = fixture.disk.saved
+        val remembered = savedWithProjectEvidence.lastMobileDestinations.getValue(fixture.home)
+        fixture.disk.save(savedWithProjectEvidence.copy(lastMobileDestinations =
+            mapOf(fixture.home to remembered.copy(modelChoiceProject = null))))
+        val previousVersion = fixture.start(backgroundScope)
+        previousVersion.start(fixture.destination(fixture.home)); runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "low"), previousVersion.state.value.active?.modelChoice)
+
+        fixture.disk.saved = savedWithProjectEvidence.copy(session = fixture.homePeer.session.copy(deviceId = "replacement-device"))
         val rePaired = fixture.start(backgroundScope)
         rePaired.start(fixture.destination(fixture.home)); runCurrent()
-        assertNull(rePaired.state.value.active?.selection?.model)
-        assertNull(rePaired.state.value.active?.selection?.effort)
+        assertEquals(NewChatModelChoice("model-a", "low"), rePaired.state.value.active?.modelChoice)
+    }
+
+    @Test fun autoChoiceUsesTheNewestThreadInTheExactPcAndProjectThenReadsDesktopSettings() = runTest {
+        val fixture = Fixture()
+        val home = fixture.homePeer
+        val office = fixture.officePeer
+        fixture.setDefault(fixture.home, NewChatModelChoice("model-a", "high"))
+        home.folders["alpha"] = ChatPage(1,
+            priority = listOf(Chat("latest", "Latest", 300, "running", projectId = "alpha")),
+            recent = listOf(Chat("earlier", "Earlier", 100, "idle", projectId = "alpha"),
+                Chat("previous", "Previous", 200, "idle", projectId = "alpha")),
+            revision = "alpha", observedAt = 1000, activityCoverage = "observed")
+        home.lastSettings["latest"] = NewChatModelChoice("model-b", "xhigh")
+        home.folders[PROJECTLESS_FILTER] = folder(Chat("projectless", "No project", 400, "idle", projectMembershipKnown = true))
+        home.desktopSettings["projectless"] = SavedDesktopComposerSettings("model-b", "medium")
+        office.folders["alpha"] = folder(Chat("latest", "Office thread with the same ID", 650, "idle", projectId = "alpha"))
+        office.lastSettings["latest"] = NewChatModelChoice("model-a", "high")
+
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home).withProject("alpha", null)); runCurrent()
+        assertEquals(NewChatModelChoice("model-b", "xhigh"), drafts.state.value.active?.modelChoice)
+        assertEquals(listOf("alpha" to false), home.projectReads)
+        assertEquals(listOf("latest"), home.composerReads)
+        assertTrue(office.projectReads.isEmpty())
+
+        drafts.updateText("Keep this request")
+        drafts.selectProject(Project(PROJECTLESS_FILTER, "")); runCurrent()
+        assertEquals(NewChatModelChoice("model-b", "medium"), drafts.state.value.active?.modelChoice)
+        assertEquals(null to true, home.projectReads.last())
+
+        drafts.selectPc(fixture.office); runCurrent()
+        drafts.selectProject(Project("alpha", "Alpha")); runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "high"), drafts.state.value.active?.modelChoice)
+        assertEquals("alpha" to false, office.projectReads.last())
+        assertEquals(listOf("latest"), office.composerReads)
+        assertEquals("Keep this request", drafts.state.value.active?.text)
+        assertTrue(home.creations.isEmpty() && office.creations.isEmpty())
+    }
+
+    @Test fun anUnavailableRecentPairFallsBackToTheProfileDefaultThenToUsableCatalogOptions() = runTest {
+        val fixture = Fixture()
+        val peer = fixture.homePeer
+        peer.folders[PROJECTLESS_FILTER] = folder(Chat("latest", "Latest", 200, "idle", projectMembershipKnown = true))
+        peer.lastSettings["latest"] = NewChatModelChoice("model-b", "no-longer-available")
+        peer.newComposerSettings = NewChatModelChoice("model-a", "high")
+        fixture.setDefault(fixture.home, NewChatModelChoice("model-b", "medium"))
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        assertEquals(NewChatModelChoice("model-b", "medium"), drafts.state.value.active?.modelChoice)
+
+        fixture.setDefault(fixture.home, NewChatModelChoice("retired-model", "high"))
+        val restored = fixture.start(backgroundScope)
+        restored.start(fixture.destination(fixture.home)); runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "high"), restored.state.value.active?.modelChoice)
+
+        peer.newComposerSettings = null
+        peer.models = listOf(ComposerModel("no-effort", "No effort"),
+            ComposerModel("model-a", "Model A", efforts = listOf("high", "low"), defaultEffort = "invalid"))
+        val fresh = fixture.start(backgroundScope)
+        fresh.start(fixture.destination(fixture.home)); runCurrent()
+        assertEquals(NewChatModelChoice("model-a", "high"), fresh.state.value.active?.modelChoice)
+        assertTrue(peer.creations.isEmpty())
+    }
+
+    @Test fun lateProjectComposerReadCannotReplaceAnotherScopesOptionsOrManualChoice() = runTest {
+        val fixture = Fixture()
+        val peer = fixture.homePeer
+        peer.folders["alpha"] = folder(Chat("earlier", "Alpha thread", 100, "idle", projectId = "alpha"))
+        peer.lastSettings["earlier"] = NewChatModelChoice("model-b", "xhigh")
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        peer.beforeComposer = { id ->
+            if (id == "earlier") {
+                reading.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+            }
+        }
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home).withProject("alpha", null)); runCurrent()
+        assertTrue(reading.isCompleted)
+        try {
+            drafts.selectProject(Project("beta", "Beta")); runCurrent()
+            drafts.selectModelAndEffort()
+        } finally {
+            release.complete(Unit)
+        }
+        runCurrent()
+        assertEquals("beta", drafts.state.value.active?.destination?.projectFilter)
+        assertEquals(NewChatModelChoice("model-a", "high"), drafts.state.value.active?.modelChoice)
+        assertTrue(peer.creations.isEmpty())
     }
 
     @Test fun changedCatalogBlocksTheStalePairBeforeCreation() = runTest {
@@ -224,7 +327,13 @@ class NewChatDraftCoordinatorTest {
         assertTrue(peer.messages.isEmpty())
         assertEquals("Keep this request", drafts.state.value.active?.text)
         assertNull(drafts.state.value.active?.creation)
-        assertFalse(drafts.state.value.options?.supportsDraftChoice(drafts.state.value.active?.modelChoice) == true)
+        val shown = requireNotNull(drafts.state.value.active?.modelChoice)
+        assertNotEquals(NewChatModelChoice("model-b", "xhigh"), shown)
+        assertTrue(drafts.state.value.options?.supportsDraftChoice(shown) == true)
+        drafts.submit(); runCurrent()
+        assertEquals(1, peer.creations.size)
+        assertEquals(shown.model, peer.messages.single().model)
+        assertEquals(shown.effort, peer.messages.single().effort)
     }
 
     @Test fun legacyPendingMessageWithNullModelAndEffortStillUsesItsExactReceipt() = runTest {
@@ -271,12 +380,16 @@ class NewChatDraftCoordinatorTest {
         assertEquals("created", recovered.thread?.id)
         assertEquals("Keep this request", recovered.text)
 
-        drafts.selectModelAndEffort()
+        val shown = requireNotNull(drafts.state.value.active?.modelChoice)
+        assertTrue(drafts.state.value.options?.supportsDraftChoice(shown) == true)
         drafts.submit(); runCurrent()
         assertEquals(listOf(request), peer.creations)
-        assertEquals("high", peer.messages.single().effort)
+        assertEquals(shown.effort, peer.messages.single().effort)
         assertEquals(listOf(fixture.home to "created"), fixture.opened)
     }
+
+    private fun folder(vararg chats: Chat) = ChatPage(1, priority = emptyList(), recent = chats.toList(),
+        revision = "folder", observedAt = 1000, activityCoverage = "observed")
 
     private class Fixture {
         val home = "https://home.example.invalid"
@@ -289,6 +402,15 @@ class NewChatDraftCoordinatorTest {
 
         fun destination(origin: String) = requireNotNull(disk.saved.newChatDestination(origin))
             .withProject(PROJECTLESS_FILTER, null)
+
+        fun setDefault(origin: String, choice: NewChatModelChoice) {
+            val preference = NewChatDefault(destination(origin), choice)
+            val saved = disk.saved
+            disk.saved = if (saved.serverUrl == origin) saved.copy(newChatDefault = preference)
+            else saved.copy(inactiveServers = saved.inactiveServers.map {
+                if (it.serverUrl == origin) it.copy(newChatDefault = preference) else it
+            })
+        }
 
         fun start(scope: CoroutineScope, files: NewChatFiles? = null): NewChatDraftCoordinator {
             val local = PrivateStateRepository(disk, { 1000 }).also { it.value = disk.saved }
@@ -310,6 +432,13 @@ class NewChatDraftCoordinatorTest {
         val messages = mutableListOf<MessageRequest>()
         val receiptQueries = mutableListOf<MessageRequest>()
         val uploads = mutableListOf<String>()
+        val projectReads = mutableListOf<Pair<String?, Boolean>>()
+        val composerReads = mutableListOf<String>()
+        val folders = mutableMapOf<String, ChatPage>()
+        val lastSettings = mutableMapOf<String, NewChatModelChoice>()
+        val desktopSettings = mutableMapOf<String, SavedDesktopComposerSettings>()
+        var newComposerSettings: NewChatModelChoice? = null
+        var beforeComposer: suspend (String) -> Unit = {}
         var queueOnly = false
         var loseCreation = false
         var loseMessage = false
@@ -328,8 +457,22 @@ class NewChatDraftCoordinatorTest {
         override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
         override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply<ChatPage>()
         override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply<HistoryPage>()
-        override suspend fun newComposer(token: String) = ComposerOptions(models = models, fileUpload = FileUploadPolicy("chunks-v1", 1024))
-        override suspend fun composer(token: String, id: String) = newComposer(token).copy(queueOnly = queueOnly, canSend = true)
+        override suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String?, revision: String?): Reply<ChatPage> {
+            projectReads += projectId to projectless
+            val filter = if (projectless) PROJECTLESS_FILTER else requireNotNull(projectId)
+            return Reply(folders[filter] ?: ChatPage(1, emptyList(), emptyList(), revision = "empty",
+                observedAt = 1000, activityCoverage = "observed"))
+        }
+        override suspend fun newComposer(token: String) = ComposerOptions(models = models,
+            selectedModel = newComposerSettings?.model, selectedEffort = newComposerSettings?.effort,
+            fileUpload = FileUploadPolicy("chunks-v1", 1024))
+        override suspend fun composer(token: String, id: String): ComposerOptions {
+            composerReads += id
+            beforeComposer(id)
+            val observed = lastSettings[id]
+            return newComposer(token).copy(selectedModel = observed?.model, selectedEffort = observed?.effort,
+                lastSavedDesktopSettings = desktopSettings[id], queueOnly = queueOnly || id in desktopSettings, canSend = true)
+        }
 
         override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult {
             assertEquals(session.accessToken, token)

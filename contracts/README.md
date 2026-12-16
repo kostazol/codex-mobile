@@ -800,10 +800,12 @@ The new chat composer catalog uses the selected PC's current authenticated
 source. It returns installed plugins, supported models and reasoning efforts,
 mode choices, permission intents allowed by known host requirements and the
 upload protocol when composed. Selected model, effort, current permission and
-speed are unset in the response. Android requires an explicit model and effort
-from the catalog before the first send. Selecting an intent remains local until
-Send. After creation Android checks the pair against the real thread's composer
-options and includes both values in the ordinary message request. The draft
+speed are unset in the response. Android can read the latest matching project
+chat's composer for a suggested pair. The catalog validates the suggestion or a
+local fallback, and Android shows the concrete pair before the first send.
+Selecting an intent remains local until Send. After creation Android checks the
+pair against the real thread's composer options and includes both values in the
+ordinary message request. The draft
 catalog performs no thread metadata, resume,
 settings or attachment mutations. Older servers can return 404 or 501.
 
