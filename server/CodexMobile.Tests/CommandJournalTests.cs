@@ -62,6 +62,45 @@ public sealed class CommandJournalTests
     }
 
     [Fact]
+    public async Task EditReceiptsSurviveRestartAndDoNotBlockAnUnrelatedCommand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var documents = new MemoryDocuments();
+        var archive = new MemoryArchive();
+        var accepted = Operation();
+        var uncertain = Operation();
+        const string scope = "source:edit-message";
+
+        await using (var journal = new CommandJournal(documents, archive))
+        {
+            await journal.ExecuteAsync(scope, accepted, Payload(), CommandAction.EditMessage,
+                () => Task.FromResult(new CommandEffect(CommandAction.EditMessage)), cancellationToken: ct);
+            await journal.ExecuteAsync(scope, uncertain, Payload(), CommandAction.EditMessage,
+                () => throw new ApiFault(504, "command_outcome_unknown", "Synthetic acknowledgement loss."), cancellationToken: ct);
+        }
+
+        await using var reopened = new CommandJournal(documents, archive);
+        var unexpectedDispatches = 0;
+        Task<CommandEffect> Replay()
+        {
+            unexpectedDispatches++;
+            return Task.FromResult(new CommandEffect(CommandAction.Settings));
+        }
+
+        Assert.Equal(new CommandResult(accepted, CommandState.Accepted, CommandAction.Settings),
+            await reopened.ExecuteAsync(scope, accepted, Payload(), CommandAction.Settings, Replay, cancellationToken: ct));
+        Assert.Equal(new CommandResult(uncertain, CommandState.Uncertain, CommandAction.Settings),
+            await reopened.ExecuteAsync(scope, uncertain, Payload(), CommandAction.Settings, Replay, cancellationToken: ct));
+        Assert.Equal(0, unexpectedDispatches);
+        Assert.Equal(CommandState.Accepted,
+            (await reopened.ExecuteAsync("device", Operation(), Payload(), CommandAction.Send, Sent, cancellationToken: ct)).Status);
+        using var snapshot = JsonDocument.Parse((await documents.ReadAsync("operations.json", 1024 * 1024, ct))!);
+        var rows = snapshot.RootElement.GetProperty("rows");
+        foreach (var operation in new[] { accepted, uncertain })
+            Assert.Equal("settings", rows.GetProperty(LegacyJson.Key(scope, operation)).GetProperty("result").GetProperty("action").GetString());
+    }
+
+    [Fact]
     public async Task ReservationMustCommitBeforeDispatchAndConcurrentRetriesCoalesce()
     {
         var documents = new MemoryDocuments { RefuseWrites = true }; var archive = new MemoryArchive();

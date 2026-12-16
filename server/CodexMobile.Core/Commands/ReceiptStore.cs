@@ -51,11 +51,16 @@ internal sealed class ReceiptStore<T>(IPrivateDocuments documents, IReceiptArchi
     private static T Decode(JsonElement value)
     {
         var result = value.GetProperty("result");
+        var action = result.GetProperty("action").GetString();
+        var originalEditAction = action == "edit_message" && typeof(T) == typeof(CommandOutcome);
         if (result.GetProperty("status").ValueKind != JsonValueKind.String || result.GetProperty("status").GetString() is not ("accepted" or "uncertain")
-            || result.GetProperty("action").ValueKind != JsonValueKind.String || result.GetProperty("action").GetString() is not ("send" or "steer" or "stop" or "answer" or "queue" or "settings" or "create" or "branch" or "retry_turn"))
+            || (!originalEditAction && action is not ("send" or "steer" or "stop" or "answer" or "queue" or "settings" or "create" or "branch" or "retry_turn")))
             throw new InvalidDataException("Invalid receipt result.");
         var row = value.Deserialize<T>(ApiJson.Wire) ?? throw new InvalidDataException("Missing receipt.");
         if (!Digest(row.Hash) || string.IsNullOrEmpty(row.Result.OperationId)) throw new InvalidDataException("Invalid receipt.");
+        // Preserve the receipt and use the rollback-compatible action on the next normal snapshot.
+        if (row is CommandOutcome edit && originalEditAction)
+            return (T)(IReceipt)(edit with { Result = edit.Result with { Action = CommandAction.Settings } });
         return row;
     }
     public async Task<T?> LookupAsync(string key, CancellationToken cancellationToken = default)

@@ -21,7 +21,7 @@ public sealed class EditMessage(IEditMessageSource source, CommandJournal journa
         return source.PreviewEditMessageAsync(id, turnId, messageId, epoch, ct);
     }
 
-    public Task<CommandResult> ExecuteAsync(string id, EditMessageRequest request, CommandContext context, CancellationToken ct)
+    public async Task<CommandResult> ExecuteAsync(string id, EditMessageRequest request, CommandContext context, CancellationToken ct)
     {
         Validate(id, request.TurnId, request.MessageId);
         if (!Guid.TryParseExact(request.OperationId, "D", out _) ||
@@ -31,7 +31,8 @@ public sealed class EditMessage(IEditMessageSource source, CommandJournal journa
             throw ApiFault.InvalidRequest();
 
         var intent = JsonSerializer.SerializeToElement(new { thread = id, request }, ApiJson.Wire);
-        return journal.ExecuteAsync(context.Epoch + ":edit-message", request.OperationId, intent, CommandAction.EditMessage, async () =>
+        // The edit scope distinguishes these receipts from other settings operations.
+        var result = await journal.ExecuteAsync(context.Epoch + ":edit-message", request.OperationId, intent, CommandAction.Settings, async () =>
         {
             Func<Action, Task> dispatch;
             try
@@ -47,7 +48,7 @@ public sealed class EditMessage(IEditMessageSource source, CommandJournal journa
             try
             {
                 await dispatch(context.RequireDispatch).ConfigureAwait(false);
-                return new(CommandAction.EditMessage);
+                return new(CommandAction.Settings);
             }
             finally
             {
@@ -55,6 +56,7 @@ public sealed class EditMessage(IEditMessageSource source, CommandJournal journa
                 // Run under the journal-owned work so HTTP cancellation cannot retain a stale window.
                 history.Invalidate(id);
             }
-        }, context.Admit, ct);
+        }, context.Admit, ct).ConfigureAwait(false);
+        return result with { Action = CommandAction.EditMessage };
     }
 }

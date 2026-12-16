@@ -827,6 +827,9 @@ exact operation UUID binds its immutable payload to a receipt. A lost
 acknowledgement yields `status: "uncertain"` without replay. A confirmed rollback
 followed by a known replacement refusal yields `409 edit_message_resend_required`
 and the client retains the correction for explicit recovery.
+The response action is `edit_message`. The journal uses the existing
+`settings` action in a source-bound edit scope. It also reads records written
+with the original `edit_message` journal action and preserves their outcomes.
 
 The new chat composer catalog uses the selected PC's current authenticated
 source. It returns installed plugins, supported models and reasoning efforts,
