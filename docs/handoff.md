@@ -13,7 +13,10 @@ reverted across a stored compaction checkpoint and accepted the corrected
 prompt in the same chat. The isolated chat was archived and its test profile
 was removed. All 26 focused HTTP, native-adapter and history-projection cases
 passed. The bounded evidence is in `.local/stopped-turn-actions/edit-completed-smoke/edit-completed-full.json`
-and `.local/edit-sent-message/focused-server-final`.
+and `.local/edit-sent-message/focused-cold-server`. A separate isolated
+Bridge HTTP check against the stock App Server verified the rollback,
+replacement and receipt replay from a second paired client. Its evidence is
+`.local/stopped-turn-actions/edit-completed-smoke/combined-final.json`.
 
 The native API has no atomic expected-tail condition. The Bridge excludes its
 own concurrent writes and rechecks the native history immediately before
