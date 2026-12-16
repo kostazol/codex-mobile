@@ -7,5 +7,5 @@
 ## 2. Validation
 
 - [x] Verify stock native behavior and focused HTTP outcomes.
-- [ ] Verify Android interaction and exact candidate admission.
-- [ ] Verify the installed PC server and record the current handoff.
+- [x] Verify Android interaction and exact candidate admission.
+- [x] Verify the installed PC server and record the current handoff.

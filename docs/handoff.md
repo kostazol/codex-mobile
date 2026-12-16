@@ -8,26 +8,59 @@ remove. The Bridge checks the confirmed history, then reverts and starts the
 corrected prompt in the same chat. The main draft stays separate from the
 saved correction. Local file changes remain.
 
+The signed [APK](../apps/android/app/build/outputs/apk/preview/app-preview.apk)
+has version code 118 and SHA-256
+`765e97d0bfe03c97bdeccc6fe863ab2bacac4a4aae51fc373791c676309ddd87`.
+The APK run `9bffd786-65ce-41f7-a5b2-adf6a3d4c41a` passed 94 Android scenarios,
+including editing an unloaded chat and preserving its draft. The final
+server impact admission `c6f6f74e-dbcc-467d-b0f0-289b86659b2b` reused the exact
+APK, passed 2,007 C# tests, the selected Android profiles and security.
+The first attempt timed out in project creation. Both project creation
+scenarios passed on the same APK and server source in the retry. Failure
+evidence remains under `.local/impact-validation/runs/0693df89-e0d4-4777-b84c-1c2250c41191`.
+
 The shared App Server 0.178.0 loopback check preserved the earlier turn,
 reverted across a stored compaction checkpoint and accepted the corrected
 prompt in the same chat. The isolated chat was archived and its test profile
-was removed. All 26 focused HTTP, native-adapter and history-projection cases
-passed. The bounded evidence is in `.local/stopped-turn-actions/edit-completed-smoke/edit-completed-full.json`
-and `.local/edit-sent-message/focused-cold-server`. A separate isolated
-Bridge HTTP check against the stock App Server verified the rollback,
-replacement and receipt replay from a second paired client. Its evidence is
+was removed. Its evidence is in
+`.local/stopped-turn-actions/edit-completed-smoke/edit-completed-full.json`.
+A separate Bridge HTTP check verified rollback, replacement and receipt
+replay from a second paired client. Its evidence is
 `.local/stopped-turn-actions/edit-completed-smoke/combined-final.json`.
+
+The first installed diagnostic replaced the prompt but returned an uncertain
+receipt while the native history projection caught up. The correction waits
+for the exact initiating input and restores journal access after restart. The
+journal reads the original edit action and uses the existing settings action
+in the edit scope. Normal journal writes normalized the original saved action
+while preserving the uncertain outcome.
+
+The Bridge runs `70790081` on port 8787 with App Server 0.178.0. The installed
+readback confirmed permanent pairing, private endpoint boundaries and
+continuity of two active Desktop turns. Its receipt is
+`.local/edit-journal-fix/runtime-tools/activation-boundary-UyVPN2/server-readback.json`.
+The final live HTTP edit kept the original prefix, removed one later turn
+and completed the corrected turn once in the same chat using GPT-6 Luna at
+low effort. Both the HTTP response and the durable journal confirmed acceptance.
+The exact edit evidence and state are under
+`.local/edit-journal-fix/installed-check/run-fa819483-ffdd-41ba-8f56-de8c896b7892`
+and `.local/edit-journal-fix/installed-check/final-journal-readback.json`.
+
+The two quiet test chats identified in the private readback remain idle with
+empty queues. The archive API returned `archive_state_unavailable` and
+readback confirmed both remain visible. Their quiet registrations are
+retained and temporary pairings were revoked. Resume archive cleanup when
+the exact Desktop and native owner states agree. The earlier unconfirmed
+creation attempt has no durable reservation or observed chat to clean up.
 
 The native API has no atomic expected-tail condition. The Bridge excludes its
 own concurrent writes and rechecks the native history immediately before
 reverting. An independent native writer can still race. Prompts with
 unsupported structured input are unavailable for editing.
 
-Run `node scripts/mobile.mjs validation run --base 04b76b51` for current
-candidate admission and use the [installed lifecycle](pc-server-lifecycle.md)
-with the matching runtime receipt. On this checkout the pinned .NET 10.0.405
-SDK is under `.tools/sdk-10.0.405/dotnet`. Add it only to the launched
-process's PATH when running the wrapper.
+Use the [installed lifecycle](pc-server-lifecycle.md) for a fresh readback. The
+pinned .NET 10.0.405 SDK is under `.tools/sdk-10.0.405/dotnet`. Add it only to
+the launched process's PATH when running the wrapper.
 
 ## Continuing an interrupted response, 2026-12-16
 
@@ -46,14 +79,14 @@ receipt is `.local/stopped-turn-actions/native-result.json`.
 Desktop 26.1212.4238.0 exposed no sent-message editor in its connected
 app-tools catalog. App Server 0.178.0 can revert from a selected turn onward,
 including during active execution. Revert lacks an atomic precondition for an
-idle thread with an unchanged history tail. The Mobile composer keeps sent
-history read-only on this combination. [App Server revert contract](https://learn.chatgpt.com/docs/app-server#revert-thread-history)
+idle thread with an unchanged history tail. Version 0.11.103 still showed sent
+history as read-only. [App Server revert contract](https://learn.chatgpt.com/docs/app-server#revert-thread-history)
 
 Commit `bbd6ac89` passed normal impact validation against `4bda6c6f`.
 The 0.11.103 preview APK has version code 117. All 1,973 C# cases and the
 selected API 35 emulator checks passed, including the Russian Play action.
-The [local APK](../apps/android/app/build/outputs/apk/preview/app-preview.apk)
-has SHA-256 `77715eb0cd20149b8efae6754b5534ef04ec58eab49566e1c467fc0a94fc9027`.
+The 0.11.103 APK had SHA-256
+`77715eb0cd20149b8efae6754b5534ef04ec58eab49566e1c467fc0a94fc9027`.
 
 The runtime-only transaction installed `bbd6ac89` on port 8787. It retained
 the shared Desktop, App Server 0.178.0, startup supervision, permanent phone
