@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="new_chat_as_on_pc">Как на ПК</string>
+    <string name="new_chat_placeholder">Спросите Codex</string>
     <string name="new_chat_choose_project">Выбрать проект</string>
     <string name="new_chat_choose_project_on_pc">Выбрать проект · %1$s</string>
     <string name="new_chat_select_pc">Выбрать ПК</string>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="new_chat_as_on_pc">As on PC</string>
+    <string name="new_chat_placeholder">Ask Codex</string>
     <string name="new_chat_choose_project">Choose a project</string>
     <string name="new_chat_choose_project_on_pc">Choose a project · %1$s</string>
     <string name="new_chat_select_pc">Choose a PC</string>

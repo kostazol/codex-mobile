@@ -1,7 +1,12 @@
 package dev.codex.mobile
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -34,6 +39,50 @@ class ProjectCreationScenarioTest {
         waitTag(project)
         compose.onNodeWithTag(project).assertIsEnabled().performClick()
         waitTag("feed-new-chat")
+    }
+
+    private fun assertDraftLayoutWithKeyboard(pcName: String, projectName: String) {
+        val decorView = compose.activity.window.decorView
+        compose.waitUntil(10000) {
+            compose.runOnUiThread {
+                ViewCompat.getRootWindowInsets(decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }
+        }
+        compose.onNodeWithTag("draft-input").assertIsFocused()
+        compose.onNodeWithTag("new-chat-back").assertIsDisplayed().assertIsEnabled()
+
+        val title = compose.onNodeWithText(compose.activity.getString(R.string.new_chat), useUnmergedTree = true)
+            .assertIsDisplayed()
+        assertTextContrast(title, "New chat title")
+        for ((tag, label) in listOf("new-chat-pc" to pcName, "new-chat-project" to projectName)) {
+            val text = compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+            assertTextContrast(text.assertIsDisplayed(), tag)
+        }
+
+        val screen = compose.onNodeWithTag("new-chat-draft").fetchSemanticsNode().boundsInRoot
+        val heading = title.fetchSemanticsNode().boundsInRoot
+        val pc = compose.onNodeWithTag("new-chat-pc").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val project = compose.onNodeWithTag("new-chat-project").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val composer = compose.onNodeWithTag("composer-shell").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val centerTolerance = with(compose.density) { 2.dp.toPx() }
+        val composerGap = with(compose.density) { 32.dp.toPx() }
+        assertEquals("The New chat title must be centered", screen.center.x, heading.center.x, centerTolerance)
+        assertTrue("The PC and project must stay in order above the composer",
+            heading.bottom <= pc.top && pc.bottom <= project.top && project.bottom <= composer.top)
+        assertTrue("The project row must stay next to the composer even when the keyboard is showing",
+            composer.top - project.bottom <= composerGap)
+    }
+
+    private fun assertTextContrast(text: SemanticsNodeInteraction, label: String) {
+        val pixels = text.captureToImage().toPixelMap()
+        var darkest = 1f
+        var lightest = 0f
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val luminance = pixels[x, y].luminance()
+            darkest = minOf(darkest, luminance)
+            lightest = maxOf(lightest, luminance)
+        }
+        assertTrue("$label must render legible text", (lightest + .05f) / (darkest + .05f) >= 4.5f)
     }
 
     private fun receiveCreatedThread(controller: MobileController, original: String?, text: String): String {
@@ -110,6 +159,8 @@ class ProjectCreationScenarioTest {
         capture("project-create-folder.png")
         compose.onNodeWithTag("feed-new-chat").assertIsEnabled().performClick()
         waitTag("new-chat-draft")
+        val destination = requireNotNull(controller.newChatDrafts.value.active).destination
+        assertDraftLayoutWithKeyboard(controller.state.value.serverLabel(destination.origin), requireNotNull(destination.projectName))
         capture("project-create-empty.png")
         val firstMessage = "New project task from the phone"
         compose.onNodeWithTag("draft-input").performTextReplacement(firstMessage)

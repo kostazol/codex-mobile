@@ -19,6 +19,10 @@ thread and checks that thread's composer. Unknown message delivery is settled
 with an exact receipt. A failure after successful creation retains the same
 thread and input for recovery.
 
+The draft editor uses the theme's foreground and keeps its centered title
+above the scrollable content. The PC and project sit directly above the
+composer as the keyboard changes the available height.
+
 This decision supersedes the overview entry point and immediate creation
 described in ADR 081.
 

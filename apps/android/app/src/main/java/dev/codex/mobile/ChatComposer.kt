@@ -74,7 +74,13 @@ import androidx.core.view.WindowInsetsCompat
     }
     var pluginQuery by rememberSaveable { mutableStateOf("") }
     val imeVisible = rememberImeVisibility()
-    val expanded = (focused && imeVisible) || queueEdit != null || goalEditor != null
+    val expanded = state.settings.newDraft || (focused && imeVisible) || queueEdit != null || goalEditor != null
+    val placeholder = when {
+        queueEdit != null -> R.string.composer_edit
+        goalEditor != null -> R.string.goal_objective
+        state.settings.newDraft -> R.string.new_chat_placeholder
+        else -> R.string.composer_placeholder
+    }
     val layoutDescription = editorLayoutDescription(expanded)
     val target = "${state.connection.origin}|${state.connection.accountEpoch}|${state.selectedId}|${queueEdit?.contextId}|${goalEditor?.contextId}"
     val options = state.settings.composer
@@ -256,7 +262,11 @@ import androidx.core.view.WindowInsetsCompat
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp).focusRequester(editorFocus).onFocusChanged { focused = it.isFocused }
                             .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
-                        decorationBox = { input -> Box { if (editorText.isEmpty()) Text(stringResource(if (queueEdit != null) R.string.composer_edit else if (goalEditor != null) R.string.goal_objective else R.string.composer_placeholder), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); input() } })
+                        decorationBox = { input -> Box {
+                            if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            input()
+                        } })
                     }
                     }, trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -391,10 +401,13 @@ import androidx.core.view.WindowInsetsCompat
             .clickable(role = Role.Button) { menu = "settings"; if (state.sessionConnect) controller.connectComposer() }
             .testTag("model-picker").semantics(mergeDescendants = true) { contentDescription = uiResources.getString(R.string.ui_model_settings_label, label) }, contentAlignment = Alignment.CenterEnd) {
             Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)) {
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp, if (state.newDraft) Alignment.Start else Alignment.End)) {
                 Text(modelLabel.removePrefix("GPT-").removePrefix("GPT‑").replace('-', ' '), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false))
                 if (effort != null && !compact) Text(" $effort", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                if (state.newDraft) ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (menu != null) ComposerSettingsPopup(onDismiss = { menu = null }, scroll = scroll) {

@@ -62,6 +62,12 @@ Opening, editing, dismissing or discarding a draft SHALL perform no thread
 creation, resume, settings write or automatic upload. Draft options use the
 selected PC's authenticated read-only catalog. The default uses PC settings.
 
+#### Scenario: Open the draft editor
+- **WHEN** a new draft opens and Android focuses its input
+- **THEN** the New chat title and Back stay visible in the header.
+- **AND** the PC and project selectors are visible immediately above the
+  composer, including while the on-screen keyboard is open.
+
 #### Scenario: Resolve and change a destination
 - **WHEN** the user starts from an exact folder or confirmed chat membership
 - **THEN** its PC and project, including explicit No project, are prefilled.

@@ -1,5 +1,16 @@
 # Local operation
 
+## New chat layout, 2026-12-16
+
+Android 0.11.99 restores the visible New chat title and places its destination
+selectors directly above the composer with the keyboard open. The project
+creation journey checks real IME insets, control positions and rendered text
+contrast, along with draft retention and the first send over fixture HTTP.
+
+Run `node scripts/mobile.mjs ui --project-create-only --csharp-server` to
+capture the draft screen. Use `node scripts/mobile.mjs validation run --base
+a059fc3` for the scoped impact plan.
+
 ## Android chat feed and first send, 2026-12-16
 
 The 0.11.98 candidate replaces Overview with Chats. The same list serves the

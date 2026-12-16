@@ -1,9 +1,10 @@
 package dev.codex.mobile
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,10 +15,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -62,60 +69,71 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
     }
 
     BackHandler { close() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .safeDrawingPadding().imePadding().testTag("new-chat-draft")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = ::close, enabled = !newChats.busy, modifier = Modifier.testTag("new-chat-back")) {
-                ChatIcon(ChatGlyph.Back, stringResource(R.string.new_chat_close))
+    val synthesized = ScreenState(
+        selectedId = draft.id,
+        serverUrl = target.origin,
+        draft = draft.text,
+        attachments = draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
+        composer = (newChats.options ?: ComposerOptions()).copy(
+            fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }
+                ?: FileUploadPolicy("chunks-v1", 0),
+            canSend = newChats.options != null && target.projectFilter != null,
+            canStop = false,
+            queueOnly = false,
+            speed = null,
+        ),
+        composerBusy = newChats.optionsBusy,
+        settingsBusy = recoverOperation,
+        sending = newChats.busy,
+        selectedModel = draft.selection.model,
+        selectedEffort = draft.selection.effort,
+        selectedPluginIds = draft.selection.pluginIds,
+        selectedPermission = draft.selection.permission,
+        recordedDictation = newChats.recording,
+    ).composerUi()
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxSize().testTag("new-chat-draft"), color = colors.background, contentColor = colors.onBackground) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.new_chat), style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 54.dp)
+                        .semantics { heading() }.testTag("new-chat-title"))
+                Surface(Modifier.align(Alignment.CenterStart), shape = CircleShape, color = colors.surfaceContainer,
+                    border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    IconButton(onClick = ::close, enabled = !newChats.busy,
+                        modifier = Modifier.size(48.dp).testTag("new-chat-back")) {
+                        ChatIcon(ChatGlyph.Back, stringResource(R.string.new_chat_close))
+                    }
+                }
+                if (canDiscard) IconButton(onClick = { keyboard?.hide(); discard = true },
+                    modifier = Modifier.align(Alignment.CenterEnd).testTag("new-chat-discard")) {
+                    ChatIcon(ChatGlyph.Trash, stringResource(R.string.new_chat_discard))
+                }
             }
-            Text(stringResource(R.string.new_chat), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (canDiscard) IconButton(onClick = { keyboard?.hide(); discard = true }, modifier = Modifier.testTag("new-chat-discard")) {
-                ChatIcon(ChatGlyph.Trash, stringResource(R.string.new_chat_discard))
+            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.BottomStart) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                    newChats.error?.let {
+                        ErrorCard(it, { if (recoverOperation) coordinator.submit() else coordinator.refresh() },
+                            actionLabel = stringResource(if (recoverOperation) R.string.new_chat_retry else R.string.ui_retry))
+                    }
+                    if (recoverOperation && newChats.error == null) {
+                        ErrorCard(stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
+                            coordinator::submit, actionLabel = stringResource(R.string.new_chat_retry))
+                    }
+                    if (newChats.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
+                    DestinationRow(ChatGlyph.Monitor, state.serverLabel(target.origin), "new-chat-pc",
+                        canChangeDestination && state.savedServers.isNotEmpty()) { keyboard?.hide(); picker = "pc" }
+                    DestinationRow(ChatGlyph.Folder, draftProjectName(target), "new-chat-project", canChangeDestination) {
+                        keyboard?.hide()
+                        picker = "project"
+                    }
+                }
             }
-        }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            DestinationRow(ChatGlyph.Monitor, state.serverLabel(target.origin), "new-chat-pc",
-                canChangeDestination && state.savedServers.size > 1) { keyboard?.hide(); picker = "pc" }
-            DestinationRow(ChatGlyph.Folder, draftProjectName(target), "new-chat-project", canChangeDestination) {
-                keyboard?.hide()
-                picker = "project"
+            key(draft.id) {
+                ChatComposer(synthesized.copy(settings = synthesized.settings.copy(newDraft = true),
+                    dictation = composerActions.dictationUiActions.currentDictationUi()), composerActions)
             }
-            newChats.error?.let {
-                ErrorCard(it, { if (recoverOperation) coordinator.submit() else coordinator.refresh() },
-                    actionLabel = stringResource(if (recoverOperation) R.string.new_chat_retry else R.string.ui_retry))
-            }
-            if (recoverOperation && newChats.error == null) {
-                ErrorCard(stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
-                    coordinator::submit, actionLabel = stringResource(R.string.new_chat_retry))
-            }
-            if (newChats.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
-        }
-        val synthesized = ScreenState(
-            selectedId = draft.id,
-            serverUrl = target.origin,
-            draft = draft.text,
-            attachments = draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
-            composer = (newChats.options ?: ComposerOptions()).copy(
-                fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }
-                    ?: FileUploadPolicy("chunks-v1", 0),
-                canSend = newChats.options != null && target.projectFilter != null,
-                canStop = false,
-                queueOnly = false,
-                speed = null,
-            ),
-            composerBusy = newChats.optionsBusy,
-            settingsBusy = recoverOperation,
-            sending = newChats.busy,
-            selectedModel = draft.selection.model,
-            selectedEffort = draft.selection.effort,
-            selectedPluginIds = draft.selection.pluginIds,
-            selectedPermission = draft.selection.permission,
-            recordedDictation = newChats.recording,
-        ).composerUi()
-        key(draft.id) {
-            ChatComposer(synthesized.copy(settings = synthesized.settings.copy(newDraft = true),
-                dictation = composerActions.dictationUiActions.currentDictationUi()), composerActions)
         }
     }
 
@@ -151,9 +169,9 @@ private fun DestinationRow(glyph: ChatGlyph, value: String, tag: String, editabl
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = editable, onClick = click)
         .padding(horizontal = 8.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ChatIcon(glyph)
-        Text(value, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (editable) ChatIcon(ChatGlyph.ChevronDown)
+        ChatIcon(glyph, modifier = Modifier.size(20.dp))
+        Text(value, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (editable) ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp))
     }
 }
 
