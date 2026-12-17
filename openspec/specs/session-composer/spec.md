@@ -123,12 +123,11 @@ show the explicit model and reasoning effort before the first send.
 
 ### Requirement: Suggested next message after a completed turn
 
-For a visible existing chat with an empty composer, the Android app SHALL offer
-an available native next-message prediction for the latest completed turn. The
-PC server SHALL obtain it through experimental `thread/sample` on the existing
-shared App Server and require a text-only result for the exact source turn.
-The suggestion belongs to that chat and turn and appears as optional text in the
-composer.
+After a reply completes in a visible chat with an empty composer, Android SHALL
+show the full next-message suggestion above the editor. The **Add to chat** menu
+SHALL allow an explicit request for the latest completed turn. The PC server
+SHALL require a text-only result for the exact turn and use `thread/sample` on
+loaded chats.
 
 #### Scenario: Accept the suggestion
 
@@ -136,6 +135,21 @@ composer.
 - **WHEN** a matching prediction arrives and the user taps it
 - **THEN** its text becomes the editable local draft for that chat
 - **AND** sending or queueing the draft requires the corresponding explicit action
+
+#### Scenario: Write instead of accepting the suggestion
+
+- **GIVEN** the suggestion is visible above the empty editor
+- **WHEN** the user focuses the editor directly
+- **THEN** the suggestion closes and the editor is ready for their own message
+- **AND** the same suggestion only returns if the user requests it explicitly
+
+#### Scenario: Request a suggestion from a reopened chat
+
+- **GIVEN** the user opens a chat whose latest turn has already completed
+- **WHEN** they request a suggestion from **Add to chat**
+- **THEN** an available suggestion appears in the same area above the editor
+- **AND** for an unloaded chat the server can generate text from the saved exchange without resuming or sending to the chat
+- **AND** an unavailable suggestion leaves the editor ready for ordinary input
 
 #### Scenario: The editor or source changes during generation
 

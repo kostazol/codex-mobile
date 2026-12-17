@@ -17,7 +17,7 @@ public interface IComposerOptionsSource
 public interface IComposerSpeedSource { Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct); }
 public interface IComposerPredictionSource
 {
-    Task<ComposerPrediction> PredictAsync(string id, string turnId, CommandContext authority, CancellationToken ct);
+    Task<ComposerPrediction> PredictAsync(string id, string turnId, bool manual, CommandContext authority, CancellationToken ct);
 }
 public interface IConnectSessionSource
 {

@@ -811,7 +811,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/subagents?cursor=…` | Bearer access | `SubagentPage`; up to twenty direct children, metadata only, at most 64 KiB |
 | GET `/v1/composer/new` | Bearer access | Read-only `ComposerOptions` for a draft without a thread |
 | GET `/v1/threads/{id}/composer` | Bearer access | `ComposerOptions`; models, efforts, modes, installed plugins and owner readiness |
-| POST `/v1/threads/{id}/composer/prediction` | Bearer access | Request a suggested next message for `{turnId}` through the shared App Server. Returns `{turnId, text}` with nullable `text`. |
+| POST `/v1/threads/{id}/composer/prediction` | Bearer access | Request a suggested next message for `{turnId}` through the shared App Server. Optional `manual: true` allows a request for an unloaded chat. Returns `{turnId, text}` with nullable `text`. |
 | POST `/v1/threads/{id}/composer/speed` | Bearer access | Explicit, journaled next-turn speed selection; no message dispatch |
 | POST `/v1/threads/{id}/messages` | Bearer access + operation UUID | `CommandResult`; text/model/effort/optional legacy mode/plugin IDs/attachment IDs and optional delivery (`queue` or `now`) |
 | POST `/v1/threads/{id}/messages/receipt` | Bearer access + original `MessageRequest` | `MessageReceipt`; only an exact committed accepted receipt, otherwise `{ receipt: null }` |
@@ -825,13 +825,18 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/diagnostics` | Bearer access | Numeric request/byte/cache metrics; no content or identifiers |
 
 `capabilities.composerPredictions` advertises the optional prediction route.
-Android requests it for the latest completed turn of a visible idle chat with an
-empty editor. The server uses experimental `thread/sample` with the exact turn
-ID. The App Server samples chat context on a temporary fork and discards model
-responses that attempt tool calls. A stale, unavailable or empty sample produces `text: null`.
-Generation is bounded and matching requests can share a result. Tapping the
-suggestion inserts editable text in the local draft. The normal explicit Send
-or Queue action dispatches a message.
+Android requests it after a reply completes in a visible idle chat with an empty
+editor. The Add to chat menu also requests it explicitly for the latest completed
+turn of a reopened chat. For a loaded chat the server uses experimental
+`thread/sample` with the exact turn ID. The App Server samples chat context on a
+temporary fork and discards model responses that attempt tool calls. For an
+unloaded chat, a manual request can instead generate a suggestion in an isolated
+metadata turn from the saved exchange without resuming the original chat.
+Generation is bounded and matching requests can share a result. A stale,
+unavailable or empty sample produces `text: null`. Android displays the full
+suggestion above the editor. Focusing the editor dismisses it. Tapping the
+suggestion inserts editable text in the local draft. The normal explicit Send or
+Queue action dispatches a message.
 
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after

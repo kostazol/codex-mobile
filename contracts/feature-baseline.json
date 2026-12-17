@@ -2411,7 +2411,7 @@
     },
     {
       "id": "composer.predicted-next-message",
-      "behavior": "A visible idle chat offers a native prediction for its exact latest completed turn in an empty composer. Tapping inserts editable text in the local draft. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
+      "behavior": "After a reply completes, the full suggestion for the exact latest turn is readable above the empty editor. Focusing the editor dismisses it. Tapping the suggestion inserts editable text in the local draft. Add to chat requests a suggestion for an already completed chat. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
       "checks": [
         {
           "layer": "jvm",
@@ -2424,9 +2424,24 @@
           "test": "latePredictionCannotReplaceDraftOrReturnAfterLeaving"
         },
         {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "completedChatOpensQuietlyAndManualRequestCanReopenDismissedOffer"
+        },
+        {
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
           "test": "tappingPredictionInsertsEditableDraftWithoutSending"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
+          "test": "focusingEditorDismissesPredictionAndPlusCanRequestAgainWithoutSending"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
+          "test": "openingCompletedChatOffersManualPredictionOnly"
         }
       ]
     },

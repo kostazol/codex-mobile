@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Threading.Channels;
 using CodexMobile.Contracts;
 using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.Chats;
+using CodexMobile.Infrastructure.Codex.Queues;
 using CodexMobile.Infrastructure.Codex.Composer;
 using Xunit;
 
@@ -117,14 +119,214 @@ public sealed class NativeComposerPredictionHttpTests
         Assert.Single(native.Requests, request => Method(request) == "thread/sample");
     }
 
+    [Fact(Timeout = 30000)]
+    public async Task UnloadedTurnOnlySamplesFromBoundedReadOnlyContextOnExplicitRequest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var native = new ColdPredictionPeer();
+        await using var server = new ServerFixture { OverrideSource = native.Source };
+        server.UseRealHttp();
+        using var phone = (await server.Phone()).Client;
+        var empty = new ComposerPrediction("turn", null);
+
+        Assert.Equal(empty, await Predict(phone, "turn", ct));
+        Assert.Equal(empty, await Predict(phone, "turn", ct, manual: false));
+        using var invalid = await phone.PostAsJsonAsync(Route, new { turnId = "turn", manual = "true" }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Empty(native.Writes);
+
+        var expected = new ComposerPrediction("turn", "Check the summary.");
+        Assert.Equal(expected, await Predict(phone, "turn", ct, manual: true));
+        Assert.Equal(expected, await Predict(phone, "turn", ct, manual: true));
+        Assert.Equal(empty, await Predict(phone, "turn", ct));
+
+        var writes = native.Writes;
+        Assert.Equal(new[] { "thread/start", "turn/start", "thread/unsubscribe" }, writes.Select(Method));
+        var metadata = writes[0].GetProperty("params");
+        Assert.True(metadata.GetProperty("ephemeral").GetBoolean());
+        Assert.Equal("composer_prediction", metadata.GetProperty("threadSource").GetString());
+        Assert.Equal("gpt-6-luna", metadata.GetProperty("model").GetString());
+        Assert.False(metadata.GetProperty("allowProviderModelFallback").GetBoolean());
+        Assert.Equal(":read-only", metadata.GetProperty("permissions").GetString());
+        Assert.Empty(metadata.GetProperty("runtimeWorkspaceRoots").EnumerateArray());
+        var scratch = metadata.GetProperty("cwd").GetString();
+        Assert.NotEqual(native.WorkingDirectory, scratch);
+        Assert.False(Directory.Exists(scratch));
+        var config = metadata.GetProperty("config");
+        Assert.False(config.GetProperty("features.hooks").GetBoolean());
+        Assert.False(config.GetProperty("features.shell_tool").GetBoolean());
+        Assert.All(config.GetProperty("mcp_servers").EnumerateObject(), entry => Assert.False(entry.Value.GetProperty("enabled").GetBoolean()));
+        Assert.Equal(0, config.GetProperty("thread_unload_delay_secs").GetInt32());
+
+        var start = writes[1].GetProperty("params");
+        Assert.Equal(ColdPredictionPeer.TemporaryThreadId, start.GetProperty("threadId").GetString());
+        Assert.Equal(ColdPredictionPeer.TemporaryThreadId, writes[2].GetProperty("params").GetProperty("threadId").GetString());
+        Assert.Equal("prediction", start.GetProperty("outputSchema").GetProperty("required")[0].GetString());
+        var prompt = start.GetProperty("input")[0].GetProperty("text").GetString();
+        Assert.Contains("Prepare the summary.", prompt, StringComparison.Ordinal);
+        Assert.Contains("The summary is ready.", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-image-path", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-tool-result", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-commentary", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ColdPredictionRefusesChangedAndIneligibleSourceWithoutSending()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var native = new ColdPredictionPeer();
+        await using var server = new ServerFixture { OverrideSource = native.Source };
+        server.UseRealHttp();
+        using var phone = (await server.Phone()).Client;
+        var empty = new ComposerPrediction("turn", null);
+
+        native.Archived = true;
+        Assert.Equal(empty, await Predict(phone, "turn", ct, manual: true));
+        native.Archived = false;
+        native.Status = "interrupted";
+        Assert.Equal(empty, await Predict(phone, "turn", ct, manual: true));
+        native.Status = "completed";
+        native.RetargetHistory = true;
+        Assert.Equal(empty, await Predict(phone, "turn", ct, manual: true));
+        native.RetargetHistory = false;
+        native.ChangeBeforeGeneration = true;
+        Assert.Equal(empty, await Predict(phone, "turn", ct, manual: true));
+        Assert.Empty(native.Writes);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ColdPredictionDiscardsTemporaryToolActivity()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var native = new ColdPredictionPeer { ToolAttemptDuringGeneration = true };
+        await using var server = new ServerFixture { OverrideSource = native.Source };
+        server.UseRealHttp();
+        using var phone = (await server.Phone()).Client;
+
+        Assert.Equal(new ComposerPrediction("turn", null), await Predict(phone, "turn", ct, manual: true));
+        Assert.Equal(new[] { "thread/start", "turn/start", "turn/interrupt", "thread/unsubscribe" }, native.Writes.Select(Method));
+        Assert.All(native.Writes.Skip(1), request =>
+            Assert.Equal(ColdPredictionPeer.TemporaryThreadId, request.GetProperty("params").GetProperty("threadId").GetString()));
+    }
+
+    private sealed class ColdPredictionPeer : IAsyncDisposable
+    {
+        internal const string TemporaryThreadId = "prediction-thread";
+        private readonly NativeSourcePeer native = new();
+        private readonly NativeSessionConnection sessions;
+        internal string WorkingDirectory { get; } = Path.Combine(Path.GetTempPath(), "fixture-prediction-source");
+        internal NativeCodexSource Source { get; }
+        internal string LatestTurnId = "turn", Status = "completed";
+        internal bool Archived, RetargetHistory, ChangeBeforeGeneration, ToolAttemptDuringGeneration;
+
+        internal JsonElement[] Writes => native.Requests.Where(request => Method(request) is not
+            ("initialize" or "initialized" or "account/read" or "thread/read" or "thread/list" or "thread/turns/list" or
+             "thread/items/list" or "model/list" or "config/read")).ToArray();
+
+        internal ColdPredictionPeer()
+        {
+            native.Thread = JsonSerializer.SerializeToElement(new
+            {
+                id = "fixture", cwd = WorkingDirectory, ephemeral = false, status = new { type = "notLoaded" }
+            });
+            sessions = new NativeSessionConnection(native.Context, native.Rpc, native.Observations);
+            var desktop = new DesktopIpcClient(new FixtureDesktopFactory(), native.Clock);
+            var archive = new NativeChatArchive(native.Context, sessions, desktop, DesktopPendingQueue.ForProfile(WorkingDirectory), ownsDesktop: true);
+            Source = new NativeCodexSource(native.Context, native.Observations, native.Clock, archive: archive,
+                composerPredictions: new NativeComposerPredictions(native.Context, native.Clock, new NativeTitleGeneration(native.Context, native.Rpc), archive));
+            native.ExtraSend = Reply;
+        }
+
+        private void Reply(FixtureRpcTransport stream, JsonElement frame)
+        {
+            switch (Method(frame))
+            {
+                case "thread/turns/list":
+                    stream.Reply(frame, new { data = new[] { new { id = LatestTurnId, status = Status } } });
+                    break;
+                case "thread/list":
+                    var archived = frame.GetProperty("params").GetProperty("archived").GetBoolean();
+                    stream.Reply(frame, new { data = Archived == archived ? new[] { new { id = "fixture", cwd = WorkingDirectory } } : [], nextCursor = (string?)null });
+                    break;
+                case "thread/items/list":
+                    stream.Reply(frame, History());
+                    break;
+                case "model/list":
+                    if (ChangeBeforeGeneration) LatestTurnId = "next-turn";
+                    stream.Reply(frame, new { data = new[] { new { model = "gpt-6-luna", supportedReasoningEfforts = new[] { new { reasoningEffort = "low" } } } } });
+                    break;
+                case "config/read":
+                    stream.Reply(frame, new { config = new { } });
+                    break;
+                case "thread/start":
+                    stream.Reply(frame, new { thread = new { id = TemporaryThreadId, ephemeral = true } });
+                    break;
+                case "turn/start":
+                    CompletePrediction(stream, frame);
+                    break;
+                case "turn/interrupt":
+                case "thread/unsubscribe":
+                    stream.Reply(frame, new { status = "unsubscribed" });
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected operation in cold prediction fixture.");
+            }
+        }
+
+        private object History()
+        {
+            var turnId = RetargetHistory ? "incorrect-turn" : "turn";
+            return new
+            {
+                data = new object[]
+                {
+                    new { turnId, item = new { type = "agentMessage", phase = "final_answer", text = "The summary is ready." } },
+                    new { turnId, item = new { type = "agentMessage", phase = "commentary", text = "private-commentary" } },
+                    new { turnId, item = new { type = "commandExecution", text = "private-tool-result" } },
+                    new { turnId, item = new { type = "userMessage", content = new object[]
+                    {
+                        new { type = "localImage", path = "private-image-path" },
+                        new { type = "text", text = "Prepare the summary." }
+                    } } }
+                }
+            };
+        }
+
+        private void CompletePrediction(FixtureRpcTransport stream, JsonElement frame)
+        {
+            const string turnId = "prediction-turn";
+            stream.Reply(frame, new { turn = new { id = turnId } });
+            void Notice(string method, object parameters) => stream.Feed(JsonSerializer.Serialize(new { method, @params = parameters }));
+            Notice("turn/started", new { threadId = TemporaryThreadId, turn = new { id = turnId } });
+            if (ToolAttemptDuringGeneration)
+                Notice("item/started", new { threadId = TemporaryThreadId, turnId, item = new { type = "commandExecution" } });
+            Notice("item/completed", new
+            {
+                threadId = TemporaryThreadId,
+                turnId,
+                item = new { type = "agentMessage", text = "{\"prediction\":\"Check the summary.\"}" }
+            });
+            if (!ToolAttemptDuringGeneration)
+                Notice("turn/completed", new { threadId = TemporaryThreadId, turn = new { id = turnId, status = "completed" } });
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Source.DisposeAsync();
+            await sessions.DisposeAsync();
+            await native.DisposeAsync();
+        }
+    }
+
     private static JsonElement ThreadWithStatus(string runtime) =>
         JsonSerializer.SerializeToElement(new { id = "fixture", status = new { type = runtime } });
 
     private static string? Method(JsonElement request) => request.GetProperty("method").GetString();
 
-    private static async Task<ComposerPrediction?> Predict(HttpClient client, string turnId, CancellationToken ct)
+    private static async Task<ComposerPrediction?> Predict(HttpClient client, string turnId, CancellationToken ct, bool? manual = null)
     {
-        using var response = await client.PostAsJsonAsync(Route, new { turnId }, ct);
+        object body = manual is { } explicitMode ? new { turnId, manual = explicitMode } : new { turnId };
+        using var response = await client.PostAsJsonAsync(Route, body, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ComposerPrediction>(ApiJson.Wire, ct);
     }

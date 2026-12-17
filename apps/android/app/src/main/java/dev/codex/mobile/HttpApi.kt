@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -512,9 +513,13 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
             throw ApiFailure(502, "The PC server did not confirm the session connection.")
     }
     override suspend fun composer(token: String, id: String): ComposerOptions = WireJson.decodeFromString(request(threadRoute(id) + "/composer", token).text)
-    override suspend fun composerPrediction(token: String, id: String, turnId: String): ComposerPrediction {
+    override suspend fun composerPrediction(token: String, id: String, turnId: String, manual: Boolean): ComposerPrediction {
         require(turnId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
-        val result = request(threadRoute(id) + "/composer/prediction", token, body = mapOf("turnId" to turnId),
+        val body = buildJsonObject {
+            put("turnId", JsonPrimitive(turnId))
+            if (manual) put("manual", JsonPrimitive(true))
+        }
+        val result = request(threadRoute(id) + "/composer/prediction", token, jsonBody = body.toString(),
             httpClient = predictionClient, responseBytes = 8192)
         return WireJson.decodeFromString<ComposerPrediction>(result.text)
     }

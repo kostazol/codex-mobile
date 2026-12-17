@@ -13,7 +13,9 @@ private class PredictionApi : MobileApi by SharedQueueApi() {
     val capabilities = Capabilities(activity = true, composerPredictions = true)
     val session = Session(1, "test-server", "test-account", capabilities, "test-device", "access", "refresh",
         Long.MAX_VALUE, Long.MAX_VALUE)
-    val requests = mutableListOf<Pair<String, String>>()
+    data class Request(val threadId: String, val turnId: String, val manual: Boolean)
+
+    val requests = mutableListOf<Request>()
     var turnId = "turn-one"
     var status = "completed"
     var phase = "idle"
@@ -28,9 +30,9 @@ private class PredictionApi : MobileApi by SharedQueueApi() {
         Reply(HistoryPage(1, id, listOf(Turn(turnId, status, messages = emptyList())),
             revision = "$turnId:$status", observedAt = 1))
 
-    override suspend fun composerPrediction(token: String, id: String, turnId: String): ComposerPrediction {
+    override suspend fun composerPrediction(token: String, id: String, turnId: String, manual: Boolean): ComposerPrediction {
         assertEquals(session.accessToken, token)
-        requests += id to turnId
+        requests += Request(id, turnId, manual)
         gate?.await()
         return result(turnId)
     }
@@ -53,6 +55,10 @@ class ComposerPredictionStateTest {
         val activity = ActivityPage(1, "chat", latest.id, "idle", emptyList(), revision = "activity", observedAt = 1)
         val state = ScreenState(session = api.session, selectedId = "chat", history = history, activity = activity, activityCurrent = true)
         assertEquals(latest.id, state.composerPredictionTarget()?.turnId)
+        assertNull(state.composerUi(predictionsVisible = false).predictionTarget)
+        val unknownRuntime = state.copy(activity = activity.copy(phase = "unknown"))
+        assertNull(unknownRuntime.composerPredictionTarget())
+        assertEquals(latest.id, unknownRuntime.composerPredictionTarget(manual = true)?.turnId)
         for (blocked in listOf(
             state.copy(session = api.session.copy(capabilities = Capabilities())),
             state.copy(activityCurrent = false),
@@ -64,11 +70,17 @@ class ComposerPredictionStateTest {
             state.copy(selectedPluginIds = listOf("plugin")),
             state.copy(isSubagent = true),
             state.copy(pendingSend = true),
-        )) assertNull(blocked.composerPredictionTarget())
+        )) {
+            assertNull(blocked.composerPredictionTarget())
+            assertNull(blocked.composerPredictionTarget(manual = true))
+        }
     }
 
     @Test fun acceptsPredictionOnlyIntoPersistedDraft() = runTest {
-        val api = PredictionApi()
+        val api = PredictionApi().apply {
+            status = "inProgress"
+            phase = "running"
+        }
         val store = api.store()
         val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
         runCurrent(); controller.foreground(); runCurrent()
@@ -76,7 +88,12 @@ class ComposerPredictionStateTest {
         val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
         try {
             runCurrent()
-            assertEquals(listOf("parent" to "turn-one"), api.requests)
+            assertNull(controller.state.value.composerUi().predictionTarget)
+            assertTrue(api.requests.isEmpty())
+            api.status = "completed"
+            api.phase = "idle"
+            advanceTimeBy(5000); runCurrent()
+            assertEquals(listOf(PredictionApi.Request("parent", "turn-one", manual = false)), api.requests)
             val prediction = requireNotNull(controller.state.value.composerUi().prediction)
             assertEquals("Run the focused checks.", prediction.text)
             assertTrue(controller.acceptComposerPrediction(prediction))
@@ -92,22 +109,64 @@ class ComposerPredictionStateTest {
         }
     }
 
+    @Test fun completedChatOpensQuietlyAndManualRequestCanReopenDismissedOffer() = runTest {
+        val api = PredictionApi().apply {
+            phase = "unknown"
+            gate = CompletableDeferred()
+        }
+        val controller = MobileController({ api }, api.store(), backgroundScope, now = { testScheduler.currentTime })
+        runCurrent(); controller.foreground(); runCurrent()
+        val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+        try {
+            runCurrent()
+            val target = requireNotNull(controller.state.value.composerUi().predictionTarget)
+            assertTrue(api.requests.isEmpty())
+            controller.requestComposerPrediction(target)
+            controller.requestComposerPrediction(target)
+            assertTrue(controller.state.value.composerUi().predictionBusy)
+            runCurrent()
+            val explicit = PredictionApi.Request("parent", "turn-one", manual = true)
+            assertEquals(listOf(explicit), api.requests)
+            api.gate?.complete(Unit); runCurrent()
+            val dismissed = requireNotNull(controller.state.value.composerUi().prediction)
+            controller.dismissComposerPrediction(target)
+            assertNull(controller.state.value.composerUi().prediction)
+            assertEquals("", controller.state.value.draft)
+
+            controller.requestComposerPrediction(target)
+            runCurrent()
+            assertEquals(listOf(explicit, explicit), api.requests)
+            val reopened = requireNotNull(controller.state.value.composerUi().prediction)
+            assertEquals(dismissed.text, reopened.text)
+            assertFalse(controller.acceptComposerPrediction(dismissed))
+            assertTrue(controller.acceptComposerPrediction(reopened))
+            assertEquals(reopened.text, controller.state.value.draft)
+            assertEquals(0, api.sends)
+        } finally {
+            observer.cancel()
+            controller.background()
+        }
+    }
+
     @Test fun latePredictionCannotReplaceDraftOrReturnAfterLeaving() = runTest {
-        val api = PredictionApi()
+        val api = PredictionApi().apply { gate = CompletableDeferred() }
         val store = api.store()
         val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
         runCurrent(); controller.foreground(); runCurrent()
         var observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
         try {
-            api.gate = CompletableDeferred()
             runCurrent()
-            assertEquals(listOf("parent" to "turn-one"), api.requests)
+            assertTrue(api.requests.isEmpty())
+            val original = requireNotNull(controller.state.value.composerUi().predictionTarget)
+            controller.requestComposerPrediction(original)
+            runCurrent()
+            assertEquals(listOf(PredictionApi.Request("parent", "turn-one", manual = true)), api.requests)
             controller.draft("My draft")
-            runCurrent()
             api.gate?.complete(Unit)
             runCurrent()
             assertEquals("My draft", controller.state.value.draft)
             assertNull(controller.state.value.composerUi().prediction)
+            assertFalse(controller.state.value.composerUi().predictionBusy)
             controller.draft("")
             runCurrent()
             assertEquals(1, api.requests.size)
@@ -115,15 +174,24 @@ class ComposerPredictionStateTest {
             api.turnId = "turn-two"
             api.gate = CompletableDeferred()
             advanceTimeBy(5000); runCurrent()
-            assertEquals("parent" to "turn-two", api.requests.last())
+            assertEquals(PredictionApi.Request("parent", "turn-two", manual = false), api.requests.last())
             observer.cancel(); runCurrent()
-            api.gate?.complete(Unit)
-            runCurrent()
+            api.gate?.complete(Unit); runCurrent()
             observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
             runCurrent()
             assertNull(controller.state.value.composerUi().prediction)
             assertEquals(2, api.requests.size)
             assertEquals("", controller.state.value.draft)
+
+            val reopened = requireNotNull(controller.state.value.composerUi().predictionTarget)
+            assertEquals("turn-two", reopened.turnId)
+            controller.requestComposerPrediction(original)
+            controller.requestComposerPrediction(reopened)
+            controller.dismissComposerPrediction(original)
+            runCurrent()
+            assertEquals(PredictionApi.Request("parent", "turn-two", manual = true), api.requests.last())
+            assertNotNull(controller.state.value.composerUi().prediction)
+            assertEquals(3, api.requests.size)
             assertEquals(0, api.sends)
         } finally {
             observer.cancel()
@@ -139,14 +207,23 @@ class ComposerPredictionStateTest {
         val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
         try {
             runCurrent()
-            assertNull(controller.state.value.composerUi().prediction)
-            assertTrue(conversationReadFailures(controller.state.value).isEmpty())
+            assertTrue(api.requests.isEmpty())
             api.turnId = "turn-two"
-            api.result = { ComposerPrediction("turn-one", "Old prediction") }
             advanceTimeBy(5000); runCurrent()
-            assertEquals(listOf("parent" to "turn-one", "parent" to "turn-two"), api.requests)
+            assertEquals(listOf(PredictionApi.Request("parent", "turn-two", manual = false)), api.requests)
             assertNull(controller.state.value.composerUi().prediction)
+            assertFalse(controller.state.value.composerUi().predictionUnavailable)
+
+            api.result = { ComposerPrediction("turn-one", "Old prediction") }
+            val target = requireNotNull(controller.state.value.composerUi().predictionTarget)
+            controller.requestComposerPrediction(target); runCurrent()
+            assertEquals(PredictionApi.Request("parent", "turn-two", manual = true), api.requests.last())
+            assertNull(controller.state.value.composerUi().prediction)
+            assertTrue(controller.state.value.composerUi().predictionUnavailable)
             assertTrue(conversationReadFailures(controller.state.value).isEmpty())
+            controller.dismissComposerPrediction(target)
+            assertFalse(controller.state.value.composerUi().predictionUnavailable)
+            assertEquals("", controller.state.value.draft)
         } finally {
             observer.cancel()
             controller.background()

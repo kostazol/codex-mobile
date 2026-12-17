@@ -105,7 +105,8 @@ public static class NativeSourceComposition
             var retry = commands is null && !sharedMode ? null : new NativeTurnRetry(context, commands, Invalidate, sharedMode ? sessions : null);
             var edit = sharedMode ? new NativeEditMessage(context, sessions, Invalidate) : null;
             var messageOwner = desktop is null ? null : new NativeMessageOwner(owners!, ownerCommands!);
-            var titles = new NativeThreadTitles(context, new NativeTitleGeneration(context, rpc, observations), Invalidate);
+            var metadataGeneration = new NativeTitleGeneration(context, rpc, observations);
+            var titles = new NativeThreadTitles(context, metadataGeneration, Invalidate);
             var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
             var messages = new NativeMessages(context, observations, choices, sessions, messageOwner, Invalidate, clock, titles, wake, desktopQueue,
                 preferLoadedSession: sharedMode);
@@ -136,7 +137,7 @@ public static class NativeSourceComposition
                 pushSubscriptions: () => new NativePushSubscriptions(new NativePushReader(context, owners).Capture,
                     sharedMode ? null : new DesktopPushSubscriptions(context, () => new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock),
                     clock, () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("push")), startProjectMemberships: memberships.Start,
-                archive: archive, edit: edit, composerPredictions: sharedMode ? new(context, clock) : null)
+                archive: archive, edit: edit, composerPredictions: sharedMode ? new(context, clock, metadataGeneration, archive) : null)
                 { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
             return result;
         });

@@ -306,7 +306,8 @@ interface MobileApi {
     suspend fun connectSession(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this session.") }
     suspend fun connectDesktopHandoff(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this Desktop chat.") }
     suspend fun composer(token: String, id: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to use the composer.")
-    suspend fun composerPrediction(token: String, id: String, turnId: String): ComposerPrediction = ComposerPrediction(turnId, null)
+    suspend fun composerPrediction(token: String, id: String, turnId: String, manual: Boolean = false): ComposerPrediction =
+        ComposerPrediction(turnId, null)
     suspend fun newComposer(token: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to start a new chat.")
     suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = throw ApiFailure(501, "Update the PC backend to change speed.")
     suspend fun send(token: String, id: String, body: MessageRequest): CommandResult = throw ApiFailure(501, "Sending is unavailable on this backend.")

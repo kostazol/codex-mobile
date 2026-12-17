@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -51,6 +52,7 @@ import androidx.core.view.WindowInsetsCompat
     val context = LocalContext.current
     val uiResources = LocalResources.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewedOperationId by rememberSaveable(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf<String?>(null) }
     var focused by remember { mutableStateOf(false) }
@@ -142,6 +144,13 @@ import androidx.core.view.WindowInsetsCompat
     }
     val canStop = showStop && !state.sending && !state.continuingInterruptedTurn && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingSend && state.recordedDictation == null
     val continuation = state.continueAction
+    val predictionTarget = state.predictionTarget
+    val composing = focused && imeVisible
+    val prediction = state.prediction.takeIf { editorText.isEmpty() && editorEditable && !composing && sheet == null }
+    val showPredictionFeedback = sheet == null && !composing && (state.predictionBusy || state.predictionUnavailable)
+    LaunchedEffect(composing, predictionTarget) {
+        if (focused && imeVisible && predictionTarget != null) controller.dismissPrediction(predictionTarget)
+    }
     val openSheet: (String) -> Unit = { keyboard?.hide(); sheet = it }
     val hasQueue = state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
     val hasTray = hasQueue || state.goal.hasGoalTray()
@@ -211,7 +220,27 @@ import androidx.core.view.WindowInsetsCompat
             Text(stringResource(it), modifier = Modifier.testTag("continue-response-feedback"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        if (hasTray) ChatQueue(state.queueUi, controller.queueActions, maxListHeight = if (imeVisible) 120.dp else 180.dp, attached = true)
+        if (prediction != null) {
+            key(prediction) {
+                ComposerPredictionPanel(
+                    text = prediction.text,
+                    onUse = {
+                        if (controller.acceptPrediction(prediction)) {
+                            draftValue = TextFieldValue(prediction.text, TextRange(prediction.text.length))
+                            editorFocus.requestFocus()
+                            keyboard?.show()
+                        }
+                    },
+                    onDismiss = { controller.dismissPrediction(prediction.target) },
+                )
+            }
+        } else if (showPredictionFeedback) {
+            ComposerPredictionFeedback(busy = state.predictionBusy)
+        }
+        if (hasTray) {
+            if (prediction != null || showPredictionFeedback) Spacer(Modifier.height(8.dp))
+            ChatQueue(state.queueUi, controller.queueActions, maxListHeight = if (imeVisible) 120.dp else 180.dp, attached = true)
+        }
         Surface(shape = if (hasTray) RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("composer-shell")) {
             Column {
                 if (goalEditor != null) GoalComposerFeedback(state.goal, controller.goalActions)
@@ -281,28 +310,17 @@ import androidx.core.view.WindowInsetsCompat
                         }
                     }, enabled = editorEditable || replacingEditor, maxLines = if (expanded) 6 else 1,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp).focusRequester(editorFocus).onFocusChanged { focused = it.isFocused }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp)
+                            .focusRequester(editorFocus).onFocusChanged {
+                                val gained = it.isFocused && !focused
+                                focused = it.isFocused
+                                if (gained && predictionTarget != null) controller.dismissPrediction(predictionTarget)
+                            }
                             .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
                         decorationBox = { input -> Box {
-                            val prediction = state.prediction.takeIf { editorText.isEmpty() && editorEditable && sheet == null }
-                            if (editorText.isEmpty() && prediction == null) {
-                                Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             input()
-                            if (prediction != null) {
-                                Text(prediction.text, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("composer-prediction").clickable(
-                                        onClickLabel = stringResource(R.string.ui_use_composer_prediction), role = Role.Button,
-                                    ) {
-                                        if (controller.acceptPrediction(prediction)) {
-                                            draftValue = TextFieldValue(prediction.text, TextRange(prediction.text.length))
-                                            editorFocus.requestFocus()
-                                            keyboard?.show()
-                                        }
-                                    })
-                            }
                         } })
                     }
                     }, trailing = {
@@ -324,7 +342,11 @@ import androidx.core.view.WindowInsetsCompat
                             when {
                                 queueEdit != null -> controller.queueActions.saveQueueEdit()
                                 state.pendingSend -> { if (controller.retryCommand(state.selectedId, state.pendingCommand)) onSend() }
-                                else -> { onSend(); controller.send() }
+                                else -> {
+                                    if (!state.settings.newDraft && goalEditor == null) focusManager.clearFocus()
+                                    onSend()
+                                    controller.send()
+                                }
                             }
                         }, enabled = canSend, modifier = Modifier.testTag("send-message")) {
                             if (state.sending || (queueEdit != null && state.queueUi.queueMutating) || goalEditor != null && state.goal.goalBusy) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
@@ -366,6 +388,17 @@ import androidx.core.view.WindowInsetsCompat
                         }
                     }
                     item { OptionRow(stringResource(R.string.ui_plugins), stringResource(if (options?.pluginsAvailable == false) R.string.ui_plugins_unavailable_note else R.string.ui_plugins_note), false, "plugin-picker", enabled = editable && goalEditor == null && options != null) { pluginQuery = ""; sheet = "plugins" } }
+                    if (predictionTarget != null) item {
+                        OptionRow(
+                            stringResource(R.string.ui_request_composer_prediction), null, false, "composer-prediction-request",
+                            enabled = editable && !state.predictionBusy,
+                        ) {
+                            sheet = null
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            controller.requestPrediction(predictionTarget)
+                        }
+                    }
                     if (!state.settings.newDraft && !queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }
                     if ((hasPayload || goalEditor != null) && showStop) item { OptionRow(stringResource(if (state.pendingStop) R.string.ui_retry_stop else R.string.ui_stop), null, false, "stop-message", enabled = canStop) { sheet = null; stop() } }
                     if (state.settings.offersDesktopHandoff && !state.isSubagent && goalEditor == null) item {

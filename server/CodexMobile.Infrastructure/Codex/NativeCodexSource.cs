@@ -132,8 +132,8 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
         messages?.NewComposerAsync(epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the new chat composer."));
 
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => messages?.ComposerAsync(id, epoch, ct) ?? Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the composer."));
-    public Task<ComposerPrediction> PredictAsync(string id, string turnId, CommandContext authority, CancellationToken ct) =>
-        composerPredictions?.PredictAsync(id, turnId, authority, ct) ?? Task.FromResult(new ComposerPrediction(turnId, null));
+    public Task<ComposerPrediction> PredictAsync(string id, string turnId, bool manual, CommandContext authority, CancellationToken ct) =>
+        composerPredictions?.PredictAsync(id, turnId, manual, authority, ct) ?? Task.FromResult(new ComposerPrediction(turnId, null));
     public Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct) => messages?.ChangeSpeedAsync(id, request, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Update the PC backend to change speed."));
     public Task ConnectSessionAsync(string id, CommandContext authority, CancellationToken ct) => messages?.ConnectSessionAsync(id, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Session connection is unavailable."));
     public Task ConnectDesktopHandoffAsync(string id, CommandContext authority, CancellationToken ct) =>

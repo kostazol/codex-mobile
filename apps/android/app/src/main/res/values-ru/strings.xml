@@ -21,6 +21,11 @@
     <string name="new_chat_uncertain">Проверка сохранённого запроса вернёт результат без создания дубликата. Если результат не подтвердится, проверьте список чатов проекта перед новым запросом на создание.</string>
     <string name="composer_placeholder">Работайте с Codex</string>
     <string name="ui_use_composer_prediction">Вставить предложенное сообщение</string>
+    <string name="ui_composer_prediction_title">Предложенное сообщение</string>
+    <string name="ui_dismiss_composer_prediction">Скрыть предложение</string>
+    <string name="ui_request_composer_prediction">Предложить следующий запрос</string>
+    <string name="ui_composer_prediction_generating">Готовим предложение…</string>
+    <string name="ui_composer_prediction_unavailable">Для этого ответа нет предложения.</string>
     <string name="composer_edit">Изменить сообщение в очереди</string>
     <string name="composer_intelligence">Интеллект</string>
     <string name="composer_model">Модель</string>
