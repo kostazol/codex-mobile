@@ -21,7 +21,8 @@ sealed class ComposerPredictionPanelState {
 
 internal data class ComposerPredictionActivity(val turnId: String?, val phase: String)
 
-internal data class PendingPushPrediction(val eventId: String, val expiresAt: Long)
+@ConsistentCopyVisibility
+data class PendingPushPrediction internal constructor(val eventId: String, val expiresAt: Long)
 
 internal fun ScreenState.currentComposerPredictionActivity() =
     activity?.takeIf { activityCurrent && it.threadId == selectedId }
