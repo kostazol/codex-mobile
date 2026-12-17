@@ -122,14 +122,17 @@ class MainActivity : ComponentActivity() {
                         PushPredictionTap(eventId, pending.getStringExtra("pushAccountEpoch"),
                             pending.getLongExtra("pushExpiresAt", 0).takeIf { it > 0 })
                     }
-                // A notification opens a completed reply even if the previous chat left its editor focused.
-                if (completion != null && record?.enabled == true) focusManager.clearFocus()
-                if ((profile == null || record?.enabled == true) && !vm.controller.openPushTarget(
-                        pending.getStringExtra("pushServer"), pending.getStringExtra("pushDevice"),
-                        pending.getStringExtra("pushThread"), profile, completion)) return@LaunchedEffect
-                pending.removeExtra("pushServer"); pending.removeExtra("pushDevice"); pending.removeExtra("pushThread")
-                pending.removeExtra("pushProfile"); pending.removeExtra("pushKind"); pending.removeExtra("pushAccountEpoch"); pending.removeExtra("pushExpiresAt")
-                pushTarget.compareAndSet(pending, null)
+                withContext(Dispatchers.Main.immediate) {
+                    if (pushTarget.value !== pending) return@withContext
+                    // The previous chat may still own the editor focus after opening the notification shade.
+                    if (completion != null && record?.enabled == true) focusManager.clearFocus()
+                    if ((profile == null || record?.enabled == true) && !vm.controller.openPushTarget(
+                            pending.getStringExtra("pushServer"), pending.getStringExtra("pushDevice"),
+                            pending.getStringExtra("pushThread"), profile, completion)) return@withContext
+                    pending.removeExtra("pushServer"); pending.removeExtra("pushDevice"); pending.removeExtra("pushThread")
+                    pending.removeExtra("pushProfile"); pending.removeExtra("pushKind"); pending.removeExtra("pushAccountEpoch"); pending.removeExtra("pushExpiresAt")
+                    pushTarget.compareAndSet(pending, null)
+                }
             }
             CompositionLocalProvider(LocalMobileExecution provides graph.execution, LocalAppUpdater provides appUpdater) {
             ChatTheme(state.theme) {
