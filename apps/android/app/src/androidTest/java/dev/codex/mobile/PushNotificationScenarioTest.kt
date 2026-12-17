@@ -473,6 +473,9 @@ class PushNotificationScenarioTest {
                             "activityPhase=${activity?.phase} activityIsLatest=${activity?.turnId == latest?.id} " +
                             "latestComplete=${latest?.status == "completed"} exactCompletion=$exactCompletion " +
                             "ready=${current.ready} retained=${current.retainedHistory} " +
+                            "activityBusy=${current.activityBusy} historyBusy=${current.historyBusy} " +
+                            "rateLimited=${listOf(current.activityError, current.historyError, current.listError)
+                                .any { it?.contains("Wait one minute before retrying.") == true }} " +
                             "predictionPending=${current.pendingPushPrediction != null} " +
                             "eligible=${current.composerUi().predictionTarget != null} " +
                             "card=${current.composerUi().prediction != null} draftEmpty=${current.draft.isEmpty()} " +

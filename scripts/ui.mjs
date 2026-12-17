@@ -624,9 +624,10 @@ try {
         if (selected.suite === 'OfflineScenarioTest') return checkWithoutFixtureTransport(() => instrumentation(selected.id));
         if (selected.suite === 'QuestionAnswerScenarioTest') return questionAnswerJourney(selected.id, ['-e', 'forceQuestionReadCredentialRollover', 'true']);
         // The encrypted baseline restores the phone, not the server's per-device
-        // budget. Keep independent creation journeys in distinct rate windows.
+        // budget. Give creation journeys and the notification round-trip a fresh rate window.
         // Each journey still exercises all creates, reads and sends under the real limit.
-        if (selected.suite === 'ProjectCreationScenarioTest') {
+        if (selected.suite === 'ProjectCreationScenarioTest' ||
+            selected.id === 'PushNotificationScenarioTest#encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat') {
           await waitDeviceRateWindow('before ' + selected.id);
           await instrumentation(selected.id);
           return;
