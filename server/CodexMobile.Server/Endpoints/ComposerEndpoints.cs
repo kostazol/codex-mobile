@@ -23,6 +23,19 @@ public static class ComposerEndpoints
         app.MapGet("/v1/threads/{id}/composer", async (string id, HttpContext http, ComposerQuery query, ICodexSource source, CancellationToken ct) =>
             TypedResults.Ok(await query.ReadAsync(id, (string)http.Items[SourceFence.EpochKey]!, source.Capabilities.Attachments, ct)))
             .WithSourceFence();
+        app.MapPost("/v1/threads/{id}/composer/prediction", async (string id, HttpContext http, ICodexSource source, CommandAdmission admission, CancellationToken ct) =>
+        {
+            var body = await RequestFields.LimitedJsonAsync(http.Request, 2048, ct);
+            if (body.ValueKind != JsonValueKind.Object || body.EnumerateObject().Count() != 1 ||
+                !body.TryGetProperty("turnId", out var turn) || turn.ValueKind != JsonValueKind.String)
+                throw ApiFault.InvalidRequest();
+            var turnId = turn.GetString()!;
+            ActivityDetailQuery.Validate(id, turnId, "_");
+            var prediction = source.Capabilities.ComposerPredictions && source is IComposerPredictionSource predictions
+                ? await predictions.PredictAsync(id, turnId, Authority(http, admission), ct)
+                : new ComposerPrediction(turnId, null);
+            return TypedResults.Ok(prediction);
+        }).WithSourceFence();
         app.MapPost("/v1/threads/{id}/composer/speed", async (string id, HttpContext http, ComposerSpeedCommand speed, CommandAdmission admission, CancellationToken ct) =>
         {
             var body = (JsonElement)http.Items[SpeedBody]!;

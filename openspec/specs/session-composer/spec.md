@@ -121,6 +121,33 @@ show the explicit model and reasoning effort before the first send.
   another send. A known thread remains bound to the same draft for recovery.
   Recovery does not automatically delete that thread or create a replacement.
 
+### Requirement: Suggested next message after a completed turn
+
+For a visible existing chat with an empty composer, the Android app SHALL offer
+an available native next-message prediction for the latest completed turn. The
+PC server SHALL obtain it through experimental `thread/sample` on the existing
+shared App Server and require a text-only result for the exact source turn.
+The suggestion belongs to that chat and turn and appears as optional text in the
+composer.
+
+#### Scenario: Accept the suggestion
+
+- **GIVEN** the selected chat is idle, its latest turn completed, and the composer is empty
+- **WHEN** a matching prediction arrives and the user taps it
+- **THEN** its text becomes the editable local draft for that chat
+- **AND** sending or queueing the draft requires the corresponding explicit action
+
+#### Scenario: The editor or source changes during generation
+
+- **WHEN** the user starts a draft, adds an attachment, leaves the chat, or a newer turn starts before the result arrives
+- **THEN** the late result cannot replace the draft or appear in an ineligible editor
+- **AND** a suggestion from a retired chat, source or turn cannot be accepted
+
+#### Scenario: The source cannot provide a suggestion
+
+- **WHEN** the source cannot sample the exact completed turn, the capability is absent, or generation yields no usable text
+- **THEN** the composer shows its normal empty state and remains usable
+
 ### Requirement: Native attachment transfer ownership
 Android SHALL give attachment transfer sources, admission slots, progress,
 explicit retry and cancellation an independent connection-owned lifetime through

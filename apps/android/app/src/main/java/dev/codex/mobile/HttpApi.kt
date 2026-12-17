@@ -121,6 +121,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     // Keep the per-read timeout, but let healthy large downloads run to completion.
     private val downloadClient = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
     private val dictationClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
+    private val predictionClient = client.newBuilder().readTimeout(42, TimeUnit.SECONDS).callTimeout(42, TimeUnit.SECONDS).build()
     // Settings, owner revalidation and dispatch are sequential acknowledgements.
     // Keep observation budgets short and never replay a command on transport loss.
     private val commandClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
@@ -511,6 +512,12 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
             throw ApiFailure(502, "The PC server did not confirm the session connection.")
     }
     override suspend fun composer(token: String, id: String): ComposerOptions = WireJson.decodeFromString(request(threadRoute(id) + "/composer", token).text)
+    override suspend fun composerPrediction(token: String, id: String, turnId: String): ComposerPrediction {
+        require(turnId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        val result = request(threadRoute(id) + "/composer/prediction", token, body = mapOf("turnId" to turnId),
+            httpClient = predictionClient, responseBytes = 8192)
+        return WireJson.decodeFromString<ComposerPrediction>(result.text)
+    }
     override suspend fun newComposer(token: String): ComposerOptions = WireJson.decodeFromString(request("/v1/composer/new", token).text)
     override suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = WireJson.decodeFromString(request(threadRoute(id) + "/composer/speed", token, jsonBody = WireJson.encodeToString(body), httpClient = commandClient).text)
     override suspend fun questions(token: String, id: String, revision: String?): Reply<QuestionPage> {

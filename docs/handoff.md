@@ -1,5 +1,19 @@
 # Local operation
 
+## Android suggested next message, 2026-12-17
+
+The Android composer requests a prediction for the latest completed turn of a
+visible idle chat. The shared PC App Server provides a text-only sample through
+its experimental native API. Tap the suggestion to fill the editable draft.
+Sending still requires the explicit composer action.
+
+The change requires Android 0.11.108 and a Bridge that advertises
+`composerPredictions`. When the source cannot sample the exact turn, Android
+uses the normal empty editor. The original Android reference listing moved to
+1.2026.342. The required XAPK endpoint returned HTTP 403, so original-app visual
+and gesture equivalence remains unverified. Run
+`node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android attachment preview limits, 2026-12-17
 
 Ordinary files use a 20 MiB Android preview budget on the existing download

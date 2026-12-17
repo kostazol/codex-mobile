@@ -2410,6 +2410,27 @@
       ]
     },
     {
+      "id": "composer.predicted-next-message",
+      "behavior": "A visible idle chat offers a native prediction for its exact latest completed turn in an empty composer. Tapping inserts editable text in the local draft. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "onlyLatestSuccessfulTurnIsEligible"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "latePredictionCannotReplaceDraftOrReturnAfterLeaving"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
+          "test": "tappingPredictionInsertsEditableDraftWithoutSending"
+        }
+      ]
+    },
+    {
       "id": "composer.model-effort",
       "behavior": "The expanded composer in a new or existing chat shows the model above the selected reasoning effort in one settings control. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
       "checks": [

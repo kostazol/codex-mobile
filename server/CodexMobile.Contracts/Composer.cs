@@ -26,6 +26,7 @@ public sealed record ComposerOptions(ComposerModel[] Models, ComposerPlugin[] Pl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ComposerLastSavedDesktopSettings? LastSavedDesktopSettings { get; init; }
 }
+public sealed record ComposerPrediction(string TurnId, string? Text);
 public sealed record ComposerSelection(string Model, string? Effort, string? Tier);
 public sealed record ComposerSpeedChange(string OperationId, string Model, string? Effort, string? Tier, ComposerSelection Expected);
 public sealed record ConnectedSession(bool Connected);

@@ -20,6 +20,7 @@
     <string name="new_chat_finish_check">Закончить проверку</string>
     <string name="new_chat_uncertain">Проверка сохранённого запроса вернёт результат без создания дубликата. Если результат не подтвердится, проверьте список чатов проекта перед новым запросом на создание.</string>
     <string name="composer_placeholder">Работайте с Codex</string>
+    <string name="ui_use_composer_prediction">Вставить предложенное сообщение</string>
     <string name="composer_edit">Изменить сообщение в очереди</string>
     <string name="composer_intelligence">Интеллект</string>
     <string name="composer_model">Модель</string>

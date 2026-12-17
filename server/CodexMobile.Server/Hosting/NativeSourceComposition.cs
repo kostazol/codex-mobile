@@ -136,7 +136,8 @@ public static class NativeSourceComposition
                 pushSubscriptions: () => new NativePushSubscriptions(new NativePushReader(context, owners).Capture,
                     sharedMode ? null : new DesktopPushSubscriptions(context, () => new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock),
                     clock, () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("push")), startProjectMemberships: memberships.Start,
-                archive: archive, edit: edit) { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
+                archive: archive, edit: edit, composerPredictions: sharedMode ? new(context, clock) : null)
+                { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
             return result;
         });
         services.AddSingleton<ISessionStatusSource>(provider => provider.GetRequiredService<ICodexSource>() as ISessionStatusSource ?? new UnsupportedStatusSource());

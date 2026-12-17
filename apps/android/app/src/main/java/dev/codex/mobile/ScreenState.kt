@@ -56,7 +56,8 @@ data class ScreenState(
     val queueEdit: QueueEditState? = null, val turnRetry: TurnRetryState? = null, val privateStateRestoreFailure: PrivateStateRestoreFailure? = null,
     val activityCompatibilityIssue: DesktopCompatibilityIssue? = null, val composerCompatibilityIssue: DesktopCompatibilityIssue? = null,
     val queueCompatibilityIssue: DesktopCompatibilityIssue? = null, val commandCompatibilityIssue: DesktopCompatibilityIssue? = null,
-    val queueMutationCompatibilityIssue: DesktopCompatibilityIssue? = null
+    val queueMutationCompatibilityIssue: DesktopCompatibilityIssue? = null,
+    internal val composerPrediction: ComposerPredictionOffer? = null,
 ) {
     val privateStateRestored: Boolean get() = ready && privateStateRestoreFailure == null
     internal fun serverLabel(origin: String): String = serverNames[origin] ?: origin.removePrefix("https://").removePrefix("http://")

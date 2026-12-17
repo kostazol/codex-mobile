@@ -26,7 +26,8 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
     val timeline: Boolean = false, val historicalAttachments: Boolean = false,
     val composer: Boolean = false, val plugins: Boolean = false, val sessionStatus: Boolean = false,
     val projects: Boolean = false, val activity: Boolean = false, val questions: Boolean = false, val activityDetails: Boolean = false, val subagents: Boolean = false,
-    val scheduledTasks: Boolean = false
+    val scheduledTasks: Boolean = false,
+    val composerPredictions: Boolean = false,
 )
 @Serializable data class Identity(val apiVersion: Int, val serverId: String, val accountEpoch: String, val capabilities: Capabilities)
 @Serializable data class Session(
@@ -305,6 +306,7 @@ interface MobileApi {
     suspend fun connectSession(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this session.") }
     suspend fun connectDesktopHandoff(token: String, id: String) { throw ApiFailure(501, "Update the server to connect this Desktop chat.") }
     suspend fun composer(token: String, id: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to use the composer.")
+    suspend fun composerPrediction(token: String, id: String, turnId: String): ComposerPrediction = ComposerPrediction(turnId, null)
     suspend fun newComposer(token: String): ComposerOptions = throw ApiFailure(501, "Update the PC backend to start a new chat.")
     suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult = throw ApiFailure(501, "Update the PC backend to change speed.")
     suspend fun send(token: String, id: String, body: MessageRequest): CommandResult = throw ApiFailure(501, "Sending is unavailable on this backend.")

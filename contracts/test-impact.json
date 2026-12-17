@@ -195,12 +195,14 @@
       ],
       "jvm": [
         "EditorUiPortsTest",
+        "ComposerPredictionStateTest",
         "GoalStateTest",
         "MessageBranchTest"
       ],
       "native": [
         "ComposerFeedbackScenarioTest",
         "ComposerScenarioTest",
+        "ComposerPredictionScenarioTest",
         "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
         "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls",
         "ComposerReferenceScenarioTest#originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
@@ -733,6 +735,7 @@
         "NativeThreadTitleTests",
         "NativeTitleGenerationTests",
         "NativeComposerControlTests",
+        "NativeComposerPredictionHttpTests",
         "NewComposerHttpTests",
         "NativeSessionHandoffTests",
         "NativeComposerTests"

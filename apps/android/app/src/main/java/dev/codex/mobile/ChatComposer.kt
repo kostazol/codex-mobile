@@ -284,9 +284,25 @@ import androidx.core.view.WindowInsetsCompat
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp).focusRequester(editorFocus).onFocusChanged { focused = it.isFocused }
                             .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
                         decorationBox = { input -> Box {
-                            if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val prediction = state.prediction.takeIf { editorText.isEmpty() && editorEditable && sheet == null }
+                            if (editorText.isEmpty() && prediction == null) {
+                                Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             input()
+                            if (prediction != null) {
+                                Text(prediction.text, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("composer-prediction").clickable(
+                                        onClickLabel = stringResource(R.string.ui_use_composer_prediction), role = Role.Button,
+                                    ) {
+                                        if (controller.acceptPrediction(prediction)) {
+                                            draftValue = TextFieldValue(prediction.text, TextRange(prediction.text.length))
+                                            editorFocus.requestFocus()
+                                            keyboard?.show()
+                                        }
+                                    })
+                            }
                         } })
                     }
                     }, trailing = {

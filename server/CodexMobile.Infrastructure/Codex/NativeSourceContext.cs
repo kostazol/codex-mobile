@@ -137,6 +137,18 @@ public sealed class NativeSourceContext : IAsyncDisposable
         if (identity.Epoch != scope.Epoch || identity.AccountId != scope.AccountId) throw ApiFault.SourceChanged();
         return result;
     }
+    internal async Task<JsonElement> SampleComposerPredictionAsync(NativeReadScope scope, string id, string turnId, string prompt, Action authorize, CancellationToken ct)
+    {
+        Check(scope);
+        using var canceled = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+        var result = await rpc.SampleComposerPredictionAsync(id, turnId, prompt, scope.Generation, () =>
+        {
+            Check(scope);
+            authorize();
+        }, canceled.Token).ConfigureAwait(false);
+        Check(scope);
+        return result;
+    }
     public async Task<JsonElement> CommandAsync(NativeReadScope scope, NativeCommand command, object parameters, Action verify, CancellationToken cancellationToken, Func<ApiFault, ApiFault>? notDispatched = null)
     {
         try { Check(scope); } catch (ApiFault failure) when (notDispatched is not null) { throw notDispatched(failure); }

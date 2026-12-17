@@ -20,6 +20,7 @@
     <string name="new_chat_finish_check">Finish checking</string>
     <string name="new_chat_uncertain">Check this saved request to recover its result without creating a duplicate. If creation cannot be confirmed, check the project chat list before starting another request.</string>
     <string name="composer_placeholder">Work with Codex</string>
+    <string name="ui_use_composer_prediction">Use suggested message</string>
     <string name="composer_edit">Edit queued message</string>
     <string name="composer_intelligence">Intelligence</string>
     <string name="composer_model">Model</string>

@@ -53,6 +53,7 @@ export interface Capabilities {
   messageBranching?: boolean;
   sessionStatus?: boolean;
   sessionConnect?: boolean;
+  composerPredictions?: boolean;
   sharedQueue?: boolean; historicalAttachments?: boolean;
   historyPaging: boolean; activityCoverage: 'complete' | 'observed';
   commands: boolean; queueEditing: boolean; attachments: boolean;
@@ -63,6 +64,8 @@ export interface DictationRequest { operationId: string; audioBase64: string; la
 export interface DictationResult { operationId: string; text: string }
 export interface ComposerModel { id: string; label: string; description: string; efforts: string[]; defaultEffort: string; serviceTiers?: { id: string; label: string; description: string }[] }
 export interface ComposerPlugin { id: string; label: string; description: string }
+export interface ComposerPredictionRequest { turnId: string }
+export interface ComposerPredictionResult { turnId: string; text: string | null }
 export interface ComposerSpeedChange { operationId: string; model: string; effort: string | null; tier: string | null; expected: { model: string; effort: string | null; tier: string | null } }
 export type PermissionPreset = 'default' | 'auto-review' | 'read-only' | 'full-access';
 export interface ComposerPermissions { known: boolean; current: PermissionPreset | 'custom' | null; available: PermissionPreset[]; canSelect: boolean; unavailableReason: string | null }

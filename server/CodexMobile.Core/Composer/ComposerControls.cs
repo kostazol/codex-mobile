@@ -15,6 +15,10 @@ public interface IComposerOptionsSource
         Task.FromException<ComposerOptions>(new ApiFault(501, "not_supported", "Update the PC backend to use the new chat composer."));
 }
 public interface IComposerSpeedSource { Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct); }
+public interface IComposerPredictionSource
+{
+    Task<ComposerPrediction> PredictAsync(string id, string turnId, CommandContext authority, CancellationToken ct);
+}
 public interface IConnectSessionSource
 {
     Task ConnectSessionAsync(string id, CommandContext authority, CancellationToken ct);

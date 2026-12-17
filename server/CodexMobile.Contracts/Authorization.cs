@@ -31,6 +31,8 @@ public sealed record Capabilities
     public bool Attachments { get; init; }
     public bool Push { get; init; }
     public bool Composer { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ComposerPredictions { get; init; }
     public bool Plugins { get; init; }
     public bool Projects { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

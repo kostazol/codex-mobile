@@ -250,7 +250,12 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
             if (!connection.Pending.TryAdd(id, pending)) throw new InvalidOperationException("RPC identity collision.");
             lock (metricsGate) reads++;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connection.Abort.Token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(method is "plugin/installed" or "account/rateLimits/read" or "configRequirements/read" ? 3 : 12));
+            deadline.CancelAfter(TimeSpan.FromSeconds(method switch
+            {
+                ComposerSampleMethod => 31,
+                "plugin/installed" or "account/rateLimits/read" or "configRequirements/read" => 3,
+                _ => 12
+            }));
             await WriteAsync(connection, bytes, deadline.Token, () => { verify?.Invoke(); pending.Dispatching = true; }).ConfigureAwait(false);
             return await pending.Reply.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
         }

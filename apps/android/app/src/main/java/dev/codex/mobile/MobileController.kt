@@ -15,6 +15,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -236,6 +239,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             override fun stopped() { mutable.value = mutable.value.copy(historyBusy = false, olderBusy = false) }
         }, computationDispatcher = computationDispatcher)
     private var selectionGeneration = 0
+    private var composerPredictionObserver: Any? = null
+    private val attemptedComposerPredictions = linkedSetOf<ComposerPredictionTarget>()
     private var accountGeneration = 0
     private var serverSelectionGeneration = 0
     private var changingServer = false
@@ -765,6 +770,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         else current.copy(listBusy = false, catalogCurrent = false, listError = message, backgroundReadErrors = backgroundErrors)
     }
     private fun clearFeatureRuntime(currentJob: Job? = null) {
+        composerPredictionObserver = null
+        attemptedComposerPredictions.clear()
         desktopApplication.clear(currentJob)
         dictationStatusJob?.cancel()
         readScheduler.stop(currentJob)
@@ -1507,6 +1514,65 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             } catch (error: Exception) { if (epoch == accountGeneration) failure(error, false) }
         }
     }
+    internal suspend fun observeComposerPredictions(owner: HistoryThreadOwner) {
+        val threadId = owner.threadId ?: return
+        if (state.value.historyThreadOwner() != owner) return
+        val observer = Any()
+        composerPredictionObserver = observer
+        val account = accountGeneration
+        try {
+            state.map { it.composerPredictionTarget()?.takeIf { target -> target.owner == owner } }
+                .distinctUntilChanged().collectLatest { target ->
+                    if (composerPredictionObserver !== observer) return@collectLatest
+                    if (state.value.composerPrediction != null) {
+                        mutable.value = state.value.copy(composerPrediction = null)
+                    }
+                    val selection = selectionGeneration
+                    fun current() = composerPredictionObserver === observer && visible && canChangeServer() &&
+                        selection == selectionGeneration && state.value.composerPredictionTarget() == target
+                    if (target == null || !current() || !attemptedComposerPredictions.add(target)) return@collectLatest
+                    if (attemptedComposerPredictions.size > 64) {
+                        attemptedComposerPredictions.remove(attemptedComposerPredictions.first())
+                    }
+                    val result = try {
+                        authorized { token ->
+                            if (!current()) throw CancellationException("Composer prediction target changed.")
+                            composerPrediction(token, threadId, target.turnId)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (error is ApiFailure && error.status == 401) scope.launch {
+                            if (account == accountGeneration) clearPrivate(error.message)
+                        }
+                        return@collectLatest
+                    }
+                    currentCoroutineContext().ensureActive()
+                    val text = result.text?.takeIf { it.isNotBlank() && it.length <= 480 && it.none(Char::isISOControl) }
+                    if (text != null && result.turnId == target.turnId && current()) {
+                        mutable.value = state.value.copy(composerPrediction = ComposerPredictionOffer(target, text))
+                    }
+                }
+        } finally {
+            if (composerPredictionObserver === observer) {
+                composerPredictionObserver = null
+                if (state.value.composerPrediction != null) {
+                    mutable.value = state.value.copy(composerPrediction = null)
+                }
+            }
+        }
+    }
+
+    internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
+        val current = state.value
+        val id = current.selectedId ?: return false
+        if (composerPredictionObserver == null || !visible || !canChangeServer() || commands.isPending(id) ||
+            current.composerPrediction != prediction || current.composerPredictionTarget() != prediction.target) return false
+        mutable.value = current.copy(composerPrediction = null)
+        draft(prediction.text)
+        return true
+    }
+
     fun draft(value: String) {
         val current = state.value; val id = current.selectedId ?: return
         if (current.isSubagent || current.queueEdit != null || commands.isPending(id)) return

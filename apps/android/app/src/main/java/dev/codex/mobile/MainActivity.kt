@@ -283,6 +283,10 @@ class MainActivity : ComponentActivity() {
     }
     if (state.session == null) { PairScreen(state, controller); AppUpdateNotice(); return }
     val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !overview && !newDraft && scheduledTasks == null }
+    val predictionOwner = questionThread?.let { state.historyThreadOwner() }
+    LaunchedEffect(controller, predictionOwner) {
+        if (predictionOwner != null) controller.observeComposerPredictions(predictionOwner)
+    }
     val serverGeneration = state.serverSelectionGeneration
     if (questionThread != null) DisposableEffect(controller, questionThread, serverGeneration) {
         if (controller.state.value.serverSelectionGeneration == serverGeneration) controller.questionConversationVisible(questionThread, true)
@@ -354,7 +358,9 @@ class MainActivity : ComponentActivity() {
             val insets = PaddingValues(bottom = padding.calculateBottomPadding())
             Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
                 key(state.serverUrl, state.session.serverId, state.session.deviceId, state.session.accountEpoch, serverGeneration, state.selectedId) {
-                    key(state.historyResetGeneration) { HistoryScreen(state, controller, padding.calculateTopPadding()) }
+                    key(state.historyResetGeneration) {
+                        HistoryScreen(state, controller, padding.calculateTopPadding(), predictionsVisible = predictionOwner != null)
+                    }
                 }
             }
         }
@@ -511,7 +517,8 @@ class MainActivity : ComponentActivity() {
         modifier = modifier.padding(start = 10.dp, top = 12.dp, bottom = 8.dp))
 }
 
-@Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp) {
+@Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp,
+    predictionsVisible: Boolean = true) {
     val chatId = state.selectedId
     val serverGeneration = state.serverSelectionGeneration
     // A retired server can have the same chat ID as the current one.
@@ -665,7 +672,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (state.isSubagent) SubagentReadOnlyNotice()
-                else ChatComposer(state.composerUi(), controller.composerUiActions, onSend = {
+                else ChatComposer(state.composerUi(predictionsVisible), controller.composerUiActions, onSend = {
                     readingMode(true)
                     scope.launch { list.scrollToItem(0) }
                 })

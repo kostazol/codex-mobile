@@ -17,6 +17,7 @@ internal data class ComposerUiState(
     val pendingStop: Boolean, val commandUncertain: Boolean, val isSubagent: Boolean,
     val recordedDictation: RecordedDictationState?, val pendingCommand: PendingCommand?,
     val continuation: InterruptedContinuationUiState? = null, val continuingInterruptedTurn: Boolean = false,
+    val prediction: ComposerPredictionOffer? = null,
 ) {
     val selectedId get() = settings.selectedId
     val connection get() = dictation.connection
@@ -25,13 +26,14 @@ internal data class ComposerUiState(
     }
 }
 
-internal fun ScreenState.composerUi(): ComposerUiState {
+internal fun ScreenState.composerUi(predictionsVisible: Boolean = true): ComposerUiState {
     val queueState = queueUi()
     return ComposerUiState(ComposerSettingsUiState(selectedId, queueEdit, composer, composerBusy,
         composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy, selectedModel, selectedEffort, selectedPermission,
         session?.capabilities?.sessionConnect == true, recordedDictation != null), queueState, queueState.goal, dictationUi(), draft,
         attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation,
-        pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn)
+        pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn,
+        composerPrediction?.takeIf { predictionsVisible && it.target == composerPredictionTarget() })
 }
 
 internal interface ComposerSettingsUiActions {
@@ -49,6 +51,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     val dictationUiActions: DictationUiActions
     fun connectDesktopHandoff()
     fun draft(value: String)
+    fun acceptPrediction(prediction: ComposerPredictionOffer): Boolean = false
     fun attach(source: AttachmentSource)
     fun attachAll(sources: List<AttachmentSource>) { sources.forEach(::attach) }
     fun composerError(message: String?)
@@ -75,6 +78,7 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun permission(value: String?) { controller.permission(value) }
     override fun changeSpeed(tier: String?) { controller.changeSpeed(tier) }
     override fun draft(value: String) { controller.draft(value) }
+    override fun acceptPrediction(prediction: ComposerPredictionOffer) = controller.acceptComposerPrediction(prediction)
     override fun attach(source: AttachmentSource) { controller.attach(source) }
     override fun composerError(message: String?) { controller.composerError(message) }
     override fun togglePlugin(id: String) { controller.togglePlugin(id) }
