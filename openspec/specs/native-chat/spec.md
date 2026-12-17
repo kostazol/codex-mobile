@@ -230,6 +230,12 @@ only on expansion, with top continuation and exact source identity retained.
 - **THEN** its complete ending reaches Android, renders and copies without loss,
   including through grouped history and explicit group disclosure.
 
+#### Scenario: Open a workspace link after the first eight descriptors
+
+- **WHEN** a complete assistant message contains a workspace link beyond the first eight descriptors
+- **THEN** supported clients can open the link from the message when it falls within the additional descriptor budget
+- **AND** the server reads the exact source item and applies the same workspace and protected-path checks as for the first eight descriptors
+
 #### Scenario: A complete message exceeds the attachment descriptor limit
 - **WHEN** a history message contains more attachments or workspace links than
   the response can describe

@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val download = LocalMessageMediaDownload.current
-    val links = message.attachments.mapNotNull { attachment ->
+    val descriptors = message.mediaDescriptors
+    val links = descriptors.mapNotNull { attachment ->
         attachment.linkTarget?.let { target ->
             target to {
                 if (attachment.isVisualization()) controller.previewMessageAttachment(turnId, message.id, attachment.id)
@@ -31,7 +32,7 @@ import kotlinx.coroutines.launch
             }
         }
     }.toMap()
-    val visualizationTargets = message.attachments.mapNotNull { attachment ->
+    val visualizationTargets = descriptors.mapNotNull { attachment ->
         attachment.linkTarget.takeIf { attachment.isVisualization() }
     }.toSet()
     val assistant = message.role == "assistant"

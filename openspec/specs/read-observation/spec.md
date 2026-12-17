@@ -578,6 +578,7 @@ intent. Selecting another PC for chats SHALL preserve existing delivery.
 
 - **WHEN** the user taps a notification whose exact saved pairing remains current
 - **THEN** Android selects that connection and opens its chat, including when another PC has a chat with the same ID.
+- **AND** Android can offer a next-message suggestion from a completion notification after confirming the notified turn is still the latest completed reply. Input and test notifications leave the ordinary composer unchanged.
 
 #### Scenario: A notification's connection is disabled or removed
 

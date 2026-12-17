@@ -6,12 +6,18 @@ import java.nio.charset.CharacterCodingException
 internal const val MAX_MESSAGE_MEDIA_BYTES = 8 * 1024 * 1024
 internal const val MAX_MESSAGE_FILE_PREVIEW_BYTES = 20 * 1024 * 1024
 internal const val MAX_MESSAGE_MEDIA_CACHE_BYTES = 16 * 1024 * 1024
-internal const val HISTORY_PROJECTION_VERSION = 9
+internal const val HISTORY_PROJECTION_VERSION = 10
 
 private val visualizationLinkTarget = Regex("codex-visualization:[a-f0-9]{64}")
 
 internal fun MessageAttachment.isVisualization() =
     kind == "file" && linkTarget?.matches(visualizationLinkTarget) == true
+
+internal val Message.mediaDescriptors: List<MessageAttachment>
+    get() = attachments + additionalWorkspaceLinks
+
+internal val Message.hasOmittedMedia: Boolean
+    get() = additionalWorkspaceLinksTruncated ?: attachmentsTruncated
 
 internal fun MessageAttachment.previewByteLimit() =
     if (kind == "file" && !isVisualization()) MAX_MESSAGE_FILE_PREVIEW_BYTES else MAX_MESSAGE_MEDIA_BYTES
@@ -60,8 +66,11 @@ internal fun validateMessageAttachments(message: Message) {
     require(message.questions.size <= 12 && message.questionReplies.size <= 12)
     require(message.questions.all { it.id.length <= 512 && it.question.length <= 2048 && it.options.size <= 12 && it.options.all { option -> option.length <= 512 } })
     require(message.questionReplies.all { it.questionId.length <= 512 && it.question.length <= 2048 && it.answer.length <= 16000 })
-    require(message.attachments.size <= 8 && message.attachments.map { it.id }.distinct().size == message.attachments.size)
-    message.attachments.forEach {
+    require(message.attachments.size <= 8 && message.additionalWorkspaceLinks.size <= 8)
+    require(message.additionalWorkspaceLinks.all { message.role == "assistant" && !it.linkTarget.isNullOrBlank() })
+    val descriptors = message.mediaDescriptors
+    require(descriptors.map { it.id }.distinct().size == descriptors.size)
+    descriptors.forEach {
         require(it.id.matches(Regex("[a-zA-Z0-9_-]{1,64}")) && it.itemId.isNotBlank() && it.itemId.length <= 512 && it.itemId.none(Char::isISOControl))
         require(it.name.isNotBlank() && it.name.length <= 160 && it.name.none(Char::isISOControl))
         require(it.kind in setOf("image", "file") && (it.size == null || it.size >= 0))
@@ -75,7 +84,10 @@ internal fun messageAttachment(state: ScreenState, target: MessageMediaTarget): 
     if (target.threadId != state.selectedId) return null
     val message = turnEvents(state, target.turnId).mapNotNull { it.message }.find { it.id == target.messageId }
         ?: state.history?.takeIf { it.threadId == target.threadId }?.turns?.find { it.id == target.turnId }?.messages?.find { it.id == target.messageId }
-    if (message != null) return runCatching { validateMessageAttachments(message); message.attachments.find { it.id == target.attachmentId } }.getOrNull()
+    if (message != null) return runCatching {
+        validateMessageAttachments(message)
+        message.mediaDescriptors.find { it.id == target.attachmentId }
+    }.getOrNull()
     val activity = turnEvents(state, target.turnId).mapNotNull { it.activity }.find { it.id == target.messageId }
         ?: state.history?.takeIf { it.threadId == target.threadId }?.turns?.find { it.id == target.turnId }?.activity?.find { it.id == target.messageId }
         ?: state.activity?.takeIf { it.threadId == target.threadId && it.turnId == target.turnId }?.items?.find { it.id == target.messageId }

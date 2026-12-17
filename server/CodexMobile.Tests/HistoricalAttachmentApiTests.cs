@@ -167,6 +167,66 @@ public sealed class HistoricalAttachmentApiTests
         Assert.Equal(SHA256.HashData(bytes), await SHA256.HashDataAsync(body, ct));
     }
 
+    [Fact(Timeout = 30000)]
+    public async Task ExtraAssistantWorkspaceLinksUseTheSameAuthenticatedItemAndDownloadBoundary()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new MediaPeer();
+        await using var server = new ServerFixture { SourceFactory = peer.Compose };
+        server.UseRealHttp();
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        using var anonymous = server.CreateClient();
+        using var outside = new TestDirectory();
+
+        var cwd = server.Services.GetRequiredService<ServerSettings>().StateDirectory;
+        var folder = Path.Combine(cwd, ".generated", "design-review");
+        Directory.CreateDirectory(folder);
+        var screenshots = Enumerable.Range(1, 8).Select(index => Path.Combine(folder, $"{index:D2}-preview.png"));
+        var review = Path.Combine(folder, "review.md");
+        var prototype = Path.Combine(folder, "prototype.html");
+        var outsidePlan = Path.Combine(outside.Root, "plan.md");
+        Directory.CreateDirectory(outside.Root);
+        await File.WriteAllTextAsync(review, "# Full design review", ct);
+        await File.WriteAllTextAsync(prototype, "<main>Design prototype</main>", ct);
+        await File.WriteAllTextAsync(outsidePlan, "Outside content", ct);
+        var files = screenshots.Prepend(outsidePlan).Append(review).Append(prototype);
+        var source = string.Join("\n", files.Select(file => $"[{Path.GetFileName(file)}](<{file.Replace('\\', '/')}>)"));
+
+        const string itemId = "native:/%many-links";
+        peer.Item = JsonSerializer.SerializeToElement(new { id = itemId, type = "agentMessage", text = source });
+        var message = MessageProjection.Project(peer.Item, itemId, new AttachmentContext(Cwd: cwd));
+        Assert.Equal(8, message.Attachments!.Length);
+        Assert.True(message.AttachmentsTruncated);
+        Assert.False(message.AdditionalWorkspaceLinksTruncated);
+        var extra = message.AdditionalWorkspaceLinks!;
+        Assert.Equal(new[] { "08-preview.png", "review.md", "prototype.html" }, extra.Select(link => link.Name));
+        Assert.All(extra, link => Assert.True(link.CanOpen));
+
+        string Url(HistoryAttachment link, string turnId = "turn") =>
+            $"/v1/threads/chat/turns/{turnId}/items/{Uri.EscapeDataString(itemId)}/attachments/{link.Id}";
+
+        var reviewUrl = Url(extra[1]);
+        using var anonymousMetadata = await anonymous.GetAsync(reviewUrl + "/metadata", ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousMetadata.StatusCode);
+        using var metadata = await client.GetAsync(reviewUrl + "/metadata", ct);
+        metadata.EnsureSuccessStatusCode();
+        Assert.Equal(new AttachmentDownloadMetadata("review.md", new FileInfo(review).Length),
+            await metadata.Content.ReadFromJsonAsync<AttachmentDownloadMetadata>(ApiJson.Wire, ct));
+        using var reviewDownload = await client.GetAsync(reviewUrl + "/download", ct);
+        reviewDownload.EnsureSuccessStatusCode();
+        Assert.Equal(await File.ReadAllBytesAsync(review, ct), await reviewDownload.Content.ReadAsByteArrayAsync(ct));
+        using var prototypeDownload = await client.GetAsync(Url(extra[2]) + "/download", ct);
+        prototypeDownload.EnsureSuccessStatusCode();
+        Assert.Equal(await File.ReadAllBytesAsync(prototype, ct), await prototypeDownload.Content.ReadAsByteArrayAsync(ct));
+
+        Assert.False(message.Attachments[0].CanOpen);
+        using var outsideDownload = await client.GetAsync(Url(message.Attachments[0]) + "/download", ct);
+        Assert.Equal(HttpStatusCode.NotFound, outsideDownload.StatusCode);
+        using var wrongTurn = await client.GetAsync(Url(extra[1], "different-turn") + "/download", ct);
+        Assert.Equal(HttpStatusCode.NotFound, wrongTurn.StatusCode);
+    }
+
     [Fact]
     public void WindowsSlashPrefixedDriveLinkCannotOpenProtectedOrOutsideFiles()
     {

@@ -3,19 +3,24 @@ package dev.codex.mobile
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -98,7 +103,7 @@ class MessageMediaDownloadScenarioTest {
 
         try {
             assertFalse("The synthetic destination must not already exist", fileSize(downloadPath) != null)
-            openConfirmation(metadata)
+            openConfirmation(metadata, "APK fixture")
             assertFalse("Checking file size must not open DocumentsUI", device.hasObject(By.res("android:id/button1")))
             compose.onNodeWithTag("file-download-cancel").performClick()
             assertFalse("Cancelling the size confirmation must leave Downloads untouched", fileSize(downloadPath) != null)
@@ -123,6 +128,104 @@ class MessageMediaDownloadScenarioTest {
             assertEquals("The system Downloads file must contain the exact source bytes", expectedSha, savedSha)
             synchronized(lookups) { assertEquals("Every confirmation must check the exact source", List(3) { target }, lookups) }
             synchronized(transfers) { assertEquals("Only the accepted destination may stream the source", listOf(target), transfers) }
+        } finally {
+            device.executeShellCommand("rm -f -- $downloadPath")
+        }
+    }
+
+    @Test fun workspaceLinksPastFirstEightUseTheExactPreviewAndDownload() {
+        val screenshots = (1..8).map { number ->
+            MessageAttachment("image-$number", "native-answer", "screen-$number.png", "file",
+                canOpen = true, linkTarget = "C:/workspace/design/screen-$number.png")
+        }
+        val denied = MessageAttachment("outside", "native-answer", "outside.md", "file", linkTarget = "C:/other/outside.md")
+        val report = MessageAttachment("report", "native-answer", "review.md", "file",
+            canOpen = true, linkTarget = "C:/workspace/design/review.md")
+        val prototypeName = "codex-prototype-fixture-${UUID.randomUUID()}.html"
+        val downloadPath = "/sdcard/Download/$prototypeName"
+        val prototype = MessageAttachment("prototype", "native-answer", prototypeName, "file",
+            canOpen = true, linkTarget = "C:/workspace/design/$prototypeName")
+        val links = listOf("Outside plan" to denied) + screenshots.mapIndexed { index, attachment ->
+            "Screenshot ${index + 1}" to attachment
+        } + listOf("Review map" to report, "Prototype" to prototype)
+        val message = Message(
+            "answer", "assistant", links.joinToString("\n\n") { (label, file) -> "[$label](<${file.linkTarget}>)" },
+            attachments = listOf(denied) + screenshots.take(7), attachmentsTruncated = true,
+            additionalWorkspaceLinks = listOf(screenshots.last(), report, prototype), additionalWorkspaceLinksTruncated = false,
+        )
+        val target = MessageMediaTarget("download-chat", "turn", message.id, prototype.id)
+        val owner = ScreenState(
+            selectedId = target.threadId, serverUrl = "https://download-fixture.invalid",
+            session = Session(1, "fixture-server", "fixture-account", Capabilities(historicalAttachments = true),
+                "fixture-device", "fixture-access", "fixture-refresh", Long.MAX_VALUE, Long.MAX_VALUE),
+            mediaActive = true,
+        )
+        val bytes = "<html><body>Exact prototype bytes</body></html>".toByteArray()
+        val metadata = AttachmentDownloadMetadata(prototype.name, bytes.size.toLong())
+        val previews = mutableListOf<MessageMediaTarget>()
+        val lookups = mutableListOf<MessageMediaTarget>()
+        val transfers = mutableListOf<MessageMediaTarget>()
+        val actions = object : MessageMediaUiActions {
+            override fun currentMessageMediaOwner() = owner.messageMediaUiOwner()
+            override suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata {
+                assertEquals(currentMessageMediaOwner(), owner)
+                synchronized(lookups) { lookups += target }
+                return metadata
+            }
+            override suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
+                metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) {
+                assertEquals(currentMessageMediaOwner(), owner)
+                assertEquals(prototype.name, metadata.name)
+                assertEquals(bytes.size.toLong(), metadata.sizeBytes)
+                synchronized(transfers) { transfers += target }
+                withContext(Dispatchers.IO) { openOutput().use { it.write(bytes) } }
+            }
+            override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) {
+                previews += MessageMediaTarget(target.threadId, turnId, messageId, attachmentId)
+            }
+            override fun closeMessagePreview() = Unit
+        }
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                Surface(Modifier.fillMaxSize()) {
+                    ProvideMessageMediaDownload(actions) {
+                        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
+                            MessageMarkdown(message, target.turnId, actions)
+                            MessageAttachments(message, target.turnId, owner.messageMediaUi(), actions)
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            compose.onNodeWithText("Outside plan").performTouchInput { click(center) }
+            compose.onNodeWithTag("file-link-preview").assertIsNotEnabled()
+            compose.onNodeWithTag("file-link-save").assertIsNotEnabled()
+            compose.onNodeWithText(compose.activity.getString(R.string.goal_close)).performClick()
+            compose.onNodeWithText("Screenshot 2").performScrollTo().performTouchInput { click(center) }
+            compose.onNodeWithTag("file-link-preview").assertIsEnabled().performClick()
+            compose.onNodeWithText("Review map").performScrollTo().performTouchInput { click(center) }
+            compose.onNodeWithTag("file-link-preview").assertIsEnabled().performClick()
+            compose.onNodeWithText(compose.activity.getString(R.string.ui_more_attachments_note)).assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(listOf(target.copy(attachmentId = screenshots[1].id), target.copy(attachmentId = report.id)), previews)
+            }
+
+            compose.onNodeWithText("Prototype").performScrollTo()
+            openPicker(metadata, "Prototype")
+            clickPickerItem(By.desc("Show roots"))
+            clickPickerItem(By.res("android:id/title").text("Downloads"))
+            clickPickerItem(By.res("android:id/button1").enabled(true))
+            assertTrue(device.wait(Until.gone(By.res("android:id/button1")), 5000))
+            compose.waitUntil(15000) { fileSize(downloadPath) == metadata.sizeBytes }
+            val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            assertEquals(sha, device.executeShellCommand("sha256sum $downloadPath").trim().substringBefore(' '))
+            synchronized(lookups) { assertEquals(listOf(target), lookups) }
+            synchronized(transfers) { assertEquals(listOf(target), transfers) }
         } finally {
             device.executeShellCommand("rm -f -- $downloadPath")
         }
@@ -209,8 +312,8 @@ class MessageMediaDownloadScenarioTest {
     // UiAutomation executes a command directly, so the UUID path needs no shell quoting.
     private fun fileSize(path: String) = device.executeShellCommand("stat -c %s $path").trim().toLongOrNull()
 
-    private fun openConfirmation(metadata: AttachmentDownloadMetadata) {
-        compose.onNodeWithText("APK fixture").performTouchInput { click(center) }
+    private fun openConfirmation(metadata: AttachmentDownloadMetadata, label: String) {
+        compose.onNodeWithText(label).performTouchInput { click(center) }
         compose.onNodeWithTag("file-link-save").assertIsEnabled().performClick()
         assertConfirmation(metadata)
     }
@@ -223,8 +326,8 @@ class MessageMediaDownloadScenarioTest {
         compose.onNodeWithTag("file-download-size").assertTextEquals(size)
     }
 
-    private fun openPicker(metadata: AttachmentDownloadMetadata) {
-        openConfirmation(metadata)
+    private fun openPicker(metadata: AttachmentDownloadMetadata, label: String = "APK fixture") {
+        openConfirmation(metadata, label)
         compose.onNodeWithTag("file-download-confirm").assertIsEnabled().performClick()
         assertTrue("DocumentsUI must show its native Save button", device.wait(Until.hasObject(By.res("android:id/button1")), 10000))
         assertTrue("The native picker must suggest the original APK filename", device.wait(Until.hasObject(By.text(metadata.name)), 5000))

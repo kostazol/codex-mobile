@@ -334,7 +334,8 @@ class PushNotificationScenarioTest {
         val keyText = Base64.getUrlEncoder().withoutPadding().encodeToString(key)
         val observedAt = System.currentTimeMillis() - 10000
         val payload = PushPayload(v = 1, kind = "input", threadId = "chat-02", eventId = eventId, serverId = session.serverId, expiresAt = System.currentTimeMillis() + 60000, threadTitle = "Synthetic urgent project", occurredAt = observedAt)
-        val completed = payload.copy(kind = "completed", threadId = "chat-03", eventId = "$eventId-old", threadTitle = "Synthetic background project", occurredAt = observedAt - 180000)
+        var completed = payload.copy(kind = "completed", threadId = "chat-03", eventId = "$eventId-old", threadTitle = "Synthetic background project", occurredAt = observedAt - 180000)
+        val predictionsEnabled = session.capabilities.composerPredictions
         fun encrypted(value: PushPayload, targetBinding: String = binding): Map<String, String> {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
@@ -373,6 +374,19 @@ class PushNotificationScenarioTest {
             compose.activityRule.scenario.recreate()
             compose.waitForIdle()
             assertEquals("A consumed notification must not reopen on recreation", "chat-01", controller.state.value.selectedId)
+            if (predictionsEnabled) {
+                val completedChat = requireNotNull(completed.threadId)
+                compose.runOnIdle { controller.select(completedChat) }
+                compose.waitUntil(15000) {
+                    val current = controller.state.value
+                    val latest = current.history?.takeIf { it.threadId == completedChat }?.turns?.lastOrNull()
+                    latest != null && latest.status == "completed" &&
+                        current.currentComposerPredictionActivity()?.turnId == latest.id
+                }
+                val turnId = requireNotNull(controller.state.value.history).turns.last().id
+                completed = completed.copy(eventId = sha256("completed:$completedChat:$turnId".encodeToByteArray()))
+                compose.runOnIdle { controller.select("chat-01") }
+            }
             PushStore.update(context, profileId) { PushRecord(true, saved.serverUrl, session.serverId, session.deviceId, keyText, "host", binding, active = true) }
             PushRuntime.setVibration(context, PushVibration.Short)
             PushRuntime.received(context, encrypted(completed))
@@ -419,6 +433,7 @@ class PushNotificationScenarioTest {
                 controller.state.value.selectedId == "chat-02" && controller.newChatDrafts.value.activeId == null
             }
             compose.onNodeWithTag("draft-input").assertIsDisplayed()
+            compose.onNodeWithTag("composer-prediction").assertDoesNotExist()
             assertEquals("Keep this local draft from the notification journey",
                 controller.newChatDrafts.value.drafts.getValue(localDraftId).text)
             compose.runOnIdle {
@@ -426,6 +441,18 @@ class PushNotificationScenarioTest {
                 controller.newChatCoordinator.discard()
             }
             compose.waitUntil(5000) { localDraftId !in controller.newChatDrafts.value.drafts }
+            if (predictionsEnabled) {
+                assertTrue(device.openNotification())
+                val completionTitle = requireNotNull(completed.threadTitle)
+                assertTrue(device.wait(Until.hasObject(By.text(completionTitle)), 8000))
+                device.findObject(By.text(completionTitle)).click()
+                compose.waitUntil(15000) {
+                    controller.state.value.selectedId == completed.threadId &&
+                        controller.state.value.composerUi().prediction?.text == "Review the completed result."
+                }
+                compose.onNodeWithTag("composer-prediction").assertIsDisplayed()
+                assertEquals("", controller.state.value.draft)
+            }
             // Changing the paired identity prevents delivery even with valid ciphertext.
             manager.cancel(profileId, eventId.hashCode())
             manager.cancel(profileId, completed.eventId.hashCode())

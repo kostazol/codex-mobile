@@ -1,5 +1,17 @@
 # Local operation
 
+## Workspace links and completion notifications, 2026-12-17
+
+Android 0.11.110 reads a second bounded list of assistant workspace links from
+Bridge and revalidates older history and timeline snapshots. The link still
+opens through the exact source item and applies the existing workspace checks.
+The first eight descriptors remain readable by older Android builds.
+
+Opening a completion notification can offer a suggestion for its exact latest
+completed reply. An older notification cannot pick up a newer reply. The
+ordinary chat entry point and the explicit Add to chat action still work.
+Run `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android suggested next message, 2026-12-17
 
 Android 0.11.109 shows the full suggestion above the empty editor when a reply

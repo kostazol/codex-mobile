@@ -1,6 +1,6 @@
 package dev.codex.mobile
 
-internal const val TIMELINE_PROJECTION_VERSION = 9
+internal const val TIMELINE_PROJECTION_VERSION = 10
 internal const val TIMELINE_WINDOW_BYTES = 64 * 1024 * 1024
 internal const val HISTORY_RESPONSE_BYTES = 16 * 1024 * 1024
 

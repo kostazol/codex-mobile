@@ -136,6 +136,13 @@ loaded chats.
 - **THEN** its text becomes the editable local draft for that chat
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
+#### Scenario: Open a completed reply from a notification
+
+- **GIVEN** a completion notification belongs to the current saved pairing
+- **WHEN** the user opens it and the exact notified turn is the latest completed turn
+- **THEN** Android may request a suggestion for the empty composer after the chat loads
+- **AND** a notification for an earlier turn cannot generate a suggestion for a newer reply
+
 #### Scenario: Write instead of accepting the suggestion
 
 - **GIVEN** the suggestion is visible above the empty editor

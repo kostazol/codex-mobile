@@ -2411,7 +2411,7 @@
     },
     {
       "id": "composer.predicted-next-message",
-      "behavior": "After a reply completes, the full suggestion for the exact latest turn is readable above the empty editor. Focusing the editor dismisses it. Tapping the suggestion inserts editable text in the local draft. Add to chat requests a suggestion for an already completed chat. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
+      "behavior": "After a reply completes, the full suggestion for the exact latest turn is readable above the empty editor. Focusing the editor dismisses it. Tapping the suggestion inserts editable text in the local draft. Add to chat requests a suggestion for an already completed chat. Opening a completion notification can request the suggestion for its exact latest reply. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
       "checks": [
         {
           "layer": "jvm",
@@ -2427,6 +2427,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.ComposerPredictionStateTest",
           "test": "completedChatOpensQuietlyAndManualRequestCanReopenDismissedOffer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "completionPushRequestsOnlyTheExactLatestTurnAndKeepsTheDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushIntentTest",
+          "test": "completionEventRequiresAnExactPostedNotificationAndItsCurrentTurn"
         },
         {
           "layer": "ui",
@@ -2857,7 +2867,7 @@
     },
     {
       "id": "history.file-download",
-      "behavior": "Preview and Save use the same authorized attachment stream. Android checks exact metadata for a preview and routes oversized selections to download confirmation before requesting the body. An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved.",
+      "behavior": "Preview and Save use the same authorized attachment stream. Android checks exact metadata for a preview and routes oversized selections to download confirmation before requesting the body. An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved. Additional assistant workspace links retain the same exact preview and download actions after the first eight descriptors.",
       "checks": [
         {
           "layer": "jvm",
@@ -2868,6 +2878,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.MessageMediaStateTest",
           "test": "obsoleteDownloadCannotReturnBytesAfterLeavingAndReopeningTheChat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaStateTest",
+          "test": "upgradeRefetchesOverflowLinksAndResolvesTheExactNativeItem"
         },
         {
           "layer": "jvm",
@@ -2888,6 +2903,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.MessageMediaDownloadScenarioTest",
           "test": "workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MessageMediaDownloadScenarioTest",
+          "test": "workspaceLinksPastFirstEightUseTheExactPreviewAndDownload"
         },
         {
           "layer": "ui",

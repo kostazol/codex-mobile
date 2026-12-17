@@ -53,9 +53,56 @@ public sealed class CompleteHistoryMessageTests
             Assert.Equal(8, message.Attachments!.Length);
             Assert.True(message.AttachmentsTruncated);
             Assert.False(message.Truncated);
+            if (user)
+            {
+                Assert.Null(message.AdditionalWorkspaceLinks);
+                Assert.Null(message.AdditionalWorkspaceLinksTruncated);
+            }
+            else
+            {
+                Assert.Equal("source-9.cs", Assert.Single(message.AdditionalWorkspaceLinks!).Name);
+                Assert.False(message.AdditionalWorkspaceLinksTruncated);
+            }
         }
         Assert.True(summary.Truncated);
         Assert.True(timeline.Truncated);
+    }
+
+    [Fact]
+    public void AssistantLinksBeyondLegacyLimitSurviveSummaryTimelineAndGroupedReads()
+    {
+        using var directory = new TestDirectory();
+        var context = new AttachmentContext(Cwd: directory.Root);
+        var external = Enumerable.Range(1, 20).Select(index => $"[Web {index}](https://example.invalid/{index})");
+        var repeated = Enumerable.Repeat("[Alias](<first.png>)", 20);
+        var files = Enumerable.Range(2, 8).Select(index => $"[Screenshot {index}](<screen-{index}.png>)");
+        var body = string.Join("\n", external.Concat(repeated).Concat(files).Append("[Review](<review.md>)").Append("[Prototype](<prototype.html>)"));
+        var earlier = JsonSerializer.SerializeToElement(new { id = "earlier", type = "agentMessage", text = body });
+        var final = JsonSerializer.SerializeToElement(new { id = "final", type = "agentMessage", text = body });
+        var turnSource = JsonSerializer.SerializeToElement(new { id = "turn", status = "completed", items = new[] { earlier, final } });
+        var turn = HistoryProjection.Turn(turnSource, context);
+        var timeline = TimelineProjection.Project("chat", "turn", [earlier, final], default, [], context, 1);
+        var grouped = LazyGroupProjection.Build("epoch", "chat", turn, "fingerprint", timeline.Events, false, 1);
+        var group = Assert.Single(grouped.Root, value => value.Group is not null);
+        var disclosed = LazyGroupProjection.Response(grouped, grouped.Groups[group.Id], groupId: group.Id);
+        var messages = new[]
+        {
+            turn.Messages.Last(),
+            timeline.Events.Last().Message!,
+            LazyGroupProjection.Response(grouped, grouped.Root).Events.Last().Message!,
+            Assert.Single(disclosed.Events).Message!
+        };
+        foreach (var message in messages)
+        {
+            Assert.Equal(body, message.Text);
+            Assert.Equal(8, message.Attachments!.Length);
+            Assert.True(message.AttachmentsTruncated);
+            Assert.Equal("first.png", message.Attachments[0].Name);
+            Assert.Equal(new[] { "screen-9.png", "review.md", "prototype.html" },
+                message.AdditionalWorkspaceLinks!.Select(link => link.Name));
+            Assert.All(message.AdditionalWorkspaceLinks!, link => Assert.True(link.CanOpen));
+            Assert.False(message.AdditionalWorkspaceLinksTruncated);
+        }
     }
 
     [Fact]

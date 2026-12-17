@@ -52,11 +52,15 @@ public sealed class CitationAttachmentTests
         Assert.Contains("&#38;amp; &#91;x&#93;&#40;y&#41; %.xlsx#L12", message.Text);
         Assert.Equal(2, message.Text.Split("](<" + attachment.LinkTarget + ">)").Length - 1);
         Assert.Equal(Path.GetFullPath(first), MessageMedia.SourceAttachments(Item(raw), new(Cwd: directory.Root))[0].Source.Value);
-        var ninth = Citation(Path.Combine(directory.Root, "9.xlsx"));
-        var capped = MessageProjection.Project(Item(string.Join("\n", Enumerable.Range(1, 9).Select(index => Citation(Path.Combine(directory.Root, index + ".xlsx"))))), "fallback", new(Cwd: directory.Root));
+        var capped = MessageProjection.Project(Item(string.Join("\n", Enumerable.Range(1, 17)
+            .Select(index => Citation(Path.Combine(directory.Root, index + ".xlsx"))))), "fallback", new(Cwd: directory.Root));
         Assert.Equal(8, capped.Attachments!.Length);
         Assert.True(capped.AttachmentsTruncated);
-        Assert.EndsWith(ninth, capped.Text);
+        var extra = Assert.IsType<HistoryAttachment[]>(capped.AdditionalWorkspaceLinks);
+        Assert.Equal(Enumerable.Range(9, 8).Select(index => $"{index}.xlsx"), extra.Select(link => link.Name));
+        Assert.True(capped.AdditionalWorkspaceLinksTruncated);
+        Assert.Contains("](<" + extra[0].LinkTarget + ">)", capped.Text);
+        Assert.EndsWith(Citation(Path.Combine(directory.Root, "17.xlsx")), capped.Text);
         var unsupported = Citation(Path.Combine(directory.Root, ".local", "private.xlsx")) + " [Existing](<" + second.Replace('\\', '/') + ">)";
         Assert.Equal("second.xlsx", Assert.Single(MessageProjection.Project(Item(unsupported), "fallback", new(Cwd: directory.Root)).Attachments!).Name);
     }

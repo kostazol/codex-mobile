@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 @Composable internal fun MessageAttachments(message: Message, turnId: String, state: MessageMediaUiState, controller: MessageMediaUiActions) {
     val attachments = message.attachments.filter { it.linkTarget == null }
-    if (attachments.isEmpty() && !message.attachmentsTruncated) return
+    if (attachments.isEmpty() && !message.hasOmittedMedia) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Pair only consecutive images. Files never move across their source neighbors.
         val rows = remember(attachments) {
@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
                 } }
             }
         } }
-        if (message.attachmentsTruncated) Text(stringResource(R.string.ui_more_attachments_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (message.hasOmittedMedia) Text(stringResource(R.string.ui_more_attachments_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

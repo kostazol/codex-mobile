@@ -47,10 +47,13 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
 @Serializable data class HistoryPosition(val index: Int = 0, val offset: Int = 0, val followLatest: Boolean = true, val anchorKey: String? = null,
     val expandedWork: List<String> = emptyList())
 @Serializable data class ParentChat(val chat: Chat, val subagent: SubagentSummary? = null, val branchChildId: String? = null)
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable data class Message(val id: String, val role: String, val text: String, val truncated: Boolean = false,
     val attachments: List<MessageAttachment> = emptyList(), val attachmentsTruncated: Boolean = false,
     val questions: List<MessageQuestion> = emptyList(), val questionReplies: List<QuestionReply> = emptyList(), val branchable: Boolean = false,
-    val editableStart: Boolean = false)
+    val editableStart: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val additionalWorkspaceLinks: List<MessageAttachment> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val additionalWorkspaceLinksTruncated: Boolean? = null)
 @Serializable data class MessageQuestion(val id: String, val question: String, val options: List<String> = emptyList(), val truncated: Boolean = false)
 @Serializable data class QuestionReply(val questionId: String, val question: String, val answer: String, val truncated: Boolean = false)
 @Serializable data class MessageAttachment(val id: String, val itemId: String, val name: String, val kind: String,

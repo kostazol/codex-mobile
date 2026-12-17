@@ -70,7 +70,8 @@ public sealed class NativeHistoricalMedia(NativeSourceContext context, MediaRoot
         if (Text(Field(entry, "turnId")) != turnId || Text(Field(item, "id")) != itemId) throw Missing();
         var mediaContext = await historyAttachments.ContextAsync(id, [entry], scope, ct, force: true).ConfigureAwait(false); var cwd = mediaContext.Cwd;
         var attachments = MessageMedia.SourceAttachments(item, mediaContext);
-        var attachment = attachments.Take(8).FirstOrDefault(value => value.Descriptor.Id == attachmentId) ?? throw Missing();
+        var attachment = attachments.Take(MessageMedia.HistoryAttachmentLimit(Text(Field(item, "type"))))
+            .FirstOrDefault(value => value.Descriptor.Id == attachmentId) ?? throw Missing();
         await historyAttachments.RetainAsync([entry], mediaContext, scope, ct).ConfigureAwait(false);
         await verify().ConfigureAwait(false); await context.RequireAsync(scope, ct).ConfigureAwait(false);
         return (attachment, cwd);

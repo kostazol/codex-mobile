@@ -826,12 +826,15 @@ phone may use the host's current account; logout from Codex is not device revoca
 
 `capabilities.composerPredictions` advertises the optional prediction route.
 Android requests it after a reply completes in a visible idle chat with an empty
-editor. The Add to chat menu also requests it explicitly for the latest completed
-turn of a reopened chat. For a loaded chat the server uses experimental
+editor. Tapping a completion notification can also request it after Android
+confirms the saved pairing and matches the notification event ID to the exact
+latest completed turn. The Add to chat menu requests it explicitly for the
+latest completed turn of a reopened chat. For a loaded chat the server uses experimental
 `thread/sample` with the exact turn ID. The App Server samples chat context on a
 temporary fork and discards model responses that attempt tool calls. For an
-unloaded chat, a manual request can instead generate a suggestion in an isolated
-metadata turn from the saved exchange without resuming the original chat.
+unloaded chat, a request from Add to chat or a matching completion notification
+can generate a suggestion in an isolated metadata turn from the saved exchange
+without resuming the original chat.
 Generation is bounded and matching requests can share a result. A stale,
 unavailable or empty sample produces `text: null`. Android displays the full
 suggestion above the editor. Focusing the editor dismisses it. Tapping the
@@ -1515,10 +1518,14 @@ The additive `historicalAttachments` capability enables `Message.attachments` in
 both summary history and ordered events. Each descriptor contains an opaque `id`,
 the raw native `itemId`, a bounded `name`, `kind` (`image` or `file`), nullable
 `mimeType`, `canOpen`, `unavailableReason`, and optional nullable `size`. At most
-eight descriptors are returned; `attachmentsTruncated` reports omissions. The
-message's `truncated` field is independent of descriptor omissions, which still
-contribute to the enclosing turn or event page's `truncated` field. The native
-item ID can differ from a normalized accepted steering message ID.
+eight descriptors are returned in `attachments`, and `attachmentsTruncated`
+reports omissions for clients reading that field only. Assistant messages can
+include up to eight more descriptors in `additionalWorkspaceLinks`. When this
+projection applies, `additionalWorkspaceLinksTruncated` reports omissions after
+both lists. Clients combine the lists by opaque ID and use the same exact
+thread/turn/item media routes. The message's `truncated` field is independent of
+descriptor omissions. The native item ID can differ from a normalized accepted
+steering message ID.
 
 Only exact generated Desktop file wrappers with corroborated native image/file
 parts or trusted managed-file provenance are removed from message text. Ordinary

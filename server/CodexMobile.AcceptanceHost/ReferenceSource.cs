@@ -19,7 +19,7 @@ namespace CodexMobile.AcceptanceHost;
 
 /// <summary>Normalized upstream substitution only. The HTTP/core/store/journal pipeline remains production C#.</summary>
 internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodexSource, IProjectCatalogSource, IThreadCatalogSource,
-    IHistorySource, ITimelineSource, IActivitySource, IQuestionSource, IActivityDetailSource, ISubagentSource, IComposerOptionsSource,
+    IHistorySource, ITimelineSource, IActivitySource, IQuestionSource, IActivityDetailSource, ISubagentSource, IComposerOptionsSource, IComposerPredictionSource,
     ISessionStatusSource, IChatMessageSource, IChatStopSource, IChatQueueSource, IQuestionAnswerSource, IChatLifecycleSource,
     IHistoricalAttachmentSource, IDictationSource, ISourceDiagnostics
 {
@@ -28,7 +28,8 @@ internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodex
     private Configuration? configuration;
     public Action<string> Invalidated { private get; set; } = _ => { };
     public async Task Initialize(CancellationToken ct) => configuration = await peer.Read<Configuration>("configuration", new { }, ct);
-    public Capabilities Capabilities => configuration?.Capabilities ?? new();
+    public Capabilities Capabilities => configuration is { Capabilities: var available }
+        ? available with { ComposerPredictions = true } : new();
     public SourceHealth Health => new(peer.Active ? "ready" : "waiting", peer.Active ? null : "fixture_unavailable");
     public Task<string> IdentityAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); return Task.FromResult(configuration?.Epoch ?? throw new InvalidOperationException("Synthetic source not initialized.")); }
     public ValueTask DisposeAsync() => peer.DisposeAsync();
@@ -44,6 +45,16 @@ internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodex
     public Task<SubagentPage> SubagentsAsync(string id, string epoch, string? cursor, CancellationToken ct) => peer.Read<SubagentPage>("subagents", new { id, cursor }, ct);
     public Task<ComposerOptions> NewComposerAsync(string epoch, CancellationToken ct) => peer.Read<ComposerOptions>("newComposer", new { }, ct);
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => peer.Read<ComposerOptions>("composer", new { id }, ct);
+    public async Task<ComposerPrediction> PredictAsync(string id, string turnId, bool manual, CommandContext authority, CancellationToken ct)
+    {
+        if (!manual || id != "chat-03") return new(turnId, null);
+        var activity = await ActivityAsync(id, authority.Epoch, ct);
+        var history = await HistoryAsync(id, authority.Epoch, null, false, ct);
+        authority.RequireDispatch();
+        return new(turnId, activity.TurnId == turnId && activity.Phase is ("idle" or "unknown") &&
+            history.Turns.LastOrDefault() is { Status: "completed", Id: var latest } && latest == turnId
+            ? "Review the completed result." : null);
+    }
     public Task<SessionStatusPage> SessionStatusAsync(string threadId, string epoch, CancellationToken ct) => peer.Read<SessionStatusPage>("status", new { id = threadId }, ct);
     public Task<bool> QueueReadyAsync(string id, string epoch, CancellationToken ct) => peer.Read<bool>("queueReady", new { id }, ct);
     public Task<QueuePage> ReadQueueAsync(string id, string epoch, CancellationToken ct) => peer.Read<QueuePage>("queue", new { id }, ct);

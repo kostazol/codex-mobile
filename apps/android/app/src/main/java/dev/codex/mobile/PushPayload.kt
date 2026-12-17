@@ -9,6 +9,18 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PushStatus(val configured: Boolean, val hostId: String, val bindingId: String, val active: Boolean, val registeredAt: Long? = null, val lastError: String? = null)
 @Serializable data class PushPayload(val v: Int, val kind: String, val threadId: String?, val eventId: String, val serverId: String, val expiresAt: Long, val threadTitle: String? = null, val occurredAt: Long? = null)
 
+internal data class PushPredictionTap(val eventId: String, val accountEpoch: String?, val expiresAt: Long?)
+
+private val completionEventId = Regex("[a-f0-9]{64}")
+
+internal fun completionPushEventForTap(profileId: String?, pathSegments: List<String>, seen: List<String>): String? {
+    if (profileId == null || pathSegments.size != 2 || pathSegments.first() != profileId) return null
+    return pathSegments.last().takeIf { completionEventId.matches(it) && it in seen }
+}
+
+internal fun isCompletionPushEvent(eventId: String, threadId: String, turnId: String): Boolean =
+    eventId == sha256("completed:$threadId:$turnId".encodeToByteArray())
+
 internal sealed interface PushNavigation {
     data object Defer : PushNavigation
     data object Ignore : PushNavigation

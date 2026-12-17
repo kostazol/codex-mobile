@@ -236,6 +236,66 @@ class MessageMediaStateTest {
             assertNull(c.state.value.mediaPreview); c.background()
         }
     }
+    @Test fun upgradeRefetchesOverflowLinksAndResolvesTheExactNativeItem() = runTest {
+        val historyRevisions = mutableListOf<String?>()
+        val timelineRevisions = mutableListOf<String?>()
+        val early = (1..8).map { number ->
+            MessageAttachment("image-$number", "native-answer", "screen-$number.png", "file",
+                canOpen = true, linkTarget = "C:/workspace/design/screen-$number.png")
+        }
+        val overflow = MessageAttachment("late-report", "native-answer", "review.md", "file",
+            canOpen = true, linkTarget = "C:/workspace/design/review.md")
+        val message = Message("answer", "assistant", "[Review](<${overflow.linkTarget}>)",
+            attachments = early, attachmentsTruncated = true,
+            additionalWorkspaceLinks = listOf(overflow), additionalWorkspaceLinksTruncated = false)
+        val oldMessage = message.copy(additionalWorkspaceLinks = emptyList(), additionalWorkspaceLinksTruncated = null)
+        assertTrue(oldMessage.hasOmittedMedia)
+        assertFalse(message.hasOmittedMedia)
+        val api = object : MediaApi() {
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                historyRevisions += revision
+                return if (revision != null) Reply(notModified = true)
+                    else Reply(HistoryPage(1, id, listOf(Turn("$id-turn", "completed", messages = listOf(message))),
+                        revision = "same-native-turn", observedAt = 1))
+            }
+
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                timelineRevisions += revision
+                return if (revision != null) Reply(notModified = true)
+                    else Reply(TimelinePage(1, id, turnId, listOf(TimelineEvent("message", "answer", message = message)),
+                        revision = "same-native-turn", observedAt = 1))
+            }
+        }.apply {
+            caps = mediaCaps.copy(timeline = true)
+            descriptors = early + overflow
+        }
+        val savedHistory = HistoryPage(1, "parent", listOf(Turn("parent-turn", "completed", messages = listOf(oldMessage))),
+            revision = "same-native-turn", observedAt = 1)
+        val savedTimeline = TimelinePage(1, "parent", "parent-turn", listOf(TimelineEvent("message", "answer", message = oldMessage)),
+            revision = "same-native-turn", observedAt = 1)
+        val store = MediaStore().apply {
+            value = value.copy(session = mediaSession(api.caps), snapshots = mapOf("parent" to Snapshot(savedHistory, 1000, 9)),
+                timelines = mapOf("parent" to TimelineSnapshot(savedTimeline, 1000, 9)))
+        }
+        val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent()
+        val target = MessageMediaTarget("parent", "parent-turn", message.id, overflow.id)
+        assertNull(messageAttachment(controller.state.value, target))
+        controller.foreground()
+        runCurrent()
+
+        assertEquals(listOf<String?>(null), historyRevisions)
+        assertEquals(listOf<String?>(null), timelineRevisions)
+        assertEquals(overflow, messageAttachment(controller.state.value, target))
+        assertEquals(listOf(overflow), controller.state.value.history!!.turns.single().messages.single().additionalWorkspaceLinks)
+        assertEquals(listOf(overflow), controller.state.value.timelines["parent-turn"]!!.page!!.events.single().message!!.additionalWorkspaceLinks)
+        val metadata = controller.readMessageDownloadMetadata(controller.messageMediaOwner(), target)
+        assertEquals(overflow.name, metadata.name)
+        assertEquals(listOf(listOf("access", "parent", "parent-turn", overflow.itemId, overflow.id)), api.downloadMetadataReads)
+        assertEquals("Keep draft", controller.state.value.draft)
+        controller.background()
+    }
+
     @Test fun upgradeRefetchesLegacyHistoryAndTimelineMetadataBeforeReusingRevisions() = runTest {
         val historyRevisions = mutableListOf<String?>(); val timelineRevisions = mutableListOf<String?>()
         val api = object : MediaApi() {

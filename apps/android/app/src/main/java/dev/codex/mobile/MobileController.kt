@@ -237,6 +237,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         }, computationDispatcher = computationDispatcher)
     private var selectionGeneration = 0
     private var composerPredictionObserver: ComposerPredictionObserver? = null
+    private val openedCompletionPushes = linkedSetOf<Triple<UiConnection, String?, String>>()
     private var accountGeneration = 0
     private var serverSelectionGeneration = 0
     private var changingServer = false
@@ -463,16 +464,20 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     fun switchServer(origin: String) = switchServer(origin, null)
 
-    internal fun openPushTarget(serverId: String?, deviceId: String?, threadId: String?, profileId: String?): Boolean {
+    internal fun openPushTarget(serverId: String?, deviceId: String?, threadId: String?, profileId: String?,
+        completion: PushPredictionTap? = null): Boolean {
         if (!canChangeServer()) return false
         when (val target = state.value.pushNavigation(serverId, deviceId, threadId, profileId, saved.pushUiBindings())) {
             PushNavigation.Defer -> return false
             PushNavigation.Ignore -> Unit
             is PushNavigation.Open -> {
+                val alreadySelected = state.value.selectedId == target.threadId
                 select(target.threadId)
+                if (alreadySelected && visible && completion != null) foreground(preserveHistory = true)
+                queuePushPrediction(completion)
                 chatOpened()
             }
-            is PushNavigation.Switch -> switchServer(target.origin, target.threadId)
+            is PushNavigation.Switch -> switchServer(target.origin, target.threadId, completion = completion)
         }
         return true
     }
@@ -488,6 +493,23 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             }
             chatOpened()
         }
+    }
+
+    private fun queuePushPrediction(tap: PushPredictionTap?) {
+        val current = state.value
+        if (tap != null && current.pendingPushPrediction?.eventId == tap.eventId) return
+        val time = now()
+        val session = current.session
+        val pending = tap?.takeIf {
+            session != null && session.capabilities.composerPredictions && current.draft.isEmpty() &&
+                (it.accountEpoch == null || it.accountEpoch == session.accountEpoch) &&
+                (it.expiresAt == null || it.expiresAt > time) &&
+                openedCompletionPushes.add(Triple(current.uiConnection(), session.deviceId, it.eventId))
+        }?.let {
+            if (openedCompletionPushes.size > 64) openedCompletionPushes.remove(openedCompletionPushes.first())
+            PendingPushPrediction(it.eventId, minOf(it.expiresAt ?: Long.MAX_VALUE, time + 60_000))
+        }
+        mutable.update { it.copy(pendingPushPrediction = pending) }
     }
 
     private val chatNavigation = MutableStateFlow(0)
@@ -520,12 +542,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         return true
     }
 
-    private fun switchServer(origin: String, threadId: String?, chat: Chat? = null) {
+    private fun switchServer(origin: String, threadId: String?, chat: Chat? = null, completion: PushPredictionTap? = null) {
         if (!canChangeServer() || origin == saved.serverUrl || persistence.savedConnection(origin) == null) return
         mutable.update { it.copy(serverSwitchBusy = true, serverSwitchError = null, pairError = null, pairServerAlreadyActive = false) }
         scope.launch {
             try {
-                sessions.switchServer(origin, ::retireServerRuntime) { serverChanged(threadId, chat) }
+                sessions.switchServer(origin, ::retireServerRuntime) { serverChanged(threadId, chat, completion) }
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) {
                 if (changingServer) {
@@ -742,7 +764,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearFeatureRuntime()
     }
 
-    private fun serverChanged(threadId: String? = null, chat: Chat? = null) {
+    private fun serverChanged(threadId: String? = null, chat: Chat? = null, completion: PushPredictionTap? = null) {
         changingServer = false
         serverSelectionGeneration++
         restoreServerScreen()
@@ -750,7 +772,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (threadId != null && state.value.selectedId != threadId) {
             changeSelection(threadId, chat ?: knownChat(threadId), null, emptyList(), validateIdentity = true)
         } else if (visible) foreground()
-        if (threadId != null) chatOpened()
+        if (threadId != null) {
+            queuePushPrediction(completion)
+            chatOpened()
+        }
     }
     private suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T = sessions.authorized(block)
     private suspend fun failure(error: Exception, history: Boolean, background: Boolean = false) {
@@ -768,6 +793,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private fun clearFeatureRuntime(currentJob: Job? = null) {
         composerPredictionObserver?.let(::clearComposerPrediction)
         composerPredictionObserver = null
+        mutable.update { it.copy(pendingPushPrediction = null) }
         desktopApplication.clear(currentJob)
         dictationStatusJob?.cancel()
         readScheduler.stop(currentJob)
@@ -855,6 +881,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     fun background() {
         readScheduler.background()
+        mutable.update { it.copy(pendingPushPrediction = null) }
         commands.stopReceiptRead()
         voice.background()
         newChatVoice.background()
@@ -1468,6 +1495,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val history = restoredHistory ?: saved.snapshots[id]?.page
         val retainedTimelines = navigationWindows.takeTimelines(id) ?: restoredTimelines(id)
         mutable.value = mutable.value.copy(selectedId = id, history = history, retainedHistory = history != null, draft = saved.drafts[id].orEmpty(), historyError = null, olderError = null, freshness = "Saved snapshot", historyBusy = false, olderBusy = false,
+            pendingPushPrediction = null,
             backgroundReadErrors = state.value.backgroundReadErrors.filterKeys { it == ConversationReadArea.Catalog },
             selectedChatSummary = summary, activity = saved.activities[id]?.page, activityBusy = false, activityCurrent = false, activityError = null,
             subagents = null, subagentsError = null, parentChat = parents.lastOrNull()?.chat, isSubagent = subagent != null, historyPosition = restoredPosition(id, history),
@@ -1536,8 +1564,14 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         }
     }
 
-    private class ComposerPredictionRequest(val target: ComposerPredictionTarget, val manual: Boolean) {
-        var showStatus = manual
+    private enum class ComposerPredictionOrigin {
+        ObservedTurn, CompletionPush, Manual;
+
+        val allowsUnloaded get() = this != ObservedTurn
+    }
+
+    private class ComposerPredictionRequest(val target: ComposerPredictionTarget, val origin: ComposerPredictionOrigin) {
+        var showStatus = origin == ComposerPredictionOrigin.Manual
         var job: Job? = null
     }
 
@@ -1560,23 +1594,39 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 val panel = current.composerPredictionPanel
                 val request = observer.request
                 if (panel != null && !canShowComposerPrediction(observer, panel.target, manual = true) ||
-                    request != null && !canShowComposerPrediction(observer, request.target, request.manual)) {
+                    request != null && !canShowComposerPrediction(observer, request.target, request.origin.allowsUnloaded)) {
                     clearComposerPrediction(observer)
                 }
                 current.currentComposerPredictionActivity()?.let {
                     observer.observe(ComposerPredictionActivity(it.turnId, it.phase))
                 }
+                if (offerCompletionPushPrediction(observer, current)) return@collect
                 val target = current.composerPredictionTarget() ?: return@collect
                 if (observer.automaticTurnId == target.turnId && observer.handledTurnId != target.turnId) {
-                    startComposerPrediction(observer, target, manual = false)
+                    startComposerPrediction(observer, target, ComposerPredictionOrigin.ObservedTurn)
                 }
             }
         } finally {
             if (composerPredictionObserver === observer) {
                 clearComposerPrediction(observer)
+                if (state.value.historyThreadOwner() == owner) mutable.update { it.copy(pendingPushPrediction = null) }
                 composerPredictionObserver = null
             }
         }
+    }
+
+    private fun offerCompletionPushPrediction(observer: ComposerPredictionObserver, current: ScreenState): Boolean {
+        val pending = current.pendingPushPrediction ?: return false
+        if (now() >= pending.expiresAt || current.draft.isNotEmpty()) {
+            mutable.update { it.copy(pendingPushPrediction = null) }
+            return false
+        }
+        val target = current.composerPredictionTarget(manual = true) ?: return false
+        val threadId = target.owner.threadId ?: return false
+        if (!isCompletionPushEvent(pending.eventId, threadId, target.turnId)) return false
+        mutable.update { it.copy(pendingPushPrediction = null) }
+        if (observer.handledTurnId != target.turnId) startComposerPrediction(observer, target, ComposerPredictionOrigin.CompletionPush)
+        return true
     }
 
     private fun canShowComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, manual: Boolean): Boolean {
@@ -1596,24 +1646,26 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     internal fun requestComposerPrediction(target: ComposerPredictionTarget) {
         val observer = composerPredictionObserver ?: return
-        startComposerPrediction(observer, target, manual = true)
+        startComposerPrediction(observer, target, ComposerPredictionOrigin.Manual)
     }
 
     internal fun dismissComposerPrediction(target: ComposerPredictionTarget) {
         val observer = composerPredictionObserver ?: return
         if (!canShowComposerPrediction(observer, target, manual = true)) return
         observer.handledTurnId = target.turnId
+        mutable.update { it.copy(pendingPushPrediction = null) }
         clearComposerPrediction(observer)
     }
 
-    private fun startComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, manual: Boolean) {
+    private fun startComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, origin: ComposerPredictionOrigin) {
         val threadId = target.owner.threadId ?: return
-        if (!canShowComposerPrediction(observer, target, manual)) return
+        if (!canShowComposerPrediction(observer, target, origin.allowsUnloaded)) return
         observer.handledTurnId = target.turnId
+        val showStatus = origin == ComposerPredictionOrigin.Manual
 
         val pending = observer.request
         if (pending?.target == target) {
-            if (manual && !pending.showStatus) {
+            if (showStatus && !pending.showStatus) {
                 pending.showStatus = true
                 mutable.value = state.value.copy(composerPredictionPanel = ComposerPredictionPanelState.Loading(target))
             }
@@ -1623,17 +1675,17 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (visibleOffer?.target == target) return
         clearComposerPrediction(observer)
 
-        val request = ComposerPredictionRequest(target, manual)
+        val request = ComposerPredictionRequest(target, origin)
         val account = accountGeneration
         observer.request = request
-        if (manual) mutable.value = state.value.copy(composerPredictionPanel = ComposerPredictionPanelState.Loading(target))
-        fun ownsRequest() = observer.request === request && canShowComposerPrediction(observer, target, manual)
+        if (showStatus) mutable.value = state.value.copy(composerPredictionPanel = ComposerPredictionPanelState.Loading(target))
+        fun ownsRequest() = observer.request === request && canShowComposerPrediction(observer, target, origin.allowsUnloaded)
         val job = observer.scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val result = try {
                     authorized { token ->
                         if (!ownsRequest()) throw CancellationException("Composer prediction target changed.")
-                        composerPrediction(token, threadId, target.turnId, manual)
+                        composerPrediction(token, threadId, target.turnId, manual = origin.allowsUnloaded)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1681,7 +1733,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (current.goalEditor != null) { goals.editDraft(value); return }
         if (value.isNotEmpty()) current.composerPredictionTarget(manual = true)?.let(::dismissComposerPrediction)
         saved = saved.copy(drafts = saved.drafts + (id to value.take(16_000)))
-        mutable.value = state.value.copy(draft = value.take(16_000))
+        mutable.update { it.copy(draft = value.take(16_000), pendingPushPrediction = if (value.isEmpty()) it.pendingPushPrediction else null) }
         scheduleSave()
     }
     fun keepAwake(enabled: Boolean) { saved = saved.copy(keepAwake = enabled); mutable.value = mutable.value.copy(keepAwake = enabled); scheduleSave() }

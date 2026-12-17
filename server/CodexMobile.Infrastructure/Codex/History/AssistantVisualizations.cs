@@ -54,7 +54,7 @@ internal static class AssistantVisualizations
     internal static IEnumerable<NativeAttachment> Attachments(string itemId, string text, AttachmentContext context)
     {
         if (itemId.Length is 0 or > 512) yield break;
-        foreach (var reference in References(text).DistinctBy(value => value.Target).Take(16))
+        foreach (var reference in References(text).DistinctBy(value => value.Target))
         {
             if (ResolvePath(reference.Path, context.CodexHome, context.ThreadId) is not { } path) continue;
             var id = Hash(new[] { itemId, "visualization", reference.Target });

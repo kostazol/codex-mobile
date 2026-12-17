@@ -55,10 +55,12 @@ public static class MessageProjection
         var text = user ? string.Join("\n", content.Where(part => Text(Field(part, "type")) == "text" && Text(Field(part, "text")) is not null && !content.Any(mention => Text(Field(mention, "type")) == "mention" && Text(Field(part, "text")) == "Attached file: " + String(Field(mention, "name")) + "\n" + String(Field(mention, "path")) && media.Any(value => value.Descriptor.Kind == "file" && value.Source.Value == Text(Field(mention, "path")))))
             .Select(part => AttachmentText.Parse(Text(Field(part, "text"))!, candidates, value => AttachmentPaths.ManagedText(value, context), evidence).Text)) : String(UsageProjection.Truthy(Field(item, "text")) ? Field(item, "text") : JsonSerializer.SerializeToElement(""));
         var replies = user ? Replies(text) : null;
+        var attachmentLimit = MessageMedia.HistoryAttachmentLimit(type);
+        var projectedMedia = media.Take(attachmentLimit).Select(value => value.Descriptor).ToArray();
         if (type == "agentMessage")
         {
-            var allowed = media.Take(8).Where(value => value.Descriptor.LinkTarget is not null)
-                .Select(value => value.Descriptor.LinkTarget!).ToHashSet(StringComparer.Ordinal);
+            var allowed = projectedMedia.Where(value => value.LinkTarget is not null)
+                .Select(value => value.LinkTarget!).ToHashSet(StringComparer.Ordinal);
             text = AssistantVisualizations.Render(text, allowed);
             text = AssistantFileCitations.Render(text, context.Cwd, allowed);
         }
@@ -68,14 +70,21 @@ public static class MessageProjection
         var questions = Questions(item);
         var generated = questions is null ? null : string.Join("\n\n", questions.Select(question => string.Join("\n", new[] { question.Question }.Concat(question.Options.Select(option => "- " + option)))));
         var display = generated is { Length: > 0 } && Trim(text) == generated ? "" : text;
-        var body = replies is null ? display : string.Join("\n\n", replies.Select(reply => reply.Answer)); var attachments = media.Take(8).Select(value => value.Descriptor).ToArray();
+        var body = replies is null ? display : string.Join("\n\n", replies.Select(reply => reply.Answer));
+        var attachments = projectedMedia.Take(MessageMedia.LegacyAttachmentLimit).ToArray();
+        var additionalLinks = projectedMedia.Skip(attachments.Length).ToArray();
         var more = media.Length > attachments.Length; var unknown = content.Any(part => Text(Field(part, "type")) is not ("text" or "localImage" or "image" or "mention"));
         var incompleteQuestions = questions is not null && (questions.Any(question => question.Truncated) || Field(item, "questions").GetArrayLength() > questions.Length);
         var key = type == "steeringUserMessage" && UsageProjection.Truthy(Field(item, "serverUserMessageId")) ? Field(item, "serverUserMessageId") : Field(item, "id");
         return new(UsageProjection.Truthy(key) ? String(key) : fallbackId, user ? "user" : "assistant", body, unknown || incompleteQuestions)
         {
             Branchable = type == "agentMessage" && Text(Field(item, "id")) is { Length: > 0 and <= 512 } ? true : null,
-            Attachments = user || media.Length > 0 ? attachments : null, AttachmentsTruncated = user || media.Length > 0 ? more : null, Questions = questions, QuestionReplies = replies
+            Attachments = user || media.Length > 0 ? attachments : null,
+            AttachmentsTruncated = user || media.Length > 0 ? more : null,
+            AdditionalWorkspaceLinks = additionalLinks.Length > 0 ? additionalLinks : null,
+            AdditionalWorkspaceLinksTruncated = additionalLinks.Length > 0 ? media.Length > projectedMedia.Length : null,
+            Questions = questions,
+            QuestionReplies = replies
         };
     }
 }

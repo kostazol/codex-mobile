@@ -199,6 +199,59 @@ class ComposerPredictionStateTest {
         }
     }
 
+    @Test fun completionPushRequestsOnlyTheExactLatestTurnAndKeepsTheDraft() = runTest {
+        val api = PredictionApi().apply {
+            turnId = "turn-two"
+            phase = "unknown"
+            gate = CompletableDeferred()
+        }
+        val controller = MobileController({ api }, api.store(), backgroundScope, now = { testScheduler.currentTime })
+        runCurrent(); controller.foreground(); runCurrent()
+        val profile = requireNotNull(controller.state.value.pushUiBinding())
+        val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+        fun tap(eventId: String, epoch: String = api.session.accountEpoch) {
+            assertTrue(controller.openPushTarget(profile.serverId, profile.deviceId, "parent", profile.profileId,
+                PushPredictionTap(eventId, epoch, null)))
+        }
+
+        try {
+            val completion = "45e5735e30e88a42704cb3aa0dda3bb9cf64361add2666f373764ec307c21b4a"
+            controller.draft("Keep this draft.")
+            tap(completion)
+            runCurrent()
+            assertEquals("Keep this draft.", controller.state.value.draft)
+            assertTrue(api.requests.isEmpty())
+            controller.draft("")
+            runCurrent()
+            assertTrue(api.requests.isEmpty())
+
+            tap(sha256("completed:parent:turn-one".encodeToByteArray()))
+            runCurrent()
+            tap(completion, epoch = "previous-account")
+            runCurrent()
+            assertTrue(api.requests.isEmpty())
+            tap(completion)
+            runCurrent()
+            val request = PredictionApi.Request("parent", "turn-two", manual = true)
+            assertEquals(listOf(request), api.requests)
+            assertFalse(controller.state.value.composerUi().predictionBusy)
+            assertNull(controller.state.value.composerUi().prediction)
+            api.gate?.complete(Unit); runCurrent()
+            assertNotNull(controller.state.value.composerUi().prediction)
+            assertEquals("", controller.state.value.draft)
+
+            controller.dismissComposerPrediction(requireNotNull(controller.state.value.composerUi().predictionTarget))
+            tap(completion)
+            runCurrent()
+            assertEquals(listOf(request), api.requests)
+            assertNull(controller.state.value.composerUi().prediction)
+            assertEquals(0, api.sends)
+        } finally {
+            observer.cancel()
+            controller.background()
+        }
+    }
+
     @Test fun unavailableOrMismatchedPredictionStaysQuiet() = runTest {
         val api = PredictionApi()
         api.result = { throw ApiFailure(404, "Old server") }

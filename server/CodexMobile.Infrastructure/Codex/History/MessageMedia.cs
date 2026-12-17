@@ -25,6 +25,12 @@ public sealed class NativeAttachment(HistoryAttachment descriptor, NativeMediaSo
 /// <summary>Native input structure and published destinations establish metadata; this never reads a file.</summary>
 public static class MessageMedia
 {
+    internal const int LegacyAttachmentLimit = 8;
+    private const int AssistantLinkLimit = 16;
+
+    internal static int HistoryAttachmentLimit(string? itemType) =>
+        itemType == "agentMessage" ? AssistantLinkLimit : LegacyAttachmentLimit;
+
     public static string SafeName(string name)
     {
         var value = new string(name.Where(character => character > 31 && character != 127).Select(character => character is '/' or '\\' or ':' ? '_' : character).ToArray());
@@ -55,8 +61,10 @@ public static class MessageMedia
             var media = new NativeMediaSource(local ? "file" : "unavailable", value); var name = local ? BaseName(value) : "Image";
             return [new(new(Id([itemId, "imageView", SourceValue(media)]), itemId, name, "image", AttachmentPaths.Mime(name), local, local ? null : "This viewed image has no supported local source.") { Size = null }, media, imageView: true)];
         }
-        if (type == "agentMessage" && itemId is not null && Text(Field(item, "text")) is { } authored)
-            return [.. AssistantVisualizations.Attachments(itemId, authored, context), .. PublishedLinks(itemId, authored, context)];
+        if (type == "agentMessage" && itemId is { Length: > 0 and <= 512 } && Text(Field(item, "text")) is { } authored)
+            // One extra descriptor records whether even the extended projection has omissions.
+            return AssistantVisualizations.Attachments(itemId, authored, context).Concat(PublishedLinks(itemId, authored, context))
+                .Take(AssistantLinkLimit + 1).ToArray();
         if (type != "userMessage" && !(type == "steeringUserMessage" && Text(Field(item, "status")) == "accepted") || itemId is null || itemId.Length is 0 or > 512) return [];
         var content = Content(item); var result = new List<NativeAttachment>();
         for (var index = 0; index < content.Length; index++)
@@ -108,7 +116,7 @@ public static class MessageMedia
         var parsed = AttachmentText.Parse(raw, media.Where(value => value.Source.Type == "file").Select(value => new AttachmentCandidate(value.Source.Value, value.Descriptor.Kind)).ToArray(), value => AttachmentPaths.ManagedText(value, context), Evidence(content, context));
         return (parsed.Text, parsed.Stripped ? raw[..(raw.Length - parsed.Text.Length)] : "");
     }
-    private static NativeAttachment[] PublishedLinks(string itemId, string text, AttachmentContext context)
+    private static IEnumerable<NativeAttachment> PublishedLinks(string itemId, string text, AttachmentContext context)
     {
         var cwd = context.Cwd;
         text = AssistantFileCitations.Render(AssistantVisualizations.MaskLiterals(text), cwd, maskCode: true);
@@ -118,24 +126,27 @@ public static class MessageMedia
         visible = AssistantFileCitations.MaskLiterals(visible);
         const string space = @"\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
         var pattern = @"\[[^\]\n]+\]\((?:<([^>\n]+)>|((?:[^()" + space + @"]|\([^()\n]*\))+))\)";
-        var result = new List<NativeAttachment>();
-        foreach (Match match in Regex.Matches(visible, pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Take(16))
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match match in Regex.Matches(visible, pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
         {
             var target = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
-            if (AttachmentPaths.Match(target, @"^[a-z][a-z0-9_+.-]*://") || target.StartsWith('#')) continue;
+            if (target.Length > 4096 || AttachmentText.Controls(target) || target.StartsWith('#') ||
+                AttachmentPaths.Match(target, @"^[a-z][a-z0-9_+.-]*://") || !seen.Add(target)) continue;
             var id = Id([itemId, "workspace-link", target]);
-            if (result.Any(value => value.Descriptor.Id == id)) continue;
-            if (itemId.Length is > 0 and <= 512 && AttachmentPaths.Mime(target) is { } mime &&
+            if (AttachmentPaths.Mime(target) is { } mime &&
                 AssistantVisualizations.ResolvePath(target, context.CodexHome, context.ThreadId, image: true) is { } screenshot)
             {
-                result.Add(new(new(id, itemId, Path.GetFileName(screenshot), "image", mime, true, null) { LinkTarget = target },
-                    new("visualization", screenshot)));
+                yield return new(new(id, itemId, Path.GetFileName(screenshot), "image", mime, true, null) { LinkTarget = target },
+                    new("visualization", screenshot));
                 continue;
             }
             var file = AttachmentPaths.WorkspaceFile(target, cwd);
-            var path = file ?? target; var name = OperatingSystem.IsWindows() ? AttachmentPaths.WindowsBaseName(path) : Path.GetFileName(path); name = name[..Math.Min(name.Length, 160)];
-            result.Add(new(new(id, itemId, name, "file", null, file is not null, file is not null ? null : "This link is outside the session workspace or references protected local state.") { LinkTarget = target }, new(file is not null ? "file" : "unavailable", file ?? ""), workspaceLink: true));
+            var path = file ?? target;
+            var name = OperatingSystem.IsWindows() ? AttachmentPaths.WindowsBaseName(path) : Path.GetFileName(path);
+            name = string.IsNullOrWhiteSpace(name) ? "attachment" : name[..Math.Min(name.Length, 160)];
+            yield return new(new(id, itemId, name, "file", null, file is not null,
+                file is not null ? null : "This link is outside the session workspace or references protected local state.") { LinkTarget = target },
+                new(file is not null ? "file" : "unavailable", file ?? ""), workspaceLink: true);
         }
-        return result.ToArray();
     }
 }

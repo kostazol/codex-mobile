@@ -96,6 +96,19 @@ class PushIntentTest {
         assertFalse(original.matchesActionTarget(binding.copy(deviceId = "other"), original.intentId))
     }
 
+    @Test fun completionEventRequiresAnExactPostedNotificationAndItsCurrentTurn() {
+        val event = "45e5735e30e88a42704cb3aa0dda3bb9cf64361add2666f373764ec307c21b4a"
+        val path = listOf("profile", event)
+        assertEquals(event, completionPushEventForTap("profile", path, listOf(event)))
+        assertNull(completionPushEventForTap("other-profile", path, listOf(event)))
+        assertNull(completionPushEventForTap("profile", path, emptyList()))
+        assertNull(completionPushEventForTap("profile", path + "extra", listOf(event)))
+        assertNull(completionPushEventForTap("profile", listOf("profile", "input-event"), listOf("input-event")))
+        assertTrue(isCompletionPushEvent(event, "parent", "turn-two"))
+        assertFalse(isCompletionPushEvent(event, "parent", "turn-one"))
+        assertFalse(isCompletionPushEvent(event, "other-thread", "turn-two"))
+    }
+
     @Test fun aPushTapCannotOpenTheSameChatIdOnAnotherOrigin() {
         val capabilities = Capabilities(push = true)
         val session = Session(1, "server", "epoch", capabilities, "device", "access", "refresh", 1, 1)

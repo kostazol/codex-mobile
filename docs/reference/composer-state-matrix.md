@@ -64,7 +64,7 @@ change the visual inventory or accept a new original baseline.
 | L01 | IME with long draft, files and queue | Full send/stop touch target above keyboard; reachable queue actions and model/effort. |
 | L02 | Read-only, pending send/stop, uncertain delivery | Disabled actions have observable reasons; no misleading unavailable picker or lost content. |
 | L03 | Small/large viewport and accessibility | 320/360/412 dp and reduced height; same font scale, locale, theme and IME on reference/candidate. |
-| C05 | Suggested next message after a completed turn | Read the full suggestion above the empty editor. Tap the editor to dismiss or tap the suggestion to insert editable text. Request again from Add to chat, including after reopening a completed chat. A draft, attachment, new turn or chat switch hides stale suggestions. Dispatch requires explicit Send or Queue. |
+| C05 | Suggested next message after a completed turn | Read the full suggestion above the empty editor. Tap the editor to dismiss or tap the suggestion to insert editable text. Open a matching completion notification to request a suggestion for that exact reply, or request it from Add to chat after reopening a completed chat. A draft, attachment, new turn or chat switch hides stale suggestions. Dispatch requires explicit Send or Queue. |
 | L04 | Navigation, rotation/recreation and upgrade | Retained selection, draft, queue/edit state and pairing; stale callbacks cannot modify another chat. |
 
 Store one record per profile, with row-level results. Do not mark the whole table

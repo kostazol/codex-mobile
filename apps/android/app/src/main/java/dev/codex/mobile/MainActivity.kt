@@ -105,14 +105,26 @@ class MainActivity : ComponentActivity() {
                 val pending = notice ?: return@LaunchedEffect
                 if (!state.privateStateRestored || pushTarget.value !== pending) return@LaunchedEffect
                 val profile = pending.getStringExtra("pushProfile")
-                val enabled = profile == null || withContext(Dispatchers.IO) {
-                    runCatching { PushStore.read(this@MainActivity, profile).enabled }.getOrDefault(false)
+                val record = profile?.let {
+                    withContext(Dispatchers.IO) {
+                        runCatching { PushStore.read(this@MainActivity, it) }.getOrNull()
+                    }
                 }
                 if (pushTarget.value !== pending) return@LaunchedEffect
-                if (enabled && !vm.controller.openPushTarget(pending.getStringExtra("pushServer"), pending.getStringExtra("pushDevice"),
-                        pending.getStringExtra("pushThread"), profile)) return@LaunchedEffect
+                val kind = pending.getStringExtra("pushKind")
+                val completion = pending.data?.takeIf {
+                    it.scheme == "codex-mobile-push" && it.host == "event" && (kind == null || kind == "completed")
+                }
+                    ?.let { completionPushEventForTap(profile, it.pathSegments, record?.seen.orEmpty()) }
+                    ?.let { eventId ->
+                        PushPredictionTap(eventId, pending.getStringExtra("pushAccountEpoch"),
+                            pending.getLongExtra("pushExpiresAt", 0).takeIf { it > 0 })
+                    }
+                if ((profile == null || record?.enabled == true) && !vm.controller.openPushTarget(
+                        pending.getStringExtra("pushServer"), pending.getStringExtra("pushDevice"),
+                        pending.getStringExtra("pushThread"), profile, completion)) return@LaunchedEffect
                 pending.removeExtra("pushServer"); pending.removeExtra("pushDevice"); pending.removeExtra("pushThread")
-                pending.removeExtra("pushProfile")
+                pending.removeExtra("pushProfile"); pending.removeExtra("pushKind"); pending.removeExtra("pushAccountEpoch"); pending.removeExtra("pushExpiresAt")
                 pushTarget.compareAndSet(pending, null)
             }
             CompositionLocalProvider(LocalMobileExecution provides graph.execution, LocalAppUpdater provides appUpdater) {
