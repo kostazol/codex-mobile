@@ -1120,6 +1120,7 @@ be presented as the request when their matching attachment structure is verified
   or 8 MiB for native images and visualization documents, it reads the exact
   original through the same stream used to save a file and determines its preview
   type locally.
+- **AND** closing or replacing an ordinary-file preview cancels its pending read.
 - **AND** if a user-selected file exceeds that budget, Android opens the full
   download confirmation with the verified metadata. No file body is fetched
   until the user confirms and selects a destination.

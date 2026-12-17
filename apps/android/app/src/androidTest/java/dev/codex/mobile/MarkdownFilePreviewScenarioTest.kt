@@ -64,9 +64,10 @@ class MarkdownFilePreviewScenarioTest {
 
     @Test fun largeMarkdownStartsAsSourceAndFormatsOnDemand() {
         val heading = "Длинный отчёт"
-        val prefix = "# $heading\n\n```text\n".encodeToByteArray()
+        val repeatedLine = "Полный исходник содержит эту строку."
+        val prefix = "# $heading\n\n$repeatedLine\n\n```text\n".encodeToByteArray()
         val row = ("Example line. ".repeat(70) + "\n").encodeToByteArray()
-        val suffix = "```\n\nПолный исходник содержит эту строку.\n".encodeToByteArray()
+        val suffix = "```\n\n$repeatedLine\n".encodeToByteArray()
         val rowCount = AUTO_MARKDOWN_PREVIEW_BYTES / row.size + 1
         val bytes = ByteArray(prefix.size + rowCount * row.size + suffix.size)
         prefix.copyInto(bytes)
@@ -93,12 +94,12 @@ class MarkdownFilePreviewScenarioTest {
         compose.onNodeWithTag("markdown-file-full-source").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("file-preview-truncated").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("markdown-file-search").assertIsEnabled().performClick()
-        compose.onNodeWithTag("markdown-file-query").performTextReplacement("Полный исходник содержит эту строку.")
-        compose.waitUntil(15000) { compose.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("markdown-file-match-count").assertTextEquals("1 / 1")
+        compose.onNodeWithTag("markdown-file-query").performTextReplacement(repeatedLine)
+        compose.waitUntil(15000) { compose.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("markdown-file-match-count").assertTextEquals("1 / 2")
         compose.onNodeWithTag("markdown-file-preview-mode").assertIsEnabled().performClick()
         compose.onNodeWithTag("file-preview-truncated").assertIsDisplayed()
-        compose.waitUntil(15000) { compose.onAllNodesWithText("0 / 0").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun largePlainTextShowsAShortenedPreviewAndCanOpenTheOriginal() {

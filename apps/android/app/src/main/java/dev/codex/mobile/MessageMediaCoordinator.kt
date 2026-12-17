@@ -184,7 +184,8 @@ internal class MessageMediaCoordinator(
                     if (requestOwner.jobs[target] == kotlin.coroutines.coroutineContext[Job]) {
                         requestOwner.jobs.remove(target)
                         if (requestOwner === owner) {
-                            if (view.entries[target]?.busy == true) view = view.copy(entries = view.entries - target)
+                            if (target !in requestOwner.pending && view.entries[target]?.busy == true)
+                                view = view.copy(entries = view.entries - target)
                             startPending()
                         }
                     }
@@ -226,9 +227,15 @@ internal class MessageMediaCoordinator(
     private fun selectPreview(target: MessageMediaTarget?) {
         val prior = view.preview
         var entries = view.entries
-        if (prior != null && prior != target && (entries[prior]?.body?.bytes?.size ?: 0) > MAX_MESSAGE_MEDIA_CACHE_BYTES)
+        val abandonedRead = prior?.takeIf { it != target && entries[it]?.busy == true && attachment(it)?.kind == "file" }
+        if (abandonedRead != null) {
+            owner.pending.remove(abandonedRead)
+            entries = entries - abandonedRead
+        } else if (prior != null && prior != target && (entries[prior]?.body?.bytes?.size ?: 0) > MAX_MESSAGE_MEDIA_CACHE_BYTES) {
             entries = entries - prior
+        }
         if (target != null && entries[target]?.downloadRequired != null) entries = entries - target
         view = view.copy(preview = target, entries = entries)
+        if (abandonedRead != null) owner.jobs[abandonedRead]?.cancel()
     }
 }

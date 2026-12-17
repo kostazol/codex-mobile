@@ -37,12 +37,19 @@ class MessageMediaCoordinatorTest {
         val large = MessageMediaBody(ByteArray(MAX_MESSAGE_FILE_PREVIEW_BYTES), "text/plain")
         val small = MessageMediaBody(byteArrayOf(1), "text/plain")
         val late = CompletableDeferred<Unit>()
+        var lateCancelled = false
         val reads = mutableListOf<String>()
         val api = object : OwnedHistoryApi() {
             override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
                 requireActive: () -> Unit): MessageMediaState {
                 reads += attachment.id
-                if (attachment.id == "late") late.await()
+                if (attachment.id == "late") {
+                    try {
+                        late.await()
+                    } finally {
+                        lateCancelled = !currentCoroutineContext().isActive
+                    }
+                }
                 requireActive()
                 return MessageMediaState(body = if (attachment.id == "small") small else large)
             }
@@ -75,6 +82,7 @@ class MessageMediaCoordinatorTest {
         assertTrue(entry("late")?.busy == true)
         preview("small")
         runCurrent()
+        assertTrue(lateCancelled)
         assertSame(small, entry("small")?.body)
         late.complete(Unit)
         runCurrent()
