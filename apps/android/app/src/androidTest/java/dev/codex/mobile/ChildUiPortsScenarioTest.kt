@@ -85,6 +85,7 @@ class ChildUiPortsScenarioTest {
         }
         try {
             compose.setFixtureContent { ChatTheme("dark") { MessageAttachmentPreview(ui.value, actions) } }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-file-text").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("message-file-text").assertTextEquals("Exact synthetic preview text")
             assertTrue(calls.isEmpty()); capture("media-preview", calls)
             compose.runOnIdle { ui.value = ui.value.copy(messageMedia = mapOf(target to MessageMediaState(error = "Synthetic read failure"))) }

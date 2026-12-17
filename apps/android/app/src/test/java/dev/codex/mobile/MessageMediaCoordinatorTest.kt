@@ -33,6 +33,55 @@ class MessageMediaCoordinatorTest {
         c.clear(); assertTrue(c.state.value.entries.isEmpty()); assertFalse(c.state.value.active)
     }
 
+    @Test fun aLargeFileBodyLivesOnlyForItsPinnedPreview() = runTest {
+        val large = MessageMediaBody(ByteArray(MAX_MESSAGE_FILE_PREVIEW_BYTES), "text/plain")
+        val small = MessageMediaBody(byteArrayOf(1), "text/plain")
+        val late = CompletableDeferred<Unit>()
+        val reads = mutableListOf<String>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState {
+                reads += attachment.id
+                if (attachment.id == "late") late.await()
+                requireActive()
+                return MessageMediaState(body = if (attachment.id == "small") small else large)
+            }
+        }
+        val coordinator = MessageMediaCoordinator(mediaAccess(api), backgroundScope,
+            { MessageMediaContext("chat", true, true) },
+            { MessageAttachment(it.attachmentId, "source-item", "report.md", "file", canOpen = true) }, {}, {})
+        fun preview(id: String) = coordinator.preview("turn", "message", id)
+        fun entry(id: String) = coordinator.state.value.entries[MessageMediaTarget("chat", "turn", "message", id)]
+
+        coordinator.activate()
+        preview("first")
+        runCurrent()
+        assertSame(large, entry("first")?.body)
+        coordinator.closePreview()
+        assertNull(entry("first"))
+
+        preview("first")
+        runCurrent()
+        assertSame(large, entry("first")?.body)
+        assertEquals(2, reads.count { it == "first" })
+        preview("second")
+        assertNull(entry("first"))
+        runCurrent()
+        assertSame(large, entry("second")?.body)
+
+        preview("late")
+        runCurrent()
+        assertNull(entry("second"))
+        assertTrue(entry("late")?.busy == true)
+        preview("small")
+        runCurrent()
+        assertSame(small, entry("small")?.body)
+        late.complete(Unit)
+        runCurrent()
+        assertNull(entry("late"))
+        assertSame(small, entry("small")?.body)
+    }
+
     @Test fun retiredBytesOrErrorsCannotEnterTheNewReadingOwner() = runTest {
         for (failing in listOf(false, true)) {
             val release = CompletableDeferred<Unit>(); var selected = "old"

@@ -353,7 +353,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
         requireActive()
         val metadata = messageDownloadMetadata(token, id, turnId, attachment.itemId, attachment.id)
         requireActive()
-        if (metadata.sizeBytes > MAX_MESSAGE_MEDIA_BYTES) return MessageMediaState(downloadRequired = metadata)
+        if (metadata.sizeBytes > attachment.previewByteLimit()) return MessageMediaState(downloadRequired = metadata)
         val size = metadata.sizeBytes.toInt()
         // Transfer directly into the retained buffer after the shared download
         // reader validates the headers against the bounded metadata.
@@ -363,7 +363,8 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
                 return buf
             }
         }
-        transferMessageDownload(readClient, token, id, turnId, attachment.itemId, attachment.id, metadata, requireActive) { destination }
+        val streamClient = if (size > MAX_MESSAGE_MEDIA_BYTES) downloadClient else readClient
+        transferMessageDownload(streamClient, token, id, turnId, attachment.itemId, attachment.id, metadata, requireActive) { destination }
         requireActive()
         val bytes = destination.bytes()
         val mime = withContext(computationDispatcher) { previewMediaMime(attachment, metadata.name, bytes) }

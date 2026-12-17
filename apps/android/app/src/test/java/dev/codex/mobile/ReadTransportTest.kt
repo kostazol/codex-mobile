@@ -165,26 +165,33 @@ class ReadTransportTest {
         val path = "/v1/threads/chat/turns/turn/items/source%2Fitem/attachments/file"
         val name = "report.md"
         val small = "%PDF- is literal text in this Markdown file\n".encodeToByteArray()
-        val large = MAX_MESSAGE_MEDIA_BYTES.toLong() + 1
+        val htmlName = "dashboard.html"
+        val large = ByteArray(MAX_MESSAGE_FILE_PREVIEW_BYTES) { (it % 251).toByte() }
+        val fileOverLimit = MAX_MESSAGE_FILE_PREVIEW_BYTES.toLong() + 1
+        val rendererOverLimit = MAX_MESSAGE_MEDIA_BYTES.toLong() + 1
         val fixture = executor.submit {
-            server.accept().use { socket ->
-                assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
-                respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(name, small.size.toLong())), close = true)
-            }
-            server.accept().use { socket ->
-                val request = readRequest(socket)
-                assertTrue(request.startsWith("GET $path/download "))
-                assertTrue(request.contains("Authorization: Bearer synthetic-token", ignoreCase = true))
-                assertTrue(request.contains("Accept-Encoding: identity", ignoreCase = true))
-                socket.getOutputStream().apply {
-                    writeDownloadHeaders(this, name, small.size)
-                    write(small)
-                    flush()
+            for ((file, content) in listOf(name to small, htmlName to large)) {
+                server.accept().use { socket ->
+                    assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
+                    respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(file, content.size.toLong())), close = true)
+                }
+                server.accept().use { socket ->
+                    val request = readRequest(socket)
+                    assertTrue(request.startsWith("GET $path/download "))
+                    assertTrue(request.contains("Authorization: Bearer synthetic-token", ignoreCase = true))
+                    assertTrue(request.contains("Accept-Encoding: identity", ignoreCase = true))
+                    socket.getOutputStream().apply {
+                        writeDownloadHeaders(this, file, content.size)
+                        write(content)
+                        flush()
+                    }
                 }
             }
-            server.accept().use { socket ->
-                assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
-                respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(name, large)), close = true)
+            for ((file, size) in listOf(name to fileOverLimit, "image.png" to rendererOverLimit, htmlName to rendererOverLimit)) {
+                server.accept().use { socket ->
+                    assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
+                    respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(file, size)), close = true)
+                }
             }
             server.soTimeout = 750
             try { server.accept().close(); fail("Oversized preview must consume no file body") }
@@ -197,9 +204,18 @@ class ReadTransportTest {
             assertArrayEquals(small, preview.body?.bytes)
             assertEquals("text/plain", preview.body?.mimeType)
             assertNull(preview.downloadRequired)
-            val oversized = api.messageMedia("synthetic-token", "chat", "turn", attachment) {}
-            assertNull(oversized.body)
-            assertEquals(AttachmentDownloadMetadata(name, large), oversized.downloadRequired)
+            val html = attachment.copy(name = htmlName)
+            val filePreview = api.messageMedia("synthetic-token", "chat", "turn", html) {}
+            assertArrayEquals(large, filePreview.body?.bytes)
+            assertEquals("application/octet-stream", filePreview.body?.mimeType)
+            assertNull(filePreview.downloadRequired)
+            val image = attachment.copy(name = "image.png", kind = "image")
+            val visualization = html.copy(linkTarget = "codex-visualization:${"a".repeat(64)}")
+            for ((source, size) in listOf(attachment to fileOverLimit, image to rendererOverLimit, visualization to rendererOverLimit)) {
+                val oversized = api.messageMedia("synthetic-token", "chat", "turn", source) {}
+                assertNull(oversized.body)
+                assertEquals(AttachmentDownloadMetadata(source.name, size), oversized.downloadRequired)
+            }
             fixture.get(5, TimeUnit.SECONDS)
         } finally { server.close(); executor.shutdownNow() }
     }

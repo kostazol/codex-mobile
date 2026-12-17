@@ -101,6 +101,7 @@ class VisualizationPreviewScenarioTest {
         compose.onNodeWithText("ordinary.html").performTouchInput { click(center) }
         compose.onNodeWithTag("file-link-preview").performClick()
         compose.onNodeWithTag("message-visualization").assertDoesNotExist()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("message-file-text").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("message-file-text").assertTextEquals(html)
     }
 

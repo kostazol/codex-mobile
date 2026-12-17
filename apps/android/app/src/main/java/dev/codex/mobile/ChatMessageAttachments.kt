@@ -6,10 +6,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -114,6 +113,39 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
         body.mimeType?.substringBefore(';')?.trim()?.equals("application/octet-stream", ignoreCase = true) == true
 }
 
+private data class PlainAttachmentContent(val rows: AttachmentTextRows?, val truncated: Boolean)
+
+@Composable private fun PlainAttachmentPreview(body: MessageMediaBody, modifier: Modifier) {
+    val execution = LocalMobileExecution.current
+    val content by produceState<PlainAttachmentContent?>(null, body, execution) {
+        value = withContext(execution.computation) {
+            val excerpt = body.bytes.previewUtf8Text(MAX_PLAIN_TEXT_PREVIEW_CHARS)
+            PlainAttachmentContent(excerpt?.let { AttachmentTextRows(it.text) }, excerpt?.truncated == true)
+        }
+    }
+    val rows = content?.rows
+    when {
+        content == null -> Box(modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(32.dp))
+        }
+        rows == null -> Box(modifier, contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.ui_file_open_note), style = MaterialTheme.typography.bodyMedium)
+        }
+        else -> Column(modifier) {
+            if (content?.truncated == true) Text(stringResource(R.string.file_preview_truncated),
+                Modifier.padding(bottom = 8.dp).testTag("file-preview-truncated"), style = MaterialTheme.typography.bodySmall)
+            SelectionContainer(Modifier.weight(1f)) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(rows.size) { index ->
+                        val rowModifier = if (index == 0) Modifier.testTag("message-file-text") else Modifier
+                        Text(rows[index].text, rowModifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable internal fun MessageAttachmentPreview(state: MessageMediaUiState, controller: MessageMediaUiActions) {
     val uiResources = LocalResources.current
     val execution = LocalMobileExecution.current
@@ -178,8 +210,8 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
                         body != null && attachment.isMarkdownFile(body) -> key(state.owner.connection, target, body) {
                             MarkdownFilePreview(body, Modifier.fillMaxSize())
                         }
-                        media?.body?.mimeType?.startsWith("text/") == true && media.body.bytes.size <= 512 * 1024 -> SelectionContainer {
-                            Text(media.body.bytes.toString(Charsets.UTF_8), Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("message-file-text"), style = MaterialTheme.typography.bodyMedium)
+                        body?.mimeType?.startsWith("text/") == true -> key(state.owner.connection, target, body) {
+                            PlainAttachmentPreview(body, Modifier.fillMaxSize())
                         }
                         else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             ChatIcon(ChatGlyph.File, modifier = Modifier.size(40.dp))

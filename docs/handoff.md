@@ -1,5 +1,14 @@
 # Local operation
 
+## Android attachment preview limits, 2026-12-17
+
+Ordinary files use a 20 MiB Android preview budget on the existing download
+stream. Native images and visualization documents keep the 8 MiB budget.
+Plain text shows up to 65,536 UTF-16 code units. Markdown initially shows up
+to 128,000 in either mode and offers full searchable source on demand. Both
+viewers indicate when the preview is shortened. The original remains available
+through Open and Save. Check `node scripts/mobile.mjs validation status`.
+
 ## Shared Android attachment stream, 2026-12-17
 
 Android now reads exact attachment metadata before preview and uses the existing

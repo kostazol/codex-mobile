@@ -132,8 +132,8 @@ class MessageMediaDownloadScenarioTest {
         val name = "large-report.md"
         val target = MessageMediaTarget("download-chat", "turn", "displayed-answer", "large-report")
         val attachment = MessageAttachment(target.attachmentId, "native-answer", name, "file", canOpen = true,
-            size = 9L * 1024 * 1024, linkTarget = "C:/workspace/$name")
-        val exactSize = 11L * 1024 * 1024 + 17
+            size = 19L * 1024 * 1024, linkTarget = "C:/workspace/$name")
+        val exactSize = MAX_MESSAGE_FILE_PREVIEW_BYTES + 17L
         val metadata = AttachmentDownloadMetadata(name, exactSize, sourceItemId = attachment.itemId, target = target)
         val message = Message(target.messageId, "assistant", "", attachments = listOf(attachment))
         val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(message))),

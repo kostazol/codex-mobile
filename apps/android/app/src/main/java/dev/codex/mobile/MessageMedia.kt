@@ -4,6 +4,7 @@ import java.io.InputStreamReader
 import java.nio.charset.CharacterCodingException
 
 internal const val MAX_MESSAGE_MEDIA_BYTES = 8 * 1024 * 1024
+internal const val MAX_MESSAGE_FILE_PREVIEW_BYTES = 20 * 1024 * 1024
 internal const val MAX_MESSAGE_MEDIA_CACHE_BYTES = 16 * 1024 * 1024
 internal const val HISTORY_PROJECTION_VERSION = 9
 
@@ -11,6 +12,9 @@ private val visualizationLinkTarget = Regex("codex-visualization:[a-f0-9]{64}")
 
 internal fun MessageAttachment.isVisualization() =
     kind == "file" && linkTarget?.matches(visualizationLinkTarget) == true
+
+internal fun MessageAttachment.previewByteLimit() =
+    if (kind == "file" && !isVisualization()) MAX_MESSAGE_FILE_PREVIEW_BYTES else MAX_MESSAGE_MEDIA_BYTES
 
 internal fun MessageMediaBody.isVisualizationHtml() =
     mimeType?.substringBefore(';')?.trim()?.equals("text/html", ignoreCase = true) == true &&

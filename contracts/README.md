@@ -705,8 +705,9 @@ resent by installing the correction; they retain explicit result review.
 destination published in an assistant message. The native renderer turns only
 server-described destinations into file-action links. Preview uses the existing
 authenticated attachment endpoint and workspace/provenance checks, never a path
-supplied by the phone. Text up to 512 KiB previews in the app; binary previews keep
-the existing 8 MiB cap. Saving a file reads its size and name for confirmation,
+supplied by the phone. The Android viewer accepts ordinary files up to 20 MiB.
+Plain text shows up to 65,536 UTF-16 code units and marks shortened previews.
+Saving a file reads its size and name for confirmation,
 then streams the same authorized source without the preview limit. No local URL
 is sent to the phone browser. Android history
 and activity projection markers are now 2 to recover fields discarded by old
@@ -747,20 +748,22 @@ a fresh tap to run scripts. Download still saves the original bytes.
 
 Android uses the attachment metadata and download routes for both preview and
 Save to phone. A preview downloads only when the authenticated size fits the
-8 MiB Android viewer budget. The client classifies verified preview bytes
-locally. An oversized selection opens the normal download confirmation with the
+Android viewer budget of 20 MiB for ordinary files or 8 MiB for native image
+attachments and visualization documents. The client classifies verified preview
+bytes locally. An oversized selection opens the normal download confirmation with the
 verified name and size before any body request. Only confirmation and destination
 selection start that full transfer. The base preview route remains available to
 installed clients that use it.
 
 Android renders authorized UTF-8 Markdown preview bytes locally, including
 `application/octet-stream` bodies for `.md` and `.markdown` files. It prepares
-formatted preview automatically through 5 MiB. Larger files within the 8 MiB
-Android viewer budget open in source mode, with an explicit action to
-prepare formatting in the background. Search and formatting make no further
-attachment requests. Documents outside the formatting bounds remain readable
-as source. Full-source clipboard copy is available through 512 KiB. Existing
-export and download actions use the original bytes.
+formatted preview automatically through 5 MiB. Larger files within the 20 MiB
+Android viewer budget start in source mode and offer formatting on demand. Both
+modes initially show up to 128,000 UTF-16 code units. A shortened preview offers
+the full searchable source through an explicit action. The formatting, search,
+and outline for the formatted view use the same excerpt. Full-source clipboard
+copy is available through 512 KiB. Existing export and download actions use the
+original bytes.
 
 The C# DTOs and route handlers define the current PC API. The TypeScript DTOs and
 response schemas support the frozen test oracle and its synthetic fixtures, which

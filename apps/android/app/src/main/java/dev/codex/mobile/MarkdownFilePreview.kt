@@ -31,8 +31,14 @@ private data class MarkdownFileFormat(val rendering: MarkdownFileRendering?)
 
 @Composable internal fun MarkdownFilePreview(body: MessageMediaBody, modifier: Modifier = Modifier) {
     val execution = LocalMobileExecution.current
+    var fullSourceRequested by remember(body) { mutableStateOf(false) }
     val result by produceState<MarkdownFileRead?>(null, body, execution) {
         value = withContext(execution.computation) { MarkdownFileRead(markdownFileDocument(body.bytes)) }
+    }
+    val fullSource by produceState<MarkdownFileRead?>(null, body, fullSourceRequested, execution) {
+        if (fullSourceRequested) value = withContext(execution.computation) {
+            MarkdownFileRead(markdownFileDocument(body.bytes, fullSource = true))
+        }
     }
     val read = result
     val document = read?.document
@@ -43,17 +49,25 @@ private data class MarkdownFileFormat(val rendering: MarkdownFileRendering?)
         document == null -> Box(modifier, contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.ui_file_open_note), style = MaterialTheme.typography.bodyMedium)
         }
-        else -> MarkdownFileReader(document, modifier)
+        else -> MarkdownFileReader(document, fullSource, fullSourceRequested && fullSource == null,
+            { fullSourceRequested = true }, modifier)
     }
 }
 
 private data class MarkdownFileSearchResult(
     val query: String,
     val sourceMode: Boolean,
+    val document: MarkdownFileDocument,
     val search: MarkdownFileSearch,
 )
 
-@Composable private fun MarkdownFileReader(document: MarkdownFileDocument, modifier: Modifier) {
+@Composable private fun MarkdownFileReader(
+    document: MarkdownFileDocument,
+    fullSource: MarkdownFileRead?,
+    readingFullSource: Boolean,
+    readFullSource: () -> Unit,
+    modifier: Modifier,
+) {
     var formatRequested by remember(document) { mutableStateOf(document.formatOnOpen) }
     var formattedSelected by remember(document) { mutableStateOf(document.formatOnOpen) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -71,19 +85,21 @@ private data class MarkdownFileSearchResult(
     val formatting = formatRequested && format == null
     val sourceMode = rendering == null || !formattedSelected
     val selectedRendering = rendering.takeUnless { sourceMode }
+    val sourceDocument = fullSource?.document ?: document
+    val visibleDocument = if (sourceMode) sourceDocument else document
     val renderedPosition = rememberLazyListState()
     val sourcePosition = rememberLazyListState()
     val tablePositions = remember(document) { mutableMapOf<Int, ScrollState>() }
     val position = if (sourceMode) sourcePosition else renderedPosition
-    val result by produceState<MarkdownFileSearchResult?>(null, document, selectedRendering, sourceMode, query, execution) {
+    val result by produceState<MarkdownFileSearchResult?>(null, visibleDocument, selectedRendering, sourceMode, query, execution) {
         value = if (query.isBlank()) null else withContext(execution.computation) {
-            val search = if (sourceMode) MarkdownFileSearch.source(document, query)
+            val search = if (sourceMode) MarkdownFileSearch.source(visibleDocument, query)
             else MarkdownFileSearch.rendered(requireNotNull(selectedRendering), query)
-            MarkdownFileSearchResult(query, sourceMode, search)
+            MarkdownFileSearchResult(query, sourceMode, visibleDocument, search)
         }
     }
-    LaunchedEffect(sourceMode) { matchIndex = 0 }
-    val currentSearch = result?.takeIf { it.query == query && it.sourceMode == sourceMode }?.search
+    LaunchedEffect(sourceMode, visibleDocument) { matchIndex = 0 }
+    val currentSearch = result?.takeIf { it.query == query && it.sourceMode == sourceMode && it.document === visibleDocument }?.search
     val matchCount = currentSearch?.matchCount ?: 0
     LaunchedEffect(currentSearch, matchIndex, position) {
         val row = currentSearch?.rowAt(matchIndex) ?: return@LaunchedEffect
@@ -129,9 +145,9 @@ private data class MarkdownFileSearchResult(
                     ChatIcon(ChatGlyph.Menu, stringResource(R.string.markdown_file_outline))
                 }
             }
-            if (document.canCopySource) {
+            if (sourceDocument.canCopySource) {
                 IconButton(onClick = {
-                    clipboard.setText(AnnotatedString(document.source))
+                    clipboard.setText(AnnotatedString(sourceDocument.source))
                     copied = true
                 }, modifier = Modifier.testTag("markdown-file-copy")) {
                     ChatIcon(
@@ -156,6 +172,24 @@ private data class MarkdownFileSearchResult(
         } else if (!formatRequested) {
             Text(stringResource(R.string.markdown_file_format_on_request), style = MaterialTheme.typography.bodySmall)
         }
+        if (visibleDocument.truncated) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.file_preview_truncated), Modifier.weight(1f).testTag("file-preview-truncated"),
+                    style = MaterialTheme.typography.bodySmall)
+                if (fullSource == null || fullSource.document != null) {
+                    TextButton(onClick = {
+                        formattedSelected = false
+                        readFullSource()
+                    }, enabled = !readingFullSource, modifier = Modifier.testTag("markdown-file-full-source")) {
+                        Text(stringResource(R.string.markdown_file_full_source))
+                    }
+                }
+            }
+            if (readingFullSource) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (fullSource != null && fullSource.document == null) {
+                Text(stringResource(R.string.ui_file_open_note), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (searchOpen) MarkdownFileFindBar(query, matchCount, matchIndex,
             onQuery = { query = it; matchIndex = 0 },
             onStep = { direction -> if (matchCount > 0) matchIndex = (matchIndex + direction + matchCount) % matchCount },
@@ -169,11 +203,11 @@ private data class MarkdownFileSearchResult(
             verticalArrangement = Arrangement.spacedBy(if (sourceMode) 0.dp else 16.dp),
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("markdown-file-body"),
         ) {
-            items(if (sourceMode) document.sourceRows.size else rendering?.blocks.orEmpty().size) { index ->
+            items(if (sourceMode) sourceDocument.sourceRows.size else rendering?.blocks.orEmpty().size) { index ->
                 val selection = currentSearch?.matches(index, matchIndex)
                 if (sourceMode) {
                     SelectionContainer {
-                        MarkdownText(AnnotatedString(document.sourceRows[index].text), sourceStyle, selection?.matches(0), Modifier.fillMaxWidth())
+                        MarkdownText(AnnotatedString(sourceDocument.sourceRows[index].text), sourceStyle, selection?.matches(0), Modifier.fillMaxWidth())
                     }
                 } else {
                     val block = requireNotNull(rendering).blocks[index]

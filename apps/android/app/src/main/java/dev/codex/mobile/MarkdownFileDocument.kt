@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 
 internal const val AUTO_MARKDOWN_PREVIEW_BYTES = 5 * 1024 * 1024
 private const val MAX_MARKDOWN_CLIPBOARD_BYTES = 512 * 1024
-private const val MAX_MARKDOWN_ROW_CHARS = 2048
+private const val MAX_MARKDOWN_RENDER_LINE_CHARS = 2048
 private const val MAX_MARKDOWN_ROW_LINES = 24
 private const val MAX_MARKDOWN_RENDER_LINES = 200_000
 
@@ -19,9 +19,10 @@ internal fun MessageAttachment.isMarkdownFile(body: MessageMediaBody?): Boolean 
 
 internal data class MarkdownFileDocument(
     val source: String,
-    val sourceRows: List<MarkdownFileRow>,
+    val sourceRows: AttachmentTextRows,
     val formatOnOpen: Boolean,
     val canCopySource: Boolean,
+    val truncated: Boolean,
 )
 
 internal data class MarkdownFileRendering(
@@ -30,7 +31,6 @@ internal data class MarkdownFileRendering(
 )
 
 internal data class MarkdownFileHeading(val row: Int, val level: Int, val text: String)
-internal data class MarkdownFileRow(val start: Int, val text: String)
 internal data class MarkdownFileMatch(val slot: Int, val range: IntRange)
 internal data class MarkdownTextSearch(val ranges: List<IntRange>, val active: IntRange?)
 
@@ -42,23 +42,28 @@ internal class MarkdownBlockSearch(rowMatches: List<MarkdownFileMatch>, active: 
         bySlot[slot]?.let { MarkdownTextSearch(it, current?.takeIf { match -> match.slot == slot }?.range) }
 }
 
-internal fun markdownFileDocument(bytes: ByteArray): MarkdownFileDocument? {
-    if (bytes.size > MAX_MESSAGE_MEDIA_BYTES) return null
-    val source = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
-        ?.removePrefix("\uFEFF") ?: return null
+internal fun markdownFileDocument(bytes: ByteArray, fullSource: Boolean = false): MarkdownFileDocument? {
+    if (bytes.size > MAX_MESSAGE_FILE_PREVIEW_BYTES) return null
+    val excerpt = if (fullSource) {
+        val source = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+            ?.removePrefix("\uFEFF") ?: return null
+        AttachmentTextExcerpt(source, truncated = false)
+    } else bytes.previewUtf8Text(MAX_MARKDOWN_PREVIEW_CHARS) ?: return null
+    val source = excerpt.text
     if (source.any { it.isISOControl() && it !in "\r\n\t" }) return null
     return MarkdownFileDocument(
         source,
-        markdownTextRows(source),
+        AttachmentTextRows(source),
         formatOnOpen = bytes.size <= AUTO_MARKDOWN_PREVIEW_BYTES,
-        canCopySource = bytes.size <= MAX_MARKDOWN_CLIPBOARD_BYTES,
+        canCopySource = !excerpt.truncated && bytes.size <= MAX_MARKDOWN_CLIPBOARD_BYTES,
+        truncated = excerpt.truncated,
     )
 }
 
 internal suspend fun MarkdownFileDocument.render(): MarkdownFileRendering? {
     val work = currentCoroutineContext()
     for ((index, line) in source.lineSequence().withIndex()) {
-        if (index >= MAX_MARKDOWN_RENDER_LINES || line.length > MAX_MARKDOWN_ROW_CHARS) return null
+        if (index >= MAX_MARKDOWN_RENDER_LINES || line.length > MAX_MARKDOWN_RENDER_LINE_CHARS) return null
         if (index % 256 == 0) work.ensureActive()
     }
     work.ensureActive()
@@ -79,8 +84,8 @@ internal suspend fun MarkdownFileDocument.render(): MarkdownFileRendering? {
 }
 
 private fun markdownFileBlockRows(index: Int, block: MarkdownBlock, canCopySource: Boolean): List<MarkdownBlock> = when (block) {
-    is MarkdownBlock.Paragraph -> markdownTextRows(block.text).map { MarkdownBlock.Paragraph(it.text) }
-    is MarkdownBlock.Code -> markdownTextRows(block.text).mapIndexed { part, row ->
+    is MarkdownBlock.Paragraph -> AttachmentTextRows(block.text).map { MarkdownBlock.Paragraph(it.text) }
+    is MarkdownBlock.Code -> AttachmentTextRows(block.text).mapIndexed { part, row ->
         val canCopyCode = canCopySource || block.text.length <= MAX_MARKDOWN_CLIPBOARD_BYTES / 3
         block.copy(text = row.text, copyText = block.text.takeIf { part == 0 && canCopyCode }, wrap = true)
     }
@@ -92,34 +97,6 @@ private fun markdownFileBlockRows(index: Int, block: MarkdownBlock, canCopySourc
         }
     }
     else -> listOf(block)
-}
-
-// Keep layout work bounded while retaining the original document for copying
-// and export. Line boundaries are preferred, including on the source tab.
-private fun markdownTextRows(text: String): List<MarkdownFileRow> = buildList {
-    var start = 0
-    var newlines = 0
-    var lastBreak = -1
-    var index = 0
-    while (index < text.length) {
-        val lineBreak = text[index] == '\n' || text[index] == '\r' && text.getOrNull(index + 1) != '\n'
-        if (lineBreak) {
-            lastBreak = index
-            newlines++
-        }
-        if (index - start >= MAX_MARKDOWN_ROW_CHARS || newlines == MAX_MARKDOWN_ROW_LINES) {
-            var end = if (lastBreak >= start) lastBreak else index
-            if (end > start && text[end].isLowSurrogate() && text[end - 1].isHighSurrogate()) end--
-            val breakLength = if (lastBreak == end) 1 else 0
-            val row = text.substring(start, end)
-            add(MarkdownFileRow(start, if (breakLength > 0) row.removeSuffix("\r") else row))
-            start = end + breakLength
-            newlines = 0
-            lastBreak = -1
-            index = start
-        } else index++
-    }
-    add(MarkdownFileRow(start, text.substring(start)))
 }
 
 private fun MarkdownBlock.searchableText(): List<String> {
@@ -173,18 +150,19 @@ internal class MarkdownFileSearch private constructor(
             val firstIndices = IntArray(rows.size)
             var next = text.indexOf(query, ignoreCase = true)
             var previous = -1
-            for ((row, part) in rows.withIndex()) {
+            for (row in rows.indices) {
                 work.ensureActive()
-                val rowEnd = part.start + part.text.length
-                val crossing = previous >= 0 && previous + query.length > part.start
+                val rowStart = rows.start(row)
+                val rowEnd = rows.end(row)
+                val crossing = previous >= 0 && previous + query.length > rowStart
                 var first = if (crossing) previous else -1
                 var count = counts[row]
-                if (part.text.isNotEmpty()) {
+                if (rowStart < rowEnd) {
                     while (next >= 0 && next < rowEnd) {
                         val end = next + query.length
                         // A match starting at a removed chunk delimiter belongs
                         // to the first row that can display part of the match.
-                        if (end > part.start) {
+                        if (end > rowStart) {
                             if (first < 0) first = next
                             count++
                             previous = next

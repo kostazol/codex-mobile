@@ -62,7 +62,7 @@ internal object MessageFileExport {
         }
     }
     suspend fun intent(context: Context, name: String, body: MessageMediaBody, ioDispatcher: CoroutineDispatcher = MobileExecution().io): Intent = withContext(ioDispatcher) {
-        require(body.bytes.size <= MAX_MESSAGE_MEDIA_BYTES)
+        require(body.bytes.size <= MAX_MESSAGE_FILE_PREVIEW_BYTES)
         val app = context.applicationContext
         val (next, expiryGeneration) = synchronized(this@MessageFileExport) {
             clear(app)

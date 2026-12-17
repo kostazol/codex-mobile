@@ -5,6 +5,8 @@
     <string name="markdown_file_source_only">Разметка файла слишком сложна для просмотра. Исходник доступен.</string>
     <string name="markdown_file_format_on_request">Нажмите «Просмотр», чтобы отформатировать большой файл.</string>
     <string name="markdown_file_formatting">Форматируем Markdown…</string>
+    <string name="file_preview_truncated">Показано только начало файла.</string>
+    <string name="markdown_file_full_source">Открыть весь исходник</string>
     <string name="markdown_file_search">Найти в файле</string>
     <string name="markdown_file_close_search">Закрыть поиск</string>
     <string name="markdown_file_match_count">%1$d / %2$d</string>

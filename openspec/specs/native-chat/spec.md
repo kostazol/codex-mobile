@@ -1116,7 +1116,8 @@ be presented as the request when their matching attachment structure is verified
 #### Scenario: Open a preview through the attachment download stream
 - **WHEN** Android requests a preview of a source-backed attachment
 - **THEN** it reads the authenticated name and size before requesting any bytes.
-- **AND** if the size fits the 8 MiB Android viewer budget, it reads the exact
+- **AND** if the size fits the Android viewer budget of 20 MiB for ordinary files
+  or 8 MiB for native images and visualization documents, it reads the exact
   original through the same stream used to save a file and determines its preview
   type locally.
 - **AND** if a user-selected file exceeds that budget, Android opens the full
@@ -1176,12 +1177,21 @@ be presented as the request when their matching attachment structure is verified
 - **AND** literal examples, other threads, linked files and unrelated private
   state do not grant access.
 
+#### Scenario: Preview plain text within the display limit
+- **WHEN** Android opens a plain-text file within its attachment preview budget
+- **THEN** it displays up to 65,536 UTF-16 code units without splitting a
+  surrogate pair and marks the preview when content was omitted.
+- **AND** opening in another app or saving uses the complete original.
+
 #### Scenario: Read and search a Markdown attachment
-- **WHEN** an authorized Markdown attachment within the 8 MiB preview budget
+- **WHEN** an authorized Markdown attachment within the 20 MiB preview budget
   is opened and decodes as UTF-8 text
 - **THEN** Android offers a formatted preview and the Markdown source,
   including for files served as generic binary media. It prepares formatting
   automatically through 5 MiB.
+- **AND** both modes initially show up to 128,000 UTF-16 code units without
+  splitting a surrogate pair. Android identifies shortened content and offers
+  an explicit action to load and search the full source locally.
 - **AND** case-insensitive search highlights matches in the selected mode and
   navigates between them, and the formatted view can jump to a heading.
 - **AND** the viewer can copy the full source through 512 KiB. It renders locally using the
@@ -1191,7 +1201,8 @@ be presented as the request when their matching attachment structure is verified
 
 #### Scenario: Request formatting of a large Markdown attachment
 - **WHEN** the UTF-8 attachment exceeds 5 MiB and fits in the preview budget
-- **THEN** Android opens it as searchable source and offers the Preview mode.
+- **THEN** Android opens the searchable source excerpt and offers the Preview
+  mode and access to the full source.
 - **AND** selecting Preview prepares formatting in the background while the
   source remains readable, then shows the result if Preview is still selected.
 - **AND** the reader can return to source and the app reuses completed

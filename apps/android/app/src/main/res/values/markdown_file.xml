@@ -5,6 +5,8 @@
     <string name="markdown_file_source_only">This document exceeds the formatting limits. Its source is available.</string>
     <string name="markdown_file_format_on_request">Tap Preview to format this large file.</string>
     <string name="markdown_file_formatting">Formatting Markdown…</string>
+    <string name="file_preview_truncated">Only the beginning of this file is shown.</string>
+    <string name="markdown_file_full_source">Read full source</string>
     <string name="markdown_file_search">Find in file</string>
     <string name="markdown_file_close_search">Close search</string>
     <string name="markdown_file_match_count">%1$d / %2$d</string>

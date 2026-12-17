@@ -19,7 +19,7 @@ class MarkdownFilePreviewScenarioTest {
         val filler = (1..18).map { "Справочный абзац $it." }
         val text = (listOf("# Краткий отчёт", "Первая **Проверка**.") + filler +
             listOf("## Результаты", "Вторая ПРОВЕРКА.", "Третья проверка.")).joinToString("\n\n")
-        showMarkdownFile(text.encodeToByteArray(), MobileExecution(computation = Dispatchers.Main.immediate))
+        showFile(text.encodeToByteArray(), MobileExecution(computation = Dispatchers.Main.immediate))
 
         compose.waitUntil(5000) { compose.onAllNodesWithText("Краткий отчёт").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("markdown-file-body").assertIsDisplayed()
@@ -66,17 +66,18 @@ class MarkdownFilePreviewScenarioTest {
         val heading = "Длинный отчёт"
         val prefix = "# $heading\n\n```text\n".encodeToByteArray()
         val row = ("Example line. ".repeat(70) + "\n").encodeToByteArray()
-        val suffix = "```\n".encodeToByteArray()
+        val suffix = "```\n\nПолный исходник содержит эту строку.\n".encodeToByteArray()
         val rowCount = AUTO_MARKDOWN_PREVIEW_BYTES / row.size + 1
         val bytes = ByteArray(prefix.size + rowCount * row.size + suffix.size)
         prefix.copyInto(bytes)
         repeat(rowCount) { row.copyInto(bytes, prefix.size + it * row.size) }
         suffix.copyInto(bytes, bytes.size - suffix.size)
-        assertTrue("The fixture must fit the normal attachment preview transport", bytes.size <= MAX_MESSAGE_MEDIA_BYTES)
-        showMarkdownFile(bytes, MobileExecution())
+        assertTrue("The fixture must fit the normal attachment preview transport", bytes.size <= MAX_MESSAGE_FILE_PREVIEW_BYTES)
+        showFile(bytes, MobileExecution())
 
         val rawHeading = "# $heading"
         compose.waitUntil(15000) { compose.onAllNodesWithText(rawHeading, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("file-preview-truncated").assertIsDisplayed()
         compose.onNodeWithText(rawHeading, substring = true).assertIsDisplayed()
         compose.onNodeWithText(heading).assertDoesNotExist()
 
@@ -88,16 +89,35 @@ class MarkdownFilePreviewScenarioTest {
         compose.onNodeWithTag("markdown-file-source-mode").assertIsDisplayed().assertIsEnabled().performClick()
         compose.onNodeWithText(rawHeading, substring = true).assertIsDisplayed()
         compose.onNodeWithText(heading).assertDoesNotExist()
+
+        compose.onNodeWithTag("markdown-file-full-source").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("file-preview-truncated").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("markdown-file-search").assertIsEnabled().performClick()
+        compose.onNodeWithTag("markdown-file-query").performTextReplacement("Полный исходник содержит эту строку.")
+        compose.waitUntil(15000) { compose.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("markdown-file-match-count").assertTextEquals("1 / 1")
+        compose.onNodeWithTag("markdown-file-preview-mode").assertIsEnabled().performClick()
+        compose.onNodeWithTag("file-preview-truncated").assertIsDisplayed()
+        compose.waitUntil(15000) { compose.onAllNodesWithText("0 / 0").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun showMarkdownFile(bytes: ByteArray, execution: MobileExecution) {
+    @Test fun largePlainTextShowsAShortenedPreviewAndCanOpenTheOriginal() {
+        val text = "Beginning of the file\n" + "Ж".repeat(MAX_PLAIN_TEXT_PREVIEW_CHARS)
+        showFile(text.encodeToByteArray(), MobileExecution(), name = "report.txt", mime = "text/plain")
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("file-preview-truncated").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("file-preview-truncated").assertIsDisplayed()
+        compose.onNodeWithTag("message-file-text").assertTextContains("Beginning of the file", substring = true)
+        compose.onNodeWithTag("message-media-open").assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun showFile(bytes: ByteArray, execution: MobileExecution, name: String = "report.md", mime: String = "application/octet-stream") {
         val target = MessageMediaTarget("reference-chat", "turn", "answer", "report")
-        val attachment = MessageAttachment(target.attachmentId, target.messageId, "report.md", "file",
-            mimeType = "application/octet-stream", canOpen = true, linkTarget = "C:/workspace/report.md")
+        val attachment = MessageAttachment(target.attachmentId, target.messageId, name, "file",
+            mimeType = mime, canOpen = true, linkTarget = "C:/workspace/$name")
         val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(
             Message(target.messageId, "assistant", "", attachments = listOf(attachment))))),
             revision = "markdown-preview", observedAt = 1)
-        val body = MessageMediaBody(bytes, "application/octet-stream")
+        val body = MessageMediaBody(bytes, mime)
         val state = mutableStateOf(ScreenState(selectedId = target.threadId, history = history, theme = "dark",
             mediaActive = true, mediaPreview = target, messageMedia = mapOf(target to MessageMediaState(body = body))))
         val actions = object : MessageMediaUiActions {

@@ -14,7 +14,7 @@ class MarkdownFileDocumentTest {
         assertTrue(attachment.copy(name = "report").isMarkdownFile(body.copy(mimeType = "text/markdown; charset=utf-8")))
         assertNull(markdownFileDocument(byteArrayOf(0xc3.toByte(), 0x28)))
         assertNull(markdownFileDocument(byteArrayOf(0)))
-        assertNull(markdownFileDocument(ByteArray(MAX_MESSAGE_MEDIA_BYTES + 1)))
+        assertNull(markdownFileDocument(ByteArray(MAX_MESSAGE_FILE_PREVIEW_BYTES + 1)))
         val longLine = requireNotNull(markdownFileDocument(("x".repeat(2046) + "Проверка" + "x".repeat(2048)).encodeToByteArray()))
         assertNull(longLine.render())
         val search = MarkdownFileSearch.source(longLine, "проверка")
@@ -62,11 +62,11 @@ class MarkdownFileDocumentTest {
     @Test fun largeSourceIndexesAllMatchesAndChoosesTheInitialModeByByteSize() = runBlocking {
         val atThreshold = requireNotNull(markdownFileDocument(ByteArray(AUTO_MARKDOWN_PREVIEW_BYTES) { 'x'.code.toByte() }))
         assertTrue(atThreshold.formatOnOpen)
-        val document = requireNotNull(markdownFileDocument(ByteArray(MAX_MESSAGE_MEDIA_BYTES) { 'x'.code.toByte() }))
+        val document = requireNotNull(markdownFileDocument(ByteArray(MAX_MESSAGE_FILE_PREVIEW_BYTES) { 'x'.code.toByte() }, fullSource = true))
         assertFalse(document.formatOnOpen)
         assertFalse(document.canCopySource)
         val search = MarkdownFileSearch.source(document, "X")
-        assertEquals(MAX_MESSAGE_MEDIA_BYTES, search.matchCount)
+        assertEquals(MAX_MESSAGE_FILE_PREVIEW_BYTES, search.matchCount)
         val lastIndex = search.matchCount - 1
         val lastRow = requireNotNull(search.rowAt(lastIndex))
         assertEquals(document.sourceRows.lastIndex, lastRow)
@@ -74,5 +74,31 @@ class MarkdownFileDocumentTest {
         assertEquals(document.sourceRows[lastRow].text.length, ranges.ranges.size)
         val lastChar = document.sourceRows[lastRow].text.lastIndex
         assertEquals(lastChar..lastChar, ranges.active)
+    }
+
+    @Test fun textPreviewUsesUtf16UnitsAndDoesNotSplitEmoji() {
+        val limit = MAX_PLAIN_TEXT_PREVIEW_CHARS
+        val prefix = "Ж".repeat(limit - 2)
+        val exact = "$prefix😀"
+        assertEquals(AttachmentTextExcerpt(exact, truncated = false), ("\uFEFF" + exact).encodeToByteArray().previewUtf8Text(limit))
+        assertEquals(AttachmentTextExcerpt(exact, truncated = true), (exact + "a").encodeToByteArray().previewUtf8Text(limit))
+        assertEquals(AttachmentTextExcerpt(prefix + "a", truncated = true), (prefix + "a😀").encodeToByteArray().previewUtf8Text(limit))
+    }
+
+    @Test fun markdownPreviewAndFullSourceHaveIndependentSearchBoundaries() = runBlocking {
+        val exact = ("paragraph\n\n".repeat(12_000)).take(MAX_MARKDOWN_PREVIEW_CHARS)
+        assertFalse(requireNotNull(markdownFileDocument(exact.encodeToByteArray())).truncated)
+        val suffix = "\n\nMatch only in full source"
+        val bytes = (exact + suffix).encodeToByteArray()
+        val preview = requireNotNull(markdownFileDocument(bytes))
+        assertTrue(preview.truncated)
+        assertEquals(exact, preview.source)
+        assertFalse(preview.canCopySource)
+        assertEquals(0, MarkdownFileSearch.source(preview, suffix.trim()).matchCount)
+
+        val full = requireNotNull(markdownFileDocument(bytes, fullSource = true))
+        assertFalse(full.truncated)
+        assertTrue(full.canCopySource)
+        assertEquals(1, MarkdownFileSearch.source(full, suffix.trim()).matchCount)
     }
 }

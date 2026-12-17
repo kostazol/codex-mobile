@@ -144,19 +144,29 @@ internal class MessageMediaCoordinator(
                         messageMedia(it, target.threadId, target.turnId, source, ::requireActive)
                     }
                     requireActive()
-                    if ((result.body?.bytes?.size ?: 0) > MAX_MESSAGE_MEDIA_BYTES)
-                        throw ApiFailure(413, "This attachment exceeds the 8 MiB preview limit.")
+                    val bodyBytes = result.body?.bytes?.size ?: 0
+                    val limit = source.previewByteLimit()
+                    val limitError = "This attachment exceeds the ${limit / (1024 * 1024)} MiB preview limit."
+                    if (bodyBytes > limit) throw ApiFailure(413, limitError)
+                    if (target != view.preview && bodyBytes > MAX_MESSAGE_MEDIA_CACHE_BYTES) {
+                        // The file finished after its explicit preview was closed or replaced.
+                        view = view.copy(entries = view.entries - target)
+                        return@launch
+                    }
                     val details = result.downloadRequired?.copy(sourceItemId = source.itemId, target = target)
                     val retained = LinkedHashMap(view.entries)
                     retained.remove(target)
                     retained[target] = if (details == null) result else MessageMediaState(
-                        error = "This attachment exceeds the 8 MiB preview limit.", downloadRequired = details,
+                        error = limitError, downloadRequired = details,
                     )
                     var bytes = retained.values.sumOf { it.body?.bytes?.size ?: 0 }
+                    val pinnedBytes = view.preview?.let { retained[it]?.body?.bytes?.size } ?: 0
+                    val budget = maxOf(MAX_MESSAGE_MEDIA_CACHE_BYTES, pinnedBytes)
                     for (key in retained.keys.toList()) {
-                        if (bytes <= MAX_MESSAGE_MEDIA_CACHE_BYTES) break
+                        if (bytes <= budget) break
                         if (key == view.preview) continue
-                        bytes -= retained[key]?.body?.bytes?.size ?: 0
+                        val size = retained[key]?.body?.bytes?.size ?: continue
+                        bytes -= size
                         retained[key] = MessageMediaState(error = "Preview cleared to keep memory bounded. Load it again.")
                     }
                     while (retained.size > 24) {
@@ -208,9 +218,17 @@ internal class MessageMediaCoordinator(
     fun preview(turnId: String, messageId: String, attachmentId: String) {
         val target = MessageMediaTarget(context().threadId ?: return, turnId, messageId, attachmentId)
         if (!selected(target)) return
-        val entries = if (view.entries[target]?.downloadRequired == null) view.entries else view.entries - target
-        view = view.copy(preview = target, entries = entries)
+        selectPreview(target)
         request(turnId, messageId, attachmentId)
     }
-    fun closePreview() { view = view.copy(preview = null) }
+    fun closePreview() { selectPreview(null) }
+
+    private fun selectPreview(target: MessageMediaTarget?) {
+        val prior = view.preview
+        var entries = view.entries
+        if (prior != null && prior != target && (entries[prior]?.body?.bytes?.size ?: 0) > MAX_MESSAGE_MEDIA_CACHE_BYTES)
+            entries = entries - prior
+        if (target != null && entries[target]?.downloadRequired != null) entries = entries - target
+        view = view.copy(preview = target, entries = entries)
+    }
 }
