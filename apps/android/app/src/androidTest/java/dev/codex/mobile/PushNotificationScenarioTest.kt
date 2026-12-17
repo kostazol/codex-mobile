@@ -6,12 +6,15 @@ import android.app.NotificationChannel
 import android.content.ContextWrapper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -442,13 +445,40 @@ class PushNotificationScenarioTest {
             }
             compose.waitUntil(5000) { localDraftId !in controller.newChatDrafts.value.drafts }
             if (predictionsEnabled) {
+                compose.onNodeWithTag("draft-input").performTouchInput { click(center) }.assertIsFocused()
                 assertTrue(device.openNotification())
                 val completionTitle = requireNotNull(completed.threadTitle)
                 assertTrue(device.wait(Until.hasObject(By.text(completionTitle)), 8000))
                 device.findObject(By.text(completionTitle)).click()
-                compose.waitUntil(15000) {
-                    controller.state.value.selectedId == completed.threadId &&
-                        controller.state.value.composerUi().prediction?.text == "Review the completed result."
+                try {
+                    compose.waitUntil(15000) {
+                        controller.state.value.selectedId == completed.threadId &&
+                            controller.state.value.composerUi().prediction?.text == "Review the completed result."
+                    }
+                } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                    val current = controller.state.value
+                    val latest = current.history?.turns?.lastOrNull()
+                    val activity = current.activity
+                    val routed = compose.runOnIdle {
+                        compose.activity.intent.data?.pathSegments?.lastOrNull() == completed.eventId
+                    }
+                    val seen = runCatching { completed.eventId in PushStore.read(context, profileId).seen }.getOrNull()
+                    val exactCompletion = latest != null &&
+                        isCompletionPushEvent(completed.eventId, requireNotNull(completed.threadId), latest.id)
+                    throw AssertionError(
+                        "Completion tap did not show a suggestion " +
+                            "intentMatches=$routed seen=$seen selectedMatches=${current.selectedId == completed.threadId} " +
+                            "historyMatches=${current.history?.threadId == completed.threadId} " +
+                            "activeMatches=${activity?.threadId == completed.threadId} activityCurrent=${current.activityCurrent} " +
+                            "activityPhase=${activity?.phase} activityIsLatest=${activity?.turnId == latest?.id} " +
+                            "latestComplete=${latest?.status == "completed"} exactCompletion=$exactCompletion " +
+                            "ready=${current.ready} retained=${current.retainedHistory} " +
+                            "predictionPending=${current.pendingPushPrediction != null} " +
+                            "eligible=${current.composerUi().predictionTarget != null} " +
+                            "card=${current.composerUi().prediction != null} draftEmpty=${current.draft.isEmpty()} " +
+                            "newDraftOpen=${controller.newChatDrafts.value.activeId != null}",
+                        timeout,
+                    )
                 }
                 compose.onNodeWithTag("composer-prediction").assertIsDisplayed()
                 assertEquals("", controller.state.value.draft)

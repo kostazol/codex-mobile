@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
             val vm: MobileViewModel = viewModel(factory = graph.viewModelFactory)
             val state by vm.state.collectAsStateWithLifecycle()
             val notice by pushTarget.collectAsStateWithLifecycle()
+            val focusManager = LocalFocusManager.current
             LaunchedEffect(state.privateStateRestored, state.serverUrl, state.session?.serverId, state.session?.deviceId,
                 state.serverSwitchBusy, state.pairing, state.privateClearBusy, state.privateClearPending, notice) {
                 val pending = notice ?: return@LaunchedEffect
@@ -120,6 +122,8 @@ class MainActivity : ComponentActivity() {
                         PushPredictionTap(eventId, pending.getStringExtra("pushAccountEpoch"),
                             pending.getLongExtra("pushExpiresAt", 0).takeIf { it > 0 })
                     }
+                // A notification opens a completed reply even if the previous chat left its editor focused.
+                if (completion != null && record?.enabled == true) focusManager.clearFocus()
                 if ((profile == null || record?.enabled == true) && !vm.controller.openPushTarget(
                         pending.getStringExtra("pushServer"), pending.getStringExtra("pushDevice"),
                         pending.getStringExtra("pushThread"), profile, completion)) return@LaunchedEffect
