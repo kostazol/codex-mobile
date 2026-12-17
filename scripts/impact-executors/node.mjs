@@ -9,6 +9,8 @@ export async function run(root,plan,stage,directory,{workerEnvironment}={}){
  const log=path.join(directory,stage.id+'.log');
  const env={...process.env,...workerEnvironment};
  delete env.CODEX_MOBILE_IMPACT_TRX_RUN;
+ // The test fixtures resolve delivery channels inside their own temporary roots.
+ delete env.CODEX_MOBILE_DELIVERY_CONFIG;
  const outputs=[log];
  let results;
  if(stage.csharpClasses){
