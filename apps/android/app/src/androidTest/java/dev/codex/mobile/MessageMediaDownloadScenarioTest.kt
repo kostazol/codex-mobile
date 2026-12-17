@@ -321,7 +321,8 @@ class MessageMediaDownloadScenarioTest {
     private fun assertConfirmation(metadata: AttachmentDownloadMetadata) {
         val context = compose.activity
         val bytes = NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(metadata.sizeBytes)
-        val size = context.getString(R.string.file_download_size, Formatter.formatShortFileSize(context, metadata.sizeBytes), bytes)
+        val size = if (metadata.sizeBytes < 1024) context.getString(R.string.file_download_size_bytes, bytes)
+            else context.getString(R.string.file_download_size, Formatter.formatShortFileSize(context, metadata.sizeBytes), bytes)
         compose.onNodeWithTag("file-download-name").assertTextEquals(metadata.name)
         compose.onNodeWithTag("file-download-size").assertTextEquals(size)
     }
