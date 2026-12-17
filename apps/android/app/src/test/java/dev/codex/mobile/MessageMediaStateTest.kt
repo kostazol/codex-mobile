@@ -262,7 +262,7 @@ class MessageMediaStateTest {
             override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
                 timelineRevisions += revision
                 return if (revision != null) Reply(notModified = true)
-                    else Reply(TimelinePage(1, id, turnId, listOf(TimelineEvent("message", "answer", message = message)),
+                    else Reply(TimelinePage(1, id, turnId, listOf(TimelineEvent(id = "answer", kind = "message", message = message)),
                         revision = "same-native-turn", observedAt = 1))
             }
         }.apply {
@@ -271,7 +271,7 @@ class MessageMediaStateTest {
         }
         val savedHistory = HistoryPage(1, "parent", listOf(Turn("parent-turn", "completed", messages = listOf(oldMessage))),
             revision = "same-native-turn", observedAt = 1)
-        val savedTimeline = TimelinePage(1, "parent", "parent-turn", listOf(TimelineEvent("message", "answer", message = oldMessage)),
+        val savedTimeline = TimelinePage(1, "parent", "parent-turn", listOf(TimelineEvent(id = "answer", kind = "message", message = oldMessage)),
             revision = "same-native-turn", observedAt = 1)
         val store = MediaStore().apply {
             value = value.copy(session = mediaSession(api.caps), snapshots = mapOf("parent" to Snapshot(savedHistory, 1000, 9)),
