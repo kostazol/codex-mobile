@@ -126,6 +126,17 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
     val media = state.messageMedia[target]
     val visualization = attachment.isVisualization()
     val body = media?.body
+    val downloadRequired = media?.downloadRequired
+    var startedDownload by remember(state.owner.connection, state.owner.deviceId, target, attachment.itemId) { mutableStateOf(false) }
+    LaunchedEffect(state.owner.connection, state.owner.deviceId, target, downloadRequired, download?.busy, startedDownload) {
+        if (startedDownload || downloadRequired == null || downloadRequired.sourceItemId != attachment.itemId ||
+            download == null || download.busy) return@LaunchedEffect
+        val owner = controller.currentMessageMediaOwner()
+        if (owner.connection == state.owner.connection && owner.deviceId == state.owner.deviceId &&
+            owner.active && owner.preview == target && download.start(target.turnId, target.messageId, attachment, downloadRequired)) {
+            controller.closeMessagePreview()
+        }
+    }
     val canPreviewHtml = attachment.supportsInteractivePreview(body)
     var htmlOpened by remember(state.owner.connection, target, attachment, body) { mutableStateOf(false) }
     val showingHtml = canPreviewHtml && htmlOpened
@@ -178,7 +189,7 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
                     }
                 }
                 openError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("message-media-open-error")) }
-                if ((body == null || visualizationFailed) && media?.busy != true) OutlinedButton(onClick = { controller.retryMessageMedia(target.turnId, target.messageId, target.attachmentId) },
+                if ((body == null || visualizationFailed) && media?.busy != true && downloadRequired == null) OutlinedButton(onClick = { controller.retryMessageMedia(target.turnId, target.messageId, target.attachmentId) },
                     enabled = attachment.canOpen && state.mediaActive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-retry")) { Text(stringResource(R.string.ui_retry_loading)) }
                 if (canPreviewHtml && !showingHtml) {
                     Button(onClick = { htmlOpened = true }, enabled = state.mediaActive && !opening && media?.busy != true,
@@ -208,7 +219,9 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
                     Text(if (opening) stringResource(R.string.ui_opening) else stringResource(R.string.ui_open_app))
                 }
                 if (!showingHtml && download != null && attachment.canOpen) {
-                    OutlinedButton(onClick = { download.start(target.turnId, target.messageId, attachment) },
+                    OutlinedButton(onClick = {
+                        if (download.start(target.turnId, target.messageId, attachment, downloadRequired)) startedDownload = true
+                    },
                         enabled = !download.busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-save")) {
                         Text(stringResource(if (download.busy) R.string.file_download_saving else R.string.file_download_save))

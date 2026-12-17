@@ -58,7 +58,12 @@ data class MessageMediaTarget(val threadId: String, val turnId: String, val mess
 data class MessageMediaBody(val bytes: ByteArray, val mimeType: String?)
 @Serializable data class AttachmentDownloadMetadata(val name: String, val sizeBytes: Long,
     @Transient internal val sourceItemId: String? = null, @Transient internal val target: MessageMediaTarget? = null)
-data class MessageMediaState(val busy: Boolean = false, val body: MessageMediaBody? = null, val error: String? = null)
+data class MessageMediaState(
+    val busy: Boolean = false,
+    val body: MessageMediaBody? = null,
+    val error: String? = null,
+    val downloadRequired: AttachmentDownloadMetadata? = null,
+)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class ActivityItem(val id: String, val kind: String, val title: String, val text: String, val status: String,
     val truncated: Boolean = false, val image: MessageAttachment? = null, val groupable: Boolean = false,
@@ -321,7 +326,8 @@ interface MobileApi {
     suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String? = null, revision: String? = null): Reply<ChatPage> = throw ApiFailure(501, "Update the PC backend to browse project chats.")
     suspend fun activity(token: String, id: String, revision: String? = null): Reply<ActivityPage> = throw ApiFailure(501, "Update the PC backend to view activity.")
     suspend fun timeline(token: String, id: String, turnId: String, cursor: String? = null, revision: String? = null): Reply<TimelinePage> = throw ApiFailure(501, "Update the PC backend to view ordered events.")
-    suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody = throw ApiFailure(501, "Update the PC backend to open message attachments.")
+    suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+        requireActive: () -> Unit): MessageMediaState = throw ApiFailure(501, "Update the PC backend to open message attachments.")
     suspend fun messageDownloadMetadata(token: String, id: String, turnId: String, itemId: String, attachmentId: String): AttachmentDownloadMetadata =
         throw ApiFailure(501, "Attachment downloads are unavailable.")
     suspend fun saveMessageDownload(token: String, id: String, turnId: String, itemId: String, attachmentId: String,

@@ -1,5 +1,8 @@
 package dev.codex.mobile
 
+import java.io.InputStreamReader
+import java.nio.charset.CharacterCodingException
+
 internal const val MAX_MESSAGE_MEDIA_BYTES = 8 * 1024 * 1024
 internal const val MAX_MESSAGE_MEDIA_CACHE_BYTES = 16 * 1024 * 1024
 internal const val HISTORY_PROJECTION_VERSION = 9
@@ -12,6 +15,35 @@ internal fun MessageAttachment.isVisualization() =
 internal fun MessageMediaBody.isVisualizationHtml() =
     mimeType?.substringBefore(';')?.trim()?.equals("text/html", ignoreCase = true) == true &&
         bytes.isNotEmpty() && bytes.size <= MAX_MESSAGE_MEDIA_BYTES
+
+private val pdfSignature = "%PDF-".toByteArray()
+private val textPreviewExtensions = setOf("txt", "log", "md", "json", "csv", "yaml", "yml", "ts", "tsx",
+    "js", "jsx", "cjs", "mjs", "kt", "java", "cs", "py", "xml", "toml", "sh", "ps1")
+
+/** Downloads use octet-stream. Classify the verified bytes for the local viewer. */
+internal fun previewMediaMime(attachment: MessageAttachment, name: String, bytes: ByteArray): String {
+    if (attachment.isVisualization()) return "text/html"
+    if (attachment.kind == "image") {
+        return messageImageMime(bytes)
+            ?: throw ApiFailure(415, "This image is not a supported PNG, JPEG, GIF or WebP file.", code = "attachment_format_unsupported")
+    }
+    if (name.substringAfterLast('.', "").lowercase() in textPreviewExtensions && bytes.isPreviewText()) return "text/plain"
+    if (bytes.size >= pdfSignature.size && pdfSignature.indices.all { bytes[it] == pdfSignature[it] }) return "application/pdf"
+    return "application/octet-stream"
+}
+
+private fun ByteArray.isPreviewText(): Boolean {
+    if (0.toByte() in this) return false
+    return try {
+        InputStreamReader(inputStream(), Charsets.UTF_8.newDecoder()).use { reader ->
+            val buffer = CharArray(4096)
+            while (reader.read(buffer) >= 0) Unit
+        }
+        true
+    } catch (_: CharacterCodingException) {
+        false
+    }
+}
 
 internal fun validateActivityImage(item: ActivityItem) {
     item.image?.let { image ->

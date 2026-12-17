@@ -37,7 +37,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
-internal data class MessageMediaDownloadUi(val busy: Boolean, val start: (String, String, MessageAttachment) -> Boolean)
+internal class MessageMediaDownloadUi(
+    val busy: Boolean,
+    private val begin: (String, String, MessageAttachment, AttachmentDownloadMetadata?) -> Boolean,
+) {
+    fun start(turnId: String, messageId: String, attachment: MessageAttachment, metadata: AttachmentDownloadMetadata? = null): Boolean =
+        begin(turnId, messageId, attachment, metadata)
+}
 internal val LocalMessageMediaDownload = staticCompositionLocalOf<MessageMediaDownloadUi?> { null }
 
 private fun downloadMimeType(name: String, declared: String?): String {
@@ -59,7 +65,7 @@ private fun downloadError(error: Exception): Int =
     val currentController by rememberUpdatedState(controller)
     val scope = rememberCoroutineScope()
     var preparing by remember { mutableStateOf<MessageDownloadRequest?>(null) }
-    var metadata by remember(preparing) { mutableStateOf<AttachmentDownloadMetadata?>(null) }
+    var metadata by remember { mutableStateOf<AttachmentDownloadMetadata?>(null) }
     var metadataError by remember(preparing) { mutableStateOf<Int?>(null) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
@@ -115,6 +121,7 @@ private fun downloadError(error: Exception): Int =
 
     LaunchedEffect(preparing) {
         val request = preparing ?: return@LaunchedEffect
+        if (metadata != null) return@LaunchedEffect
         try {
             val details = currentController.readMessageDownloadMetadata(request.owner, request.target)
             if (preparing !== request) return@LaunchedEffect
@@ -128,21 +135,24 @@ private fun downloadError(error: Exception): Int =
         }
     }
     val busy = preparing != null || pending != null || writing
-    CompositionLocalProvider(LocalMessageMediaDownload provides MessageMediaDownloadUi(busy) { turnId, messageId, attachment ->
+    CompositionLocalProvider(LocalMessageMediaDownload provides MessageMediaDownloadUi(busy) { turnId, messageId, attachment, inspected ->
         val owner = controller.currentMessageMediaOwner()
         val threadId = owner.selectedId
         if (preparing != null || pending != null || writing || threadId == null || !attachment.canOpen) false
         else {
-            preparing = MessageDownloadRequest(owner, MessageMediaTarget(threadId, turnId, messageId, attachment.id),
-                attachment.name, attachment.mimeType)
+            val target = MessageMediaTarget(threadId, turnId, messageId, attachment.id)
+            val request = MessageDownloadRequest(owner, target, attachment.name, attachment.mimeType)
+            metadata = inspected?.takeIf { it.target == target && it.sourceItemId == attachment.itemId && it.sizeBytes >= 0 }
+            preparing = request
             true
         }
     }, content = content)
     preparing?.let { request ->
         val details = metadata
-        MessageDownloadConfirmation(request.name, details, metadataError, cancel = { preparing = null }) { selected ->
+        MessageDownloadConfirmation(request.name, details, metadataError, cancel = { preparing = null; metadata = null }) { selected ->
             if (preparing !== request || pending != null || writing) return@MessageDownloadConfirmation
             preparing = null
+            metadata = null
             if (!current(request)) return@MessageDownloadConfirmation
             val name = selected.name.substringAfterLast('/').substringAfterLast('\\')
                 .filterNot { it.isISOControl() || it == ':' }.trim().trim('.').take(160)

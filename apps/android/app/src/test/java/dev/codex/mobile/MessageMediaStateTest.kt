@@ -37,13 +37,14 @@ private open class MediaApi : MobileApi {
     override suspend fun identity(token: String) = Identity(1, "test-server", "test-account", caps)
     override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("parent", "Parent", 1, "idle"), Chat("other", "Other", 1, "idle")), revision = "list", observedAt = 1, activityCoverage = "observed"))
     override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(page(id))
-    override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
-        reads += listOf(token, id, turnId, itemId, attachmentId)
+    override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+        requireActive: () -> Unit): MessageMediaState {
+        reads += listOf(token, id, turnId, attachment.itemId, attachment.id)
         concurrent++; peak = maxOf(peak, concurrent)
         try {
             if (uncancellable) withContext(NonCancellable) { delay(delayMs) } else delay(delayMs)
             failure?.let { throw it }
-            return MessageMediaBody(ByteArray(payloadSize) { 1 }, "image/png")
+            return MessageMediaState(body = MessageMediaBody(ByteArray(payloadSize) { 1 }, "image/png"))
         } finally { concurrent-- }
     }
     override suspend fun messageDownloadMetadata(token: String, id: String, turnId: String, itemId: String,

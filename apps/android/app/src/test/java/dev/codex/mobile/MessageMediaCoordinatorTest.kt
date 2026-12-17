@@ -17,9 +17,10 @@ class MessageMediaCoordinatorTest {
     @Test fun twoLoadsAndPinnedPreviewRespectTheSixteenMiBVolatileBudget() = runTest {
         var active = 0; var peak = 0; var reads = 0
         val api = object : OwnedHistoryApi() {
-            override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState {
                 reads++; active++; peak = maxOf(peak, active)
-                try { delay(10); return MessageMediaBody(ByteArray(MAX_MESSAGE_MEDIA_BYTES), "image/png") } finally { active-- }
+                try { delay(10); return MessageMediaState(body = MessageMediaBody(ByteArray(MAX_MESSAGE_MEDIA_BYTES), "image/png")) } finally { active-- }
             }
         }
         val c = MessageMediaCoordinator(mediaAccess(api), backgroundScope, { MessageMediaContext("old", true, true) }, ::mediaDescriptor, {}, {})
@@ -36,9 +37,10 @@ class MessageMediaCoordinatorTest {
         for (failing in listOf(false, true)) {
             val release = CompletableDeferred<Unit>(); var selected = "old"
             val api = object : OwnedHistoryApi() {
-                override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
+                override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                    requireActive: () -> Unit): MessageMediaState {
                     if (id == "old") { withContext(NonCancellable) { release.await() }; if (failing) throw ApiFailure(503, "Synthetic retired read", true) }
-                    return MessageMediaBody(byteArrayOf(if (id == "old") 1 else 2), "image/png")
+                    return MessageMediaState(body = MessageMediaBody(byteArrayOf(if (id == "old") 1 else 2), "image/png"))
                 }
             }
             val c = MessageMediaCoordinator(mediaAccess(api), backgroundScope, { MessageMediaContext(selected, true, true) }, ::mediaDescriptor, { fail("Old revocation must not clear a new owner") }, {})
@@ -54,7 +56,8 @@ class MessageMediaCoordinatorTest {
 
     @Test fun currentMediaRevocationCompletesSuspendingCleanupWithoutCancellingItself() = runTest {
         val api = object : OwnedHistoryApi() {
-            override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody = throw ApiFailure(401, "Synthetic current revocation", code = "device_revoked")
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState = throw ApiFailure(401, "Synthetic current revocation", code = "device_revoked")
         }
         var cleaned = false; lateinit var c: MessageMediaCoordinator
         c = MessageMediaCoordinator(mediaAccess(api), backgroundScope, { MessageMediaContext("old", true, true) }, ::mediaDescriptor, {
@@ -62,5 +65,38 @@ class MessageMediaCoordinatorTest {
         }, {})
         c.activate(); c.preview("turn", "message", "image"); runCurrent(); advanceTimeBy(2); runCurrent()
         assertTrue(cleaned); assertTrue(c.state.value.entries.isEmpty()); assertNull(c.state.value.preview); assertFalse(c.state.value.active)
+    }
+
+    @Test fun changingTheSourceDuringPreviewDoesNotBlockAnotherRead() = runTest {
+        val target = MessageMediaTarget("chat", "turn", "message", "image")
+        val initial = mediaDescriptor(target)
+        var source: MessageAttachment? = initial
+        val resumeRead = CompletableDeferred<Unit>()
+        val requestedSources = mutableListOf<String>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState {
+                requestedSources += attachment.itemId
+                resumeRead.await()
+                requireActive()
+                return MessageMediaState(body = MessageMediaBody(byteArrayOf(1), "image/png"))
+            }
+        }
+        val coordinator = MessageMediaCoordinator(mediaAccess(api), backgroundScope,
+            { MessageMediaContext(target.threadId, true, true) }, { source }, {}, {})
+        coordinator.activate()
+        coordinator.preview(target.turnId, target.messageId, target.attachmentId)
+        runCurrent()
+        assertTrue(coordinator.state.value.entries.getValue(target).busy)
+        source = null
+        resumeRead.complete(Unit)
+        runCurrent()
+        assertNull(coordinator.state.value.entries[target])
+
+        source = initial.copy(itemId = "replacement")
+        coordinator.preview(target.turnId, target.messageId, target.attachmentId)
+        runCurrent()
+        assertEquals(listOf(initial.itemId, "replacement"), requestedSources)
+        assertNotNull(coordinator.state.value.entries.getValue(target).body)
     }
 }

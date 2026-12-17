@@ -1588,6 +1588,11 @@
         },
         {
           "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageMediaCoordinatorTest",
+          "test": "changingTheSourceDuringPreviewDoesNotBlockAnotherRead"
+        },
+        {
+          "layer": "jvm",
           "suite": "dev.codex.mobile.RetainedHistoryWindowsTest",
           "test": "parentHistoryAndBothWindowKindsAreConsumedIndependently"
         },
@@ -2796,7 +2801,7 @@
     },
     {
       "id": "history.file-download",
-      "behavior": "An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved.",
+      "behavior": "Preview and Save use the same authorized attachment stream. Android checks exact metadata for a preview and routes oversized selections to download confirmation before requesting the body. An explicit file-link download, including a source-backed assistant output citation, confirms the authenticated source name and actual size, then streams exact bytes to the Android document picker without the preview limit. Cancellation and retired selections cannot produce a saved download. Citation syntax is projected into the existing file action contract while literal filenames and source authorization are preserved.",
       "checks": [
         {
           "layer": "jvm",
@@ -2819,9 +2824,19 @@
           "test": "attachmentDownloadRejectsChangedHeadersAndNeverReplaysAPartialWrite"
         },
         {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "attachmentPreviewUsesTheDownloadStreamOnlyWhenExactMetadataFits"
+        },
+        {
           "layer": "ui",
           "suite": "dev.codex.mobile.MessageMediaDownloadScenarioTest",
           "test": "workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.MessageMediaDownloadScenarioTest",
+          "test": "oversizedPreviewOpensDownloadConfirmationWithoutReadingBytes"
         }
       ]
     },

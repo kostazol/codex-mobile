@@ -1110,9 +1110,18 @@ be presented as the request when their matching attachment structure is verified
 - **THEN** their text remains unchanged.
 
 #### Scenario: Source file is unavailable
-- **WHEN** the source file is missing or its preview exceeds the 8 MiB budget
+- **WHEN** the source file is missing or unavailable
 - **THEN** its card remains visible and reports the specific unavailable state.
-  The preview limit does not prevent downloading an available file.
+
+#### Scenario: Open a preview through the attachment download stream
+- **WHEN** Android requests a preview of a source-backed attachment
+- **THEN** it reads the authenticated name and size before requesting any bytes.
+- **AND** if the size fits the 8 MiB Android viewer budget, it reads the exact
+  original through the same stream used to save a file and determines its preview
+  type locally.
+- **AND** if a user-selected file exceeds that budget, Android opens the full
+  download confirmation with the verified metadata. No file body is fetched
+  until the user confirms and selects a destination.
 
 #### Scenario: Save a file from a chat link to the phone
 - **WHEN** the user selects Download for an available source-backed file

@@ -90,9 +90,10 @@ class ImagePreviewScenarioTest {
             override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, caps)
             override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("reference-chat", "Image fixture", 1, "idle")), revision = "files", observedAt = 1, activityCoverage = "observed"))
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(history)
-            override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
-                reads += listOf(id, turnId, itemId, attachmentId)
-                return bodies[attachments.indexOfFirst { it.id == attachmentId }]
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState {
+                reads += listOf(id, turnId, attachment.itemId, attachment.id)
+                return MessageMediaState(body = bodies[attachments.indexOfFirst { it.id == attachment.id }])
             }
             override suspend fun logout(token: String) {}
         }

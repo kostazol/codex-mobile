@@ -745,10 +745,18 @@ on that button loads the bytes in the same isolated viewer without external
 resources. System Back restores the file preview. Reopening the file requires
 a fresh tap to run scripts. Download still saves the original bytes.
 
+Android uses the attachment metadata and download routes for both preview and
+Save to phone. A preview downloads only when the authenticated size fits the
+8 MiB Android viewer budget. The client classifies verified preview bytes
+locally. An oversized selection opens the normal download confirmation with the
+verified name and size before any body request. Only confirmation and destination
+selection start that full transfer. The base preview route remains available to
+installed clients that use it.
+
 Android renders authorized UTF-8 Markdown preview bytes locally, including
 `application/octet-stream` bodies for `.md` and `.markdown` files. It prepares
 formatted preview automatically through 5 MiB. Larger files within the 8 MiB
-attachment preview contract open in source mode, with an explicit action to
+Android viewer budget open in source mode, with an explicit action to
 prepare formatting in the background. Search and formatting make no further
 attachment requests. Documents outside the formatting bounds remain readable
 as source. Full-source clipboard copy is available through 512 KiB. Existing
@@ -786,7 +794,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads?q=…&cursor=…` | Bearer access | Catalog search over non-archived chats on this PC. Accepts the same project filters. |
 | GET `/v1/threads/{id}/turns?view=desktop&cursor=…` | Bearer access | `HistoryPage`; chronological ascending turns with outlines |
 | GET `/v1/threads/{id}/turns/{turnId}/events?view=desktop&cursor=…` | Bearer access | Root `TimelinePage`; at most sixty source-ordered outline nodes / 128 KiB |
-| GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Exact source-backed preview bytes, at most 8 MiB; no path or remote URL input |
+| GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Compatibility preview for installed clients, at most 8 MiB; no path or remote URL input |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/metadata` | Bearer access | `name` and `sizeBytes` for the exact authorized attachment |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/download` | Bearer access | Stream of the authorized attachment with `Content-Length` and `Content-Disposition` |
 | GET `/v1/threads/{id}/activity?view=compact` | Bearer access | Current turn, owner phase, optional published progress, verified participants, goal, and a bounded terminal failure. The `items` array is empty. |

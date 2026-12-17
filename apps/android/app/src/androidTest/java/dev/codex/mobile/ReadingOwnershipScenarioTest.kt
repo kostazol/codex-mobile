@@ -46,13 +46,14 @@ class ReadingOwnershipScenarioTest {
             return Reply(HistoryPage(1, id, listOf(turn), revision = "history-$id", observedAt = 1000))
         }
         override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?) = Reply(outline(id))
-        override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
+        override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+            requireActive: () -> Unit): MessageMediaState {
             if (holdOldImage && id == "reading-old") {
                 oldJob = currentCoroutineContext().job; entered.complete(Unit)
                 withContext(NonCancellable) { release.await() }
-                return MessageMediaBody(red, "image/png")
+                return MessageMediaState(body = MessageMediaBody(red, "image/png"))
             }
-            return MessageMediaBody(green, "image/png")
+            return MessageMediaState(body = MessageMediaBody(green, "image/png"))
         }
     }
     private suspend fun store(name: String): EncryptedStore {

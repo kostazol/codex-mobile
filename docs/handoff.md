@@ -1,5 +1,17 @@
 # Local operation
 
+## Shared Android attachment stream, 2026-12-17
+
+Android now reads exact attachment metadata before preview and uses the existing
+download stream for both preview and Save. The local 8 MiB preview budget
+selects whether to read the body into the viewer or open download confirmation
+with the inspected name and size. An oversized preview selection makes no
+body request before confirmation and destination selection.
+
+The change uses the installed Bridge contract. The legacy preview URL remains
+available to installed APKs. Check the current evidence with
+`node scripts/mobile.mjs validation status`.
+
 ## Android Markdown attachment reader, 2026-12-17
 
 The attachment viewer opens UTF-8 Markdown in formatted or source mode. Both

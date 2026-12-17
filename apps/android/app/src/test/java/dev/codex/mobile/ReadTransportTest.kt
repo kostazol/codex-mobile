@@ -159,6 +159,51 @@ class ReadTransportTest {
         } finally { server.close(); executor.shutdownNow() }
     }
 
+    @Test fun attachmentPreviewUsesTheDownloadStreamOnlyWhenExactMetadataFits() = runBlocking<Unit> {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val path = "/v1/threads/chat/turns/turn/items/source%2Fitem/attachments/file"
+        val name = "report.md"
+        val small = "%PDF- is literal text in this Markdown file\n".encodeToByteArray()
+        val large = MAX_MESSAGE_MEDIA_BYTES.toLong() + 1
+        val fixture = executor.submit {
+            server.accept().use { socket ->
+                assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
+                respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(name, small.size.toLong())), close = true)
+            }
+            server.accept().use { socket ->
+                val request = readRequest(socket)
+                assertTrue(request.startsWith("GET $path/download "))
+                assertTrue(request.contains("Authorization: Bearer synthetic-token", ignoreCase = true))
+                assertTrue(request.contains("Accept-Encoding: identity", ignoreCase = true))
+                socket.getOutputStream().apply {
+                    writeDownloadHeaders(this, name, small.size)
+                    write(small)
+                    flush()
+                }
+            }
+            server.accept().use { socket ->
+                assertTrue(readRequest(socket).startsWith("GET $path/metadata "))
+                respond(socket, payload = WireJson.encodeToString(AttachmentDownloadMetadata(name, large)), close = true)
+            }
+            server.soTimeout = 750
+            try { server.accept().close(); fail("Oversized preview must consume no file body") }
+            catch (_: SocketTimeoutException) { }
+        }
+        try {
+            val api = HttpApi("http://127.0.0.1:${server.localPort}")
+            val attachment = MessageAttachment("file", "source/item", name, "file", canOpen = true, size = 1)
+            val preview = api.messageMedia("synthetic-token", "chat", "turn", attachment) {}
+            assertArrayEquals(small, preview.body?.bytes)
+            assertEquals("text/plain", preview.body?.mimeType)
+            assertNull(preview.downloadRequired)
+            val oversized = api.messageMedia("synthetic-token", "chat", "turn", attachment) {}
+            assertNull(oversized.body)
+            assertEquals(AttachmentDownloadMetadata(name, large), oversized.downloadRequired)
+            fixture.get(5, TimeUnit.SECONDS)
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
     @Test fun attachmentDownloadRejectsChangedHeadersAndNeverReplaysAPartialWrite() = runBlocking<Unit> {
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
         val executor = Executors.newSingleThreadExecutor()

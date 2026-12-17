@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
@@ -26,6 +28,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.text.NumberFormat
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -125,12 +128,94 @@ class MessageMediaDownloadScenarioTest {
         }
     }
 
+    @Test fun oversizedPreviewOpensDownloadConfirmationWithoutReadingBytes() {
+        val name = "large-report.md"
+        val target = MessageMediaTarget("download-chat", "turn", "displayed-answer", "large-report")
+        val attachment = MessageAttachment(target.attachmentId, "native-answer", name, "file", canOpen = true,
+            size = 9L * 1024 * 1024, linkTarget = "C:/workspace/$name")
+        val exactSize = 11L * 1024 * 1024 + 17
+        val metadata = AttachmentDownloadMetadata(name, exactSize, sourceItemId = attachment.itemId, target = target)
+        val message = Message(target.messageId, "assistant", "", attachments = listOf(attachment))
+        val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(message))),
+            revision = "oversized-preview", observedAt = 1)
+        val state = mutableStateOf(ScreenState(
+            selectedId = target.threadId,
+            serverUrl = "https://download-fixture.invalid",
+            session = Session(1, "fixture-server", "fixture-account", Capabilities(historicalAttachments = true),
+                "fixture-device", "fixture-access", "fixture-refresh", Long.MAX_VALUE, Long.MAX_VALUE),
+            history = history,
+            mediaActive = true,
+            mediaPreview = target,
+            messageMedia = mapOf(target to MessageMediaState(busy = true)),
+        ))
+        val metadataReads = AtomicInteger()
+        val transfers = AtomicInteger()
+        val actions = object : MessageMediaUiActions {
+            override fun currentMessageMediaOwner() = state.value.messageMediaUiOwner()
+            override suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata {
+                metadataReads.incrementAndGet()
+                return metadata
+            }
+            override suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
+                metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) {
+                transfers.incrementAndGet()
+            }
+            override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun closeMessagePreview() { state.value = state.value.copy(mediaPreview = null) }
+        }
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                Surface(Modifier.fillMaxSize()) {
+                    ProvideMessageMediaDownload(actions) {
+                        MessageAttachmentPreview(state.value.messageMediaUi(includePreview = true), actions)
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
+        compose.runOnIdle {
+            state.value = state.value.copy(messageMedia = mapOf(target to MessageMediaState(downloadRequired = metadata)))
+        }
+        assertConfirmation(metadata)
+        compose.onNodeWithTag("file-download-confirm").assertIsEnabled()
+        compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+        assertEquals("The confirmation must reuse the admitted metadata", 0, metadataReads.get())
+        assertFalse("The destination picker must wait for confirmation", device.hasObject(By.res("android:id/button1")))
+        assertEquals("The attachment must only stream after consent and destination selection", 0, transfers.get())
+
+        compose.onNodeWithTag("file-download-cancel").assertIsEnabled().performClick()
+        compose.onNodeWithTag("file-download-confirm").assertDoesNotExist()
+        compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+        assertEquals("Cancellation must not stream the attachment", 0, transfers.get())
+
+        compose.runOnIdle {
+            state.value = state.value.copy(mediaPreview = target, messageMedia = mapOf(target to MessageMediaState(busy = true)))
+        }
+        compose.onNodeWithTag("message-media-save").assertIsEnabled().performClick()
+        assertConfirmation(metadata)
+        compose.runOnIdle {
+            state.value = state.value.copy(messageMedia = mapOf(target to MessageMediaState(downloadRequired = metadata)))
+        }
+        compose.onNodeWithTag("file-download-cancel").assertIsEnabled().performClick()
+        compose.onNodeWithTag("file-download-confirm").assertDoesNotExist()
+        assertEquals("A manual cancellation must not start a second confirmation", 1, metadataReads.get())
+        assertEquals("Cancellation must not stream the attachment", 0, transfers.get())
+    }
+
     // UiAutomation executes a command directly, so the UUID path needs no shell quoting.
     private fun fileSize(path: String) = device.executeShellCommand("stat -c %s $path").trim().toLongOrNull()
 
     private fun openConfirmation(metadata: AttachmentDownloadMetadata) {
         compose.onNodeWithText("APK fixture").performTouchInput { click(center) }
         compose.onNodeWithTag("file-link-save").assertIsEnabled().performClick()
+        assertConfirmation(metadata)
+    }
+
+    private fun assertConfirmation(metadata: AttachmentDownloadMetadata) {
         val context = compose.activity
         val bytes = NumberFormat.getIntegerInstance(context.resources.configuration.locales[0]).format(metadata.sizeBytes)
         val size = context.getString(R.string.file_download_size, Formatter.formatShortFileSize(context, metadata.sizeBytes), bytes)

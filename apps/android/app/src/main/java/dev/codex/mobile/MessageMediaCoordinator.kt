@@ -119,7 +119,6 @@ internal class MessageMediaCoordinator(
         val unavailable = when {
             !reading.supported -> "Update the PC backend to open message attachments."
             !source.canOpen -> source.unavailableReason ?: "This original attachment is unavailable."
-            (source.size ?: 0) > MAX_MESSAGE_MEDIA_BYTES -> "This attachment exceeds the 8 MiB preview limit."
             owner.pending.size >= 8 -> "Too many previews are loading. Try this attachment again shortly."
             else -> null
         }
@@ -135,11 +134,24 @@ internal class MessageMediaCoordinator(
             requestOwner.pending.remove(target)
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val body = sessions.authorized { this.messageMedia(it, target.threadId, target.turnId, source.itemId, source.id) }
-                    if (requestOwner !== owner || requestOwner.jobs[target]?.isActive != true || !selected(target)) return@launch
-                    if (body.bytes.size > MAX_MESSAGE_MEDIA_BYTES) throw ApiFailure(413, "This attachment exceeds the 8 MiB preview limit.")
+                    val readJob = requireNotNull(currentCoroutineContext()[Job])
+                    fun requireActive() {
+                        readJob.ensureActive()
+                        if (requestOwner !== owner || !selected(target) || attachment(target)?.itemId != source.itemId)
+                            throw CancellationException("Attachment selection changed.")
+                    }
+                    val result = sessions.authorized {
+                        messageMedia(it, target.threadId, target.turnId, source, ::requireActive)
+                    }
+                    requireActive()
+                    if ((result.body?.bytes?.size ?: 0) > MAX_MESSAGE_MEDIA_BYTES)
+                        throw ApiFailure(413, "This attachment exceeds the 8 MiB preview limit.")
+                    val details = result.downloadRequired?.copy(sourceItemId = source.itemId, target = target)
                     val retained = LinkedHashMap(view.entries)
-                    retained.remove(target); retained[target] = MessageMediaState(body = body)
+                    retained.remove(target)
+                    retained[target] = if (details == null) result else MessageMediaState(
+                        error = "This attachment exceeds the 8 MiB preview limit.", downloadRequired = details,
+                    )
                     var bytes = retained.values.sumOf { it.body?.bytes?.size ?: 0 }
                     for (key in retained.keys.toList()) {
                         if (bytes <= MAX_MESSAGE_MEDIA_CACHE_BYTES) break
@@ -161,7 +173,10 @@ internal class MessageMediaCoordinator(
                 } finally {
                     if (requestOwner.jobs[target] == kotlin.coroutines.coroutineContext[Job]) {
                         requestOwner.jobs.remove(target)
-                        if (requestOwner === owner) startPending()
+                        if (requestOwner === owner) {
+                            if (view.entries[target]?.busy == true) view = view.copy(entries = view.entries - target)
+                            startPending()
+                        }
                     }
                 }
             }
@@ -193,7 +208,8 @@ internal class MessageMediaCoordinator(
     fun preview(turnId: String, messageId: String, attachmentId: String) {
         val target = MessageMediaTarget(context().threadId ?: return, turnId, messageId, attachmentId)
         if (!selected(target)) return
-        view = view.copy(preview = target)
+        val entries = if (view.entries[target]?.downloadRequired == null) view.entries else view.entries - target
+        view = view.copy(preview = target, entries = entries)
         request(turnId, messageId, attachmentId)
     }
     fun closePreview() { view = view.copy(preview = null) }

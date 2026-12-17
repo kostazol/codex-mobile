@@ -337,51 +337,37 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
         }) }
     }
     private fun mediaRequest(token: String, id: String, turnId: String, itemId: String, attachmentId: String,
-        action: String? = null): Request.Builder {
+        action: String): Request.Builder {
         threadRoute(id)
         require(turnId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         require(itemId.isNotBlank() && itemId.length <= 512 && itemId.none(Char::isISOControl))
         require(attachmentId.matches(Regex("[a-zA-Z0-9_-]{1,64}")))
         val url = base.toHttpUrl().newBuilder().addPathSegment("v1").addPathSegment("threads").addPathSegment(id)
             .addPathSegment("turns").addPathSegment(turnId).addPathSegment("items").addPathSegment(itemId)
-            .addPathSegment("attachments").addPathSegment(attachmentId)
-        if (action != null) url.addPathSegment(action)
+            .addPathSegment("attachments").addPathSegment(attachmentId).addPathSegment(action)
         return Request.Builder().url(url.build()).header("Authorization", "Bearer $token")
     }
 
-    override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
-        val call = readClient.newCall(mediaRequest(token, id, turnId, itemId, attachmentId).build())
-        return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resumeWithException(transportFailure(e)) }
-                override fun onResponse(call: Call, response: Response) {
-                    response.use {
-                        try {
-                            val limit = if (response.isSuccessful) MAX_MESSAGE_MEDIA_BYTES else 128 * 1024
-                            if ((response.body?.contentLength() ?: 0) > limit) throw ApiFailure(413, "This attachment exceeds the 8 MiB preview limit.")
-                            val out = ByteArrayOutputStream()
-                            response.body?.byteStream()?.use { input ->
-                                val buffer = ByteArray(8192)
-                                while (true) {
-                                    val count = input.read(buffer); if (count < 0) break
-                                    if (out.size() + count > limit) throw ApiFailure(413, "This attachment exceeds the 8 MiB preview limit.")
-                                    out.write(buffer, 0, count)
-                                }
-                            }
-                            if (!response.isSuccessful) {
-                                val error = runCatching { WireJson.parseToJsonElement(out.toString("UTF-8")).jsonObject }.getOrNull()
-                                throw ApiFailure(response.code, error?.get("message")?.jsonPrimitive?.content ?: "Attachment could not be loaded (${response.code}).",
-                                    error?.get("retryable")?.jsonPrimitive?.booleanOrNull ?: (response.code >= 500), error?.get("error")?.jsonPrimitive?.content,
-                                    desktopRequiredAction(error?.get("requiredAction")))
-                            }
-                            val mime = response.body?.contentType()?.let { "${it.type}/${it.subtype}" }
-                            if (continuation.isActive) continuation.resume(MessageMediaBody(out.toByteArray(), mime))
-                        } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(if (error is IOException) transportFailure(error) else error) }
-                    }
-                }
-            })
+    override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+        requireActive: () -> Unit): MessageMediaState {
+        requireActive()
+        val metadata = messageDownloadMetadata(token, id, turnId, attachment.itemId, attachment.id)
+        requireActive()
+        if (metadata.sizeBytes > MAX_MESSAGE_MEDIA_BYTES) return MessageMediaState(downloadRequired = metadata)
+        val size = metadata.sizeBytes.toInt()
+        // Transfer directly into the retained buffer after the shared download
+        // reader validates the headers against the bounded metadata.
+        val destination = object : ByteArrayOutputStream(size) {
+            fun bytes(): ByteArray {
+                check(count == size)
+                return buf
+            }
         }
+        transferMessageDownload(readClient, token, id, turnId, attachment.itemId, attachment.id, metadata, requireActive) { destination }
+        requireActive()
+        val bytes = destination.bytes()
+        val mime = withContext(computationDispatcher) { previewMediaMime(attachment, metadata.name, bytes) }
+        return MessageMediaState(body = MessageMediaBody(bytes, mime))
     }
 
     override suspend fun messageDownloadMetadata(token: String, id: String, turnId: String, itemId: String,
@@ -398,10 +384,15 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     }
 
     override suspend fun saveMessageDownload(token: String, id: String, turnId: String, itemId: String, attachmentId: String,
+        metadata: AttachmentDownloadMetadata, requireActive: () -> Unit, openOutput: () -> OutputStream) =
+        transferMessageDownload(downloadClient, token, id, turnId, itemId, attachmentId, metadata, requireActive, openOutput)
+
+    private suspend fun transferMessageDownload(httpClient: OkHttpClient, token: String, id: String, turnId: String,
+        itemId: String, attachmentId: String,
         metadata: AttachmentDownloadMetadata, requireActive: () -> Unit, openOutput: () -> OutputStream) {
         val request = mediaRequest(token, id, turnId, itemId, attachmentId, "download")
             .header("Accept-Encoding", "identity").build()
-        downloadResponse(downloadClient.newCall(request)) { response ->
+        downloadResponse(httpClient.newCall(request)) { response ->
             requireActive()
             if (response.code != 200) throw downloadResponseFailure(response)
             if (downloadHeaderName(response) != metadata.name || downloadHeaderSize(response) != metadata.sizeBytes) throw downloadChanged()

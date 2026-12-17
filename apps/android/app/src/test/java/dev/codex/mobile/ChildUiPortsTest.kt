@@ -73,8 +73,10 @@ class ChildUiPortsTest {
         val api = object : WriteBoundaryApi(writeSession("owner").copy(capabilities = writeCapabilities.copy(historicalAttachments = true))) {
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id,
                 listOf(Turn("turn", "completed", messages = listOf(Message("message", "user", "Read", attachments = listOf(attachment))))), revision = "history", observedAt = 1000))
-            override suspend fun messageMedia(token: String, id: String, turnId: String, itemId: String, attachmentId: String): MessageMediaBody {
-                reads += listOf(id, turnId, itemId, attachmentId); return MessageMediaBody(byteArrayOf(1, 2), "image/png")
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
+                requireActive: () -> Unit): MessageMediaState {
+                reads += listOf(id, turnId, attachment.itemId, attachment.id)
+                return MessageMediaState(body = MessageMediaBody(byteArrayOf(1, 2), "image/png"))
             }
         }
         val c = MobileController({ api }, WriteBoundaryStore(SavedState(serverUrl = "https://owner.example.invalid", session = api.session, selectedId = "shared-chat")), backgroundScope) { 1000 }
