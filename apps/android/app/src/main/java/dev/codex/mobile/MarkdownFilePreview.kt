@@ -85,9 +85,8 @@ private data class MarkdownFileSearchResult(
     LaunchedEffect(sourceMode) { matchIndex = 0 }
     val currentSearch = result?.takeIf { it.query == query && it.sourceMode == sourceMode }?.search
     val matchCount = currentSearch?.matchCount ?: 0
-    val activeRow = currentSearch?.rowAt(matchIndex)
-    LaunchedEffect(activeRow, position) {
-        val row = activeRow ?: return@LaunchedEffect
+    LaunchedEffect(currentSearch, matchIndex, position) {
+        val row = currentSearch?.rowAt(matchIndex) ?: return@LaunchedEffect
         if (position.layoutInfo.visibleItemsInfo.none { it.index == row }) position.scrollToItem(row)
     }
 

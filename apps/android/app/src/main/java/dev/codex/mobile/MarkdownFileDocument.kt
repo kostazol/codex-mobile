@@ -170,30 +170,37 @@ internal class MarkdownFileSearch private constructor(
             val rows = document.sourceRows
             val counts = IntArray(rows.size + 1)
             val firstOffsets = IntArray(rows.size)
+            val firstIndices = IntArray(rows.size)
             var next = text.indexOf(query, ignoreCase = true)
             var previous = -1
             for ((row, part) in rows.withIndex()) {
                 work.ensureActive()
-                val nextRowStart = rows.getOrNull(row + 1)?.start ?: text.length
+                val rowEnd = part.start + part.text.length
                 val crossing = previous >= 0 && previous + query.length > part.start
-                firstOffsets[row] = when {
-                    crossing -> previous
-                    next in part.start until nextRowStart -> next
-                    else -> -1
-                }
+                var first = if (crossing) previous else -1
                 var count = counts[row]
-                while (next >= 0 && next < nextRowStart) {
-                    count++
-                    previous = next
-                    next = text.indexOf(query, next + query.length, ignoreCase = true)
+                if (part.text.isNotEmpty()) {
+                    while (next >= 0 && next < rowEnd) {
+                        val end = next + query.length
+                        // A match starting at a removed chunk delimiter belongs
+                        // to the first row that can display part of the match.
+                        if (end > part.start) {
+                            if (first < 0) first = next
+                            count++
+                            previous = next
+                        }
+                        next = text.indexOf(query, end, ignoreCase = true)
+                    }
                 }
+                firstOffsets[row] = first
+                firstIndices[row] = if (crossing) counts[row] - 1 else counts[row]
                 counts[row + 1] = count
             }
             return MarkdownFileSearch(counts) { row ->
                 val first = firstOffsets[row]
                 if (first < 0) return@MarkdownFileSearch null
                 val part = rows[row]
-                val firstIndex = if (first < part.start) counts[row] - 1 else counts[row]
+                val firstIndex = firstIndices[row]
                 var absolute = first
                 val ranges = buildList {
                     for (index in firstIndex until counts[row + 1]) {

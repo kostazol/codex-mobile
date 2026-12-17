@@ -22,6 +22,13 @@ class MarkdownFileDocumentTest {
         assertEquals(0, search.rowAt(0))
         assertEquals(MarkdownTextSearch(listOf(2046..2047), 2046..2047), search.matches(0, 0)?.matches(0))
         assertEquals(MarkdownTextSearch(listOf(0..5), null), search.matches(1, 0)?.matches(0))
+
+        val splitLines = requireNotNull(markdownFileDocument(("prefix\n".repeat(24) + "Continuation").encodeToByteArray()))
+        val crossing = MarkdownFileSearch.source(splitLines, "\ncontinuation")
+        assertEquals(1, crossing.matchCount)
+        assertEquals(1, crossing.rowAt(0))
+        assertNull(crossing.matches(0, 0))
+        assertEquals(MarkdownTextSearch(listOf(0..11), 0..11), crossing.matches(1, 0)?.matches(0))
     }
 
     @Test fun indexesVisibleTextSourceTableCodeAndOutlineInDocumentOrder() = runBlocking {
