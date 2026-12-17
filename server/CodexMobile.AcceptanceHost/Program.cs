@@ -40,7 +40,15 @@ internal static class Program
         string? relay = null;
         if (livePush)
         {
-            using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(workspace, "config", "push-public.json")));
+            var local = new FileInfo(Path.Combine(workspace, ".local", "push-public.json"));
+            PrivateDirectory.RejectLinks(local.DirectoryName!);
+            if (local.LinkTarget is not null || Directory.Exists(local.FullName))
+                throw new InvalidDataException("Invalid local Push configuration file.");
+            var configFile = local.Exists ? local : new FileInfo(Path.Combine(workspace, "config", "push-public.json"));
+            PrivateDirectory.RejectLinks(configFile.DirectoryName!);
+            if (!configFile.Exists || (configFile.Attributes & FileAttributes.ReparsePoint) != 0 || configFile.Length > 16384)
+                throw new InvalidDataException("Invalid acceptance Push configuration file.");
+            using var config = JsonDocument.Parse(await File.ReadAllTextAsync(configFile.FullName));
             relay = config.RootElement.GetProperty("relayOrigin").GetString();
             CodexMobile.Core.Push.PushBridge.ValidateRelay(relay ?? "");
         }
