@@ -1168,16 +1168,25 @@ be presented as the request when their matching attachment structure is verified
   state do not grant access.
 
 #### Scenario: Read and search a Markdown attachment
-- **WHEN** an authorized Markdown attachment of at most 512 KiB is opened
-  and decodes as UTF-8 text
+- **WHEN** an authorized Markdown attachment within the 8 MiB preview budget
+  is opened and decodes as UTF-8 text
 - **THEN** Android offers a formatted preview and the Markdown source,
-  including for files served as generic binary media.
+  including for files served as generic binary media. It prepares formatting
+  automatically through 5 MiB.
 - **AND** case-insensitive search highlights matches in the selected mode and
   navigates between them, and the formatted view can jump to a heading.
-- **AND** the viewer can copy the source. It renders locally using the
+- **AND** the viewer can copy the full source through 512 KiB. It renders locally using the
   existing text and link policy, without fetching document resources.
 - **AND** documents outside the native formatting bounds can still use
   source view when decodable. Unsupported previews retain original export.
+
+#### Scenario: Request formatting of a large Markdown attachment
+- **WHEN** the UTF-8 attachment exceeds 5 MiB and fits in the preview budget
+- **THEN** Android opens it as searchable source and offers the Preview mode.
+- **AND** selecting Preview prepares formatting in the background while the
+  source remains readable, then shows the result if Preview is still selected.
+- **AND** the reader can return to source and the app reuses completed
+  formatting for this opened file.
 
 #### Scenario: Explicitly run an interactive preview of a linked HTML file
 - **WHEN** a reader opens an ordinary file from a server-authorized link

@@ -1,10 +1,14 @@
 package dev.codex.mobile
 
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-internal const val MAX_MARKDOWN_FILE_BYTES = 512 * 1024
+internal const val AUTO_MARKDOWN_PREVIEW_BYTES = 5 * 1024 * 1024
+private const val MAX_MARKDOWN_CLIPBOARD_BYTES = 512 * 1024
 private const val MAX_MARKDOWN_ROW_CHARS = 2048
 private const val MAX_MARKDOWN_ROW_LINES = 24
+private const val MAX_MARKDOWN_RENDER_LINES = 200_000
 
 internal fun MessageAttachment.isMarkdownFile(body: MessageMediaBody?): Boolean {
     if (!canOpen || kind != "file" || isVisualization()) return false
@@ -16,19 +20,18 @@ internal fun MessageAttachment.isMarkdownFile(body: MessageMediaBody?): Boolean 
 internal data class MarkdownFileDocument(
     val source: String,
     val sourceRows: List<MarkdownFileRow>,
-    val blocks: List<MarkdownBlock>?,
-    val renderedRows: List<List<String>>,
+    val formatOnOpen: Boolean,
+    val canCopySource: Boolean,
+)
+
+internal data class MarkdownFileRendering(
+    val blocks: List<MarkdownBlock>,
     val headings: List<MarkdownFileHeading>,
 )
 
 internal data class MarkdownFileHeading(val row: Int, val level: Int, val text: String)
 internal data class MarkdownFileRow(val start: Int, val text: String)
-internal data class MarkdownFileMatch(
-    val row: Int,
-    val slot: Int,
-    val range: IntRange,
-    val continuation: List<MarkdownFileMatch> = emptyList(),
-)
+internal data class MarkdownFileMatch(val slot: Int, val range: IntRange)
 internal data class MarkdownTextSearch(val ranges: List<IntRange>, val active: IntRange?)
 
 internal class MarkdownBlockSearch(rowMatches: List<MarkdownFileMatch>, active: MarkdownFileMatch?) {
@@ -40,26 +43,46 @@ internal class MarkdownBlockSearch(rowMatches: List<MarkdownFileMatch>, active: 
 }
 
 internal fun markdownFileDocument(bytes: ByteArray): MarkdownFileDocument? {
-    if (bytes.size > MAX_MARKDOWN_FILE_BYTES) return null
+    if (bytes.size > MAX_MESSAGE_MEDIA_BYTES) return null
     val source = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
         ?.removePrefix("\uFEFF") ?: return null
     if (source.any { it.isISOControl() && it !in "\r\n\t" }) return null
-    val blocks = if (source.lineSequence().any { it.length > MAX_MARKDOWN_ROW_CHARS }) null else {
-        val parsed = markdownBlocks(source)
-        if (parsed.any { it is MarkdownBlock.Table && it.rows.any { row -> row.size > 40 } }) null
-        else parsed.flatMapIndexed(::markdownFileBlockRows)
-    }
-    val rendered = blocks?.map { it.searchableText() }.orEmpty()
-    val headings = blocks.orEmpty().mapIndexedNotNull { index, block ->
-        (block as? MarkdownBlock.Heading)?.let { MarkdownFileHeading(index, it.level, rendered[index].single()) }
-    }
-    return MarkdownFileDocument(source, markdownTextRows(source), blocks, rendered, headings)
+    return MarkdownFileDocument(
+        source,
+        markdownTextRows(source),
+        formatOnOpen = bytes.size <= AUTO_MARKDOWN_PREVIEW_BYTES,
+        canCopySource = bytes.size <= MAX_MARKDOWN_CLIPBOARD_BYTES,
+    )
 }
 
-private fun markdownFileBlockRows(index: Int, block: MarkdownBlock): List<MarkdownBlock> = when (block) {
+internal suspend fun MarkdownFileDocument.render(): MarkdownFileRendering? {
+    val work = currentCoroutineContext()
+    for ((index, line) in source.lineSequence().withIndex()) {
+        if (index >= MAX_MARKDOWN_RENDER_LINES || line.length > MAX_MARKDOWN_ROW_CHARS) return null
+        if (index % 256 == 0) work.ensureActive()
+    }
+    work.ensureActive()
+    val blocks = buildList {
+        markdownBlocks(source).forEachIndexed { index, block ->
+            work.ensureActive()
+            if (block is MarkdownBlock.Table && block.columns > 40) return null
+            addAll(markdownFileBlockRows(index, block, canCopySource))
+        }
+    }
+    val headings = blocks.mapIndexedNotNull { index, block ->
+        if (block is MarkdownBlock.Heading) {
+            work.ensureActive()
+            MarkdownFileHeading(index, block.level, block.searchableText().single())
+        } else null
+    }
+    return MarkdownFileRendering(blocks, headings)
+}
+
+private fun markdownFileBlockRows(index: Int, block: MarkdownBlock, canCopySource: Boolean): List<MarkdownBlock> = when (block) {
     is MarkdownBlock.Paragraph -> markdownTextRows(block.text).map { MarkdownBlock.Paragraph(it.text) }
     is MarkdownBlock.Code -> markdownTextRows(block.text).mapIndexed { part, row ->
-        block.copy(text = row.text, copyText = block.text.takeIf { part == 0 }, wrap = true)
+        val canCopyCode = canCopySource || block.text.length <= MAX_MARKDOWN_CLIPBOARD_BYTES / 3
+        block.copy(text = row.text, copyText = block.text.takeIf { part == 0 && canCopyCode }, wrap = true)
     }
     is MarkdownBlock.ListBlock -> block.items.chunked(MAX_MARKDOWN_ROW_LINES).map { MarkdownBlock.ListBlock(it.toMutableList()) }
     is MarkdownBlock.Table -> {
@@ -112,46 +135,107 @@ private fun MarkdownBlock.searchableText(): List<String> {
     }
 }
 
-internal fun markdownFileMatches(document: MarkdownFileDocument, sourceMode: Boolean, query: String): List<MarkdownFileMatch> {
-    if (query.isBlank()) return emptyList()
-    return buildList {
-        if (sourceMode) {
-            addSourceMatches(document, query)
-        } else {
-            document.renderedRows.forEachIndexed { row, texts ->
-                texts.forEachIndexed { slot, text -> addMarkdownMatches(row, slot, text, query) }
+private data class MarkdownRowMatches(val firstIndex: Int, val ranges: List<MarkdownFileMatch>)
+
+internal class MarkdownFileSearch private constructor(
+    private val counts: IntArray,
+    private val readRow: (Int) -> MarkdownRowMatches?,
+) {
+    val matchCount get() = counts.last()
+
+    fun rowAt(index: Int): Int? {
+        if (index !in 0 until matchCount) return null
+        var first = 0
+        var last = counts.lastIndex
+        while (first < last) {
+            val middle = (first + last) / 2
+            if (counts[middle + 1] <= index) first = middle + 1 else last = middle
+        }
+        return first
+    }
+
+    fun matches(row: Int, activeIndex: Int): MarkdownBlockSearch? {
+        val matches = readRow(row) ?: return null
+        val active = if (activeIndex >= counts[row]) matches.ranges.getOrNull(activeIndex - matches.firstIndex) else null
+        return MarkdownBlockSearch(matches.ranges, active)
+    }
+
+    companion object {
+        // Retain counts and the first offset per row. Only visible rows need
+        // individual ranges, even if a one-character query has millions of hits.
+        suspend fun source(document: MarkdownFileDocument, query: String): MarkdownFileSearch {
+            require(query.isNotBlank())
+            val work = currentCoroutineContext()
+            val text = document.source
+            val rows = document.sourceRows
+            val counts = IntArray(rows.size + 1)
+            val firstOffsets = IntArray(rows.size)
+            var next = text.indexOf(query, ignoreCase = true)
+            var previous = -1
+            for ((row, part) in rows.withIndex()) {
+                work.ensureActive()
+                val nextRowStart = rows.getOrNull(row + 1)?.start ?: text.length
+                val crossing = previous >= 0 && previous + query.length > part.start
+                firstOffsets[row] = when {
+                    crossing -> previous
+                    next in part.start until nextRowStart -> next
+                    else -> -1
+                }
+                var count = counts[row]
+                while (next >= 0 && next < nextRowStart) {
+                    count++
+                    previous = next
+                    next = text.indexOf(query, next + query.length, ignoreCase = true)
+                }
+                counts[row + 1] = count
+            }
+            return MarkdownFileSearch(counts) { row ->
+                val first = firstOffsets[row]
+                if (first < 0) return@MarkdownFileSearch null
+                val part = rows[row]
+                val firstIndex = if (first < part.start) counts[row] - 1 else counts[row]
+                var absolute = first
+                val ranges = buildList {
+                    for (index in firstIndex until counts[row + 1]) {
+                        val start = (absolute - part.start).coerceAtLeast(0)
+                        val end = (absolute + query.length - part.start).coerceAtMost(part.text.length)
+                        if (start < end) add(MarkdownFileMatch(0, start until end))
+                        if (index + 1 < counts[row + 1]) absolute = text.indexOf(query, absolute + query.length, ignoreCase = true)
+                    }
+                }
+                MarkdownRowMatches(firstIndex, ranges)
+            }
+        }
+
+        suspend fun rendered(rendering: MarkdownFileRendering, query: String): MarkdownFileSearch {
+            require(query.isNotBlank())
+            val work = currentCoroutineContext()
+            val blocks = rendering.blocks
+            val counts = IntArray(blocks.size + 1)
+            for ((row, block) in blocks.withIndex()) {
+                work.ensureActive()
+                var count = counts[row]
+                for (text in block.searchableText()) text.forEachMarkdownMatch(query) { _, _ -> count++ }
+                counts[row + 1] = count
+            }
+            return MarkdownFileSearch(counts) { row ->
+                if (counts[row] == counts[row + 1]) return@MarkdownFileSearch null
+                val ranges = buildList {
+                    blocks[row].searchableText().forEachIndexed { slot, text ->
+                        text.forEachMarkdownMatch(query) { start, end -> add(MarkdownFileMatch(slot, start until end)) }
+                    }
+                }
+                MarkdownRowMatches(counts[row], ranges)
             }
         }
     }
 }
 
-private fun MutableList<MarkdownFileMatch>.addSourceMatches(document: MarkdownFileDocument, query: String) {
-    val rows = document.sourceRows
-    var row = 0
-    var start = document.source.indexOf(query, ignoreCase = true)
+private inline fun String.forEachMarkdownMatch(query: String, visit: (start: Int, end: Int) -> Unit) {
+    var start = indexOf(query, ignoreCase = true)
     while (start >= 0) {
         val end = start + query.length
-        while (row + 1 < rows.size && rows[row].start + rows[row].text.length <= start) row++
-        var index = row
-        val pieces = buildList {
-            while (index < rows.size && rows[index].start < end) {
-                val part = rows[index]
-                val from = (start - part.start).coerceAtLeast(0)
-                val to = (end - part.start).coerceAtMost(part.text.length)
-                if (from < to) add(MarkdownFileMatch(index, 0, from until to))
-                index++
-            }
-        }
-        pieces.firstOrNull()?.let { add(if (pieces.size == 1) it else it.copy(continuation = pieces.drop(1))) }
-        start = document.source.indexOf(query, startIndex = end, ignoreCase = true)
-    }
-}
-
-private fun MutableList<MarkdownFileMatch>.addMarkdownMatches(row: Int, slot: Int, text: String, query: String) {
-    var start = text.indexOf(query, ignoreCase = true)
-    while (start >= 0) {
-        val end = start + query.length
-        add(MarkdownFileMatch(row, slot, start until end))
-        start = text.indexOf(query, startIndex = end, ignoreCase = true)
+        visit(start, end)
+        start = indexOf(query, startIndex = end, ignoreCase = true)
     }
 }

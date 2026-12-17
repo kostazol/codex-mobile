@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -18,33 +19,7 @@ class MarkdownFilePreviewScenarioTest {
         val filler = (1..18).map { "Справочный абзац $it." }
         val text = (listOf("# Краткий отчёт", "Первая **Проверка**.") + filler +
             listOf("## Результаты", "Вторая ПРОВЕРКА.", "Третья проверка.")).joinToString("\n\n")
-        val target = MessageMediaTarget("reference-chat", "turn", "answer", "report")
-        val attachment = MessageAttachment(target.attachmentId, target.messageId, "report.md", "file",
-            mimeType = "application/octet-stream", canOpen = true, linkTarget = "C:/workspace/report.md")
-        val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(
-            Message(target.messageId, "assistant", "", attachments = listOf(attachment))))),
-            revision = "markdown-preview", observedAt = 1)
-        val body = MessageMediaBody(text.toByteArray(Charsets.UTF_8), "application/octet-stream")
-        val state = mutableStateOf(ScreenState(selectedId = target.threadId, history = history, theme = "dark",
-            mediaActive = true, mediaPreview = target, messageMedia = mapOf(target to MessageMediaState(body = body))))
-        val actions = object : MessageMediaUiActions {
-            override fun currentMessageMediaOwner() = state.value.messageMediaUiOwner()
-            override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
-            override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
-            override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
-            override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) = Unit
-            override fun closeMessagePreview() { state.value = state.value.copy(mediaPreview = null) }
-        }
-        val execution = MobileExecution(computation = Dispatchers.Main.immediate)
-        compose.setFixtureContent {
-            ChatTheme("dark") {
-                Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalMobileExecution provides execution) {
-                        MessageAttachmentPreview(state.value.messageMediaUi(includePreview = true), actions)
-                    }
-                }
-            }
-        }
+        showMarkdownFile(text.encodeToByteArray(), MobileExecution(computation = Dispatchers.Main.immediate))
 
         compose.waitUntil(5000) { compose.onAllNodesWithText("Краткий отчёт").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("markdown-file-body").assertIsDisplayed()
@@ -85,5 +60,62 @@ class MarkdownFilePreviewScenarioTest {
 
         compose.onNodeWithTag("message-media-close").assertIsDisplayed().assertIsEnabled().performClick()
         compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+    }
+
+    @Test fun largeMarkdownStartsAsSourceAndFormatsOnDemand() {
+        val heading = "Длинный отчёт"
+        val prefix = "# $heading\n\n```text\n".encodeToByteArray()
+        val row = ("Example line. ".repeat(70) + "\n").encodeToByteArray()
+        val suffix = "```\n".encodeToByteArray()
+        val rowCount = AUTO_MARKDOWN_PREVIEW_BYTES / row.size + 1
+        val bytes = ByteArray(prefix.size + rowCount * row.size + suffix.size)
+        prefix.copyInto(bytes)
+        repeat(rowCount) { row.copyInto(bytes, prefix.size + it * row.size) }
+        suffix.copyInto(bytes, bytes.size - suffix.size)
+        assertTrue("The fixture must fit the normal attachment preview transport", bytes.size <= MAX_MESSAGE_MEDIA_BYTES)
+        showMarkdownFile(bytes, MobileExecution())
+
+        val rawHeading = "# $heading"
+        compose.waitUntil(15000) { compose.onAllNodesWithText(rawHeading, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(rawHeading, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(heading).assertDoesNotExist()
+
+        compose.onNodeWithTag("markdown-file-preview-mode").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText(heading).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(heading).assertIsDisplayed()
+        compose.onNodeWithText(rawHeading, substring = true).assertDoesNotExist()
+
+        compose.onNodeWithTag("markdown-file-source-mode").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText(rawHeading, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(heading).assertDoesNotExist()
+    }
+
+    private fun showMarkdownFile(bytes: ByteArray, execution: MobileExecution) {
+        val target = MessageMediaTarget("reference-chat", "turn", "answer", "report")
+        val attachment = MessageAttachment(target.attachmentId, target.messageId, "report.md", "file",
+            mimeType = "application/octet-stream", canOpen = true, linkTarget = "C:/workspace/report.md")
+        val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(
+            Message(target.messageId, "assistant", "", attachments = listOf(attachment))))),
+            revision = "markdown-preview", observedAt = 1)
+        val body = MessageMediaBody(bytes, "application/octet-stream")
+        val state = mutableStateOf(ScreenState(selectedId = target.threadId, history = history, theme = "dark",
+            mediaActive = true, mediaPreview = target, messageMedia = mapOf(target to MessageMediaState(body = body))))
+        val actions = object : MessageMediaUiActions {
+            override fun currentMessageMediaOwner() = state.value.messageMediaUiOwner()
+            override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun closeMessagePreview() { state.value = state.value.copy(mediaPreview = null) }
+        }
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                Surface(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalMobileExecution provides execution) {
+                        MessageAttachmentPreview(state.value.messageMediaUi(includePreview = true), actions)
+                    }
+                }
+            }
+        }
     }
 }

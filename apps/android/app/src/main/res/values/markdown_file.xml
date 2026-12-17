@@ -2,7 +2,9 @@
 <resources>
     <string name="markdown_file_preview">Preview</string>
     <string name="markdown_file_source">Source</string>
-    <string name="markdown_file_source_only">This document is shown as source.</string>
+    <string name="markdown_file_source_only">This document exceeds the formatting limits. Its source is available.</string>
+    <string name="markdown_file_format_on_request">Tap Preview to format this large file.</string>
+    <string name="markdown_file_formatting">Formatting Markdown…</string>
     <string name="markdown_file_search">Find in file</string>
     <string name="markdown_file_close_search">Close search</string>
     <string name="markdown_file_match_count">%1$d / %2$d</string>

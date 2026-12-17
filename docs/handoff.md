@@ -7,7 +7,12 @@ modes search locally and jump between matches. The formatted view has a
 heading outline. The existing external reader and save actions use the
 original attachment bytes. This change uses the installed Bridge contract.
 
-The in-app text limit is 512 KiB. Extremely wide rows use source view.
+Formatting starts automatically through 5 MiB. Larger Markdown attachments
+open as source up to the existing 8 MiB preview limit. Preview starts optional
+formatting while keeping source readable. Documents that exceed the line or
+table limits remain readable as source. Full-source clipboard copy stays
+within 512 KiB.
+The reader keeps a compact search index and highlights only visible rows.
 Document rendering makes no requests for linked resources. See
 `MarkdownFileDocumentTest` and `MarkdownFilePreviewScenarioTest`. The current
 check is `node scripts/mobile.mjs validation status`.

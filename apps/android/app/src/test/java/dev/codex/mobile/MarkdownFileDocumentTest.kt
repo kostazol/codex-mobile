@@ -1,10 +1,11 @@
 package dev.codex.mobile
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class MarkdownFileDocumentTest {
-    @Test fun recognizesAuthenticatedMarkdownWithGenericMimeAndRefusesBinaryOrOversizedPreviews() {
+    @Test fun recognizesAuthenticatedMarkdownWithGenericMimeAndRefusesBinaryOrOversizedPreviews() = runBlocking {
         val attachment = MessageAttachment("report", "answer", "report.MARKDOWN", "file", canOpen = true)
         val body = MessageMediaBody("# Заголовок".encodeToByteArray(), "application/octet-stream")
         assertTrue(attachment.isMarkdownFile(body))
@@ -13,15 +14,17 @@ class MarkdownFileDocumentTest {
         assertTrue(attachment.copy(name = "report").isMarkdownFile(body.copy(mimeType = "text/markdown; charset=utf-8")))
         assertNull(markdownFileDocument(byteArrayOf(0xc3.toByte(), 0x28)))
         assertNull(markdownFileDocument(byteArrayOf(0)))
-        assertNull(markdownFileDocument(ByteArray(MAX_MARKDOWN_FILE_BYTES + 1)))
+        assertNull(markdownFileDocument(ByteArray(MAX_MESSAGE_MEDIA_BYTES + 1)))
         val longLine = requireNotNull(markdownFileDocument(("x".repeat(2046) + "Проверка" + "x".repeat(2048)).encodeToByteArray()))
-        assertNull(longLine.blocks)
-        val match = markdownFileMatches(longLine, sourceMode = true, query = "проверка").single()
-        assertEquals(2046..2047, match.range)
-        assertEquals(MarkdownFileMatch(1, 0, 0..5), match.continuation.single())
+        assertNull(longLine.render())
+        val search = MarkdownFileSearch.source(longLine, "проверка")
+        assertEquals(1, search.matchCount)
+        assertEquals(0, search.rowAt(0))
+        assertEquals(MarkdownTextSearch(listOf(2046..2047), 2046..2047), search.matches(0, 0)?.matches(0))
+        assertEquals(MarkdownTextSearch(listOf(0..5), null), search.matches(1, 0)?.matches(0))
     }
 
-    @Test fun indexesVisibleTextSourceTableCodeAndOutlineInDocumentOrder() {
+    @Test fun indexesVisibleTextSourceTableCodeAndOutlineInDocumentOrder() = runBlocking {
         val source = listOf(
             "# **Проверка**",
             "",
@@ -39,12 +42,30 @@ class MarkdownFileDocumentTest {
         ).joinToString("\r\n")
         val document = requireNotNull(markdownFileDocument(source.encodeToByteArray()))
         assertEquals(source, document.source)
-        assertEquals(listOf(MarkdownFileHeading(0, 1, "Проверка"), MarkdownFileHeading(4, 2, "Итог")), document.headings)
-        val rendered = markdownFileMatches(document, sourceMode = false, query = "пРоВеРкА")
-        assertEquals(listOf(0, 1, 2, 3), rendered.map { it.row })
-        assertEquals(3, rendered[2].slot)
-        assertEquals(3, markdownFileMatches(document, sourceMode = true, query = "пРоВеРкА").size)
-        assertEquals(4, markdownFileMatches(document, sourceMode = true, query = "**").size)
-        assertTrue(markdownFileMatches(document, sourceMode = false, query = "**").isEmpty())
+        val rendering = requireNotNull(document.render())
+        assertEquals(listOf(MarkdownFileHeading(0, 1, "Проверка"), MarkdownFileHeading(4, 2, "Итог")), rendering.headings)
+        val rendered = MarkdownFileSearch.rendered(rendering, "пРоВеРкА")
+        assertEquals(listOf(0, 1, 2, 3), (0 until rendered.matchCount).map(rendered::rowAt))
+        assertEquals(0..7, rendered.matches(2, 2)?.matches(3)?.active)
+        assertEquals(3, MarkdownFileSearch.source(document, "пРоВеРкА").matchCount)
+        assertEquals(4, MarkdownFileSearch.source(document, "**").matchCount)
+        assertEquals(0, MarkdownFileSearch.rendered(rendering, "**").matchCount)
+    }
+
+    @Test fun largeSourceIndexesAllMatchesAndChoosesTheInitialModeByByteSize() = runBlocking {
+        val atThreshold = requireNotNull(markdownFileDocument(ByteArray(AUTO_MARKDOWN_PREVIEW_BYTES) { 'x'.code.toByte() }))
+        assertTrue(atThreshold.formatOnOpen)
+        val document = requireNotNull(markdownFileDocument(ByteArray(MAX_MESSAGE_MEDIA_BYTES) { 'x'.code.toByte() }))
+        assertFalse(document.formatOnOpen)
+        assertFalse(document.canCopySource)
+        val search = MarkdownFileSearch.source(document, "X")
+        assertEquals(MAX_MESSAGE_MEDIA_BYTES, search.matchCount)
+        val lastIndex = search.matchCount - 1
+        val lastRow = requireNotNull(search.rowAt(lastIndex))
+        assertEquals(document.sourceRows.lastIndex, lastRow)
+        val ranges = requireNotNull(search.matches(lastRow, lastIndex)?.matches(0))
+        assertEquals(document.sourceRows[lastRow].text.length, ranges.ranges.size)
+        val lastChar = document.sourceRows[lastRow].text.lastIndex
+        assertEquals(lastChar..lastChar, ranges.active)
     }
 }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class MarkdownFileRead(val document: MarkdownFileDocument?)
+private data class MarkdownFileFormat(val rendering: MarkdownFileRendering?)
 
 @Composable internal fun MarkdownFilePreview(body: MessageMediaBody, modifier: Modifier = Modifier) {
     val execution = LocalMobileExecution.current
@@ -46,21 +47,15 @@ private data class MarkdownFileRead(val document: MarkdownFileDocument?)
     }
 }
 
-private data class MarkdownFileSearch(
+private data class MarkdownFileSearchResult(
     val query: String,
     val sourceMode: Boolean,
-    val matches: List<MarkdownFileMatch>,
-) {
-    val byRow = buildMap<Int, MutableList<MarkdownFileMatch>> {
-        for (match in matches) {
-            getOrPut(match.row) { mutableListOf() }.add(match)
-            for (part in match.continuation) getOrPut(part.row) { mutableListOf() }.add(part)
-        }
-    }
-}
+    val search: MarkdownFileSearch,
+)
 
 @Composable private fun MarkdownFileReader(document: MarkdownFileDocument, modifier: Modifier) {
-    var sourceSelected by remember { mutableStateOf(false) }
+    var formatRequested by remember(document) { mutableStateOf(document.formatOnOpen) }
+    var formattedSelected by remember(document) { mutableStateOf(document.formatOnOpen) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var matchIndex by remember { mutableIntStateOf(0) }
@@ -69,39 +64,59 @@ private data class MarkdownFileSearch(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val execution = LocalMobileExecution.current
-    val blocks = document.blocks
-    val sourceMode = blocks == null || sourceSelected
+    val format by produceState<MarkdownFileFormat?>(null, document, formatRequested, execution) {
+        if (formatRequested) value = withContext(execution.computation) { MarkdownFileFormat(document.render()) }
+    }
+    val rendering = format?.rendering
+    val formatting = formatRequested && format == null
+    val sourceMode = rendering == null || !formattedSelected
+    val selectedRendering = rendering.takeUnless { sourceMode }
     val renderedPosition = rememberLazyListState()
     val sourcePosition = rememberLazyListState()
     val tablePositions = remember(document) { mutableMapOf<Int, ScrollState>() }
     val position = if (sourceMode) sourcePosition else renderedPosition
-    val search by produceState<MarkdownFileSearch?>(null, document, sourceMode, query, execution) {
+    val result by produceState<MarkdownFileSearchResult?>(null, document, selectedRendering, sourceMode, query, execution) {
         value = if (query.isBlank()) null else withContext(execution.computation) {
-            MarkdownFileSearch(query, sourceMode, markdownFileMatches(document, sourceMode, query))
+            val search = if (sourceMode) MarkdownFileSearch.source(document, query)
+            else MarkdownFileSearch.rendered(requireNotNull(selectedRendering), query)
+            MarkdownFileSearchResult(query, sourceMode, search)
         }
     }
-    val currentSearch = search?.takeIf { it.query == query && it.sourceMode == sourceMode }
-    val matchCount = currentSearch?.matches?.size ?: 0
-    val activeMatch = currentSearch?.matches?.getOrNull(matchIndex)
-    LaunchedEffect(activeMatch, position) {
-        val row = activeMatch?.row ?: return@LaunchedEffect
+    LaunchedEffect(sourceMode) { matchIndex = 0 }
+    val currentSearch = result?.takeIf { it.query == query && it.sourceMode == sourceMode }?.search
+    val matchCount = currentSearch?.matchCount ?: 0
+    val activeRow = currentSearch?.rowAt(matchIndex)
+    LaunchedEffect(activeRow, position) {
+        val row = activeRow ?: return@LaunchedEffect
         if (position.layoutInfo.visibleItemsInfo.none { it.index == row }) position.scrollToItem(row)
     }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (blocks != null) {
+            if (format == null || rendering != null) {
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
                     SegmentedButton(
                         selected = !sourceMode,
-                        onClick = { if (sourceMode) { sourceSelected = false; matchIndex = 0 } },
+                        onClick = {
+                            if (sourceMode) {
+                                formatRequested = true
+                                formattedSelected = true
+                                matchIndex = 0
+                            }
+                        },
+                        enabled = !formatting || !formattedSelected,
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
                         icon = {},
                         modifier = Modifier.testTag("markdown-file-preview-mode"),
                     ) { Text(stringResource(R.string.markdown_file_preview), maxLines = 1) }
                     SegmentedButton(
                         selected = sourceMode,
-                        onClick = { if (!sourceMode) { sourceSelected = true; matchIndex = 0 } },
+                        onClick = {
+                            if (formattedSelected) {
+                                formattedSelected = false
+                                matchIndex = 0
+                            }
+                        },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
                         icon = {},
                         modifier = Modifier.testTag("markdown-file-source-mode"),
@@ -110,19 +125,21 @@ private data class MarkdownFileSearch(
             } else {
                 Text(stringResource(R.string.markdown_file_source_only), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             }
-            if (!sourceMode && document.headings.isNotEmpty()) {
+            if (!sourceMode && rendering?.headings?.isNotEmpty() == true) {
                 IconButton(onClick = { outlineOpen = true }, modifier = Modifier.testTag("markdown-file-outline")) {
                     ChatIcon(ChatGlyph.Menu, stringResource(R.string.markdown_file_outline))
                 }
             }
-            IconButton(onClick = {
-                clipboard.setText(AnnotatedString(document.source))
-                copied = true
-            }, modifier = Modifier.testTag("markdown-file-copy")) {
-                ChatIcon(
-                    if (copied) ChatGlyph.Check else ChatGlyph.Copy,
-                    stringResource(if (copied) R.string.ui_copied else R.string.markdown_file_copy),
-                )
+            if (document.canCopySource) {
+                IconButton(onClick = {
+                    clipboard.setText(AnnotatedString(document.source))
+                    copied = true
+                }, modifier = Modifier.testTag("markdown-file-copy")) {
+                    ChatIcon(
+                        if (copied) ChatGlyph.Check else ChatGlyph.Copy,
+                        stringResource(if (copied) R.string.ui_copied else R.string.markdown_file_copy),
+                    )
+                }
             }
             IconButton(onClick = {
                 searchOpen = !searchOpen
@@ -133,6 +150,12 @@ private data class MarkdownFileSearch(
                     stringResource(if (searchOpen) R.string.markdown_file_close_search else R.string.markdown_file_search),
                 )
             }
+        }
+        if (formatting) {
+            Text(stringResource(R.string.markdown_file_formatting), style = MaterialTheme.typography.bodySmall)
+            LinearProgressIndicator(Modifier.fillMaxWidth().testTag("markdown-file-formatting"))
+        } else if (!formatRequested) {
+            Text(stringResource(R.string.markdown_file_format_on_request), style = MaterialTheme.typography.bodySmall)
         }
         if (searchOpen) MarkdownFileFindBar(query, matchCount, matchIndex,
             onQuery = { query = it; matchIndex = 0 },
@@ -147,16 +170,14 @@ private data class MarkdownFileSearch(
             verticalArrangement = Arrangement.spacedBy(if (sourceMode) 0.dp else 16.dp),
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("markdown-file-body"),
         ) {
-            items(if (sourceMode) document.sourceRows.size else blocks.orEmpty().size) { index ->
-                val selection = currentSearch?.byRow?.get(index)?.let { row ->
-                    MarkdownBlockSearch(row, activeMatch?.takeIf { it.row == index })
-                }
+            items(if (sourceMode) document.sourceRows.size else rendering?.blocks.orEmpty().size) { index ->
+                val selection = currentSearch?.matches(index, matchIndex)
                 if (sourceMode) {
                     SelectionContainer {
                         MarkdownText(AnnotatedString(document.sourceRows[index].text), sourceStyle, selection?.matches(0), Modifier.fillMaxWidth())
                     }
                 } else {
-                    val block = requireNotNull(blocks)[index]
+                    val block = requireNotNull(rendering).blocks[index]
                     val tableScroll = (block as? MarkdownBlock.Table)?.scrollGroup?.let { group ->
                         tablePositions.getOrPut(group) { ScrollState(0) }
                     }
@@ -165,13 +186,13 @@ private data class MarkdownFileSearch(
             }
         }
     }
-    if (outlineOpen) AlertDialog(
+    if (outlineOpen && rendering != null) AlertDialog(
         onDismissRequest = { outlineOpen = false },
         title = { Text(stringResource(R.string.markdown_file_outline)) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                items(document.headings.size) { index ->
-                    val heading = document.headings[index]
+                items(rendering.headings.size) { index ->
+                    val heading = rendering.headings[index]
                     Text(
                         heading.text,
                         Modifier.fillMaxWidth()

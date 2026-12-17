@@ -2,7 +2,9 @@
 <resources>
     <string name="markdown_file_preview">Просмотр</string>
     <string name="markdown_file_source">Исходник</string>
-    <string name="markdown_file_source_only">Файл показан в виде исходника.</string>
+    <string name="markdown_file_source_only">Разметка файла слишком сложна для просмотра. Исходник доступен.</string>
+    <string name="markdown_file_format_on_request">Нажмите «Просмотр», чтобы отформатировать большой файл.</string>
+    <string name="markdown_file_formatting">Форматируем Markdown…</string>
     <string name="markdown_file_search">Найти в файле</string>
     <string name="markdown_file_close_search">Закрыть поиск</string>
     <string name="markdown_file_match_count">%1$d / %2$d</string>
