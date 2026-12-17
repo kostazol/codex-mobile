@@ -107,4 +107,17 @@ internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodex
             new MediaRoots(Path.Combine(state, "uploads"), Path.Combine(state, "synthetic-codex-home"), Path.Combine(state, "synthetic-desktop-temp")), cancellationToken: ct);
         return new(content.Data, content.Name, content.MimeType);
     }
+
+    public async Task UseDownloadAsync(string id, string turnId, string itemId, string attachmentId, string epoch,
+        Func<Task> verify, Func<CancellationToken, Task> verifyTransfer, Func<AttachmentDownload, CancellationToken, Task> use,
+        CancellationToken ct)
+    {
+        var content = await ReadAttachmentAsync(id, turnId, itemId, attachmentId, epoch, verify, ct);
+        await verify();
+        await use(new(new(content.Name, content.Data.LongLength), async destination =>
+        {
+            await verifyTransfer(ct);
+            await destination.WriteAsync(content.Data.AsMemory(), ct);
+        }), ct);
+    }
 }
