@@ -14,6 +14,9 @@ drafts and the permanent device pairing. See the
 
 ## Use the current versions
 
+Download the signed Android APK from [GitHub Releases](https://github.com/kostazol/codex-mobile/releases).
+Use [Windows setup](docs/windows-installer.md) to install the Bridge on your PC.
+
 - Open **Settings → App updates** for the GitHub APK channel. Automatic
   checks and background downloads start enabled. Turning off background
   downloads keeps automatic discovery and the manual download button.
@@ -39,6 +42,7 @@ drafts and the permanent device pairing. See the
 Use [operations](docs/operations.md) for pairing, networking, updates and
 recovery. Start any hosting investigation with the
 [hosting inventory](docs/hosting-inventory.md).
+For optional notifications, [ask an agent to set up Push](docs/push-service.md#ask-an-agent-to-set-up-push).
 
 ## Develop locally
 

@@ -1,23 +1,47 @@
 # Shared native push service
 
-The [hosting inventory](hosting-inventory.md) records the exact account/project,
-console links and tariffs rechecked2026-11-06: Cloudflare Workers Free/D1 remains
-the production relay and Firebase remains Spark. The Google VM is separate staging;
-it has not replaced that Worker. Use the inventory to locate actual resources.
+## Ask an agent to set up Push
+
+Open the Codex Mobile repository with an agent on the PC that runs the Bridge.
+Use this request.
+
+> Set up Push notifications for my Codex Mobile Bridge using the instructions in
+> `docs/push-service.md`. Reuse my relay if it is already configured. Otherwise,
+> create and deploy the Firebase and Cloudflare resources for my installation.
+> Configure the Bridge to use the relay and verify delivery on the isolated
+> Android emulator. Prompt me when I need to sign in or make an account decision.
+
+Push setup with Codex Mobile 0.11.111 requires a Bridge that supplies the Android
+Firebase configuration to the phone. For a first installation or an older Bridge,
+the agent can [build Windows Setup](windows-installer.md#build-and-test) from this
+repository and follow [the Windows installation guide](windows-installer.md).
+
+The agent identifies the installed Bridge, the exact APK package and any existing
+relay. For a working relay, follow [the Bridge configuration steps](#configure-an-installed-bridge).
+For a new relay, follow [the provisioning steps](#provision-a-new-relay).
+The account owner completes Google and Cloudflare sign-in, chooses the intended
+account when needed and accepts any provider terms. Report a required plan
+change or organization policy block to the owner before proceeding.
+
+End by reporting the paired Bridge configuration read and the emulator delivery
+result. The phone owner pairs with the Bridge and enables notifications for that
+PC, including the Android permission. The same signed APK supports both modes.
+
+## Historical deployment notes
+
+The [hosting inventory](hosting-inventory.md) describes where each installation
+keeps its settings. The historical production relay used Cloudflare Workers
+with D1 and Firebase on Spark.
 
 The C# migration candidate now implements the protocol in the portable server's
 separate `--push-relay` host. It has not replaced the deployed Worker. See
 [relay implementation and deployment boundary](reference/csharp-push-relay-20261106.md).
 The deployment snapshot below is historical evidence, not live verification.
 
-Status (2026-10-30): maintainer Firebase and Cloudflare resources are deployed.
-The enabled relay is `https://relay.example.com` and its
-public health check passes. The preview APK client configuration is populated.
-The first configured GitHub prerelease was `v0.11.7-preview.1`. Real FCM receipt/routing
-passed in the Google Play emulator; physical-phone acceptance remains pending.
-Cloud deployment alone does not prove receipt. Repository visibility remains
-private; release access follows repository permissions until the owner chooses
-to open the source and distribution publicly.
+On 2026-10-30, the maintainer's Firebase and Cloudflare resources were deployed.
+The relay passed a public health check. The first configured GitHub prerelease
+was `v0.11.7-preview.1`, which bundled the Firebase options in the APK at the
+time. Real FCM receipt and routing passed in the Google Play emulator.
 
 The [2026-11-14 reliability correction](reference/completion-push-reliability-20261114.md)
 records local source fixes for automatic observation, durable admission, known
@@ -26,7 +50,7 @@ failures and candidate verification from activation of the existing PC/Worker
 and installation of the Android candidate. That source record does not update
 the historical deployment checkpoint below.
 
-## Current deployment
+### Deployment snapshot (2026-10-30)
 
 - Firebase project `example-value`, sender number `example-value`, Spark plan.
   Analytics is off; FCM HTTP v1 is enabled.
@@ -86,45 +110,70 @@ Several saved PCs can use the same Firebase project. The Android notification
 settings identify a conflicting Firebase configuration before enrollment so it
 cannot replace the configuration used by other enabled PCs.
 
-## Maintainer bootstrap
+## Provision a new relay
 
-Use `scripts/mobile.ps1` on Windows or `scripts/mobile.sh` on Linux:
+Use the repository wrappers for Relay commands. Run `scripts/mobile.ps1` on
+Windows or `scripts/mobile.sh` on Linux. Configure the installed Windows Bridge
+on its PC.
 
-1. `bootstrap` installs locked project dependencies, including Wrangler 4.156.0.
-2. `push-relay prepare` creates private `.local/push-relay/wrangler.json` without
-   overwriting an existing configuration. All public source paths are resolved.
-3. Sign into Firebase as the product owner. Create a project with Analytics off.
-   Register `dev.codex.mobile.debug` for the current preview APK and separately
-   `dev.codex.mobile` before a release-package build. Use each app's matching
-   Firebase application ID. Download client configuration; copy its project ID,
-   application ID, sender/project number and API key into ignored `.local/push-public.json`.
-   These are public client identifiers, not the service-account private key.
-4. Create a dedicated service account with only Firebase Cloud Messaging API
-   Admin permissions in that project. Enable FCM HTTP v1. Keep its JSON private.
-   Prepare an untracked private JSON file with one property,
-   `FIREBASE_SERVICE_ACCOUNT`, whose value is the entire service-account JSON as
-   a JSON string. Do not put the key in shell arguments, APK, Git or screenshots.
-5. `push-relay login` prints an authorization URL rather than opening another
-   browser. It requests only Account Read, User Read, Workers Scripts Write,
-   D1 Write and Background Access. `whoami` warnings about missing *default*
-   Wrangler scopes are intentional; do not broaden rights to silence them.
-   Then `push-relay create-db`. Put the returned D1 database ID
-   into the private Wrangler config. `push-relay migrate` applies the versioned
-   schema to that new database. Existing application/proxy services are untouched.
-6. `push-relay secrets <absolute-private-file>` uploads the one secret. Set
-   `PUSH_ENABLED` to `true` in private Wrangler config, then `push-relay check`
-   and `push-relay deploy`. Keep Worker request logging disabled; request bodies,
-   FCM tokens, challenge proofs and private keys must never be logged.
-7. Set `relayOrigin` in the private product configuration to the deployed HTTPS
-   origin. Configure the installed Bridge using the procedure above.
-8. Run `verify` and `push-relay check`. Verify real delivery on the isolated
-   emulator using the configured Bridge fixture before publishing a release.
+1. Run `bootstrap` and `push-relay prepare`. The first installs the locked tools,
+   including Wrangler. The second prepares `.local/push-relay/wrangler.json` and
+   preserves an existing file. Before writing to either provider, verify the
+   signed-in account and identify any resources already in use. Reuse resources
+   confirmed to belong to this installation.
+2. Use the [Firebase CLI](https://firebase.google.com/docs/cli) or Firebase
+   console to create a project with Analytics off and register the exact APK
+   package. The current preview package is `dev.codex.mobile.debug`. Register
+   `dev.codex.mobile` separately if the installation uses that package.
+   The Firebase CLI supports `projects:create`, `apps:create`, `apps:list` and
+   `apps:sdkconfig`. Save the matching Android SDK configuration locally.
+3. Enable the [FCM HTTP v1 API](https://firebase.google.com/docs/cloud-messaging/send/v1-api)
+   and create a dedicated service account scoped to the Firebase project with
+   [Firebase Cloud Messaging API Admin](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging).
+   Use the Google Cloud console or the Google Cloud CLI. With the CLI, target the
+   selected project explicitly when enabling the API, creating the account,
+   granting `roles/firebasecloudmessaging.admin` and running
+   `gcloud iam service-accounts keys create`. Write the sender key directly to
+   private local storage. Prepare a private Wrangler secrets file with one
+   property, `FIREBASE_SERVICE_ACCOUNT`, whose
+   value is the entire service-account JSON as a string. Pass the file path to
+   the wrapper and keep the key out of chat, logs, screenshots, Git and the APK.
+   If [Google Cloud policy](https://docs.cloud.google.com/iam/docs/keys-create-delete)
+   blocks creating the key, report the exact policy or permission to the owner.
+4. Run `push-relay login` and have the owner open the authorization URL when
+   sign-in is required. Run `push-relay whoami` and set `account_id` in the
+   private Wrangler configuration to the intended account. The wrapper requests
+   Account Read, User Read, Workers Scripts Write, D1 Write
+   and Background Access. Missing default Wrangler scopes are expected. If the
+   account needs its first [`workers.dev` subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/),
+   set it up in the selected Cloudflare account. Run `push-relay create-db`, put
+   its D1 ID into the private configuration under the `DB` binding, then run
+   `push-relay migrate` against that database.
+5. For a fresh Worker, run `push-relay check` and `push-relay deploy` with
+   `PUSH_ENABLED` set to the string `"false"`. Run
+   `push-relay secrets <absolute-private-file>` against that Worker. Set
+   `PUSH_ENABLED` to the string `"true"`, then run `push-relay check` and
+   `push-relay deploy` again. Keep Worker request observability disabled. Use
+   the deployed HTTPS origin and check its `/healthz` response.
+6. Write `.local/push-public.json` with `relayOrigin` and the public Firebase
+   values below as JSON strings. Use the SDK config `client` entry matching the
+   APK package.
 
+   | Bridge field | Firebase Android SDK config field |
+   | --- | --- |
+   | `firebaseProjectId` | `project_info.project_id` |
+   | `firebaseSenderId` | `project_info.project_number` |
+   | `firebaseApplicationId` | `client_info.mobilesdk_app_id` |
+   | `firebaseApiKey` | `api_key[].current_key` for the selected client |
 
-Owner sign-in/initial terms and any payment-plan choice are owner steps. Do not
-borrow OpenChamber's Firebase identifiers, sender credentials or public relay.
-The Android implementation initializes Firebase explicitly, so the Google Gradle
-plugin and a committed google-services.json are not required.
+   Apply [the Bridge configuration](#configure-an-installed-bridge) and verify
+   that a paired client receives these options. Preserve existing pairings and
+   follow the documented restart procedure if `push-client-config` requires it.
+7. Check the deployed sender with `push-relay cloud-check <absolute-private-file>`.
+   Verify real enrollment, delivery and opening the paired chat with
+   `ui --push-live-only --csharp-server` on the isolated emulator. The phone owner
+   enables Push for their paired PC and grants Android notification permission.
+   APK publication is a separate operation from provisioning the relay.
 
 ### Key rotation and download failures
 
