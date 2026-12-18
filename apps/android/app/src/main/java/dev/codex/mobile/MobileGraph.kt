@@ -56,6 +56,11 @@ internal class MobileGraph(context: Context, val execution: MobileExecution = Mo
         }
     }
 
+    suspend fun pushClientConfiguration(binding: PushUiBinding): PushFirebaseConfig? {
+        val target = PushRecord(serverUrl = binding.serverUrl, serverId = binding.serverId, deviceId = binding.deviceId)
+        return authorizedPush(target, { it == PushRecord() || it.matchesBinding(binding) }) { pushClientConfiguration(it) }
+    }
+
     override suspend fun prepare() {
         withContext(execution.io) { DictationFiles.prepare(app.cacheDir) }
     }

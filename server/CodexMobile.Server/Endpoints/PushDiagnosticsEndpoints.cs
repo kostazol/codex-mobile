@@ -10,6 +10,6 @@ public static class PushDiagnosticsEndpoints
         // available during a source outage. The internal route requires the
         // existing loopback socket and PC administrator authentication.
         app.MapGet("/internal/push", (PushDiagnostics diagnostics, PushBridge bridge) => TypedResults.Ok(
-            new { apiVersion = 1, push = diagnostics.Snapshot(), deviceReceipts = bridge.DeviceReceipts() }));
+            new { apiVersion = 1, configured = bridge.Configured, push = diagnostics.Snapshot(), deviceReceipts = bridge.DeviceReceipts() }));
     }
 }

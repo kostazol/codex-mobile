@@ -87,7 +87,10 @@ private fun NotificationManager.blockedPushChannelId(category: PushChannel, sele
     listOf(category.id, selectedId).firstOrNull { getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE }
 
 @Serializable internal data class PushRecord(val enabled: Boolean = false, val serverUrl: String = "", val serverId: String = "", val deviceId: String = "", val key: String = "", val hostId: String = "", val bindingId: String = "", val active: Boolean = false, val seen: List<String> = emptyList(), val error: Boolean = false, val intentId: String = "", val disablePending: Boolean = false, val verificationExpiresAt: Long = 0, val registrationRequired: Boolean = false, val statusUnavailable: Boolean = false, val testError: Boolean = false, val registrationPending: Boolean = false, val deliveryProblem: Boolean = false,
-    val receiptHandoffs: List<PushReceiptWork> = emptyList()) {
+    val receiptHandoffs: List<PushReceiptWork> = emptyList(),
+    val firebase: PushFirebaseConfig? = null,
+    val firebaseConfigurationChecked: Boolean = false,
+    val firebaseConfigurationReadFailed: Boolean = false) {
     val profileId get() = pushProfileId(serverUrl, serverId, deviceId)
 
     fun enableFor(binding: PushUiBinding, nextIntent: String, now: Long = System.currentTimeMillis(), newKey: () -> String): PushRecord {
@@ -97,7 +100,25 @@ private fun NotificationManager.blockedPushChannelId(category: PushChannel, sele
         // A fresh key asks the BFF for a new enrollment even if the FCM token is unchanged.
         return PushRecord(enabled = true, serverUrl = binding.serverUrl, serverId = binding.serverId,
             deviceId = binding.deviceId, key = newKey(), seen = if (same) seen else emptyList(), intentId = nextIntent,
-            verificationExpiresAt = now + PUSH_VERIFICATION_WINDOW_MS, registrationPending = true)
+            verificationExpiresAt = now + PUSH_VERIFICATION_WINDOW_MS, registrationPending = true,
+            firebase = firebase?.takeIf { same }, firebaseConfigurationChecked = same && firebaseConfigurationChecked)
+    }
+
+    fun withFirebase(binding: PushUiBinding, configuration: PushFirebaseConfig?, nextIntent: String, now: Long): PushRecord {
+        val current = if (matchesBinding(binding)) this else PushRecord(serverUrl = binding.serverUrl,
+            serverId = binding.serverId, deviceId = binding.deviceId)
+        val existingConfiguration = current.firebase == configuration &&
+            (current.firebaseConfigurationChecked || !current.enabled)
+        val migratingRegistration = !current.firebaseConfigurationChecked && configuration != null
+        if (existingConfiguration || migratingRegistration) {
+            return current.copy(firebase = configuration, firebaseConfigurationChecked = true, firebaseConfigurationReadFailed = false)
+        }
+        val registering = current.enabled && configuration != null
+        return current.copy(firebase = configuration, firebaseConfigurationChecked = true, firebaseConfigurationReadFailed = false,
+            hostId = "", bindingId = "", active = false, registrationPending = registering, registrationRequired = false,
+            verificationExpiresAt = if (registering) now + PUSH_VERIFICATION_WINDOW_MS else 0L,
+            intentId = nextIntent, error = false, statusUnavailable = false, deliveryProblem = false, testError = false,
+            receiptHandoffs = emptyList())
     }
 
     fun matchesBinding(binding: PushUiBinding) = serverUrl == binding.serverUrl && serverId == binding.serverId && deviceId == binding.deviceId
@@ -162,6 +183,13 @@ private fun NotificationManager.blockedPushChannelId(category: PushChannel, sele
     }
 }
 
+/** The public FCM Android registration API uses the default Firebase app. */
+internal fun selectedPushFirebase(records: Collection<PushRecord>, running: PushFirebaseConfig? = null): PushFirebaseConfig? {
+    val eligible = records.filter { it.enabled && it.firebase?.valid == true }
+    return eligible.firstOrNull { it.firebase == running }?.firebase
+        ?: eligible.sortedWith(compareByDescending<PushRecord> { it.active }.thenBy { it.profileId }).firstOrNull()?.firebase
+}
+
 internal fun decodePushRecords(plaintext: String): PushRecords {
     val payload = WireJson.parseToJsonElement(plaintext) as JsonObject
     if ("records" in payload) return WireJson.decodeFromJsonElement(payload)
@@ -223,21 +251,22 @@ internal object PushRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val intentLock = Mutex()
     internal val workLock = Mutex()
-    val configured get() = BuildConfig.FIREBASE_APPLICATION_ID.isNotBlank() && BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_SENDER_ID.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank()
     fun start(context: Context) = connectionsChanged(context)
 
     fun connectionsChanged(context: Context, tokenChanged: Boolean = false) = scope.launch {
-        if (!configured) return@launch
         var enabled = emptySet<String>()
         updateIntent {
             val profiles = EncryptedStore(context).load().pushUiBindings()
             val records = savedRecords(context, profiles)
             enabled = records.filter { it.enabled }.mapTo(mutableSetOf()) { it.profileId }
-            clearRetiredNotices(context, enabled)
-            configureFirebase(context, enabled.isNotEmpty())
-            for (record in records) {
-                if (record.enabled || record.disablePending)
-                    schedule(context, record.profileId, append = tokenChanged, intentId = record.intentId)
+            refreshFirebaseAndNotices(context, records)
+            for (profile in profiles) {
+                val record = records.firstOrNull { it.matchesBinding(profile) }
+                if (record?.enabled == true || record?.disablePending == true) {
+                    schedule(context, profile.profileId, append = tokenChanged, intentId = record.intentId)
+                } else if (record?.firebaseConfigurationChecked != true) {
+                    schedule(context, profile.profileId, "discover")
+                }
             }
         }
         for (profileId in enabled) enqueuePushReceipts(context.applicationContext, profileId)
@@ -266,11 +295,14 @@ internal object PushRuntime {
         }
     }
 
-    private suspend fun refreshFirebaseAndNotices(context: Context) {
-        val records = savedRecords(context, EncryptedStore(context).load().pushUiBindings())
-        val enabled = records.filter { it.enabled }.mapTo(mutableSetOf()) { it.profileId }
+    private suspend fun refreshFirebaseAndNotices(context: Context) =
+        refreshFirebaseAndNotices(context, savedRecords(context, EncryptedStore(context).load().pushUiBindings()))
+
+    private fun refreshFirebaseAndNotices(context: Context, records: List<PushRecord>): FirebaseMessaging? {
+        val enabled = records.filter { it.enabled && (!it.firebaseConfigurationChecked || it.firebase != null) }
+            .mapTo(mutableSetOf()) { it.profileId }
         clearRetiredNotices(context, enabled)
-        configureFirebase(context, enabled.isNotEmpty())
+        return configureFirebase(context, selectedPushFirebase(records, currentFirebaseConfiguration(context)))
     }
 
     private suspend fun updateIntent(block: suspend () -> Unit) {
@@ -286,10 +318,26 @@ internal object PushRuntime {
             }
         }
     }
-    private fun configureFirebase(context: Context, enabled: Boolean) {
-        if (!configured) return
-        if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context, FirebaseOptions.Builder().setApplicationId(BuildConfig.FIREBASE_APPLICATION_ID).setApiKey(BuildConfig.FIREBASE_API_KEY).setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID).setProjectId(BuildConfig.FIREBASE_PROJECT_ID).build())
-        FirebaseMessaging.getInstance().isAutoInitEnabled = enabled
+    internal fun currentFirebaseConfiguration(context: Context): PushFirebaseConfig? =
+        defaultFirebase(context)?.options?.let { options ->
+            PushFirebaseConfig(options.applicationId, options.apiKey.orEmpty(), options.projectId.orEmpty(), options.gcmSenderId.orEmpty())
+        }
+
+    private fun defaultFirebase(context: Context) = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+
+    private fun configureFirebase(context: Context, configuration: PushFirebaseConfig?): FirebaseMessaging? {
+        val app = defaultFirebase(context)
+        val current = currentFirebaseConfiguration(context)
+        if (app != null && configuration != current) {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = false
+            if (configuration != null) app.delete()
+        }
+        if (configuration == null) return null
+        if (configuration != current) {
+            FirebaseApp.initializeApp(context, FirebaseOptions.Builder().setApplicationId(configuration.applicationId)
+                .setApiKey(configuration.apiKey).setGcmSenderId(configuration.senderId).setProjectId(configuration.projectId).build())
+        }
+        return FirebaseMessaging.getInstance().also { if (!it.isAutoInitEnabled) it.isAutoInitEnabled = true }
     }
     fun permitted(context: Context) = (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) && NotificationManagerCompat.from(context).areNotificationsEnabled()
     private fun settings(context: Context) = context.getSharedPreferences("push-display", Context.MODE_PRIVATE)
@@ -403,22 +451,27 @@ internal object PushRuntime {
 
     fun enable(context: Context, binding: PushUiBinding, expectedIntentId: String? = null) = scope.launch {
         updateIntent {
-            if (!configured || !binding.available || !permitted(context)) return@updateIntent
-            val saved = savedActionBinding(context, binding)?.takeIf { it.available } ?: return@updateIntent
+            if (!permitted(context)) return@updateIntent
+            val saved = savedActionBinding(context, binding) ?: return@updateIntent
+            val configuration = PushStore.read(context, saved.profileId).firebase?.takeIf { it.valid } ?: return@updateIntent
+            val current = selectedPushFirebase(savedRecords(context, EncryptedStore(context).load().pushUiBindings()),
+                currentFirebaseConfiguration(context))
+            if (current != null && current != configuration) return@updateIntent
             val record = changeIntent(context, saved, expectedIntentId) { old ->
                 old.enableFor(saved, UUID.randomUUID().toString()) {
                     Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
                 }
             } ?: return@updateIntent
             channels(context)
-            configureFirebase(context, true)
+            refreshFirebaseAndNotices(context)
             schedule(context, saved.profileId, append = true, intentId = record.intentId)
         }
     }
     fun retry(context: Context, binding: PushUiBinding, expectedIntentId: String? = null) = scope.launch {
         updateIntent {
-            if (!configured || !binding.available || !permitted(context)) return@updateIntent
-            val saved = savedActionBinding(context, binding)?.takeIf { it.available } ?: return@updateIntent
+            if (!permitted(context)) return@updateIntent
+            val saved = savedActionBinding(context, binding) ?: return@updateIntent
+            if (PushStore.read(context, saved.profileId).firebase?.valid != true) return@updateIntent
             val nextIntent = UUID.randomUUID().toString()
             val updated = changeIntent(context, saved, expectedIntentId) { old ->
                 old.retryFor(saved, nextIntent, System.currentTimeMillis()) {
@@ -442,10 +495,10 @@ internal object PushRuntime {
 
     fun sendTest(context: Context, binding: PushUiBinding, expectedIntentId: String) = scope.launch {
         updateIntent {
-            if (!configured || !binding.available || !canPostTest(context)) return@updateIntent
-            val saved = savedActionBinding(context, binding)?.takeIf { it.available } ?: return@updateIntent
+            if (!canPostTest(context)) return@updateIntent
+            val saved = savedActionBinding(context, binding) ?: return@updateIntent
             val record = PushStore.read(context, saved.profileId)
-            if (record.matchesActionTarget(saved, expectedIntentId) && record.readyForTest())
+            if (record.firebase?.valid == true && record.matchesActionTarget(saved, expectedIntentId) && record.readyForTest())
                 schedule(context, saved.profileId, "test", intentId = record.intentId)
         }
     }
@@ -546,7 +599,8 @@ internal object PushRuntime {
         return (listOf(saved) + saved.inactiveServers).mapNotNull { profile ->
             val binding = profile.pushUiBinding() ?: return@mapNotNull null
             val record = records?.record(binding.profileId) ?: readRecord(context, binding.profileId, read)
-            if (record.enabled && record.bindingId == bindingId && record.matchesBinding(binding)) profile to record else null
+            if (record.enabled && (!record.firebaseConfigurationChecked || record.firebase != null) &&
+                record.bindingId == bindingId && record.matchesBinding(binding)) profile to record else null
         }.singleOrNull()
     }
 
@@ -641,12 +695,32 @@ internal object PushRuntime {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
     }
 
-    suspend fun prepareRegistration(context: Context, record: PushRecord): Boolean = intentLock.withLock {
-        val profileId = record.profileId
-        if (EncryptedStore(context).load().pushUiBindings().none(record::matchesBinding) ||
-            !PushStore.read(context, profileId).matchesIntent(record)) return@withLock false
-        configureFirebase(context, true)
-        true
+    suspend fun recordClientConfiguration(context: Context, binding: PushUiBinding, configuration: PushFirebaseConfig?): PushRecord =
+        intentLock.withLock {
+            if (savedActionBinding(context, binding) == null) throw PushAuthorityChanged()
+            val record = PushStore.update(context, binding.profileId) {
+                it.withFirebase(binding, configuration, UUID.randomUUID().toString(), System.currentTimeMillis())
+            }
+            refreshFirebaseAndNotices(context)
+            record
+        }
+
+    suspend fun reportClientConfigurationReadFailure(context: Context, binding: PushUiBinding) = intentLock.withLock {
+        if (savedActionBinding(context, binding) == null) return@withLock
+        PushStore.update(context, binding.profileId) {
+            val current = if (it.matchesBinding(binding)) it else
+                PushRecord(serverUrl = binding.serverUrl, serverId = binding.serverId, deviceId = binding.deviceId)
+            if (current.firebaseConfigurationChecked) current else current.copy(firebaseConfigurationReadFailed = true)
+        }
+    }
+
+    suspend fun messagingForRegistration(context: Context, record: PushRecord): FirebaseMessaging? = intentLock.withLock {
+        val profiles = EncryptedStore(context).load().pushUiBindings()
+        val current = PushStore.read(context, record.profileId)
+        if (profiles.none(record::matchesBinding) || !current.matchesIntent(record) || current.firebase == null) return@withLock null
+        val selected = selectedPushFirebase(savedRecords(context, profiles), currentFirebaseConfiguration(context))
+        if (current.firebase != selected) return@withLock null
+        configureFirebase(context, selected)
     }
 }
 
@@ -688,28 +762,57 @@ class PushRegistrationWorker(context: Context, parameters: WorkerParameters) : C
         var attempted: PushRecord? = null
         var attemptedAction: String? = null
         try {
-            if (!PushRuntime.configured) return Result.success()
             val profiles = EncryptedStore(context).load().pushUiBindings()
             val expectedProfile = inputData.getString("profile")
             val binding = (if (expectedProfile == null) profiles.singleOrNull() else profiles.singleOrNull { it.profileId == expectedProfile })
                 ?: return Result.success()
             val profileId = binding.profileId
-            val record = PushStore.read(context, profileId)
-            if (!record.matchesBinding(binding)) return Result.success()
+            val stored = PushStore.read(context, profileId)
+            val requested = inputData.getString("action") ?: "register"
+            val graph = (context as MobileApplication).graph
+            suspend fun loadConfiguration(): PushRecord {
+                val configuration = try {
+                    graph.pushClientConfiguration(binding)
+                } catch (authority: PushAuthorityChanged) {
+                    throw authority
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    PushRuntime.reportClientConfigurationReadFailure(context, binding)
+                    throw error
+                }
+                return PushRuntime.recordClientConfiguration(context, binding, configuration)
+            }
+            if (requested == "discover") {
+                val updated = loadConfiguration()
+                if (updated.enabled && updated.firebase != null && updated.firebase != stored.firebase)
+                    PushRuntime.schedule(context, profileId, append = true, intentId = updated.intentId)
+                return Result.success()
+            }
+            if (!stored.matchesBinding(binding)) return Result.success()
             val expectedIntent = inputData.getString("intent")
-            if (expectedIntent != null && expectedIntent != record.intentId) return Result.success()
-            val action = record.resolveAction(inputData.getString("action") ?: "register") ?: return Result.success()
-            if (action == "test" && (!binding.available || !record.readyForTest() || !PushRuntime.canPostTest(context)))
+            if (expectedIntent != null && expectedIntent != stored.intentId) return Result.success()
+            val action = stored.resolveAction(requested) ?: return Result.success()
+            val record = if (action == "register") loadConfiguration() else stored
+            if (action == "register") {
+                if (!record.enabled || record.firebase == null) return Result.success()
+                if (!record.matchesIntent(stored)) {
+                    PushRuntime.schedule(context, profileId, append = true, intentId = record.intentId)
+                    return Result.success()
+                }
+            } else if (action != "disable" && action != "status" && record.firebase?.valid != true) {
+                return Result.success()
+            }
+            if (action == "test" && (!record.readyForTest() || !PushRuntime.canPostTest(context)))
                 return Result.success()
             attempted = record
             attemptedAction = action
-            val graph = (context as MobileApplication).graph
             suspend fun <T> pairedRequest(block: suspend HttpApi.(String) -> T) =
                 graph.authorizedPush(record, { it.matchesIntent(record) }, block)
             val remote = pairedRequest { pushStatus(it) }
             if (!PushStore.read(context, profileId).matchesIntent(record)) return Result.success()
             if (action == "disable") {
-                pairedRequest { pushAction(it, "disable") }
+                if (remote.configured) pairedRequest { pushAction(it, "disable") }
                 PushStore.update(context, profileId) { if (it.matchesIntent(record)) it.copy(disablePending = false, error = false) else it }
                 return Result.success()
             }
@@ -733,9 +836,15 @@ class PushRegistrationWorker(context: Context, parameters: WorkerParameters) : C
                 if (inputData.getString("binding") != record.bindingId) return Result.success()
                 pairedRequest { pushConfirm(it, record.bindingId, inputData.getString("challenge").orEmpty()) }
             } else {
-                if (!PushRuntime.prepareRegistration(context, record)) return Result.success()
+                val messaging = PushRuntime.messagingForRegistration(context, record) ?: return Result.success()
                 PushStore.update(context, profileId) { current -> if (current.matchesIntent(record)) current.copy(hostId = remote.hostId, bindingId = remote.bindingId) else current }
-                val token = suspendCancellableCoroutine<String> { continuation -> FirebaseMessaging.getInstance().token.addOnCompleteListener { task -> if (continuation.isActive) { if (task.isSuccessful) continuation.resume(task.result) else continuation.resumeWithException(task.exception ?: IllegalStateException("FCM unavailable")) } } }
+                val token = suspendCancellableCoroutine<String> { continuation ->
+                    messaging.token.addOnCompleteListener { task ->
+                        if (!continuation.isActive) return@addOnCompleteListener
+                        if (task.isSuccessful) continuation.resume(task.result)
+                        else continuation.resumeWithException(task.exception ?: IllegalStateException("FCM unavailable"))
+                    }
+                }
                 if (!PushStore.read(context, profileId).matchesIntent(record)) return Result.success()
                 pairedRequest { pushRegister(it, token, record.key) }
             }

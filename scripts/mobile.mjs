@@ -70,6 +70,11 @@ async function gradle(tasks) {
 try {
   switch (command) {
     case 'push-relay': run(process.execPath, ['scripts/push-relay.mjs', ...args]); break;
+    case 'push-client-config': {
+      const { configurePushClient } = await import('./push-client-config.mjs');
+      console.log(JSON.stringify(await configurePushClient(root, args)));
+      break;
+    }
     case 'bootstrap':
       if (args.includes('--ci')) {
         if (args.length !== 1 || process.env.GITHUB_ACTIONS !== 'true') throw Error('bootstrap --ci is only for the GitHub Actions workflow.');

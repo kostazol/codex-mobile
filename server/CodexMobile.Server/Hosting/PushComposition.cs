@@ -12,13 +12,24 @@ public static class PushComposition
     {
         services.AddSingleton<DiagnosticChats>();
         services.AddSingleton<PushDiagnostics>();
+        services.AddSingleton<PushClientConfiguration>();
         services.AddHttpClient("push-relay", client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
         services.AddSingleton(provider =>
         {
             var settings = provider.GetRequiredService<ServerSettings>(); var auth = provider.GetRequiredService<DeviceAuthorization>(); var clock = provider.GetRequiredService<TimeProvider>();
-            var relay = string.IsNullOrEmpty(settings.PushRelay) ? null : provider.GetService<IPushRelayClient>() ?? new HttpPushRelayClient(settings.PushRelay, provider.GetRequiredService<IHttpClientFactory>().CreateClient("push-relay"), clock);
-            return new PushBridge(provider.GetRequiredService<IPrivateDocuments>(), settings.PushRelay, () => auth.Identity.ServerId, id => auth.Devices().Any(device => device.Id == id), relay, clock, () => provider.GetRequiredService<BackgroundFailures>().Record("push"), provider.GetRequiredService<PushDiagnostics>(), provider.GetRequiredService<DiagnosticChats>(), () => auth.SourceEpoch);
+            IPushRelayClient ClientFor(string origin) => provider.GetService<IPushRelayClient>() ??
+                new HttpPushRelayClient(origin, provider.GetRequiredService<IHttpClientFactory>().CreateClient("push-relay"), clock);
+            async Task<(string Origin, IPushRelayClient Client)?> ResolveRelayAsync(CancellationToken ct)
+            {
+                var origin = await provider.GetRequiredService<PushClientConfiguration>().ReadFallbackRelayAsync(ct).ConfigureAwait(false);
+                return origin is null ? null : (origin, ClientFor(origin));
+            }
+            var client = string.IsNullOrEmpty(settings.PushRelay) ? null : ClientFor(settings.PushRelay);
+            return new PushBridge(provider.GetRequiredService<IPrivateDocuments>(), settings.PushRelay, () => auth.Identity.ServerId,
+                id => auth.Devices().Any(device => device.Id == id), client, clock,
+                () => provider.GetRequiredService<BackgroundFailures>().Record("push"), provider.GetRequiredService<PushDiagnostics>(),
+                provider.GetRequiredService<DiagnosticChats>(), () => auth.SourceEpoch, ResolveRelayAsync);
         });
         services.AddSingleton<PushWorker>(); services.AddHostedService(provider => provider.GetRequiredService<PushWorker>());
     }

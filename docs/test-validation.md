@@ -151,7 +151,7 @@ Never silently choose these broad commands for a small fix.
 | --- | --- |
 | Quota screen, timer, strings | Quota JVM, two status native suites, lint/build and short minified/install/restore setup |
 | Push presentation | Child UI state and selected Push UI case |
-| Push registration/runtime | Intent, payload and registration state, notification UI, isolated live FCM for configured builds or the neutral Push checks for public builds |
+| Push registration/runtime | Intent, payload and registration state, notification UI, isolated live FCM with a configured Bridge fixture or the neutral Push checks without it |
 | Server status | Owning C# tests and C# native status; unchanged APK may be prepared for the fixture without creating a new app version |
 | Shared transport, auth, storage, wire protocol | Owning checks and declared consumers |
 | Test/delivery tooling | Selected tooling regression, changed test suites and short minified smoke |
@@ -161,10 +161,11 @@ Never silently choose these broad commands for a small fix.
 | `recheck performance` or `recheck all` | Both controlled modes and their paired evidence check |
 | Performance report consumer | Its regression tests; no new measurements |
 
-When a public channel uses the empty Push configuration, `neutral-push` verifies
-the signed APK's configuration marker and the native test verifies that the
-installed app leaves Firebase uninitialized. This covers the public package's
-actual behavior. A configured build runs the isolated live FCM profile.
+With the empty Push fixture, `neutral-push` checks the signed APK marker and
+the Android test verifies that Firebase stays uninitialized on an unconfigured
+Bridge. A configured Bridge fixture runs the isolated live FCM profile using
+the same APK. That profile enrolls through client settings from the paired PC
+and verifies notification delivery to the isolated Android emulator.
 
 The matrix lists source ownership, dependencies/consumers and exact test selectors.
 Add a new source/test to its feature. Unknown files expand conservatively and

@@ -1,5 +1,14 @@
 # Local operation
 
+## Android Push configuration from the paired Bridge
+
+Android 0.11.111 uses the same APK for direct Bridge connections and optional
+FCM notification delivery. The Bridge provides the Firebase Android client
+fields to its paired devices. Chats, files and suggestions still use the
+existing direct connection. The owner can provision Push for an installed
+Bridge using the local client configuration command in the [Push guide](push-service.md).
+Run `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Workspace links and completion notifications, 2026-12-17
 
 Android 0.11.110 reads a second bounded list of assistant workspace links from

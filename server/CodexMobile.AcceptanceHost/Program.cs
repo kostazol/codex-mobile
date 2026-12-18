@@ -37,7 +37,6 @@ internal static class Program
             Path.Combine(workspace, ".local", "bff"), Path.Combine(workspace, ".local", "windows-tray", "preview-state"),
             Path.Combine(workspace, ".local", "dotnet-windows-tray", "preview-state"), Path.Combine(workspace, ".local", "dotnet-preview", "state")
         ] }.Validate();
-        string? relay = null;
         if (livePush)
         {
             var local = new FileInfo(Path.Combine(workspace, ".local", "push-public.json"));
@@ -49,8 +48,18 @@ internal static class Program
             if (!configFile.Exists || (configFile.Attributes & FileAttributes.ReparsePoint) != 0 || configFile.Length > 16384)
                 throw new InvalidDataException("Invalid acceptance Push configuration file.");
             using var config = JsonDocument.Parse(await File.ReadAllTextAsync(configFile.FullName));
-            relay = config.RootElement.GetProperty("relayOrigin").GetString();
+            var relay = config.RootElement.GetProperty("relayOrigin").GetString();
             CodexMobile.Core.Push.PushBridge.ValidateRelay(relay ?? "");
+            var pushClient = new
+            {
+                schema = 1,
+                relayOrigin = relay,
+                firebaseApplicationId = config.RootElement.GetProperty("firebaseApplicationId").GetString(),
+                firebaseApiKey = config.RootElement.GetProperty("firebaseApiKey").GetString(),
+                firebaseProjectId = config.RootElement.GetProperty("firebaseProjectId").GetString(),
+                firebaseSenderId = config.RootElement.GetProperty("firebaseSenderId").GetString()
+            };
+            await new PrivateDocuments(state).WriteAsync("push-client.json", JsonSerializer.SerializeToUtf8Bytes(pushClient));
         }
         Directory.CreateDirectory(state);
         await using var peer = new ReferencePeer(workspace, state);
@@ -71,7 +80,8 @@ internal static class Program
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Bff:StateDirectory"] = state, ["Bff:Port"] = "8788", ["Bff:Maintenance"] = "false", ["Bff:Native:Enabled"] = "false",
-                ["Bff:PushRelay"] = relay,
+                // The live fixture exercises the same restart-time sidecar as a neutral Windows installation.
+                ["Bff:PushRelay"] = null,
                 ["Bff:ProtectedStateDirectories:0"] = Path.Combine(workspace, ".local", "bff"),
                 ["Bff:ProtectedStateDirectories:1"] = Path.Combine(workspace, ".local", "windows-tray", "preview-state"),
                 ["Bff:ProtectedStateDirectories:2"] = Path.Combine(workspace, ".local", "dotnet-windows-tray", "preview-state"),

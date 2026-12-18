@@ -15,11 +15,8 @@ class DistributionScenarioTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val application = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
         val configuration = application.metaData?.getString("dev.codex.mobile.PUSH_CONFIGURATION")
-        assertTrue("Unexpected Push configuration: $configuration", configuration in setOf("neutral", "configured"))
-        if (configuration == "neutral") {
-            assertFalse("The neutral distribution cannot enroll in Firebase Push", PushRuntime.configured)
-            assertTrue("The neutral distribution did not initialize a Firebase app", FirebaseApp.getApps(context).isEmpty())
-        }
+        assertEquals("The APK never bundles an owner's Push configuration", "neutral", configuration)
+        assertTrue("A paired Bridge without Push configuration must not initialize Firebase", FirebaseApp.getApps(context).isEmpty())
     }
 
     @Test fun installedDistributionExcludesModernCloudAndDeviceExtractionForPrivateStorage() {

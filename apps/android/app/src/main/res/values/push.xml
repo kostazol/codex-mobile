@@ -44,7 +44,8 @@
     <string name="push_profile_delivery_problem">Delivery problem reported</string>
     <string name="push_profile_test_failed">Test notification failed</string>
     <string name="push_profile_waiting">Waiting for confirmation</string>
-    <string name="push_unconfigured">Push delivery is not configured in this build or on the server.</string>
+    <string name="push_unconfigured">Configure Push delivery on this PC.</string>
+    <string name="push_firebase_conflict">Another enabled PC uses different Firebase settings.</string>
     <string name="push_retry_status">Could not confirm delivery. Check your connection and retry.</string>
     <string name="push_ready">Delivery configured</string>
     <string name="push_waiting">Waiting for a verification notification…</string>

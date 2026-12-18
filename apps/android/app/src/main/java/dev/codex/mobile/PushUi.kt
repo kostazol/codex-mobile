@@ -39,7 +39,7 @@ internal data class PushChannelState(val completed: Boolean = true, val input: B
 internal enum class PushProfileReadState { Loading, Readable, Failed }
 
 internal enum class PushDeliveryStatus {
-    Loading, ReadFailed, Unavailable, Disabled, SetupRequired, StatusUnavailable, DeliveryProblem, TestFailed, Ready, Waiting
+    Loading, ReadFailed, Unavailable, FirebaseConflict, Disabled, SetupRequired, StatusUnavailable, DeliveryProblem, TestFailed, Ready, Waiting
 }
 
 internal data class PushProfileOverviewUiState(
@@ -53,12 +53,15 @@ internal data class PushSettingsUiState(val available: Boolean, val enabled: Boo
     val permitted: Boolean, val error: Boolean, val active: Boolean,
     val registrationRequired: Boolean = false, val statusUnavailable: Boolean = false, val testError: Boolean = false,
     val channels: PushChannelState = PushChannelState(), val deliveryProblem: Boolean = false,
-    val profileReadState: PushProfileReadState = PushProfileReadState.Readable) {
+    val profileReadState: PushProfileReadState = PushProfileReadState.Readable,
+    val firebaseConflict: Boolean = false) {
+    val canToggle get() = available || enabled
     val canRetryRegistration get() = available && enabled && permitted && !active && (error || registrationRequired)
     val canSendTest get() = available && enabled && active && permitted && channels.completed
     val deliveryStatus get() = when {
         profileReadState == PushProfileReadState.Loading -> PushDeliveryStatus.Loading
         profileReadState == PushProfileReadState.Failed -> PushDeliveryStatus.ReadFailed
+        firebaseConflict -> PushDeliveryStatus.FirebaseConflict
         !available -> PushDeliveryStatus.Unavailable
         !enabled -> PushDeliveryStatus.Disabled
         !active && (error || registrationRequired) -> PushDeliveryStatus.SetupRequired
@@ -74,15 +77,16 @@ internal fun pushSettingsUiState(
     binding: PushUiBinding,
     record: PushRecord?,
     profileReadState: PushProfileReadState,
-    configured: Boolean,
     permitted: Boolean,
     channels: PushChannelState,
-    now: Long
+    now: Long,
+    firebaseConflict: Boolean = false,
 ): PushSettingsUiState {
     val matchedRecord = record?.takeIf { it.matchesBinding(binding) }
-    val readState = if (record != null && matchedRecord == null) PushProfileReadState.Failed else profileReadState
+    val readState = if (record != null && matchedRecord == null || matchedRecord?.firebaseConfigurationReadFailed == true)
+        PushProfileReadState.Failed else profileReadState
     return PushSettingsUiState(
-        available = configured && binding.available && readState == PushProfileReadState.Readable,
+        available = matchedRecord?.firebase?.valid == true && !firebaseConflict && readState == PushProfileReadState.Readable,
         enabled = matchedRecord?.enabled == true,
         permitted = permitted,
         error = matchedRecord?.error == true,
@@ -92,7 +96,8 @@ internal fun pushSettingsUiState(
         testError = matchedRecord?.testError == true,
         channels = channels,
         deliveryProblem = matchedRecord?.deliveryProblem == true,
-        profileReadState = readState
+        profileReadState = readState,
+        firebaseConflict = firebaseConflict
     )
 }
 

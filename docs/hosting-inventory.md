@@ -11,7 +11,7 @@ device credentials, relay keys and deployment receipts under local operator cont
 | Windows Bridge | The installation's private settings and launch descriptor |
 | Phone connection | The HTTPS origin and one-use enrollment issued by the installed Bridge |
 | Public source builds | Neutral defaults in `config/push-public.json` and `config/delivery.json` |
-| Site-specific Push | Ignored `.local/push-public.json` and the deployment's own sender credentials |
+| Site-specific Push | The installed Bridge client configuration and the relay's sender credentials. The ignored `.local/push-public.json` is an operator input. |
 | Release channel | A separately selected configuration supplied by `CODEX_MOBILE_DELIVERY_CONFIG` |
 
 An installation can use chat features without provisioning a Push relay.

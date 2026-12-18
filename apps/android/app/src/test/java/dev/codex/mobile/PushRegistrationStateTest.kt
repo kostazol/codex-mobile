@@ -13,6 +13,67 @@ class PushRegistrationStateTest {
         PushSettingsUiState(true, record.enabled, permitted, record.error, record.active,
             record.needsRegistration(at), record.statusUnavailable, record.testError, deliveryProblem = record.deliveryProblem)
 
+    private val firebase = PushFirebaseConfig("1:123:android:c0de", "synthetic-client-api-key", "synthetic-project", "123")
+    private val otherFirebase = firebase.copy(applicationId = "1:456:android:c0de", projectId = "other-project", senderId = "456")
+
+    @Test fun configuringAnExistingEnrollmentPreservesPreferenceKeyAndSeenEvents() {
+        val existing = pending().checkedStatus(remote(true)).copy(seen = listOf("seen-event"))
+        val configured = existing.withFirebase(binding, firebase, "configuration", now)
+
+        assertEquals(firebase, configured.firebase)
+        assertTrue(configured.firebaseConfigurationChecked)
+        assertTrue(configured.readyForTest())
+        assertTrue(configured.matchesIntent(existing))
+        assertEquals(existing.seen, configured.seen)
+        val restored = decodePushRecords(WireJson.encodeToString(PushRecords().withRecord(binding.profileId, configured)))
+        assertEquals(configured, restored.record(binding.profileId))
+
+        // The saved session may predate Push configuration on this inactive PC.
+        val inactive = binding.copy(available = false)
+        val current = pushSettingsUiState(inactive, configured, PushProfileReadState.Readable,
+            permitted = true, channels = PushChannelState(), now = now)
+        assertTrue(current.available)
+        assertTrue(current.canSendTest)
+        val missing = pushSettingsUiState(inactive, existing, PushProfileReadState.Readable,
+            permitted = true, channels = PushChannelState(), now = now)
+        assertFalse(missing.available)
+        assertFalse(missing.canSendTest)
+        val foreign = pushSettingsUiState(inactive.copy(deviceId = "replaced"), configured, PushProfileReadState.Readable,
+            permitted = true, channels = PushChannelState(), now = now)
+        assertFalse(foreign.available)
+    }
+
+    @Test fun retiredFirebaseConfigurationFencesOldDeliveryButKeepsTheUsersPreference() {
+        val configured = pending().checkedStatus(remote(true)).withFirebase(binding, firebase, "configured", now)
+        val unconfigured = configured.withFirebase(binding, null, "removed", now)
+        assertNull(unconfigured.firebase)
+        assertTrue(unconfigured.enabled)
+        assertFalse(unconfigured.readyForTest())
+        assertFalse(unconfigured.matchesIntent(configured))
+        assertEquals(configured.key, unconfigured.key)
+
+        val restored = unconfigured.withFirebase(binding, firebase, "restored", now + 5)
+        assertEquals(firebase, restored.firebase)
+        assertTrue(restored.registrationPending)
+        assertEquals(now + 5 + PUSH_VERIFICATION_WINDOW_MS, restored.verificationExpiresAt)
+    }
+
+    @Test fun sharedFirebaseSettingsAllowSeveralPcsAndDifferentProjectsKeepTheActiveRegistration() {
+        val first = pending().checkedStatus(remote(true)).withFirebase(binding, firebase, "first", now)
+        val secondBinding = binding.copy(serverUrl = "https://second.invalid", deviceId = "second")
+        val second = first.withFirebase(secondBinding, firebase, "second", now)
+        assertFalse(second.enabled)
+        assertEquals(firebase, selectedPushFirebase(listOf(first, second.copy(enabled = true))))
+        val different = second.copy(enabled = true, firebase = otherFirebase)
+        assertEquals(firebase, selectedPushFirebase(listOf(first, different), running = firebase))
+        assertEquals(otherFirebase, selectedPushFirebase(listOf(first.copy(enabled = false), different), running = firebase))
+        val blocked = pushSettingsUiState(secondBinding, different, PushProfileReadState.Readable,
+            permitted = true, channels = PushChannelState(), now = now, firebaseConflict = true)
+        assertEquals(PushDeliveryStatus.FirebaseConflict, blocked.deliveryStatus)
+        assertFalse(blocked.canSendTest)
+        assertTrue(blocked.canToggle)
+    }
+
     @Test fun confirmedRegistrationHidesRecoveryAndKeepsItsPermanentBinding() {
         val ready = pending().copy(error = true, registrationRequired = true, statusUnavailable = true).checkedStatus(remote(true))
         assertTrue(ready.active)

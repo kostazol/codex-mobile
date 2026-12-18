@@ -6,6 +6,7 @@ import {hash,stable,sourceFiles} from '../scripts/impact-util.mjs';
 import {createImpactPlan} from '../scripts/impact-plan.mjs';
 import {stageExecutionKey} from '../scripts/impact-stages.mjs';
 import {compileInputs,fixtureSourceInputs} from '../scripts/impact-inputs.mjs';
+import {distributionPaths} from '../scripts/distribution.mjs';
 import {requireCachedGradleDistribution} from '../scripts/impact-command.mjs';
 import {ensureFixtureAssets} from '../scripts/impact-fixtures.mjs';
 import {collectImpactStage,parseJvm,parseTrx} from '../scripts/impact-collect.mjs';
@@ -26,7 +27,7 @@ test('delivery and collector source changes preserve actual C# JVM compilation a
  await put(root,'scripts/ui.mjs',(await readFile(path.join(root,'scripts/ui.mjs'),'utf8'))+'\n// real native runner change\n');const native=await keys();for(const i of [0,1,2])assert.equal(native[i],peer[i]);for(const i of [3,4,5])assert.notEqual(native[i],peer[i]);
 }));
 
-test('compile identity binds Java keep generator Gradle public config and private signing identity',()=>fixture(async root=>{
+test('APK and JVM identities exclude runtime Push configuration while live FCM binds it',()=>fixture(async root=>{
  await copyTooling(root);await minimalClient(root);await put(root,'apps/android/app/build.gradle.kts','versionCode = 1');await put(root,'config/push-public.json','{}');
  const queue='artifacts/feature-fixtures/android/queue-compatibility.json', jvm={kind:'jvm',classes:['Example']};
  await put(root,queue,'{}');
@@ -43,7 +44,17 @@ test('compile identity binds Java keep generator Gradle public config and privat
  await assert.rejects(ensureFixtureAssets(root,path.join(root,'.local/fixture-check.log'),{reuseOnly:true}),/assets changed before JVM execution/);
  assert.notEqual(await stageExecutionKey(root,jvm),originalJvm);
  const changed=await compileInputs(root);assert.notEqual(changed.sha256,previous.sha256,queue);previous=changed;
- for(const [f,value]of [['scripts/native-artifact-tools.mjs','changed pinned tool selection'],['scripts/java/InferInstrumentationKeeps.java','changed Java generator'],['apps/android/app/build.gradle.kts','versionCode = 2'],['config/push-public.json','{"project":"changed"}'],['.local/signing/debug.keystore','other local key']]){await put(root,f,value);const next=await compileInputs(root);assert.notEqual(next.sha256,previous.sha256,f);previous=next;}
+ await put(root,distributionPaths.apk,'apk');
+ await put(root,distributionPaths.testApk,'test');
+ const live={kind:'live'}, beforeLive=await stageExecutionKey(root,live), beforeJvm=await stageExecutionKey(root,jvm);
+ await put(root,'config/push-public.json','{"project":"changed"}');
+ assert.deepEqual(await compileInputs(root),previous);
+ assert.equal(await stageExecutionKey(root,jvm),beforeJvm);
+ assert.notEqual(await stageExecutionKey(root,live),beforeLive);
+ await put(root,'.local/push-public.json','{"project":"deployment-specific"}');
+ assert.deepEqual(await compileInputs(root),previous);
+ assert.equal(await stageExecutionKey(root,jvm),beforeJvm);
+ for(const [f,value]of [['scripts/native-artifact-tools.mjs','changed pinned tool selection'],['scripts/java/InferInstrumentationKeeps.java','changed Java generator'],['apps/android/app/build.gradle.kts','versionCode = 2'],['.local/signing/debug.keystore','other local key']]){await put(root,f,value);const next=await compileInputs(root);assert.notEqual(next.sha256,previous.sha256,f);previous=next;}
 }));
 
 test('Gradle keep inference declares its local tool imports as task inputs',async()=>{

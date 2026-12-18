@@ -3413,6 +3413,32 @@
       ]
     },
     {
+      "id": "push.paired-client-configuration",
+      "behavior": "One APK obtains optional Firebase client fields from the authenticated paired Bridge while chat, file and suggestion requests keep their direct Bridge connection. Existing notification authority is preserved for matching settings and retired when its configuration changes.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushRegistrationStateTest",
+          "test": "configuringAnExistingEnrollmentPreservesPreferenceKeyAndSeenEvents"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushRegistrationStateTest",
+          "test": "retiredFirebaseConfigurationFencesOldDeliveryButKeepsTheUsersPreference"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushRegistrationStateTest",
+          "test": "sharedFirebaseSettingsAllowSeveralPcsAndDifferentProjectsKeepTheActiveRegistration"
+        },
+        {
+          "layer": "node",
+          "suite": "push-client-config.test.mjs",
+          "test": "operator Push staging preserves other state and is idempotent across Bridge startup"
+        }
+      ]
+    },
+    {
       "id": "push.delivery-intent",
       "behavior": "Background enrollment and revocation reconcile each saved connection's Android notification preference without applying obsolete responses. Delivery receipts use only the originating connection's saved authority.",
       "checks": [

@@ -156,21 +156,11 @@ android {
         require(repository.isEmpty() || repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
         buildConfigField("String", "APP_UPDATE_REPOSITORY", "\"$repository\"")
         buildConfigField("boolean", "APP_UPDATE_PRIVATE_CHANNEL", privateChannel.toString())
-        val localPush = rootProject.file("../../.local/push-public.json")
-        val pushFile = if (localPush.isFile) localPush else rootProject.file("../../config/push-public.json")
-        val push = JsonSlurper().parse(pushFile) as Map<*, *>
-        manifestPlaceholders["codexMobilePushConfiguration"] =
-            if (push.values.any { it is String && it.isNotBlank() }) "configured" else "neutral"
-        mapOf("FIREBASE_PROJECT_ID" to "firebaseProjectId", "FIREBASE_APPLICATION_ID" to "firebaseApplicationId", "FIREBASE_SENDER_ID" to "firebaseSenderId", "FIREBASE_API_KEY" to "firebaseApiKey").forEach { (name, key) ->
-            val value = (push[key] as? String).orEmpty()
-            require(value.matches(Regex("[A-Za-z0-9_:.\\-]*")))
-            buildConfigField("String", name, "\"$value\"")
-        }
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 124
-        versionName = "0.11.110"
+        versionCode = 125
+        versionName = "0.11.111"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

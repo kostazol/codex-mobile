@@ -109,7 +109,7 @@ if (historyReferenceOnly && upgradeApk) throw new Error('History reference diagn
 if (navigationOnly && upgradeApk) throw new Error('Navigation diagnostics use the current APK; run the full suite separately for signed upgrades.');
 if (pushOnly && upgradeApk) throw new Error('Push diagnostics use the current APK; run the full suite separately for signed upgrades.');
 if (questionHistoryOnly && upgradeApk) throw new Error('Question history diagnostics use the current APK; run the signed upgrade separately.');
-if (pushLiveOnly && upgradeApk) throw new Error('Live FCM diagnostics use the current configured APK.');
+if (pushLiveOnly && upgradeApk) throw new Error('Live FCM diagnostics use the current APK and a configured Bridge fixture.');
 if (waveformOnly && serialArg >= 0) throw new Error('Long waveform diagnostics require the test-owned no-audio emulator; never clear a paired phone.');
 if (upgradeApk && (!args[upgradeArg + 1] || !await exists(upgradeApk))) throw new Error('--upgrade-from requires an existing signed baseline APK.');
 const serial = serialArg >= 0 ? args[serialArg + 1] : ownedAndroidSerial;

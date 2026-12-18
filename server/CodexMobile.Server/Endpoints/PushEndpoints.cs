@@ -4,6 +4,7 @@ using CodexMobile.Core;
 using CodexMobile.Core.Authorization;
 using CodexMobile.Core.Commands;
 using CodexMobile.Core.Push;
+using CodexMobile.Server.Hosting;
 using CodexMobile.Server.Http;
 
 namespace CodexMobile.Server.Endpoints;
@@ -14,6 +15,11 @@ public static class PushEndpoints
     {
         var api = app.MapGroup("/v1/push").WithSourceFence();
         api.MapGet("", (HttpContext http, PushBridge push, CancellationToken ct) => push.StatusAsync(Device(http), ct));
+        app.MapGet("/v1/push/client-config", async (HttpContext http, PushBridge push, PushClientConfiguration configuration, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return TypedResults.Ok(await configuration.ReadAsync(push.RelayOrigin, ct));
+        }).WithSourceFence();
         api.MapPost("/register", async (HttpContext http, PushBridge push, DeviceAuthorization auth, CommandAdmission admission, CancellationToken ct) =>
         {
             var input = await Fields(http, ["token", "key"], ct); var token = input["token"]; var key = input["key"];

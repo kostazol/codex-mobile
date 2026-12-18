@@ -629,6 +629,7 @@
         "server-storage"
       ],
       "csharp": [
+        "PushClientConfigurationTests",
         "PushBridgeTests",
         "PushObserverTests",
         "PushDiagnosticsTests",

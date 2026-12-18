@@ -524,6 +524,26 @@ paired device. Firebase sender credentials never enter the mobile API or BFF.
 The test reply confirms queueing, not physical receipt. See
 [push service](../docs/push-service.md) for protocol, bounds and release gates.
 
+`GET /v1/push/client-config` uses the ordinary authenticated device and source
+fences and disables response caching. A configured Bridge returns
+`{"firebase":{"applicationId":"…","apiKey":"…","projectId":"…","senderId":"…"}}`.
+These are Firebase Android client fields for the package registered in that
+project. The response carries neither the relay origin nor Firebase sender
+credentials. A Bridge without client configuration returns `{"firebase":null}`.
+An invalid, unreadable or conflicting configuration returns retryable
+`503 push_client_config_unavailable`; Android retains its last verified
+configuration for that exact pairing. Android treats a missing endpoint on
+older Bridges as unavailable configuration. A denied or changed pairing cannot
+supply configuration to another saved PC.
+
+The Windows Bridge accepts the existing launch relay and an optional
+`push-client.json` in its private state. The file is scoped to the relay named
+in it and carries schema 1 plus the four Firebase Android client fields. A
+configured deployment keeps the existing registration and signing identity
+when the runtime client configuration is added for the same relay. A Bridge
+without a legacy relay can consume the new relay at startup. A conflict with
+the persisted Push identity leaves the existing state intact.
+
 Android resolves the incoming binding against its enabled saved connections
 before decrypting a notification. It identifies the source by the saved server
 name or address and scopes system notification identity by connection and event

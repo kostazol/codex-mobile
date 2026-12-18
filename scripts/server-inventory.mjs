@@ -10,6 +10,7 @@ export const additionalRoutes = [
   { method: 'GET', path: '/v1/desktop', owner: 'server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs' },
   { method: 'POST', path: '/v1/desktop/start', owner: 'server/CodexMobile.Server/Endpoints/DesktopApplicationEndpoints.cs' },
   { method: 'POST', path: '/v1/push/receipt', owner: 'server/CodexMobile.Server/Endpoints/PushEndpoints.cs' },
+  { method: 'GET', path: '/v1/push/client-config', owner: 'server/CodexMobile.Server/Endpoints/PushEndpoints.cs' },
   { method: 'GET', path: '/internal/push', owner: 'server/CodexMobile.Server/Endpoints/PushDiagnosticsEndpoints.cs' }
 ];
 // Retired wire routes remain in the frozen inventory with named refusal checks.

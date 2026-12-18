@@ -128,11 +128,19 @@ internal class NotificationControls(
         recordSnapshot.isFailure -> PushProfileReadState.Failed
         else -> PushProfileReadState.Readable
     }
-    val configured = PushRuntime.configured
-    val statusTargets = remember(profilesById, storedRecords, configured) {
-        if (!configured) emptyMap() else profilesById.mapNotNull { (profileId, binding) ->
+    val selectedFirebase = selectedPushFirebase(storedRecords.values.filter { record ->
+        profilesById[record.profileId]?.let(record::matchesBinding) == true
+    }, PushRuntime.currentFirebaseConfiguration(appContext))
+    LaunchedEffect(appContext, lifecycle, profilesById, monitorDelivery) {
+        if (!monitorDelivery) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            profilesById.keys.forEach { PushRuntime.schedule(appContext, it, "discover") }
+        }
+    }
+    val statusTargets = remember(profilesById, storedRecords, selectedFirebase) {
+        if (selectedFirebase == null) emptyMap() else profilesById.mapNotNull { (profileId, binding) ->
             storedRecords[profileId]
-                ?.takeIf { binding.available && it.enabled && it.matchesBinding(binding) }
+                ?.takeIf { it.firebase == selectedFirebase && it.enabled && it.matchesBinding(binding) }
                 ?.let { profileId to it.intentId }
         }.toMap()
     }
@@ -168,7 +176,7 @@ internal class NotificationControls(
     }
     fun actionsFor(selected: PushUiBinding, ui: PushSettingsUiState, expectedIntentId: String) = object : PushSettingsUiActions {
         override fun setEnabled(enabled: Boolean) {
-            if (!ui.available || permissionProfileId != null) return
+            if (permissionProfileId != null || enabled && !ui.available || !enabled && !ui.enabled) return
             if (!enabled) PushRuntime.disable(appContext, selected, expectedIntentId)
             else if (Build.VERSION.SDK_INT >= 33 && !PushRuntime.permitted(context)) {
                 permissionProfileId = selected.profileId
@@ -187,7 +195,9 @@ internal class NotificationControls(
     }
     val controls = profilesById.map { (profileId, binding) ->
         val record = storedRecords[profileId]
-        val delivery = pushSettingsUiState(binding, record, readState, configured, permitted, channels, now)
+        val firebase = record?.firebase
+        val conflict = selectedFirebase != null && firebase != null && selectedFirebase != firebase
+        val delivery = pushSettingsUiState(binding, record, readState, permitted, channels, now, conflict)
         val overview = PushProfileOverviewUiState(
             profileId, state.serverLabel(binding.serverUrl), profileId == activeProfileId, delivery.deliveryStatus
         )
@@ -480,6 +490,7 @@ private fun quietHoursTime(context: Context, time: LocalTime): String {
     PushDeliveryStatus.Loading -> R.string.push_profile_loading
     PushDeliveryStatus.ReadFailed -> R.string.push_profile_read_failed
     PushDeliveryStatus.Unavailable -> R.string.push_profile_unavailable
+    PushDeliveryStatus.FirebaseConflict -> R.string.push_firebase_conflict
     PushDeliveryStatus.Disabled -> R.string.push_disabled
     PushDeliveryStatus.SetupRequired -> R.string.push_profile_setup_required
     PushDeliveryStatus.StatusUnavailable -> R.string.push_profile_status_unavailable
@@ -506,7 +517,7 @@ private fun quietHoursTime(context: Context, time: LocalTime): String {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
-                    checked = state.enabled, enabled = state.available, onCheckedChange = actions::setEnabled,
+                    checked = state.enabled, enabled = state.canToggle, onCheckedChange = actions::setEnabled,
                     modifier = Modifier.testTag("push-enabled").semantics { contentDescription = title }
                 )
             }

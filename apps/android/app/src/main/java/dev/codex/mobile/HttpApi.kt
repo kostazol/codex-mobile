@@ -218,6 +218,18 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
 
     private fun Raw.probeBody() = runCatching { WireJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
+    internal suspend fun pushClientConfiguration(token: String): PushFirebaseConfig? {
+        val response = try {
+            request("/v1/push/client-config", token, responseBytes = 2048)
+        } catch (error: ApiFailure) {
+            if (error.status == 404 && error.code == null) return null
+            throw error
+        }
+        return WireJson.decodeFromString<PushClientConfiguration>(response.text).firebase?.also {
+            if (!it.valid) throw ApiFailure(502, "The PC returned invalid notification settings.")
+        }
+    }
+
     suspend fun pushStatus(token: String): PushStatus = WireJson.decodeFromString(request("/v1/push", token).text)
     suspend fun pushRegister(token: String, fcmToken: String, key: String): PushStatus = WireJson.decodeFromString(request("/v1/push/register", token, body = mapOf("token" to fcmToken, "key" to key), httpClient = commandClient).text)
     suspend fun pushConfirm(token: String, bindingId: String, challenge: String): PushStatus = WireJson.decodeFromString(request("/v1/push/confirm", token, body = mapOf("bindingId" to bindingId, "challenge" to challenge), httpClient = commandClient).text)

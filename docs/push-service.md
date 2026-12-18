@@ -55,6 +55,37 @@ Firebase Cloud Messaging is a no-cost product. Worker/D1 hosting has independent
 quotas and billing. No paid plan is required by this implementation or activated
 automatically. Confirm capacity/billing before public launch.
 
+## Configure an installed Bridge
+
+Use the same signed APK for a Bridge with or without Push. The phone receives
+its public Firebase options from its authenticated paired Bridge when it
+discovers notification support. The network path for chat, history, file
+downloads and suggestions does not depend on the relay.
+
+With a deployed relay, save the relay origin and the four public Firebase
+Android fields in ignored `.local/push-public.json` or another operator-owned
+file with that format. The Firebase app registration must match the installed
+Android package. Use the existing Bridge owner to stage the client descriptor.
+
+```powershell
+.\scripts\mobile.ps1 push-client-config
+```
+
+The same command accepts an absolute source file as its first argument. An
+operator or agent can run it on the PC. A Bridge with an existing matching
+launch relay serves the descriptor without a restart once it runs this
+version. To enable Push on a Bridge that has no launch relay, stage the
+configuration and follow the existing
+[Bridge restart procedure](pc-server-lifecycle.md#same-package-restart-command)
+when the command reports that a restart is required. An existing relay identity
+is preserved. A deliberate migration to a different relay requires the
+existing notification re-enrollment procedure.
+
+In Android, enable notifications for that PC and grant the system permission.
+Several saved PCs can use the same Firebase project. The Android notification
+settings identify a conflicting Firebase configuration before enrollment so it
+cannot replace the configuration used by other enabled PCs.
+
 ## Maintainer bootstrap
 
 Use `scripts/mobile.ps1` on Windows or `scripts/mobile.sh` on Linux:
@@ -66,7 +97,7 @@ Use `scripts/mobile.ps1` on Windows or `scripts/mobile.sh` on Linux:
    Register `dev.codex.mobile.debug` for the current preview APK and separately
    `dev.codex.mobile` before a release-package build. Use each app's matching
    Firebase application ID. Download client configuration; copy its project ID,
-   application ID, sender/project number and API key into `config/push-public.json`.
+   application ID, sender/project number and API key into ignored `.local/push-public.json`.
    These are public client identifiers, not the service-account private key.
 4. Create a dedicated service account with only Firebase Cloud Messaging API
    Admin permissions in that project. Enable FCM HTTP v1. Keep its JSON private.
@@ -84,13 +115,11 @@ Use `scripts/mobile.ps1` on Windows or `scripts/mobile.sh` on Linux:
    `PUSH_ENABLED` to `true` in private Wrangler config, then `push-relay check`
    and `push-relay deploy`. Keep Worker request logging disabled; request bodies,
    FCM tokens, challenge proofs and private keys must never be logged.
-7. Set `relayOrigin` in the public product config to the deployed HTTPS origin.
-   APK builds embed the Firebase client fields. The BFF reads the same product
-   config, with an optional `CODEX_MOBILE_PUSH_RELAY` override for private relays.
-   Changing relay with existing bindings fails closed and requires explicit push
-   re-enrollment; it does not replace the PC/phone pairing.
-8. Run `verify`, `push-relay check`, `apk`, then the device acceptance below.
-   Publish the configured APK and BFF together only after real delivery passes.
+7. Set `relayOrigin` in the private product configuration to the deployed HTTPS
+   origin. Configure the installed Bridge using the procedure above.
+8. Run `verify` and `push-relay check`. Verify real delivery on the isolated
+   emulator using the configured Bridge fixture before publishing a release.
+
 
 Owner sign-in/initial terms and any payment-plan choice are owner steps. Do not
 borrow OpenChamber's Firebase identifiers, sender credentials or public relay.

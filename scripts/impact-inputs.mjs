@@ -11,7 +11,7 @@ export function handlerFile(stage){const kind=handlers[stage.kind];if(!kind)thro
 const parsedLiterals=new Map();
 const common=['package.json','package-lock.json','tsconfig.json','.node-version','.nvmrc','.npmrc','contracts/legacy-reference.json'];
 const androidBuild=file=>file.startsWith('apps/android/')&&!/\/src\/|\/performance\/src\//.test(file)&&!file.endsWith('.md');
-const compiled=file=>androidBuild(file)||/^apps\/android\/app\/src\/(?:main|androidTest)\//.test(file)||['config/push-public.json','contracts/performance-policy.json'].includes(file)||/^scripts\/java\//.test(file);
+const compiled=file=>androidBuild(file)||/^apps\/android\/app\/src\/(?:main|androidTest)\//.test(file)||file==='contracts/performance-policy.json'||/^scripts\/java\//.test(file);
 const tsSource=file=>/^scripts\/.*\.ts$|^contracts\/.*\.ts$|^services\/.*\.ts$/.test(file);
 const frozenOracle=file=>file.startsWith('test-oracles/legacy-reference/');
 const serverSource=file=>file.startsWith('server/')||['global.json','NuGet.Config','nuget.config'].includes(file)||/^Directory\.(?:Build|Packages)\.(?:props|targets)$/.test(file);
@@ -47,17 +47,18 @@ export async function scriptClosure(root,entries,inventory=undefined){const file
  }return [...seen].sort();}
 export const androidFixtureDirectory = 'artifacts/feature-fixtures/android';
 async function generatedFixtures(root){let names;try{names=await readdir(path.join(root,androidFixtureDirectory));}catch(e){if(e.code==='ENOENT')return [];throw e;}return names.map(name=>androidFixtureDirectory+'/'+name);}
-async function buildConfiguration(root) {
+async function buildConfiguration(root, includePushFixture = false) {
  const channel = process.env.CODEX_MOBILE_DELIVERY_CONFIG ?? path.join(root, 'config/delivery.json');
  if (!path.isAbsolute(channel)) throw Error('Delivery configuration override must be an absolute file path.');
  const protectedState = [path.join(root, '.local/bff')];
  await assertReleasePath(channel, protectedState);
- const push = await pushConfigPath(root);
+
  const optionalDigest = async target => readFile(target).then(hash, error => {
   if (error.code === 'ENOENT' && !process.env.CODEX_MOBILE_DELIVERY_CONFIG) return null;
   throw error;
  });
- return {channel: await optionalDigest(channel), push: await optionalDigest(push)};
+ const distribution = {channel: await optionalDigest(channel)};
+ return includePushFixture ? {...distribution, push: await optionalDigest(await pushConfigPath(root))} : distribution;
 }
 export async function fixtureSourceInputs(root){const files=await sourceFiles(root);return rows(root,[...common,...files.filter(f=>tsSource(f)||frozenOracle(f)),'scripts/legacy-reference.mjs','scripts/impact-fixtures.mjs']);}
 export async function compileInputs(root){const files=await sourceFiles(root),closure=await scriptClosure(root,['scripts/impact-executors/build.mjs','scripts/instrumentation-keeps.mjs'],files);const inputs=await rows(root,[...common,...closure,...files.filter(f=>compiled(f)||tsSource(f)||frozenOracle(f)),...await generatedFixtures(root),'.local/signing/debug.keystore']);
@@ -75,5 +76,6 @@ export async function stageInputs(root,stage,plan){const files=await sourceFiles
  else if(['native','legacy-ui','live','performance','performance-check'].includes(stage.kind)){chosen.push(...files.filter(f=>tsSource(f)||f.startsWith('contracts/fixtures/')));if(stage.dotnet||stage.kind==='live')chosen.push(csharpSourcePeer,...files.filter(serverSource));if(stage.kind.startsWith('performance'))chosen.push(...files.filter(f=>f.startsWith('apps/android/performance/')||f==='contracts/performance-policy.json'));}
  // Node tests legitimately inspect their tooling dependencies, while other layers
  // never inherit the planner's union of unrelated scripts.
- const closure=await scriptClosure(root,chosen.filter(f=>/\.(?:mjs|js|ts)$/.test(f)),files);return rows(root,[...chosen,...closure]);}
-export async function executionIdentity(root,stage,plan){const definition={kind:stage.kind,files:stage.files,classes:stage.classes,csharpClasses:stage.csharpClasses,tests:stage.tests?.map(x=>x.id),args:stage.args,dotnet:stage.dotnet,mode:stage.mode};const identity={schema:executionSchema,definition,inputs:await stageInputs(root,stage,plan),node:process.versions.node,platform:process.platform,arch:process.arch};if(stage.kind==='jvm'){const env=await environment();identity.java=env.JAVA_HOME?hash(await readFile(path.join(env.JAVA_HOME,'release'))):null;identity.configuration=await buildConfiguration(root);}if(stage.kind==='build')identity.compile=await compileInputs(root);if(['desktop','live','neutral-push','security'].includes(stage.kind))identity.configuration=await buildConfiguration(root);return identity;}
+ const closure=await scriptClosure(root,chosen.filter(f=>/\.(?:mjs|js|ts)$/.test(f)),files);const inputs=[...chosen,...closure];
+ return rows(root,stage.kind==='jvm'?inputs.filter(file=>file!=='config/push-public.json'):inputs);}
+export async function executionIdentity(root,stage,plan){const definition={kind:stage.kind,files:stage.files,classes:stage.classes,csharpClasses:stage.csharpClasses,tests:stage.tests?.map(x=>x.id),args:stage.args,dotnet:stage.dotnet,mode:stage.mode};const identity={schema:executionSchema,definition,inputs:await stageInputs(root,stage,plan),node:process.versions.node,platform:process.platform,arch:process.arch};if(stage.kind==='jvm'){const env=await environment();identity.java=env.JAVA_HOME?hash(await readFile(path.join(env.JAVA_HOME,'release'))):null;identity.configuration=await buildConfiguration(root);}if(stage.kind==='build')identity.compile=await compileInputs(root);if(['desktop','live','neutral-push','security'].includes(stage.kind))identity.configuration=await buildConfiguration(root,true);return identity;}

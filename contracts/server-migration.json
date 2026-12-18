@@ -240,15 +240,15 @@
       "status": "verified",
       "checks": [
         "NativeCatalogPagesMatchActualLegacyProjectsAndHistoryAdapters",
-          "LoadedMetadataReadFailurePreservesHealthyLoadedAndRecentChats",
-          "LoadedMetadataTimeoutPreservesHealthyChatsAndDoesNotPublishLateMetadata",
-          "LoadedMetadataFailureCannotHideASourceChange",
-          "LoadedMetadataIsolationPreservesIdentityAndByteBudgetFailures",
-          "PriorityChatsKeepNativeProjectMembershipAcrossActivityChanges",
-          "PriorityNativeMembershipPreservesExplicitDesktopAssignmentAndProjectlessIntent",
-          "FilteredCatalogPreservesNativeActivityWithoutOpeningTheChat",
-          "FilteredNativeActivityRefreshesWithinTheCachedMembershipSnapshot",
-          "FirstFilteredCatalogObtainsDesktopActivityBeforeReplying",
+        "LoadedMetadataReadFailurePreservesHealthyLoadedAndRecentChats",
+        "LoadedMetadataTimeoutPreservesHealthyChatsAndDoesNotPublishLateMetadata",
+        "LoadedMetadataFailureCannotHideASourceChange",
+        "LoadedMetadataIsolationPreservesIdentityAndByteBudgetFailures",
+        "PriorityChatsKeepNativeProjectMembershipAcrossActivityChanges",
+        "PriorityNativeMembershipPreservesExplicitDesktopAssignmentAndProjectlessIntent",
+        "FilteredCatalogPreservesNativeActivityWithoutOpeningTheChat",
+        "FilteredNativeActivityRefreshesWithinTheCachedMembershipSnapshot",
+        "FirstFilteredCatalogObtainsDesktopActivityBeforeReplying",
         "CatalogHttpEnforcesAuthorizationClosedQueriesEtagsAndFreshAccountFences"
       ]
     },
@@ -1093,7 +1093,9 @@
         "jvm: dev.codex.mobile.RetainedHistoryWindowsTest / branchAncestryTrimAndClearRemoveBothKindsOfRetainedState",
         "jvm: dev.codex.mobile.TimelineCoordinatorTest / refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending",
         "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / rootReadRevocationClearsTheMountedChatAndEncryptedState",
-        "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft"
+        "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft",
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / changingTheSourceDuringPreviewDoesNotBlockAnotherRead",
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / aLargeFileBodyLivesOnlyForItsPinnedPreview"
       ]
     },
     {
@@ -1536,7 +1538,10 @@
       "checks": [
         "node: projects-activity.test.js / project search covers the entire catalog before paging and binds cursors to the query",
         "jvm: dev.codex.mobile.StateTest / projectSearchIsDebouncedPagedAndDoesNotReplaceTheSavedUnfilteredCatalog",
-        "ui: dev.codex.mobile.NavigationActivityScenarioTest / projectsQuickSwitchAndActualActivityAreSeparateReachableViews"
+        "ui: dev.codex.mobile.NavigationActivityScenarioTest / projectsQuickSwitchAndActualActivityAreSeparateReachableViews",
+        "jvm: dev.codex.mobile.OverviewSummaryTest / onlyCurrentQuestionsArePromotedAndProjectBadgesUseExplicitIds",
+        "jvm: dev.codex.mobile.OverviewSummaryTest / livePhaseReplacesStaleWaitingAndAnUnavailableComputerSuppressesTheTotal",
+        "jvm: dev.codex.mobile.OverviewSummaryTest / projectPreviewUsesTheFolderPageAndScheduledRunsStayGrouped"
       ]
     },
     {
@@ -1564,7 +1569,11 @@
         "jvm: dev.codex.mobile.ProjectCreationStateTest / anUnknownProjectLabelCannotBeTreatedAsAnExplicitProjectlessChat",
         "jvm: dev.codex.mobile.ProjectCreationStateTest / returningToTheOriginChatStillRequiresExplicitOpeningAfterLateCreation",
         "ui: dev.codex.mobile.ProjectCreationScenarioTest / folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject",
-        "ui: dev.codex.mobile.ProjectCreationScenarioTest / projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership"
+        "ui: dev.codex.mobile.ProjectCreationScenarioTest / projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / openingAndAbandoningRemainLocalAndIndependentOfThreadDrafts",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / lostCreationAndMessageRepliesReconcileAcrossRestartWithoutReplayingTheMessage",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / queueOnlyAfterCreationAndSafeRejectionKeepTheCreatedThread",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / fileOnlyDraftSurvivesPcChangeAndUploadsOnlyOnSendToTheChosenPc"
       ]
     },
     {
@@ -1596,7 +1605,11 @@
         "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / unavailableGoalControlsRemainReadOnlyAndDoNotFollowNavigation",
         "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / measuredQuietVoiceChangesWaveformPixelsAndNewCaptureStartsSilent",
         "jvm: dev.codex.mobile.GoalStateTest / freshGoalPermissionsRestoreControlsBeforeTheComposerRefreshes",
-        "jvm: dev.codex.mobile.GoalStateTest / observedOwnerChangeRetiresAnInFlightGoalPageBeforeItCanGrantWrites"
+        "jvm: dev.codex.mobile.GoalStateTest / observedOwnerChangeRetiresAnInFlightGoalPageBeforeItCanGrantWrites",
+        "jvm: dev.codex.mobile.GoalStateTest / plusGoalPreservesALongMultibyteDraftUntilItFitsTheGoalLimit",
+        "jvm: dev.codex.mobile.GoalStateTest / observedGoalCompletionInvalidatesAnOlderInFlightGoalRead",
+        "jvm: dev.codex.mobile.GoalStateTest / preDispatchGoalCapabilityRefusalPreservesDraftAndExposesItsReason",
+        "ui: dev.codex.mobile.ComposerFeedbackScenarioTest / disabledGoalToolsShowLocalizedGuidanceAndKeepCleanupActions"
       ]
     },
     {
@@ -1608,11 +1621,11 @@
         "CSharpPushStateReopensInActualLegacyBridgeWithStableIdentityAndNoDuplicateEvent",
         "PushObserverMatchesActualLegacyQueuesQuestionsRuntimeAndSourceTraces",
         "CatalogDiscoveryFailureCannotStopPreviouslyTrackedCompletionObservation",
-          "CompletionDispatchFinishesOnSecondTickWhileAcquisitionRemainsHeld",
-          "PreviouslyAdmittedOutboxDeliveryRetriesWhileAcquisitionRemainsHeld",
-          "IndependentDispatchRetainsQueueAndNewTurnSafetyDuringHeldAcquisition",
-          "DisposalStillOwnsHeldAcquisitionAfterSecondTickAndRefusesLateCallbacks",
-          "HostedTimerDeliversCompletionWithoutHttpWhileQuestionAcquisitionIsHeld",
+        "CompletionDispatchFinishesOnSecondTickWhileAcquisitionRemainsHeld",
+        "PreviouslyAdmittedOutboxDeliveryRetriesWhileAcquisitionRemainsHeld",
+        "IndependentDispatchRetainsQueueAndNewTurnSafetyDuringHeldAcquisition",
+        "DisposalStillOwnsHeldAcquisitionAfterSecondTickAndRefusesLateCallbacks",
+        "HostedTimerDeliversCompletionWithoutHttpWhileQuestionAcquisitionIsHeld",
         "ObservationFailuresExposeTheirClosedPhaseWithoutPrivateDetails",
         "UnrelatedForeignBroadcastCannotEraseTheRunningOwnerOrCompletionBaseline",
         "PushCompletionUsesProductionNativeAndDesktopHandoffQueueProjectionWithoutAnyWriter",
@@ -1624,6 +1637,18 @@
         "node: push-bff.test.js / late question and IPC observations cannot refill the push outbox after a source switch",
         "jvm: dev.codex.mobile.PushPayloadTest / titleUsesTheEventSnapshotThenOnlyTheMatchingCachedChat",
         "ui: dev.codex.mobile.PushNotificationScenarioTest / encryptedEventShowsNativeNoticeOnceAndTapOpensItsPairedChat"
+      ]
+    },
+    {
+      "id": "push.paired-client-configuration",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.PushRegistrationStateTest / configuringAnExistingEnrollmentPreservesPreferenceKeyAndSeenEvents",
+        "jvm: dev.codex.mobile.PushRegistrationStateTest / retiredFirebaseConfigurationFencesOldDeliveryButKeepsTheUsersPreference",
+        "jvm: dev.codex.mobile.PushRegistrationStateTest / sharedFirebaseSettingsAllowSeveralPcsAndDifferentProjectsKeepTheActiveRegistration",
+        "node: push-client-config.test.mjs / operator Push staging preserves other state and is idempotent across Bridge startup",
+        "LegacyRelayProvidesOnlyClientFieldsToPairedDevices",
+        "MissingOrStagedSettingsKeepDirectAccessUntilBridgeRestarts"
       ]
     },
     {
@@ -2051,7 +2076,11 @@
         "CitationOnlyHistoryLoadsWorkspaceMetadataBeforeProjectingTheDownload",
         "FileCitationDownloadUsesFreshNativeIdentityAndExactAuthenticatedBytes",
         "LargeWorkspaceFileMetadataAndDownloadPreserveBytesWhilePreviewRemainsBounded",
-        "ActiveDownloadSurvivesBearerRefreshButAbortsAfterDeviceRevocation"
+        "ActiveDownloadSurvivesBearerRefreshButAbortsAfterDeviceRevocation",
+        "jvm: dev.codex.mobile.MessageMediaStateTest / upgradeRefetchesOverflowLinksAndResolvesTheExactNativeItem",
+        "jvm: dev.codex.mobile.ReadTransportTest / attachmentPreviewUsesTheDownloadStreamOnlyWhenExactMetadataFits",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / workspaceLinksPastFirstEightUseTheExactPreviewAndDownload",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / oversizedPreviewOpensDownloadConfirmationWithoutReadingBytes"
       ]
     },
     {
@@ -2152,7 +2181,11 @@
         "jvm: dev.codex.mobile.CrossServerActiveCatalogTest / aSlowOriginDoesNotDelayAnotherAndTimesOut",
         "jvm: dev.codex.mobile.CrossServerAuthorizationTest / inactiveRefreshCommitsOnlyItsOwnProfileAndUsesTheExistingOperationId",
         "jvm: dev.codex.mobile.CrossServerAuthorizationTest / anInactiveRefreshSharesItsGateWithTheNewForegroundOwner",
-        "ui: dev.codex.mobile.QuickServerPickerScenarioTest / allFiltersBrowseAndOpenKeepTheirServerScope"
+        "ui: dev.codex.mobile.QuickServerPickerScenarioTest / allFiltersBrowseAndOpenKeepTheirServerScope",
+        "jvm: dev.codex.mobile.QuickServerPickerDatesTest / recentGroupsIncludeTheirLastCalendarDayAndTolerateClockSkew",
+        "jvm: dev.codex.mobile.CrossServerActiveCatalogTest / searchAcrossLoadedPagesPrecedesTheLimitAndKeepsPriorityAuthoritative",
+        "ui: dev.codex.mobile.QuickServerPickerLayoutScenarioTest / russianPickerKeepsCompactRowsAndCollapsibleLocalDates",
+        "ui: dev.codex.mobile.QuickServerPickerLayoutScenarioTest / singlePcLightThemeKeepsSearchAndSeparateCalendarMonths"
       ]
     },
     {
@@ -2182,7 +2215,155 @@
       "status": "pending",
       "checks": [
         "jvm: dev.codex.mobile.AppUpdateReleaseTest / checksBothPublishedDigestsAndKeepsGitHubTokenOffTheAssetHost",
-        "ui: dev.codex.mobile.AppUpdateScenarioTest / discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction"
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / existingUpdatePreferencesEnablePreloadWithoutChangingTokenOrAutomaticChecks",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / verifiedPreloadSurvivesRestartAndReusesBytesWithoutAnotherDownload",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / corruptDownloadsAndWrongSignersNeverBecomeReady",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / tamperedOrTruncatedPreloadsAreRemoved",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / partialMalformedAndStalePreloadsAreDiscarded",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / replacingAnAssetUnderTheSameTagRequiresANewDownload",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / preloadsCannotCrossRepositories",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / backgroundPreloadRequiresBothPreferencesAndPrivateReleaseAccess",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / offlinePreloadKeepsReadyBytesButWithdrawalAndRejectedCredentialsClearThem",
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline",
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / optingOutKeepsAutomaticDiscoveryWithoutDownloading"
+      ]
+    },
+    {
+      "id": "server.windows-shared-desktop-switch",
+      "status": "verified",
+      "checks": [
+        "node: desktop-host.test.mjs / Windows Bridge identifies ChatGPT Desktop and ships a branded configurable-port window",
+        "node: desktop-host.test.mjs / the portable tray supervisor preserves isolation recovery ownership and cancellation"
+      ]
+    },
+    {
+      "id": "chat.interrupted-continuation",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / continuationRequiresACurrentIdleTurnAndLeavesIndependentDraftsAvailable",
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / continuationReceiptOnlyLocksItsExactTurn",
+        "jvm: dev.codex.mobile.CommandTransportTest / olderActivityPagesDefaultToNoContinuation",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / playContinuesTheExactStoppedResponseFromTheRussianComposer"
+      ]
+    },
+    {
+      "id": "composer.predicted-next-message",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / onlyLatestSuccessfulTurnIsEligible",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / latePredictionCannotReplaceDraftOrReturnAfterLeaving",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / completedChatOpensQuietlyAndManualRequestCanReopenDismissedOffer",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / completionPushRequestsOnlyTheExactLatestTurnAndKeepsTheDraft",
+        "jvm: dev.codex.mobile.PushIntentTest / completionEventRequiresAnExactPostedNotificationAndItsCurrentTurn",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / tappingPredictionInsertsEditableDraftWithoutSending",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / focusingEditorDismissesPredictionAndPlusCanRequestAgainWithoutSending",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / openingCompletedChatOffersManualPredictionOnly"
+      ]
+    },
+    {
+      "id": "attachments.markdown-viewer",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.MarkdownFileDocumentTest / recognizesAuthenticatedMarkdownWithGenericMimeAndRefusesBinaryOrOversizedPreviews",
+        "jvm: dev.codex.mobile.MarkdownFileDocumentTest / indexesVisibleTextSourceTableCodeAndOutlineInDocumentOrder",
+        "jvm: dev.codex.mobile.MarkdownFileDocumentTest / largeSourceIndexesAllMatchesAndChoosesTheInitialModeByByteSize",
+        "jvm: dev.codex.mobile.MarkdownFileDocumentTest / textPreviewUsesUtf16UnitsAndDoesNotSplitEmoji",
+        "jvm: dev.codex.mobile.MarkdownFileDocumentTest / markdownPreviewAndFullSourceHaveIndependentSearchBoundaries",
+        "ui: dev.codex.mobile.MarkdownFilePreviewScenarioTest / genericMarkdownAttachmentSupportsReadingSearchAndSource",
+        "ui: dev.codex.mobile.MarkdownFilePreviewScenarioTest / largeMarkdownStartsAsSourceAndFormatsOnDemand",
+        "ui: dev.codex.mobile.MarkdownFilePreviewScenarioTest / largePlainTextShowsAShortenedPreviewAndCanOpenTheOriginal"
+      ]
+    },
+    {
+      "id": "history.compact-work",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.CompactHistoryWorkTest / alternatingGroupsAndRepeatedAgentsHaveOneDisclosureAndStableSourceAnchors",
+        "jvm: dev.codex.mobile.CompactHistoryWorkTest / messagesQuestionsErrorsAndCurrentBrowserStepsSeparateWork",
+        "jvm: dev.codex.mobile.CompactHistoryWorkTest / individualBrowserStepsCollapseOnceAndAnOpenedRemoteBodyNeverRefolds",
+        "jvm: dev.codex.mobile.CompactHistoryWorkTest / shortRunsAndIndependentAgentDestinationsStayInPlace",
+        "ui: dev.codex.mobile.CompactWorkScenarioTest / oneRowOpensTheOriginalStepsAndBothAgentsWithoutEagerReads"
+      ]
+    },
+    {
+      "id": "history.desktop-actions",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / runningDesktopWorkRevealsOnlyTheRequestedSteps",
+        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / completedDesktopWorkPreservesItsSummaryAndNamedActions",
+        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / onlyCurrentActiveCompactionClaimsToBeRunning"
+      ]
+    },
+    {
+      "id": "history.edit-sent-message",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / sentMessageEditRequiresMarkedTerminalUserInputInTheCurrentIdleChat",
+        "ui: dev.codex.mobile.MessageEditScenarioTest / russianEditConfirmationReplacesHistoryAndPreservesTheComposerDraft"
+      ]
+    },
+    {
+      "id": "history.interactive-html",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.VisualizationPreviewScenarioTest / visualizationLinkOpensThreeInteractiveDesignsInTheApp",
+        "ui: dev.codex.mobile.VisualizationPreviewScenarioTest / ordinaryHtmlKeepsTheFilePreviewWithoutRunningScripts",
+        "ui: dev.codex.mobile.VisualizationPreviewScenarioTest / workspaceHtmlRequiresExplicitPreviewAndBackRestoresTheFile"
+      ]
+    },
+    {
+      "id": "navigation.scheduled-runs",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ScheduledChatGroupsTest / identityPriorityAndLoadedRunsStayScoped",
+        "jvm: dev.codex.mobile.ScheduledChatGroupsTest / quickLimitCountsGroupsAfterFiltering",
+        "jvm: dev.codex.mobile.ScheduledTaskTransportTest / readsOnlyTheSelectedHostAndTask",
+        "ui: dev.codex.mobile.ScheduledTasksScenarioTest / scheduledTasksStayOnTheirPcAndOpenTheExactRun"
+      ]
+    },
+    {
+      "id": "navigation.scheduled-tasks",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / editorMatchesUtf16LimitsAndControlRules",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / missingReceiptAfterDispatchRequiresReconciliation",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / anEverydayTaskUsesThePcClockWithoutPhoneTimeZoneConversion",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / editingOnlyInstructionsKeepsOriginalOrderPaddingAndOptionalPrefix",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / complexOrMalformedSchedulesAreOpaqueUntilReplaced",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / hourlyIntervalsFromOneToTwentyFourAreEditableWithoutRounding",
+        "jvm: dev.codex.mobile.ScheduledTaskScheduleTest / invalidControlsNeverFallBackToPreviousSchedule",
+        "jvm: dev.codex.mobile.ScheduledTaskTransportTest / bindsEffectsAndRejectsMismatchedReceipts",
+        "ui: dev.codex.mobile.ScheduledTasksScenarioTest / singlePcOffersCreationAndEditsOnlyWhenSupported"
+      ]
+    },
+    {
+      "id": "navigation.home-projects-and-reach",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.OverviewSummaryTest / homeShowsPinsThenRecentProjectActivityByExactId",
+        "jvm: dev.codex.mobile.OverviewSummaryTest / projectSlotsFitTheAvailableHeightAndTextSize",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / projectPinsSurviveRestoreAndStayWithTheirSavedComputer",
+        "ui: dev.codex.mobile.NavigationActivityScenarioTest / recentChatsAreInThumbReachAndPinsChangeProjectOrder",
+        "jvm: dev.codex.mobile.OverviewSummaryTest / recentShowsFiveRowsCountingTheWaitingConversationOnce",
+        "ui: dev.codex.mobile.NavigationActivityScenarioTest / fifthRecentChatRaisesTheWholeSectionByOneRow",
+        "jvm: dev.codex.mobile.ConversationFeedStateTest / projectsChooseNewestAvailableSourceBeforeGroupingWithSavedOrderTies",
+        "jvm: dev.codex.mobile.ConversationFeedStateTest / projectsUseKnownReachabilityThenSavedOrderWithoutTimestamps",
+        "jvm: dev.codex.mobile.ConversationFeedStateTest / searchContinuationKeepsEarlierMatchesAndDeduplicatesPriority"
+      ]
+    },
+    {
+      "id": "navigation.dark-canvas",
+      "status": "verified",
+      "checks": [
+        "ui: dev.codex.mobile.NavigationActivityScenarioTest / overviewProjectsAndSettingsShareTheDarkCanvas"
+      ]
+    },
+    {
+      "id": "projects.draft-confirmed-membership",
+      "status": "verified",
+      "checks": [
+        "jvm: dev.codex.mobile.ConversationCatalogWireTest / onlyExplicitNullFromTheServerConfirmsNoProject"
       ]
     }
   ],
@@ -2231,6 +2412,18 @@
         "PushDeviceReceiptsRequireExactDeliveryAndStayPrivate",
         "PushDeviceReceiptsSurviveRestartAndRejectObsoleteAuthority",
         "UnavailableDeliveryReceiptStorageDoesNotStopPush"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/push/client-config",
+      "owner": "server/CodexMobile.Server/Endpoints/PushEndpoints.cs",
+      "status": "verified",
+      "checks": [
+        "LegacyRelayProvidesOnlyClientFieldsToPairedDevices",
+        "MissingOrStagedSettingsKeepDirectAccessUntilBridgeRestarts",
+        "SidecarRelayChangeKeepsOriginalStateAndDirectAccess",
+        "InvalidSidecarDoesNotChangeAnExistingRelayOrExposeItsContents"
       ]
     },
     {

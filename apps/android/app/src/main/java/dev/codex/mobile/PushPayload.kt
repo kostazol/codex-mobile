@@ -9,6 +9,20 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PushStatus(val configured: Boolean, val hostId: String, val bindingId: String, val active: Boolean, val registeredAt: Long? = null, val lastError: String? = null)
 @Serializable data class PushPayload(val v: Int, val kind: String, val threadId: String?, val eventId: String, val serverId: String, val expiresAt: Long, val threadTitle: String? = null, val occurredAt: Long? = null)
 
+@Serializable internal data class PushFirebaseConfig(
+    val applicationId: String,
+    val apiKey: String,
+    val projectId: String,
+    val senderId: String,
+) {
+    val valid get() = senderId.matches(Regex("[0-9]{1,32}")) &&
+        applicationId.matches(Regex("1:$senderId:android:[A-Za-z0-9_-]{1,96}")) &&
+        apiKey.matches(Regex("[A-Za-z0-9_-]{20,128}")) &&
+        projectId.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]"))
+}
+
+@Serializable internal data class PushClientConfiguration(val firebase: PushFirebaseConfig? = null)
+
 internal data class PushPredictionTap(val eventId: String, val accountEpoch: String?, val expiresAt: Long?)
 
 private val completionEventId = Regex("[a-f0-9]{64}")

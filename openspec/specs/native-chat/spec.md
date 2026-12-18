@@ -385,6 +385,34 @@ available independently of the server.
   Opening Settings or changing theme preserves pairing, the selected chat and
   drafts.
 
+### Requirement: Optional Bridge-provided Android Push configuration
+
+One Android package SHALL support any compatible paired Bridge. The package
+SHALL contain no owner-specific Firebase identifiers, key, or relay URL. Android
+SHALL discover only public Firebase client fields over its exact authenticated
+Bridge connection. Chat, file and suggestion requests SHALL keep using that
+connection. Only notification delivery uses the HTTPS relay and Firebase.
+
+#### Scenario: A Bridge has no runtime notification configuration
+
+- **GIVEN** a paired phone uses a Bridge without a relay and Firebase client configuration
+- **WHEN** Android restores or uses the pairing
+- **THEN** chat, files, and suggestions use the paired Bridge as usual, and Android does not initialize Firebase for that pairing.
+
+#### Scenario: The administrator configures Push on the Bridge
+
+- **GIVEN** the Bridge and relay use one Firebase project and the Bridge has the corresponding Android client fields
+- **WHEN** the paired phone enables notifications and Android grants permission
+- **THEN** the same APK obtains the client fields over its authenticated session and completes the existing proof-of-possession enrollment.
+- **AND** the phone's PC pairing remains independent of the Push registration.
+
+#### Scenario: A configuration read fails or a saved PC uses another Firebase project
+
+- **WHEN** the configuration read fails temporarily
+- **THEN** the client preserves the last verified configuration for that exact pairing.
+- **WHEN** delivery is enabled for another saved PC with a different Firebase configuration
+- **THEN** the client identifies the conflicting PC and preserves existing enabled registrations.
+
 ### Requirement: Durable PC Push confirmation
 
 The PC SHALL publish active registration and acknowledge confirmation only after

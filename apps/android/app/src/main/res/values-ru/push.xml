@@ -44,7 +44,8 @@
     <string name="push_profile_delivery_problem">Сбой доставки</string>
     <string name="push_profile_test_failed">Не удалось отправить тест</string>
     <string name="push_profile_waiting">Ждём подтверждения</string>
-    <string name="push_unconfigured">Push-доставка пока не настроена в этой сборке или на сервере.</string>
+    <string name="push_unconfigured">Настройте Push-доставку на этом ПК.</string>
+    <string name="push_firebase_conflict">На другом ПК с включёнными уведомлениями используются другие настройки Firebase.</string>
     <string name="push_retry_status">Не удалось подтвердить доставку. Проверьте соединение и повторите.</string>
     <string name="push_ready">Доставка настроена</string>
     <string name="push_waiting">Ожидаем проверочное уведомление…</string>

@@ -53,7 +53,8 @@ class LivePushScenarioTest {
         clockConnection.connectTimeout = 5000; clockConnection.readTimeout = 5000
         val serverClockDeltaMs = try { clockConnection.date - System.currentTimeMillis() } finally { clockConnection.disconnect() }
         val manager = context.getSystemService(NotificationManager::class.java)
-        assertTrue("Configured APK required", PushRuntime.configured)
+        val firebase = requireNotNull(api.pushClientConfiguration(currentPairing().accessToken))
+        awaitCondition(15000) { PushStore.read(context, binding.profileId).firebase == firebase }
         assertTrue("Explicit live test BFF required", session.capabilities.push)
         assertTrue("Notification permission required", PushRuntime.permitted(context))
         manager.cancelAll()
@@ -63,6 +64,8 @@ class LivePushScenarioTest {
             while (!PushStore.read(context, binding.profileId).active && System.currentTimeMillis() < deadline) delay(500)
             assertTrue("FCM delivered enrollment challenge must be confirmed; registration error=" + PushStore.read(context, binding.profileId).error, PushStore.read(context, binding.profileId).active)
             assertTrue("Relay must confirm token possession", api.pushStatus(currentPairing().accessToken).active)
+            assertEquals("Runtime configuration must belong to this exact saved pairing",
+                api.pushClientConfiguration(currentPairing().accessToken), PushStore.read(context, binding.profileId).firebase)
             val seenBefore = PushStore.read(context, binding.profileId).seen.toSet()
             instrumentation.runOnMainSync { controller.select("chat-01") }
             awaitCondition(15000) { controller.state.value.selectedId == "chat-01" }

@@ -57,7 +57,9 @@ class PushNotificationOverviewScenarioTest {
                 PushStore.update(fixture, binding.profileId) {
                     PushRecord(enabled = enabled, serverUrl = binding.serverUrl, serverId = binding.serverId,
                         deviceId = binding.deviceId, hostId = "host-" + binding.serverId, bindingId = binding.profileId,
-                        active = enabled, statusUnavailable = statusUnavailable)
+                        active = enabled, statusUnavailable = statusUnavailable,
+                        firebase = PushFirebaseConfig("1:123:android:c0de", "synthetic-client-api-key", "synthetic-project", "123"),
+                        firebaseConfigurationChecked = true)
                 }
             }
             save(active, enabled = true)
@@ -71,7 +73,7 @@ class PushNotificationOverviewScenarioTest {
                 val allow = permitted.value
                 val profiles = names.map { (binding, name) ->
                     val state = pushSettingsUiState(binding, stored[binding.profileId], PushProfileReadState.Readable,
-                        configured = true, permitted = allow, channels = channels, now = 1_800_000_000_000L)
+                        permitted = allow, channels = channels, now = 1_800_000_000_000L)
                     PushProfileOverviewUiState(binding.profileId, name, binding == active, state.deliveryStatus)
                 }
                 ChatTheme("dark") {

@@ -15,7 +15,7 @@ public interface IPushRelayClient
 /// <summary>Permanent PC signing identity, phone proof and source-scoped encrypted outbox.</summary>
 public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<string> serverId, Func<string, bool> authorized,
     IPushRelayClient? client, TimeProvider clock, Action? failure = null, PushDiagnostics? diagnostics = null, DiagnosticChats? diagnosticChats = null,
-    Func<string>? sourceEpoch = null) : IPushOutbox, IAsyncDisposable
+    Func<string>? sourceEpoch = null, Func<CancellationToken, Task<(string Origin, IPushRelayClient Client)?>>? resolveOptionalRelay = null) : IPushOutbox, IAsyncDisposable
 {
     private static readonly TimeSpan ReceiptStorageBudget = TimeSpan.FromSeconds(2);
     private readonly PushReceiptBook receiptBook = new(documents, clock);
@@ -33,7 +33,10 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
     private sealed record PublicDevice(bool Active, long RegisteredAt, bool Renewing);
     private sealed record PublicView(string Host, IReadOnlyDictionary<string, PublicDevice> Devices);
     private PublicView? published;
-    public bool Configured => !string.IsNullOrEmpty(relay);
+    private string? activeRelay = relay;
+    private IPushRelayClient? activeClient = client;
+    public string? RelayOrigin => Volatile.Read(ref activeRelay);
+    public bool Configured => !string.IsNullOrEmpty(RelayOrigin);
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     private JsonObject State => state ?? throw new InvalidOperationException("Push is not initialized.");
     private JsonObject Devices => (JsonObject)State["devices"]!;
@@ -81,8 +84,29 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
     public Task InitializeAsync(CancellationToken ct = default) => Own(() => Serialized(async () =>
     {
         if (diagnosticChats is not null) await diagnosticChats.InitializeAsync(ct).ConfigureAwait(false);
-        if (!Configured) return true;
-        ValidateRelay(relay!); if (client is null) throw new InvalidOperationException("A configured relay client is required.");
+        if (RelayOrigin is { Length: > 0 } configured)
+        {
+            await InitializeRelayAsync(configured, activeClient, fromSidecar: false, ct).ConfigureAwait(false);
+        }
+        else if (resolveOptionalRelay is not null)
+        {
+            try
+            {
+                if (await resolveOptionalRelay(ct).ConfigureAwait(false) is { } optional)
+                    await InitializeRelayAsync(optional.Origin, optional.Client, fromSidecar: true, ct).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Refusing an optional configuration keeps the direct Bridge available.
+            }
+        }
+        return true;
+    }), ct);
+
+    private async Task InitializeRelayAsync(string origin, IPushRelayClient? relayClient, bool fromSidecar, CancellationToken ct)
+    {
+        ValidateRelay(origin);
+        if (relayClient is null) throw new InvalidOperationException("A configured relay client is required.");
         try { await receiptBook.InitializeAsync(ct).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         { diagnostics?.Record(PushDiagnosticStage.Admission, PushDiagnosticReason.ReceiptStorageUnavailable); }
@@ -91,16 +115,30 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
         if (loaded is null)
         {
             using var generated = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            state = new() { ["version"] = 1, ["relay"] = relay, ["signingKey"] = generated.ExportPkcs8PrivateKeyPem(), ["devices"] = new JsonObject(), ["outbox"] = new JsonArray(), ["seen"] = new JsonObject() };
+            state = new() { ["version"] = 1, ["relay"] = origin, ["signingKey"] = generated.ExportPkcs8PrivateKeyPem(), ["devices"] = new JsonObject(), ["outbox"] = new JsonArray(), ["seen"] = new JsonObject() };
             await Save().ConfigureAwait(false);
         }
-        else state = loaded;
-        if (Number(State["version"]) != 1 || Text(State["relay"]) != relay || State["devices"] is not JsonObject || State["outbox"] is not JsonArray || State["seen"] is not JsonObject) throw new InvalidDataException("Changing push relay requires explicit device re-enrollment.");
+        else
+        {
+            var storedOrigin = Text(loaded["relay"]);
+            if (fromSidecar && storedOrigin is not null)
+            {
+                ValidateRelay(storedOrigin);
+                if (new Uri(origin).Equals(new Uri(storedOrigin))) origin = storedOrigin;
+            }
+            if (Number(loaded["version"]) != 1 || storedOrigin != origin || loaded["devices"] is not JsonObject || loaded["outbox"] is not JsonArray || loaded["seen"] is not JsonObject)
+                throw new InvalidDataException("Changing push relay requires explicit device re-enrollment.");
+            state = loaded;
+        }
+
         var imported = ECDsa.Create();
         try { imported.ImportFromPem(Text(State["signingKey"]) ?? ""); _ = PushProtocol.PublicKey(imported); lock (signing) { key?.Dispose(); key = imported; } }
         catch { imported.Dispose(); throw new InvalidDataException("Invalid private push signing key."); }
-        Publish(); return true;
-    }), ct);
+        activeClient = relayClient;
+        Volatile.Write(ref activeRelay, origin);
+        Publish();
+    }
+
     public static void ValidateRelay(string value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var url) || url.Scheme != "https" || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath != "/" || url.Query.Length != 0 || url.Fragment.Length != 0) throw new InvalidDataException("Push relay must be an HTTPS origin.");
@@ -203,7 +241,7 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
         {
             if (closed) throw new ApiFault(503, "server_closing", "The PC backend is stopping. Try again after it starts.", true);
             JsonObject envelope; lock (signing) envelope = PushProtocol.Sign(key!, action, payload, Now);
-            return client!.CallAsync(envelope, CancellationToken.None);
+            return activeClient!.CallAsync(envelope, CancellationToken.None);
         }
     }
     public Task<PushStatus> RegisterAsync(string id, string token, string cipherKey, Func<Task>? admit = null, CancellationToken ct = default)
