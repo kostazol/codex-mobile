@@ -159,8 +159,8 @@ android {
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 130
-        versionName = "0.11.116"
+        versionCode = 131
+        versionName = "0.11.117"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

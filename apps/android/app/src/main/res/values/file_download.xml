@@ -2,6 +2,9 @@
 <resources>
     <string name="file_download_save">Save to phone</string>
     <string name="file_download_saving">Saving file…</string>
+    <string name="file_download_channel">File downloads</string>
+    <string name="file_download_progress">Saving file… %1$d%%</string>
+    <string name="file_download_interrupted">Download interrupted</string>
     <string name="file_download_saved">File saved</string>
     <string name="file_download_failed">Could not save the file</string>
     <string name="file_download_confirm_title">Save this file?</string>

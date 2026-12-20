@@ -1169,6 +1169,16 @@ be presented as the request when their matching attachment structure is verified
   confirmed size require fresh consent, obsolete selections cannot supply bytes,
   and a failed save does not report success.
 
+#### Scenario: Track an accepted file download in Android notifications
+- **WHEN** Android allows notifications and a chat file starts saving to the
+  chosen destination
+- **THEN** a silent notification shows the filename and the progress of writing
+  the confirmed bytes.
+- **AND** the same notification reports success only after the destination
+  closes successfully, or reports failure or interruption if the save stops.
+- **AND** dismissing the destination picker starts no notification, and
+  Android notification restrictions do not block saving the file.
+
 #### Scenario: Open a Windows workspace link with a slash before its drive
 - **WHEN** an assistant message links to a file in the source session workspace
   using a Windows drive path such as `/C:/workspace/artifacts/update.apk`

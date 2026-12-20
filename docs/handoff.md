@@ -1,5 +1,12 @@
 # Local operation
 
+## Android chat download progress, 2026-12-20
+
+Android 0.11.117 shows file save progress in a silent File downloads notification
+after the system picker returns a destination. The same notification reports
+success, failure or interruption. Android notification settings control visibility.
+Run `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android compact suggestion preview, 2026-12-20
 
 Android 0.11.116 shows the start of the suggestion in the collapsed message

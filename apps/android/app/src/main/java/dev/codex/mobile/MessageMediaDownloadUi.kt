@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
@@ -101,16 +102,32 @@ private fun downloadError(error: Exception): Int =
                     announce(R.string.file_download_changed)
                     return@launch
                 }
-                currentController.saveMessageDownload(request.owner, request.target, confirmed.metadata) {
-                    if (!current(request)) throw CancellationException("The selected conversation changed.")
-                    requireNotNull(context.contentResolver.openOutputStream(destination, "wt"))
+                val notice = MessageDownloadNotification(context, confirmed.metadata)
+                notice.start()
+                val updates = launch {
+                    while (true) {
+                        delay(500)
+                        notice.updateProgress()
+                    }
                 }
-                if (!current(request)) return@launch
-                announce(R.string.file_download_saved)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (current(request)) announce(downloadError(error))
+                var status = R.string.file_download_interrupted
+                try {
+                    currentController.saveMessageDownload(request.owner, request.target, confirmed.metadata) {
+                        if (!current(request)) throw CancellationException("The selected conversation changed.")
+                        notice.track(requireNotNull(context.contentResolver.openOutputStream(destination, "wt")))
+                    }
+                    if (!current(request)) return@launch
+                    status = R.string.file_download_saved
+                    announce(status)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    status = downloadError(error)
+                    if (current(request)) announce(status)
+                } finally {
+                    updates.cancel()
+                    notice.finish(status)
+                }
             } finally {
                 // Some pickers let the user choose to replace an existing document.
                 // A failed transfer never deletes the returned URI.

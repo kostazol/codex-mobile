@@ -2,6 +2,9 @@
 <resources>
     <string name="file_download_save">Сохранить на телефон</string>
     <string name="file_download_saving">Сохраняем файл…</string>
+    <string name="file_download_channel">Загрузки файлов</string>
+    <string name="file_download_progress">Сохраняем файл… %1$d%%</string>
+    <string name="file_download_interrupted">Загрузка прервана</string>
     <string name="file_download_saved">Файл сохранён</string>
     <string name="file_download_failed">Не удалось сохранить файл</string>
     <string name="file_download_confirm_title">Сохранить этот файл?</string>

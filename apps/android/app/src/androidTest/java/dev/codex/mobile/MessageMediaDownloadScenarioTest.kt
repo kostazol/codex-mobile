@@ -1,5 +1,9 @@
 package dev.codex.mobile
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.os.Build
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
@@ -34,6 +38,7 @@ import java.security.MessageDigest
 import java.text.NumberFormat
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -47,8 +52,19 @@ class MessageMediaDownloadScenarioTest {
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     @Test fun workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val continueDownload = CompletableDeferred<Unit>()
         val name = "codex-download-fixture-${UUID.randomUUID()}.apk"
         val downloadPath = "/sdcard/Download/$name"
+        fun downloadNotice() = manager.activeNotifications.singleOrNull {
+            it.notification.channelId == MESSAGE_DOWNLOAD_CHANNEL &&
+                it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == name
+        }
         val link = "C:/workspace/$name"
         val block = ByteArray(64 * 1024) { (it xor (it ushr 7) xor 0xa5).toByte() }
         val blocks = 176
@@ -82,7 +98,13 @@ class MessageMediaDownloadScenarioTest {
                 assertEquals(name, metadata.name)
                 assertEquals(block.size.toLong() * blocks, metadata.sizeBytes)
                 synchronized(transfers) { transfers += target }
-                withContext(Dispatchers.IO) { openOutput().use { output -> repeat(blocks) { output.write(block) } } }
+                withContext(Dispatchers.IO) {
+                    openOutput().use { output ->
+                        repeat(blocks / 2) { output.write(block) }
+                        continueDownload.await()
+                        repeat(blocks / 2) { output.write(block) }
+                    }
+                }
             }
             override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
             override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
@@ -115,13 +137,27 @@ class MessageMediaDownloadScenarioTest {
             assertTrue("Cancelling must close the system save dialog", device.wait(Until.gone(By.res("android:id/button1")), 5000))
             assertFalse("Cancelling must leave Downloads untouched", fileSize(downloadPath) != null)
             synchronized(transfers) { assertTrue("Cancelling DocumentsUI must not stream the file", transfers.isEmpty()) }
+            assertEquals("Cancelling before the transfer must not post a notification", null, downloadNotice())
 
             openPicker(metadata)
             clickPickerItem(By.desc("Show roots"))
             clickPickerItem(By.res("android:id/title").text("Downloads"))
             clickPickerItem(By.res("android:id/button1").enabled(true))
             assertTrue("Saving must return from the system save dialog", device.wait(Until.gone(By.res("android:id/button1")), 5000))
-            compose.waitUntil(15000) { fileSize(downloadPath) == metadata.sizeBytes }
+            compose.waitUntil(15000) { downloadNotice()?.notification?.extras?.getInt(Notification.EXTRA_PROGRESS) == 50 }
+            val progress = requireNotNull(downloadNotice())
+            assertEquals(100, progress.notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+            assertTrue(progress.isOngoing)
+            continueDownload.complete(Unit)
+            compose.waitUntil(15000) {
+                downloadNotice()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ==
+                    context.getString(R.string.file_download_saved)
+            }
+            val saved = requireNotNull(downloadNotice())
+            assertEquals("The result must replace the progress notification", progress.key, saved.key)
+            assertFalse(saved.isOngoing)
+            assertEquals(0, saved.notification.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+            assertEquals(metadata.sizeBytes, fileSize(downloadPath))
             val expectedSha = MessageDigest.getInstance("SHA-256").apply { repeat(blocks) { update(block) } }
                 .digest().joinToString("") { "%02x".format(it) }
             val savedSha = device.executeShellCommand("sha256sum $downloadPath").trim().substringBefore(' ')
@@ -129,6 +165,8 @@ class MessageMediaDownloadScenarioTest {
             synchronized(lookups) { assertEquals("Every confirmation must check the exact source", List(3) { target }, lookups) }
             synchronized(transfers) { assertEquals("Only the accepted destination may stream the source", listOf(target), transfers) }
         } finally {
+            continueDownload.complete(Unit)
+            downloadNotice()?.let { manager.cancel(it.tag, it.id) }
             device.executeShellCommand("rm -f -- $downloadPath")
         }
     }
