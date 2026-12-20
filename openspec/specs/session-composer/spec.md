@@ -133,9 +133,15 @@ turn and use `thread/sample` on loaded chats.
 
 - **GIVEN** a suggestion is available for the latest completed reply
 - **WHEN** the user scrolls up through the reply
-- **THEN** the composer collapses as the user moves away from the latest reply
-- **AND** scrolling back to the end restores the same suggestion in the field without another request
-- **AND** the close action inside the composer explicitly dismisses the suggestion
+- **THEN** the composer collapses to a one-line preview of the suggestion
+- **AND** tapping the preview or scrolling back to the end restores the same offer without another request
+- **AND** the close action inside the expanded composer explicitly dismisses the suggestion
+
+#### Scenario: Prepare a suggestion
+
+- **GIVEN** a suggestion request is in progress
+- **THEN** Android shows its progress in the conversation activity row above the composer
+- **AND** the composer keeps its compact height during generation
 
 #### Scenario: Accept the suggestion
 

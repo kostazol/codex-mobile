@@ -126,6 +126,19 @@ import androidx.compose.ui.unit.dp
     }
 }
 
+@Composable internal fun ActivityProgressRow(
+    spinning: Boolean,
+    modifier: Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).then(modifier),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (spinning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 1.5.dp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
 @Composable internal fun ChatActivityProgress(state: ActivityProgressUiState, retry: () -> Unit) =
     ChatActivityProgress(state, retry) {}
 
@@ -164,8 +177,8 @@ import androidx.compose.ui.unit.dp
     val progress = state.progress
     if (!active && readError == null && (progress == null || (state.activityCurrent && phase == "idle"))) return
     val description = listOf(protocolStateDescription(phase), observedDescription(state.activityCurrent, R.string.semantic_details_unavailable)).joinToString("; ")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("activity-progress").semantics { stateDescription = description }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (phase == "running") CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ActivityProgressRow(spinning = phase == "running",
+        modifier = Modifier.testTag("activity-progress").semantics { stateDescription = description }) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val headline = when {
                 progress != null && !state.activityCurrent -> stringResource(R.string.ui_last_observed, progress.text)

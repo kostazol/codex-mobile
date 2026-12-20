@@ -28,6 +28,7 @@
     <string name="ui_composer_prediction_connection_unavailable">Bridge could not confirm that direct sending is available.</string>
     <string name="ui_composer_prediction_checking">Checking send availability…</string>
     <string name="ui_dismiss_composer_prediction">Dismiss suggested message</string>
+    <string name="ui_expand_composer_prediction">Open suggested message</string>
     <string name="ui_request_composer_prediction">Suggest the next message</string>
     <string name="ui_composer_prediction_generating">Generating a suggestion…</string>
     <string name="ui_composer_prediction_unavailable">No suggestion available for this reply.</string>

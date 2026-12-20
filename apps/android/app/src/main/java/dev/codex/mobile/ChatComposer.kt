@@ -102,6 +102,7 @@ import androidx.core.view.WindowInsetsCompat
     }
     var pluginQuery by rememberSaveable { mutableStateOf("") }
     val expanded = state.settings.newDraft || (focused && imeVisible) || queueEdit != null || goalEditor != null || showPredictionClear
+    val predictionPreview = state.prediction?.takeIf { !showPrediction && !expanded && !focused }
     val placeholder = when {
         queueEdit != null -> R.string.composer_edit
         goalEditor != null -> R.string.goal_objective
@@ -334,7 +335,8 @@ import androidx.core.view.WindowInsetsCompat
                                     }
                                 }
                             }
-                        }, enabled = editorEditable || replacingEditor, maxLines = if (expanded) 6 else 1,
+                        }, enabled = (editorEditable && predictionPreview == null) || replacingEditor,
+                            maxLines = if (expanded) 6 else 1,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp)
@@ -351,12 +353,23 @@ import androidx.core.view.WindowInsetsCompat
                                             controller.dismissPrediction(predictionTarget)
                                     }
                                 }
-                                .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
+                                .then(if (replacingEditor || predictionPreview != null) Modifier.clearAndSetSemantics {}
+                                    else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
                             decorationBox = { input -> Box {
-                                if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (editorText.isEmpty() && predictionPreview == null)
+                                    Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 input()
                             } })
+                        if (predictionPreview != null) Box(
+                            Modifier.matchParentSize().clickable(role = Role.Button,
+                                onClickLabel = stringResource(R.string.ui_expand_composer_prediction), onClick = onPredictionRequest)
+                                .testTag("composer-prediction-preview").padding(horizontal = horizontal),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(predictionPreview.text, style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (showPredictionClear) Box(Modifier.align(Alignment.TopEnd).testTag("composer-prediction")) {
                             IconButton(enabled = editorEditable, modifier = Modifier.testTag("composer-prediction-dismiss"), onClick = {
                                 if (prediction != null) controller.dismissPrediction(prediction)
@@ -426,8 +439,6 @@ import androidx.core.view.WindowInsetsCompat
                         Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable) }
                     }
                 } }, replacement = if (replacingEditor) ({ RecordedDictationControls(recording!!, controller.dictationUiActions, goal = goalEditor != null) }) else null)
-                if (showPrediction && (state.predictionBusy || state.predictionUnavailable))
-                    ComposerPredictionFeedback(busy = state.predictionBusy)
                 if (prediction != null) state.predictionSendBlock?.let { ComposerPredictionSendReason(it) }
                 if (state.settings.composerBusy || goalEditor != null && state.goal.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

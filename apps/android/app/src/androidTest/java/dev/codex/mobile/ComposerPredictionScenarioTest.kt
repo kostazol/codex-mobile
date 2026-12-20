@@ -8,6 +8,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -103,11 +105,15 @@ class ComposerPredictionScenarioTest {
 
     private fun draftText() = editor().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
-    private fun captureSuggestion() {
+    private fun composerShell() = compose.onNodeWithTag("composer-shell", useUnmergedTree = true)
+
+    private fun compactPreview() = compose.onNodeWithTag("composer-prediction-preview")
+
+    private fun captureSuggestion(filename: String) {
         compose.waitForIdle()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.waitForIdle()
-        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), "composer-suggestion-single.png")))
+        assertTrue(device.takeScreenshot(File(compose.activity.getExternalFilesDir(null), filename)))
     }
 
     private fun openManualPrediction() {
@@ -116,25 +122,40 @@ class ComposerPredictionScenarioTest {
     }
 
     @Test fun suggestionScrollsWithTheReplyAndRemainsAvailableAtTheEnd() = withConversation(longReply = true) {
+        val compactHeight = composerShell().fetchSemanticsNode().boundsInRoot.height
         finishTurn()
         waitForTag("composer-prediction")
         val history = compose.onNodeWithTag("history-list")
         val suggestionHeader = compose.onNodeWithTag("composer-prediction", useUnmergedTree = true)
         suggestionHeader.assertIsDisplayed().assert(hasAnyAncestor(hasTestTag("composer-shell")))
         editor().assertIsDisplayed().assertTextEquals(suggestion)
+        assertTrue(composerShell().fetchSemanticsNode().boundsInRoot.height > compactHeight)
 
         history.performTouchInput {
             swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
         }
         suggestionHeader.assertIsNotDisplayed()
-        editor().assertIsDisplayed()
-        assertEquals("", draftText())
-        compose.onNodeWithTag("send-message").assertIsNotEnabled()
+        compactPreview().assertIsDisplayed().assertHasClickAction().assertTextEquals(suggestion)
+            .assert(hasAnyAncestor(hasTestTag("composer-shell")))
+        val previewTag = hasTestTag("composer-prediction-preview")
+        val previewText = (previewTag or hasAnyAncestor(previewTag)) and hasText(suggestion)
+        val layout = mutableListOf<TextLayoutResult>()
+        compose.onNode(previewText and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertEquals("The compact composer shows one line of the suggestion", 1, layout.single().lineCount)
+        assertEquals("The preview keeps the compact composer height", compactHeight,
+            composerShell().fetchSemanticsNode().boundsInRoot.height, 1f)
+        compose.onAllNodesWithTag("composer-shell", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithTag("send-message", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithTag("send-message").assertIsDisplayed().assertIsNotEnabled()
+        captureSuggestion("composer-suggestion-compact.png")
+
         history.performTouchInput {
             swipeUp(startY = height * 0.87f, endY = height * 0.13f, durationMillis = 240)
         }
         suggestionHeader.assertIsDisplayed()
-        editor().assertIsDisplayed().assertTextEquals(suggestion)
+        compactPreview().assertDoesNotExist()
+        editor().assertIsDisplayed().assertIsNotFocused().assertTextEquals(suggestion)
         compose.runOnIdle {
             assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests)
             assertNull(store.value.drafts["reference-chat"])
@@ -148,28 +169,61 @@ class ComposerPredictionScenarioTest {
     }
 
     @Test fun suggestionArrivalPreservesTheCurrentReadingPosition() = withConversation(longReply = true) {
+        val generating = compose.onNodeWithTag("composer-prediction-generating", useUnmergedTree = true)
+        generating.assertDoesNotExist()
+        val activityProgress = compose.onNodeWithTag("activity-progress", useUnmergedTree = true)
+        val activityBounds = activityProgress.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val compactHeight = composerShell().fetchSemanticsNode().boundsInRoot.height
         val gate = CompletableDeferred<Unit>()
         compose.runOnIdle { automaticGate = gate }
         finishTurn()
-        compose.waitUntil(5000) { controller.state.value.history?.turns?.lastOrNull()?.status == "completed" }
+        waitForTag("composer-prediction-generating")
+        generating.assertIsDisplayed().assert(hasAnyAncestor(hasTestTag("conversation-support")))
+        activityProgress.assertDoesNotExist()
+        val shellBounds = composerShell().fetchSemanticsNode().boundsInRoot
+        val statusBounds = generating.fetchSemanticsNode().boundsInRoot
+        assertEquals("Generating a suggestion keeps the compact composer height", compactHeight, shellBounds.height, 1f)
+        assertTrue("The suggestion loader is above the composer", statusBounds.bottom <= shellBounds.top + 1f)
+        assertEquals("Activity and suggestion status start at the same horizontal position", activityBounds.left, statusBounds.left, 1f)
+        assertEquals("Activity and suggestion status end at the same horizontal position", activityBounds.right, statusBounds.right, 1f)
+        compactPreview().assertDoesNotExist()
+        compose.onNodeWithTag("composer-prediction", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals("", draftText())
+        captureSuggestion("composer-suggestion-loading.png")
+
         compose.onNodeWithTag("history-list").performTouchInput {
-            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
+            val start = height * 0.35f
+            swipeDown(startY = start, endY = start + 100f, durationMillis = 1000)
         }
-        compose.onNodeWithTag("scroll-to-latest").assertIsDisplayed()
+        compose.waitUntil(5000) { !controller.state.value.historyPosition.followLatest }
+        compose.onNodeWithTag("scroll-to-latest").assertDoesNotExist()
         val readingPosition = controller.state.value.historyPosition
-        assertFalse(readingPosition.followLatest)
+        assertEquals(0, readingPosition.index)
+        assertTrue("The reader has moved slightly away from the latest message", readingPosition.offset > 0)
         assertNotNull(readingPosition.anchorKey)
 
         gate.complete(Unit)
         compose.waitUntil(5000) { controller.state.value.composerUi().prediction != null }
+        generating.assertDoesNotExist()
         compose.onNodeWithTag("composer-prediction", useUnmergedTree = true).assertIsNotDisplayed()
-        assertEquals("", draftText())
+        val preview = compactPreview().assertIsDisplayed().assertHasClickAction().assertTextEquals(suggestion)
+        compose.onNodeWithTag("send-message").assertIsNotEnabled()
         assertEquals(readingPosition, controller.state.value.historyPosition)
 
-        compose.onNodeWithTag("scroll-to-latest").performClick()
-        compose.onNodeWithTag("composer-prediction", useUnmergedTree = true).assertIsDisplayed()
-        editor().assertIsDisplayed().assertTextEquals(suggestion)
-        compose.runOnIdle { assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests) }
+        preview.performTouchInput { click() }
+        waitForTag("composer-prediction")
+        compactPreview().assertDoesNotExist()
+        compose.onNodeWithTag("scroll-to-latest").assertDoesNotExist()
+        editor().assertIsDisplayed().assertIsNotFocused().assertTextEquals(suggestion)
+        compose.waitUntil(5000) { controller.state.value.composerUi().predictionCanSend }
+        compose.onNodeWithTag("send-message").assertIsEnabled()
+        compose.runOnIdle {
+            val insets = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+            assertFalse(insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+            assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests)
+            assertNull(store.value.drafts["reference-chat"])
+            assertTrue(reference.sent.isEmpty())
+        }
     }
 
     @Test fun sendsSuggestionFromTheCardWithThePreviousTurnSettings() = withConversation {
@@ -207,7 +261,7 @@ class ComposerPredictionScenarioTest {
         compose.onNode(settings and hasText("Reference model 40", substring = true), useUnmergedTree = true).assertIsDisplayed()
         compose.onNode(settings and hasText(high, substring = true), useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { assertNull(store.value.drafts["reference-chat"]) }
-        captureSuggestion()
+        captureSuggestion("composer-suggestion-single.png")
         send.performTouchInput { click() }
         compose.waitUntil(5000) { reference.sent.size == 1 }
         compose.onNodeWithTag("composer-prediction", useUnmergedTree = true).assertDoesNotExist()

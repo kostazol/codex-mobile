@@ -1,21 +1,16 @@
 package dev.codex.mobile
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -39,14 +34,10 @@ internal fun ComposerPredictionSendReason(block: ComposerPredictionSendBlock) {
 @Composable
 internal fun ComposerPredictionFeedback(busy: Boolean) {
     val text = stringResource(if (busy) R.string.ui_composer_prediction_generating else R.string.ui_composer_prediction_unavailable)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag(if (busy) "composer-prediction-generating" else "composer-prediction-unavailable")
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ActivityProgressRow(spinning = busy,
+        modifier = Modifier.testTag(if (busy) "composer-prediction-generating" else "composer-prediction-unavailable")
+            .semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

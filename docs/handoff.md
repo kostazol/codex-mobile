@@ -1,5 +1,12 @@
 # Local operation
 
+## Android compact suggestion preview, 2026-12-20
+
+Android 0.11.116 shows the start of the suggestion in the collapsed message
+field. Tap the preview or return to the bottom to expand the same suggestion.
+The generation spinner uses the conversation activity row above the composer.
+Use `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android suggestion in the message field, 2026-12-20
 
 Android 0.11.115 shows the suggestion directly in the existing message field.

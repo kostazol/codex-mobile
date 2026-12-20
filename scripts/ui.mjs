@@ -180,6 +180,8 @@ function gradle(tasks) {
 // A selected method may be followed immediately by a baseline restore.
 const scenarioFrames = new Map([
   ['ComposerPredictionScenarioTest#sendsSuggestionFromTheCardWithThePreviousTurnSettings', ['composer-suggestion-single.png']],
+  ['ComposerPredictionScenarioTest#suggestionScrollsWithTheReplyAndRemainsAvailableAtTheEnd', ['composer-suggestion-compact.png']],
+  ['ComposerPredictionScenarioTest#suggestionArrivalPreservesTheCurrentReadingPosition', ['composer-suggestion-loading.png']],
   ['QuickServerPickerLayoutScenarioTest#russianPickerKeepsCompactRowsAndCollapsibleLocalDates',
     ['quick-search-pc.png', 'quick-search-result.png', 'quick-chat.png', 'quick-menu.png', 'quick-copy.png', 'quick-switched.png']],
   ['AppUpdateScenarioTest#preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline',

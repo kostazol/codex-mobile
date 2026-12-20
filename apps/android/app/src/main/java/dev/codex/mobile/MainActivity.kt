@@ -686,7 +686,11 @@ class MainActivity : ComponentActivity() {
                 // Measure the editor first. Supporting controls share the remaining
                 // viewport below the floating header, including with the IME open.
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("conversation-support")) {
-                    ChatActivityProgress(state.activityProgressUi(), controller::refreshActivity, controller::retryTurn)
+                    val activity = state.activityProgressUi()
+                    val showPredictionStatus = (composer.predictionBusy || (showPrediction && composer.predictionUnavailable)) &&
+                        activity.failure == null && activity.phase != "running" && activity.phase != "waiting"
+                    if (showPredictionStatus) ComposerPredictionFeedback(busy = composer.predictionBusy)
+                    else ChatActivityProgress(activity, controller::refreshActivity, controller::retryTurn)
                     if (savedActivity != null && rows.none { it.turn.id == savedActivity.turnId && it.serverProjected })
                         LiveSubagents(state.subagentsUi(), controller.subagentsUiActions)
                     if (!state.isSubagent) {
