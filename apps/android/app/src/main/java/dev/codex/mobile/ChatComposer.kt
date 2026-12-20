@@ -102,7 +102,7 @@ import androidx.core.view.WindowInsetsCompat
     }
     var pluginQuery by rememberSaveable { mutableStateOf("") }
     val expanded = state.settings.newDraft || (focused && imeVisible) || queueEdit != null || goalEditor != null || showPredictionClear
-    val predictionPreview = state.prediction?.takeIf { !showPrediction && !expanded && !focused }
+    val predictionPreview = state.prediction?.takeIf { !showPrediction && !expanded && (!focused || focusedOffer === it) }
     val placeholder = when {
         queueEdit != null -> R.string.composer_edit
         goalEditor != null -> R.string.goal_objective
