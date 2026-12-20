@@ -25,7 +25,7 @@ class ComposerPredictionScenarioTest {
         override suspend fun save(value: SavedState) { this.value = value }
     }
 
-    private class Fixture(private val alreadyCompleted: Boolean) {
+    private class Fixture(private val alreadyCompleted: Boolean, private val longReply: Boolean) {
         val reference = ComposerReferenceApi()
         val capabilities = reference.session.capabilities.copy(composerPredictions = true)
         val session = reference.session.copy(capabilities = capabilities)
@@ -36,6 +36,7 @@ class ComposerPredictionScenarioTest {
         var completed = alreadyCompleted
         var manuallyUnavailable = false
         var manualGate: CompletableDeferred<Unit>? = null
+        var automaticGate: CompletableDeferred<Unit>? = null
         val api = object : MobileApi by reference {
             override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, capabilities)
             override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> {
@@ -48,13 +49,15 @@ class ComposerPredictionScenarioTest {
             }
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
                 val status = if (completed) "completed" else "inProgress"
+                val result = if (longReply) (1..45).joinToString("\n\n") { "Result paragraph $it with details to review." }
+                    else "Synthetic result"
                 return Reply(HistoryPage(1, id, listOf(Turn("source-turn", status,
-                    messages = if (completed) listOf(Message("result", "assistant", "Synthetic result")) else emptyList())),
+                    messages = if (completed) listOf(Message("result", "assistant", result)) else emptyList())),
                     revision = status, observedAt = 1))
             }
             override suspend fun composerPrediction(token: String, id: String, turnId: String, manual: Boolean): ComposerPrediction {
                 requests += Triple(id, turnId, manual)
-                if (manual) manualGate?.await()
+                (if (manual) manualGate else automaticGate)?.await()
                 return ComposerPrediction(turnId, suggestion.takeUnless { manual && manuallyUnavailable })
             }
         }
@@ -63,8 +66,8 @@ class ComposerPredictionScenarioTest {
         val controller = MobileController({ api }, store, scope)
     }
 
-    private fun withConversation(alreadyCompleted: Boolean = false, checks: Fixture.() -> Unit) {
-        val fixture = Fixture(alreadyCompleted)
+    private fun withConversation(alreadyCompleted: Boolean = false, longReply: Boolean = false, checks: Fixture.() -> Unit) {
+        val fixture = Fixture(alreadyCompleted, longReply)
         try {
             compose.waitUntil(5000) { fixture.controller.state.value.ready }
             compose.setFixtureContent {
@@ -96,6 +99,56 @@ class ComposerPredictionScenarioTest {
     private fun openManualPrediction() {
         compose.onNodeWithTag("composer-add").assertIsEnabled().performClick()
         compose.onNodeWithTag("composer-prediction-request").assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    @Test fun suggestionScrollsWithTheReplyAndRemainsAvailableAtTheEnd() = withConversation(longReply = true) {
+        finishTurn()
+        waitForTag("composer-prediction")
+        val history = compose.onNodeWithTag("history-list")
+        val card = compose.onNodeWithTag("composer-prediction")
+        card.assertIsDisplayed().assert(hasAnyAncestor(hasTestTag("history-list")))
+
+        history.performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
+        }
+        card.assertIsNotDisplayed()
+        compose.onNodeWithTag("draft-input").assertIsDisplayed()
+        history.performTouchInput {
+            swipeUp(startY = height * 0.87f, endY = height * 0.13f, durationMillis = 240)
+        }
+        card.assertIsDisplayed()
+        compose.onNodeWithTag("composer-prediction-text", useUnmergedTree = true).assertTextEquals(suggestion)
+        compose.runOnIdle {
+            assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests)
+            assertTrue(reference.sent.isEmpty())
+        }
+
+        compose.onNodeWithTag("composer-prediction-dismiss").assertIsDisplayed().performTouchInput { click() }
+        card.assertDoesNotExist()
+        assertEquals("", draftText())
+    }
+
+    @Test fun suggestionArrivalPreservesTheCurrentReadingPosition() = withConversation(longReply = true) {
+        val gate = CompletableDeferred<Unit>()
+        compose.runOnIdle { automaticGate = gate }
+        finishTurn()
+        compose.waitUntil(5000) { controller.state.value.history?.turns?.lastOrNull()?.status == "completed" }
+        compose.onNodeWithTag("history-list").performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
+        }
+        compose.onNodeWithTag("scroll-to-latest").assertIsDisplayed()
+        val readingPosition = controller.state.value.historyPosition
+        assertFalse(readingPosition.followLatest)
+        assertNotNull(readingPosition.anchorKey)
+
+        gate.complete(Unit)
+        compose.waitUntil(5000) { controller.state.value.composerUi().prediction != null }
+        compose.onNodeWithTag("composer-prediction").assertIsNotDisplayed()
+        assertEquals(readingPosition, controller.state.value.historyPosition)
+
+        compose.onNodeWithTag("scroll-to-latest").performClick()
+        compose.onNodeWithTag("composer-prediction-text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(suggestion)
+        compose.runOnIdle { assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests) }
     }
 
     @Test fun tappingPredictionInsertsEditableDraftWithoutSending() = withConversation {
@@ -153,9 +206,13 @@ class ComposerPredictionScenarioTest {
         }
     }
 
-    @Test fun openingCompletedChatOffersManualPredictionOnly() = withConversation(alreadyCompleted = true) {
+    @Test fun openingCompletedChatOffersManualPredictionOnly() = withConversation(alreadyCompleted = true, longReply = true) {
         compose.onNodeWithTag("composer-prediction").assertDoesNotExist()
         compose.runOnIdle { assertTrue(requests.isEmpty()); manuallyUnavailable = true }
+        compose.onNodeWithTag("history-list").performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
+        }
+        compose.onNodeWithTag("scroll-to-latest").assertIsDisplayed()
         openManualPrediction()
         waitForTag("composer-prediction-unavailable")
         assertEquals("", draftText())

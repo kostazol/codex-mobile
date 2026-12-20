@@ -6,12 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,8 +48,7 @@ internal fun ComposerPredictionPanel(text: String, onUse: () -> Unit, onDismiss:
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = color.onSurface,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())
-                        .testTag("composer-prediction-text"),
+                    modifier = Modifier.fillMaxWidth().testTag("composer-prediction-text"),
                 )
             }
             IconButton(onClick = onDismiss, modifier = Modifier.testTag("composer-prediction-dismiss")) {

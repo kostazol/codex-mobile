@@ -124,10 +124,18 @@ show the explicit model and reasoning effort before the first send.
 ### Requirement: Suggested next message after a completed turn
 
 After a reply completes in a visible chat with an empty composer, Android SHALL
-show the full next-message suggestion above the editor. The **Add to chat** menu
-SHALL allow an explicit request for the latest completed turn. The PC server
-SHALL require a text-only result for the exact turn and use `thread/sample` on
-loaded chats.
+show the full next-message suggestion as the last item in the scrollable chat
+history. The **Add to chat** menu SHALL allow an explicit request for the latest
+completed turn. The PC server SHALL require a text-only result for the exact
+turn and use `thread/sample` on loaded chats.
+
+#### Scenario: Review the reply before deciding
+
+- **GIVEN** a suggestion is available for the latest completed reply
+- **WHEN** the user scrolls up through the reply
+- **THEN** the suggestion scrolls out of view with the history
+- **AND** scrolling back to the end reveals the same suggestion without another request
+- **AND** the close action explicitly dismisses the suggestion
 
 #### Scenario: Accept the suggestion
 
@@ -145,7 +153,7 @@ loaded chats.
 
 #### Scenario: Write instead of accepting the suggestion
 
-- **GIVEN** the suggestion is visible above the empty editor
+- **GIVEN** the suggestion is visible at the end of the chat history
 - **WHEN** the user focuses the editor directly
 - **THEN** the suggestion closes and the editor is ready for their own message
 - **AND** the same suggestion only returns if the user requests it explicitly
@@ -154,7 +162,7 @@ loaded chats.
 
 - **GIVEN** the user opens a chat whose latest turn has already completed
 - **WHEN** they request a suggestion from **Add to chat**
-- **THEN** an available suggestion appears in the same area above the editor
+- **THEN** Android takes the user to the end of the chat where an available suggestion appears
 - **AND** for an unloaded chat the server can generate text from the saved exchange without resuming or sending to the chat
 - **AND** an unavailable suggestion leaves the editor ready for ordinary input
 

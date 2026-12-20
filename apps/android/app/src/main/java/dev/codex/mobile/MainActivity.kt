@@ -547,13 +547,35 @@ class MainActivity : ComponentActivity() {
     var expandedWork by rememberSaveable(chatId) { mutableStateOf(state.historyPosition.expandedWork) }
     val rows = remember(state.selectedId, state.history, state.timelines, state.historyGroups, state.questionAnswerReceipts, state.questions?.threadId, state.questions?.questions, state.activity?.turnId, state.historyPosition, savedUngrouped, savedActivity, expandedWork) { conversationRows(state, expandedWork.toSet()).asReversed() }
     val latestRows by rememberUpdatedState(rows)
+    val history = state.history
+    val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
+    val newerHidden = !savedUngrouped && newestTurn != null && historySlice(state).turns.lastOrNull()?.id != newestTurn
+    val composer = state.composerUi(predictionsVisible)
+    val composerActions = controller.composerUiActions
+    val prediction = composer.prediction.takeUnless { newerHidden }
+    val predictionFeedback = !newerHidden && (composer.predictionBusy || composer.predictionUnavailable)
+    // Index zero in the reverse list is the bottom. Keep the transient row out
+    // of the saved transcript position and account for it when restoring anchors.
+    val predictionRows = if (prediction != null || predictionFeedback) 1 else 0
+    val latestPredictionRows by rememberUpdatedState(predictionRows)
+    var predictionToEdit by remember { mutableStateOf<String?>(null) }
     val restoredIndex = state.historyPosition.anchorKey?.let { key -> rows.indexOfFirst { it.containsHistoryAnchor(key) }.takeIf { it >= 0 } }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = restoredIndex ?: if (savedUngrouped) state.historyPosition.index else 0, initialFirstVisibleItemScrollOffset = if (restoredIndex != null || savedUngrouped) state.historyPosition.offset else 0)
+    val list = rememberLazyListState(
+        initialFirstVisibleItemIndex = restoredIndex?.plus(predictionRows) ?: if (savedUngrouped) state.historyPosition.index else 0,
+        initialFirstVisibleItemScrollOffset = if (restoredIndex != null || savedUngrouped) state.historyPosition.offset else 0,
+    )
     var followLatest by remember(chatId) { mutableStateOf(state.historyPosition.followLatest) }
+    fun saveReadingPosition(follow: Boolean, expanded: List<String>? = null) {
+        if (chatId == null || !currentServer()) return
+        val rowIndex = list.firstVisibleItemIndex - latestPredictionRows
+        val index = rowIndex.coerceAtLeast(0)
+        val offset = if (rowIndex < 0) 0 else list.firstVisibleItemScrollOffset
+        controller.rememberHistoryPosition(chatId, index, offset, follow,
+            latestRows.getOrNull(index)?.key.takeUnless { follow }, expanded)
+    }
     fun readingMode(follow: Boolean) {
         followLatest = follow
-        if (chatId != null && currentServer()) controller.rememberHistoryPosition(chatId, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, follow,
-            if (follow) null else latestRows.getOrNull(list.firstVisibleItemIndex)?.key)
+        saveReadingPosition(follow)
     }
     val dragging by list.interactionSource.collectIsDraggedAsState()
     val currentDragging by rememberUpdatedState(dragging)
@@ -575,10 +597,16 @@ class MainActivity : ComponentActivity() {
         }
     } }
     val scope = rememberCoroutineScope()
-    val history = state.history
     val density = LocalDensity.current
     var disclosureTopSpace by remember(chatId) { mutableIntStateOf(0) }
     var disclosureAnchor by remember(chatId) { mutableStateOf<Pair<String, Int>?>(null) }
+    fun revealLatest() {
+        readingMode(true)
+        disclosureAnchor = null
+        disclosureTopSpace = 0
+        state.timelines.filterValues { it.newerAvailable }.keys.forEach(controller::reloadTimeline)
+        scope.launch { list.animateScrollToItem(0) }
+    }
     fun anchorDisclosure(key: String) {
         val layout = list.layoutInfo
         // A short, bottom-aligned conversation has unused space above it. Keep
@@ -594,21 +622,18 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(dragging) { if (dragging) disclosureAnchor = null }
     val latestFollowLatest by rememberUpdatedState(followLatest)
     val savedFollowLatest by rememberUpdatedState(state.historyPosition.followLatest)
-    LaunchedEffect(rows, disclosureAnchor, state.historyGroups) {
+    LaunchedEffect(rows, predictionRows, disclosureAnchor, state.historyGroups) {
         disclosureAnchor?.let { (key, offset) ->
             val target = rows.indexOfFirst { it.key == key }
-            if (target >= 0) list.requestScrollToItem(target, -offset)
+            if (target >= 0) list.requestScrollToItem(target + predictionRows, -offset)
             val row = rows.getOrNull(target)
             val group = row?.remoteGroup
             val loading = group != null && row.expanded && state.historyGroups[group.id]?.let { it.page == null && it.error == null } != false
             if (!loading) disclosureAnchor = null
         }
     }
-    fun anchorKey(): String? = latestRows.getOrNull(list.firstVisibleItemIndex)?.key
     DisposableEffect(chatId, list, serverGeneration) {
-        onDispose {
-            if (chatId != null && currentServer()) controller.rememberHistoryPosition(chatId, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, latestFollowLatest, anchorKey())
-        }
+        onDispose { saveReadingPosition(latestFollowLatest) }
     }
     LaunchedEffect(list, chatId) {
         var wasScrolling = false
@@ -619,10 +644,10 @@ class MainActivity : ComponentActivity() {
                 if (scrolling || wasScrolling) followLatest = index == 0 && offset == 0
                 if (scrolling && !followLatest && savedFollowLatest) readingMode(false)
                 wasScrolling = scrolling
-                if (!scrolling && chatId != null && currentServer()) controller.rememberHistoryPosition(chatId, index, offset, followLatest, anchorKey())
+                if (!scrolling) saveReadingPosition(followLatest)
             }
     }
-    LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull()) {
+    LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull(), predictionRows) {
         if (followLatest && !list.isScrollInProgress) list.scrollToItem(0)
     }
     LaunchedEffect(list, state.selectedId) {
@@ -630,8 +655,6 @@ class MainActivity : ComponentActivity() {
             .distinctUntilChanged().filter { it }.collect { loadFromGesture() }
     }
     val awayFromLatest by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 250 } }
-    val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
-    val newerHidden = !savedUngrouped && newestTurn != null && historySlice(state).turns.lastOrNull()?.id != newestTurn
     val historyDescription = listOf(semanticCount(R.plurals.semantic_turns, history?.turns?.size ?: 0), historyFreshnessDescription(state.freshness)).joinToString("; ")
     val imeVisible = rememberImeVisibility()
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
@@ -641,6 +664,23 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (history == null && !state.historyBusy) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize().nestedScroll(earlierGesture).testTag("history-list").semantics { stateDescription = historyDescription }, state = list, reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerInset + 12.dp + with(density) { disclosureTopSpace.toDp() }, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (savedUngrouped && rows.none { it.serverProjected }) 24.dp else 8.dp, Alignment.Bottom)) {
+                if (predictionRows > 0) item(key = "history-composer-prediction") {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        if (prediction != null) {
+                            key(prediction) {
+                                ComposerPredictionPanel(
+                                    text = prediction.text,
+                                    onUse = {
+                                        if (composerActions.acceptPrediction(prediction)) predictionToEdit = prediction.text
+                                    },
+                                    onDismiss = { composerActions.dismissPrediction(prediction.target) },
+                                )
+                            }
+                        } else {
+                            ComposerPredictionFeedback(busy = composer.predictionBusy)
+                        }
+                    }
+                }
                 items(rows, key = { it.key }) { row -> Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = null, fadeOutSpec = null)) { ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup = { key ->
                     anchorDisclosure(key)
                 }) { key ->
@@ -649,7 +689,7 @@ class MainActivity : ComponentActivity() {
                     // The reverse list normally preserves its bottommost visible
                     // item. Keep the tapped disclosure in place instead, so the
                     // revealed source events grow below it without moving the reader.
-                    if (chatId != null && currentServer()) controller.rememberHistoryPosition(chatId, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, followLatest, anchorKey(), expandedWork)
+                    saveReadingPosition(followLatest, expandedWork)
                 } } }
                 if (history != null) item(key = "history-earlier-boundary") {
                     HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions) {
@@ -661,12 +701,7 @@ class MainActivity : ComponentActivity() {
                 FloatingReadLoading(stringResource(R.string.history_initial_loading), Modifier.testTag("history-initial-loading"))
             }
             if (awayFromLatest || newerHidden) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
-                IconButton(onClick = {
-                    readingMode(true)
-                    disclosureTopSpace = 0
-                    state.timelines.filterValues { it.newerAvailable }.keys.forEach(controller::reloadTimeline)
-                    scope.launch { list.animateScrollToItem(0) }
-                }, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
+                IconButton(onClick = ::revealLatest, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
             }
         }
         Box(Modifier.heightIn(max = footerHeight)) {
@@ -691,10 +726,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (state.isSubagent) SubagentReadOnlyNotice()
-                else ChatComposer(state.composerUi(predictionsVisible), controller.composerUiActions, onSend = {
-                    readingMode(true)
-                    scope.launch { list.scrollToItem(0) }
-                })
+                else ChatComposer(
+                    composer, composerActions,
+                    predictionToEdit = predictionToEdit,
+                    onPredictionEdited = { predictionToEdit = null },
+                    onPredictionRequest = ::revealLatest,
+                    onSend = {
+                        readingMode(true)
+                        scope.launch { list.scrollToItem(0) }
+                    },
+                )
             }
         }
     }

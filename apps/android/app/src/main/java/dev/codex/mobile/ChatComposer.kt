@@ -48,7 +48,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ChatComposer(state: ComposerUiState, controller: ComposerUiActions, onSend: () -> Unit = {}) {
+@Composable internal fun ChatComposer(
+    state: ComposerUiState,
+    controller: ComposerUiActions,
+    predictionToEdit: String? = null,
+    onPredictionEdited: () -> Unit = {},
+    onPredictionRequest: () -> Unit = {},
+    onSend: () -> Unit = {},
+) {
     val context = LocalContext.current
     val uiResources = LocalResources.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -146,8 +153,14 @@ import androidx.core.view.WindowInsetsCompat
     val continuation = state.continueAction
     val predictionTarget = state.predictionTarget
     val composing = focused && imeVisible
-    val prediction = state.prediction.takeIf { editorText.isEmpty() && editorEditable && !composing && sheet == null }
-    val showPredictionFeedback = sheet == null && !composing && (state.predictionBusy || state.predictionUnavailable)
+    if (predictionToEdit != null && predictionToEdit == state.draft) {
+        LaunchedEffect(predictionToEdit) {
+            draftValue = TextFieldValue(predictionToEdit, TextRange(predictionToEdit.length))
+            editorFocus.requestFocus()
+            keyboard?.show()
+            onPredictionEdited()
+        }
+    }
     LaunchedEffect(composing, predictionTarget) {
         if (focused && imeVisible && predictionTarget != null) controller.dismissPrediction(predictionTarget)
     }
@@ -220,25 +233,7 @@ import androidx.core.view.WindowInsetsCompat
             Text(stringResource(it), modifier = Modifier.testTag("continue-response-feedback"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        if (prediction != null) {
-            key(prediction) {
-                ComposerPredictionPanel(
-                    text = prediction.text,
-                    onUse = {
-                        if (controller.acceptPrediction(prediction)) {
-                            draftValue = TextFieldValue(prediction.text, TextRange(prediction.text.length))
-                            editorFocus.requestFocus()
-                            keyboard?.show()
-                        }
-                    },
-                    onDismiss = { controller.dismissPrediction(prediction.target) },
-                )
-            }
-        } else if (showPredictionFeedback) {
-            ComposerPredictionFeedback(busy = state.predictionBusy)
-        }
         if (hasTray) {
-            if (prediction != null || showPredictionFeedback) Spacer(Modifier.height(8.dp))
             ChatQueue(state.queueUi, controller.queueActions, maxListHeight = if (imeVisible) 120.dp else 180.dp, attached = true)
         }
         Surface(shape = if (hasTray) RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("composer-shell")) {
@@ -397,6 +392,7 @@ import androidx.core.view.WindowInsetsCompat
                             focusManager.clearFocus()
                             keyboard?.hide()
                             controller.requestPrediction(predictionTarget)
+                            onPredictionRequest()
                         }
                     }
                     if (!state.settings.newDraft && !queueOnly && hasPayload && goalEditor == null) item { OptionRow(stringResource(R.string.ui_send_now), stringResource(R.string.ui_send_now_note), false, "send-message-now", enabled = canSend && editable) { sheet = null; keyboard?.hide(); onSend(); controller.sendNow() } }

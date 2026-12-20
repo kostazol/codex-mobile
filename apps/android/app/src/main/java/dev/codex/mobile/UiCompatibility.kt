@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
 
 /** Existing source entry points remain available; shipped parents use the focused overloads. */
 @Composable fun ChatComposer(state: ScreenState, controller: MobileController, onSend: () -> Unit = {}) =
-    ChatComposer(state.composerUi(), controller.composerUiActions, onSend)
+    ChatComposer(state.composerUi(), controller.composerUiActions, onSend = onSend)
 
 @Composable internal fun ChatQueue(state: ScreenState, controller: MobileController, maxListHeight: Dp = 220.dp, attached: Boolean = false) =
     ChatQueue(state.queueUi(), controller.queueUiActions, maxListHeight, attached)

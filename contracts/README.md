@@ -857,9 +857,10 @@ can generate a suggestion in an isolated metadata turn from the saved exchange
 without resuming the original chat.
 Generation is bounded and matching requests can share a result. A stale,
 unavailable or empty sample produces `text: null`. Android displays the full
-suggestion above the editor. Focusing the editor dismisses it. Tapping the
-suggestion inserts editable text in the local draft. The normal explicit Send or
-Queue action dispatches a message.
+suggestion at the end of the scrollable chat history. Returning to the end
+reveals the same offer. Closing the offer or focusing the editor dismisses it.
+Tapping the suggestion inserts editable text in the local draft. The normal
+explicit Send or Queue action dispatches a message.
 
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after
