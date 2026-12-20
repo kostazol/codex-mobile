@@ -158,7 +158,13 @@ class ComposerPredictionScenarioTest {
         compose.waitUntil(5000) { controller.state.value.composerUi().predictionCanSend }
         assertEquals("", draftText())
 
-        compose.onNodeWithTag("composer-prediction-send").assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        val directSend = compose.onNodeWithTag("composer-prediction-send").assertIsDisplayed().assertIsEnabled()
+        val composerSend = compose.onNodeWithTag("send-message").assertIsDisplayed()
+        val directBounds = directSend.fetchSemanticsNode().boundsInRoot
+        val composerBounds = composerSend.fetchSemanticsNode().boundsInRoot
+        assertEquals(composerBounds.width, directBounds.width, 1f)
+        assertEquals(composerBounds.height, directBounds.height, 1f)
+        directSend.performTouchInput { click() }
         compose.waitUntil(5000) { reference.sent.size == 1 }
         compose.onNodeWithTag("composer-prediction").assertDoesNotExist()
         compose.onNodeWithTag("draft-input").assertIsNotFocused()
@@ -179,8 +185,13 @@ class ComposerPredictionScenarioTest {
         finishTurn()
         waitForTag("composer-prediction")
         compose.onNodeWithTag("composer-prediction-send").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("composer-prediction").performClick()
-        assertEquals(suggestion, draftText())
+        compose.onNodeWithTag("composer-prediction-send-reason").assertTextEquals(
+            compose.activity.getString(R.string.ui_composer_prediction_prior_settings_unavailable)
+        )
+        compose.onNodeWithTag("composer-prediction-edit").assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        compose.onNodeWithTag("draft-input").assertIsFocused().assertTextEquals(suggestion)
+            .performTextReplacement("Review the edited suggestion.")
+        compose.waitUntil(5000) { store.value.drafts["reference-chat"] == "Review the edited suggestion." }
         compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
     }
 
@@ -196,8 +207,7 @@ class ComposerPredictionScenarioTest {
         assertFalse("The actual text layout must retain every line", measured.hasVisualOverflow)
         assertEquals("", draftText())
 
-        compose.onNodeWithTag("composer-prediction").assertIsDisplayed().assertHasClickAction().assertIsEnabled()
-            .performTouchInput { click() }
+        text.assertHasClickAction().assertIsEnabled().performTouchInput { click() }
         compose.onNodeWithTag("draft-input").assertIsFocused().assertTextEquals(suggestion)
             .performTextReplacement("Review my edited request.")
         compose.onNodeWithTag("composer-prediction").assertDoesNotExist()
@@ -231,7 +241,7 @@ class ComposerPredictionScenarioTest {
         gate.complete(Unit)
 
         waitForTag("composer-prediction")
-        compose.onNodeWithTag("composer-prediction").performTouchInput { click() }
+        compose.onNodeWithTag("composer-prediction-text").performTouchInput { click() }
         assertEquals(suggestion, draftText())
         compose.runOnIdle {
             assertEquals(listOf(Triple("reference-chat", "source-turn", false), Triple("reference-chat", "source-turn", true)), requests)

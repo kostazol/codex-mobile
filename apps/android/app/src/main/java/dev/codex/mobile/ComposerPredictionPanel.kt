@@ -1,6 +1,5 @@
 package dev.codex.mobile
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,17 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -30,53 +25,63 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun ComposerPredictionPanel(
     text: String,
-    canSend: Boolean,
+    sendBlock: ComposerPredictionSendBlock?,
     onUse: () -> Unit,
     onDismiss: () -> Unit,
     onSend: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
     val color = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag("composer-prediction").clip(shape)
-            .clickable(onClickLabel = stringResource(R.string.ui_use_composer_prediction), role = Role.Button, onClick = onUse),
-        shape = shape,
-        color = color.surfaceContainerHigh,
-        border = BorderStroke(1.dp, color.outlineVariant),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 8.dp)) {
-            Row {
-                Column(
-                    Modifier.weight(1f).padding(top = 11.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(stringResource(R.string.ui_composer_prediction_title), style = MaterialTheme.typography.labelMedium,
-                        color = color.onSurfaceVariant)
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = color.onSurface,
-                        modifier = Modifier.fillMaxWidth().testTag("composer-prediction-text"),
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.testTag("composer-prediction-dismiss")) {
-                    ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(16.dp))
-                }
+    val editLabel = stringResource(R.string.ui_use_composer_prediction)
+    Column(Modifier.fillMaxWidth().testTag("composer-prediction")) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.ui_composer_prediction_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                color = color.onSurfaceVariant,
+            )
+            IconButton(onClick = onUse, modifier = Modifier.testTag("composer-prediction-edit")) {
+                ChatIcon(ChatGlyph.Edit, editLabel, modifier = Modifier.size(18.dp))
             }
-            if (!canSend) {
+            IconButton(onClick = onDismiss, modifier = Modifier.testTag("composer-prediction-dismiss")) {
+                ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(18.dp))
+            }
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = color.onSurface,
+            modifier = Modifier.fillMaxWidth().testTag("composer-prediction-text")
+                .clickable(onClickLabel = editLabel, role = Role.Button, onClick = onUse),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            val reason = when (sendBlock) {
+                ComposerPredictionSendBlock.PreviousSettingsUnavailable -> R.string.ui_composer_prediction_prior_settings_unavailable
+                ComposerPredictionSendBlock.ModelUnavailable -> R.string.ui_composer_prediction_model_unavailable
+                ComposerPredictionSendBlock.DesktopOwner -> R.string.ui_composer_prediction_desktop_owner
+                ComposerPredictionSendBlock.ChatBusy -> R.string.ui_composer_prediction_chat_busy
+                ComposerPredictionSendBlock.ConnectionUnavailable -> R.string.ui_composer_prediction_connection_unavailable
+                ComposerPredictionSendBlock.Loading -> R.string.ui_composer_prediction_checking
+                null -> null
+            }
+            if (reason != null) {
                 Text(
-                    stringResource(R.string.ui_composer_prediction_send_unavailable),
-                    modifier = Modifier.padding(end = 14.dp, top = 4.dp),
+                    stringResource(reason),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("composer-prediction-send-reason"),
                     style = MaterialTheme.typography.labelMedium,
                     color = color.onSurfaceVariant,
                 )
             }
-            Button(
+            ComposerPrimaryAction(
                 onClick = onSend,
-                enabled = canSend,
-                modifier = Modifier.align(Alignment.End).padding(end = 10.dp).testTag("composer-prediction-send"),
+                enabled = sendBlock == null,
+                modifier = Modifier.testTag("composer-prediction-send"),
             ) {
-                Text(stringResource(R.string.ui_send_composer_prediction))
+                ComposerIcon(
+                    ChatGlyph.Send,
+                    stringResource(R.string.ui_send_composer_prediction),
+                    tint = if (sendBlock == null) color.onPrimary else color.onSurfaceVariant,
+                )
             }
         }
     }

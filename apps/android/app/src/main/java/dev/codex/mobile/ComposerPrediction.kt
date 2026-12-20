@@ -16,8 +16,7 @@ import kotlinx.serialization.Serializable
 
 internal data class ComposerPredictionTarget(val owner: HistoryThreadOwner, val turnId: String)
 
-@ConsistentCopyVisibility
-data class ComposerPredictionOffer internal constructor(
+class ComposerPredictionOffer internal constructor(
     internal val target: ComposerPredictionTarget,
     val text: String,
     val settings: ComposerPredictionSettings? = null,
@@ -38,15 +37,34 @@ internal data class ComposerPredictionActivity(val turnId: String?, val phase: S
 @ConsistentCopyVisibility
 data class PendingPushPrediction internal constructor(val eventId: String, val expiresAt: Long)
 
-internal fun ScreenState.canSendComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
-    val settings = prediction.settings ?: return false
-    val options = composer ?: return false
-    return (composerPredictionPanel as? ComposerPredictionPanelState.Offered)?.prediction === prediction &&
-        composerPredictionTarget(manual = true) == prediction.target && session?.capabilities?.commands == true &&
-        options.canSend && !options.queueOnly && options.models.any { it.id == settings.model && settings.effort in it.efforts } &&
-        !composerBusy && !composerErrorIsLoad &&
-        !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
-        !answering && !pendingAnswer && !answerUncertain && !goalBusy && !goalPending
+internal enum class ComposerPredictionSendBlock {
+    PreviousSettingsUnavailable,
+    ModelUnavailable,
+    DesktopOwner,
+    ChatBusy,
+    ConnectionUnavailable,
+    Loading,
+}
+
+internal fun ScreenState.canSendComposerPrediction(prediction: ComposerPredictionOffer): Boolean =
+    composerPredictionSendBlock(prediction) == null
+
+internal fun ScreenState.composerPredictionSendBlock(prediction: ComposerPredictionOffer): ComposerPredictionSendBlock? {
+    val settings = prediction.settings
+    val options = composer
+    return when {
+        (composerPredictionPanel as? ComposerPredictionPanelState.Offered)?.prediction !== prediction ||
+            composerPredictionTarget(manual = true) != prediction.target ||
+            queueMutating || pendingQueueMutation || queueMutationUncertain ||
+            answering || pendingAnswer || answerUncertain || goalBusy || goalPending -> ComposerPredictionSendBlock.ChatBusy
+        settings == null -> ComposerPredictionSendBlock.PreviousSettingsUnavailable
+        composerBusy -> ComposerPredictionSendBlock.Loading
+        options == null || session?.capabilities?.commands != true || composerErrorIsLoad -> ComposerPredictionSendBlock.ConnectionUnavailable
+        options.queueOnly -> ComposerPredictionSendBlock.DesktopOwner
+        !options.canSend -> ComposerPredictionSendBlock.ConnectionUnavailable
+        options.models.none { it.id == settings.model && settings.effort in it.efforts } -> ComposerPredictionSendBlock.ModelUnavailable
+        else -> null
+    }
 }
 
 internal fun ScreenState.currentComposerPredictionActivity() =

@@ -857,11 +857,12 @@ can generate a suggestion in an isolated metadata turn from the saved exchange
 without resuming the original chat.
 Generation is bounded and matching requests can share a result. A stale,
 unavailable or empty sample produces `text: null`. Android displays the full
-suggestion at the end of the scrollable chat history. Returning to the end
+suggestion inline at the end of the scrollable chat history. Returning to the end
 reveals the same offer. Closing the offer or focusing the editor dismisses it.
-Tapping the suggestion inserts editable text in the local draft. The card's
-Send button uses the exact completed turn's model and reasoning effort when the
-Bridge can verify them. It submits a text-only request with
+Tapping the text or the edit action inserts editable text in the local draft.
+The compact send arrow uses the exact completed turn's model and reasoning effort
+when the Bridge can verify them. Android identifies the reason when direct send
+is disabled and keeps the edit action available for the current suggestion. It submits a text-only request with
 `delivery: "prediction"`, `predictionTurnId`, `model` and `effort`, using the
 regular message journal with the full original intent. If a rollback leaves an
 older Bridge unable to read a pending prediction request, Android retains the

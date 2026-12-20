@@ -665,22 +665,20 @@ class MainActivity : ComponentActivity() {
             if (history == null && !state.historyBusy) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize().nestedScroll(earlierGesture).testTag("history-list").semantics { stateDescription = historyDescription }, state = list, reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerInset + 12.dp + with(density) { disclosureTopSpace.toDp() }, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (savedUngrouped && rows.none { it.serverProjected }) 24.dp else 8.dp, Alignment.Bottom)) {
                 if (predictionRows > 0) item(key = "history-composer-prediction") {
-                    Box(Modifier.padding(horizontal = 16.dp)) {
-                        if (prediction != null) {
-                            key(prediction) {
-                                ComposerPredictionPanel(
-                                    text = prediction.text,
-                                    canSend = composer.predictionCanSend,
-                                    onUse = {
-                                        if (composerActions.acceptPrediction(prediction)) predictionToEdit = prediction.text
-                                    },
-                                    onDismiss = { composerActions.dismissPrediction(prediction.target) },
-                                    onSend = { if (composerActions.sendPrediction(prediction)) revealLatest() },
-                                )
-                            }
-                        } else {
-                            ComposerPredictionFeedback(busy = composer.predictionBusy)
+                    if (prediction != null) {
+                        key(prediction) {
+                            ComposerPredictionPanel(
+                                text = prediction.text,
+                                sendBlock = composer.predictionSendBlock,
+                                onUse = {
+                                    if (composerActions.acceptPrediction(prediction)) predictionToEdit = prediction.text
+                                },
+                                onDismiss = { composerActions.dismissPrediction(prediction.target) },
+                                onSend = { if (composerActions.sendPrediction(prediction)) revealLatest() },
+                            )
                         }
+                    } else {
+                        ComposerPredictionFeedback(busy = composer.predictionBusy)
                     }
                 }
                 items(rows, key = { it.key }) { row -> Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = null, fadeOutSpec = null)) { ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup = { key ->

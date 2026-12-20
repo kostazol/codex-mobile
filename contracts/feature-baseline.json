@@ -2411,12 +2411,17 @@
     },
     {
       "id": "composer.predicted-next-message",
-      "behavior": "After a reply completes, the full suggestion for the exact latest turn is readable at the end of the scrollable chat history. Scrolling away and back preserves the same offer. Closing the offer or focusing the editor dismisses it. Tapping the suggestion inserts editable text in the local draft. The card's Send button starts a new message with the verified previous turn's model and effort while leaving the draft empty. Add to chat requests a suggestion for an already completed chat. Opening a completion notification can request the suggestion for its exact latest reply. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
+      "behavior": "After a reply completes, the full suggestion for the exact latest turn is readable at the end of the scrollable chat history. Scrolling away and back preserves the same offer. Closing the offer or focusing the editor dismisses it. Tapping the inline suggestion's text or its edit action inserts editable text in the local draft. The compact send arrow starts a new message with the verified previous turn's model and effort while leaving the draft empty. A disabled send arrow shows the reason independently of editing. Add to chat requests a suggestion for an already completed chat. Opening a completion notification can request the suggestion for its exact latest reply. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
       "checks": [
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.ComposerPredictionStateTest",
           "test": "onlyLatestSuccessfulTurnIsEligible"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "directSendExplainsItsBlockAndRejectsRetiredOffers"
         },
         {
           "layer": "jvm",

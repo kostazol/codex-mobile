@@ -88,6 +88,52 @@ class ComposerPredictionStateTest {
         }
     }
 
+    @Test fun directSendExplainsItsBlockAndRejectsRetiredOffers() {
+        val session = PredictionApi(directSend = true).session
+        val latest = Turn("latest", "completed", messages = emptyList())
+        val history = HistoryPage(1, "chat", listOf(latest), revision = "history", observedAt = 1)
+        val activity = ActivityPage(1, "chat", latest.id, "idle", emptyList(), revision = "activity", observedAt = 1)
+        val model = ComposerModel("last-model", "Prior reply", efforts = listOf("high"))
+        val options = ComposerOptions(models = listOf(model), canSend = true)
+        val state = ScreenState(session = session, selectedId = "chat", history = history, activity = activity,
+            activityCurrent = true, composer = options)
+        val target = requireNotNull(state.composerPredictionTarget())
+        val settings = ComposerPredictionSettings("last-model", "high")
+        val offer = ComposerPredictionOffer(target, "Read the results.", settings)
+        val panel = ComposerPredictionPanelState.Offered(offer)
+        val ready = state.copy(composerPredictionPanel = panel)
+
+        assertNull(ready.composerUi().predictionSendBlock)
+        assertTrue(ready.composerUi().predictionCanSend)
+        assertFalse(state.composerUi().predictionCanSend)
+        val withoutSettings = ComposerPredictionOffer(target, offer.text)
+        val blockedStates = listOf(
+            ready.copy(composerPredictionPanel = ComposerPredictionPanelState.Offered(withoutSettings)) to
+                ComposerPredictionSendBlock.PreviousSettingsUnavailable,
+            ready.copy(composer = options.copy(models = emptyList())) to ComposerPredictionSendBlock.ModelUnavailable,
+            ready.copy(composer = options.copy(models = listOf(model.copy(efforts = listOf("low"))))) to
+                ComposerPredictionSendBlock.ModelUnavailable,
+            ready.copy(composer = options.copy(queueOnly = true, canSend = false, models = emptyList())) to
+                ComposerPredictionSendBlock.DesktopOwner,
+            ready.copy(pendingQueueMutation = true) to ComposerPredictionSendBlock.ChatBusy,
+            ready.copy(composer = null) to ComposerPredictionSendBlock.ConnectionUnavailable,
+            ready.copy(composer = null, composerBusy = true) to ComposerPredictionSendBlock.Loading,
+        )
+        for ((blocked, reason) in blockedStates) {
+            assertEquals(reason, blocked.composerUi().predictionSendBlock)
+            assertFalse(blocked.composerUi().predictionCanSend)
+        }
+
+        val reopened = ComposerPredictionOffer(target, offer.text, settings)
+        val replacement = ComposerPredictionPanelState.Offered(reopened)
+        assertNotEquals(panel, replacement)
+        val current = ready.copy(composerPredictionPanel = replacement)
+        assertEquals(ComposerPredictionSendBlock.ChatBusy, current.composerPredictionSendBlock(offer))
+        assertEquals(ComposerPredictionSendBlock.ChatBusy,
+            ready.copy(activity = activity.copy(phase = "running")).composerPredictionSendBlock(offer))
+        assertTrue(current.canSendComposerPrediction(reopened))
+    }
+
     @Test fun acceptsPredictionOnlyIntoPersistedDraft() = runTest {
         val api = PredictionApi().apply {
             status = "inProgress"

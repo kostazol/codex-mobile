@@ -124,8 +124,8 @@ show the explicit model and reasoning effort before the first send.
 ### Requirement: Suggested next message after a completed turn
 
 After a reply completes in a visible chat with an empty composer, Android SHALL
-show the full next-message suggestion as the last item in the scrollable chat
-history. The **Add to chat** menu SHALL allow an explicit request for the latest
+show the full next-message suggestion as an inline block at the end of the
+scrollable chat history. The **Add to chat** menu SHALL allow an explicit request for the latest
 completed turn. The PC server SHALL require a text-only result for the exact
 turn and use `thread/sample` on loaded chats.
 
@@ -140,17 +140,18 @@ turn and use `thread/sample` on loaded chats.
 #### Scenario: Accept the suggestion
 
 - **GIVEN** the selected chat is idle, its latest turn completed, and the composer is empty
-- **WHEN** a matching prediction arrives and the user taps it
+- **WHEN** the user taps the matching suggestion's text or its edit action
 - **THEN** its text becomes the editable local draft for that chat
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
 #### Scenario: Send directly from the suggestion
 
 - **GIVEN** the card's exact completed turn has a verified model and reasoning level and its chat can accept a new turn
-- **WHEN** the user presses **Send** on the card
+- **WHEN** the user taps the suggestion's compact send arrow
 - **THEN** Android submits the suggestion as a new message with that exact model and reasoning level and leaves the draft empty
 - **AND** Bridge verifies that the named turn is still the latest completed turn before dispatch
-- **AND** a missing setting, unavailable owner or changed turn leaves editing available through the normal composer
+- **AND** Android explains the current reason when direct send is disabled
+- **AND** editing remains available for a current suggestion even when direct send is disabled
 - **AND** a retry of an admitted operation retains its original message and settings
 
 #### Scenario: Open a completed reply from a notification

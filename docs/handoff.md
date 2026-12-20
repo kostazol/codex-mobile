@@ -1,5 +1,13 @@
 # Local operation
 
+## Android inline suggestion controls, 2026-12-20
+
+Android 0.11.114 places the suggestion inline at the end of the chat. The
+existing composer send arrow is reused for direct delivery. Tap the pencil or
+the text to open the editable draft, or close the suggestion with its cross.
+Disabled direct delivery shows the current reason beside the arrow. Use
+`node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android direct suggestion send, 2026-12-20
 
 Android 0.11.113 gives the suggestion card a Send button. It submits the

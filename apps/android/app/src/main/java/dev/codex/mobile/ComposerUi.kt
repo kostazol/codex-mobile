@@ -21,8 +21,9 @@ internal data class ComposerUiState(
     val predictionTarget: ComposerPredictionTarget? = null,
     val predictionBusy: Boolean = false,
     val predictionUnavailable: Boolean = false,
-    val predictionCanSend: Boolean = false,
+    val predictionSendBlock: ComposerPredictionSendBlock? = null,
 ) {
+    val predictionCanSend get() = prediction != null && predictionSendBlock == null
     val selectedId get() = settings.selectedId
     val connection get() = dictation.connection
     val continueAction get() = continuation?.takeIf {
@@ -42,7 +43,7 @@ internal fun ScreenState.composerUi(predictionsVisible: Boolean = true): Compose
         pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn,
         prediction = prediction, predictionTarget = predictionTarget,
         predictionBusy = panel is ComposerPredictionPanelState.Loading, predictionUnavailable = panel is ComposerPredictionPanelState.Unavailable,
-        predictionCanSend = prediction?.let { canSendComposerPrediction(it) } == true)
+        predictionSendBlock = prediction?.let { composerPredictionSendBlock(it) })
 }
 
 internal interface ComposerSettingsUiActions {
