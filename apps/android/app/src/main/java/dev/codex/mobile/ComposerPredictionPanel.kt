@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +28,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ComposerPredictionPanel(text: String, onUse: () -> Unit, onDismiss: () -> Unit) {
+internal fun ComposerPredictionPanel(
+    text: String,
+    canSend: Boolean,
+    onUse: () -> Unit,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit,
+) {
     val shape = RoundedCornerShape(18.dp)
     val color = MaterialTheme.colorScheme
     Surface(
@@ -37,22 +44,39 @@ internal fun ComposerPredictionPanel(text: String, onUse: () -> Unit, onDismiss:
         color = color.surfaceContainerHigh,
         border = BorderStroke(1.dp, color.outlineVariant),
     ) {
-        Row {
-            Column(
-                Modifier.weight(1f).padding(start = 14.dp, top = 11.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(stringResource(R.string.ui_composer_prediction_title), style = MaterialTheme.typography.labelMedium,
-                    color = color.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 8.dp)) {
+            Row {
+                Column(
+                    Modifier.weight(1f).padding(top = 11.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(stringResource(R.string.ui_composer_prediction_title), style = MaterialTheme.typography.labelMedium,
+                        color = color.onSurfaceVariant)
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = color.onSurface,
+                        modifier = Modifier.fillMaxWidth().testTag("composer-prediction-text"),
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("composer-prediction-dismiss")) {
+                    ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(16.dp))
+                }
+            }
+            if (!canSend) {
                 Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = color.onSurface,
-                    modifier = Modifier.fillMaxWidth().testTag("composer-prediction-text"),
+                    stringResource(R.string.ui_composer_prediction_send_unavailable),
+                    modifier = Modifier.padding(end = 14.dp, top = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = color.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.testTag("composer-prediction-dismiss")) {
-                ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(16.dp))
+            Button(
+                onClick = onSend,
+                enabled = canSend,
+                modifier = Modifier.align(Alignment.End).padding(end = 10.dp).testTag("composer-prediction-send"),
+            ) {
+                Text(stringResource(R.string.ui_send_composer_prediction))
             }
         }
     }

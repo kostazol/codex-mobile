@@ -43,6 +43,10 @@ public sealed partial class NativeMessages
         var request = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope, false, ct).ConfigureAwait(false);
         var model = Text(request, "model"); var effort = Text(request, "effort"); var native = (JsonArray)request["input"]!; var mode = request["collaborationMode"];
         await source.RequireAsync(scope, ct).ConfigureAwait(false); session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
+        if (input.PredictionTurnId is { } predictionTurnId &&
+            (session.TurnId is not null || !Observation.NativeThreadReads.QuietRuntime(session.Thread, "idle") ||
+                !await NativeComposerPredictions.IsLatestCompletedTurnAsync(source, id, predictionTurnId, scope, ct).ConfigureAwait(false)))
+            throw PredictionTurnChanged();
         if (idleOnly && session.TurnId is not null) throw new ApiFault(409, "queue_waiting", "Waiting for the current turn to finish.");
         void Verify() { source.Check(scope); authority.RequireDispatch(); }
         if (session.TurnId is not null && (model != Text(session.Settings, "model") || effort != Text(session.Settings, "effort") || input.Mode is not null))

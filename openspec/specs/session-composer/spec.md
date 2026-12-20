@@ -144,6 +144,15 @@ turn and use `thread/sample` on loaded chats.
 - **THEN** its text becomes the editable local draft for that chat
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
+#### Scenario: Send directly from the suggestion
+
+- **GIVEN** the card's exact completed turn has a verified model and reasoning level and its chat can accept a new turn
+- **WHEN** the user presses **Send** on the card
+- **THEN** Android submits the suggestion as a new message with that exact model and reasoning level and leaves the draft empty
+- **AND** Bridge verifies that the named turn is still the latest completed turn before dispatch
+- **AND** a missing setting, unavailable owner or changed turn leaves editing available through the normal composer
+- **AND** a retry of an admitted operation retains its original message and settings
+
 #### Scenario: Open a completed reply from a notification
 
 - **GIVEN** a completion notification belongs to the current saved pairing

@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Channels;
 using CodexMobile.Contracts;
+using CodexMobile.Core.Authorization;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Chats;
+using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Infrastructure.Codex.Queues;
 using CodexMobile.Infrastructure.Codex.Composer;
 using Xunit;
@@ -79,6 +81,168 @@ public sealed class NativeComposerPredictionHttpTests
         Assert.Equal(2, native.Requests.Count(request => Method(request) == "thread/sample"));
         Assert.All(native.Requests, recorded => Assert.Contains(Method(recorded),
             new[] { "initialize", "initialized", "account/read", "thread/read", "thread/turns/list", "thread/sample" }));
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("matched")]
+    [InlineData("long-reply")]
+    [InlineData("other-turn")]
+    [InlineData("missing-effort")]
+    [InlineData("conflicting-context")]
+    [InlineData("outside-storage")]
+    public async Task PredictionOnlyReturnsSettingsFromTheExactCompletedTurn(string evidence)
+    {
+        const string turnId = "turn-1";
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var directory = Path.Combine(profile.Root, evidence == "outside-storage" ? "outside" : "sessions");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "rollout-fixture.jsonl");
+        var records = new List<string>
+        {
+            """{"type":"session_meta","payload":{"id":"fixture"}}""",
+            Context("older-turn", "older-model", "high"),
+            Context(evidence == "other-turn" ? "another-turn" : turnId, "previous-model", evidence == "missing-effort" ? null : "medium")
+        };
+        if (evidence == "long-reply")
+            records.Add(JsonSerializer.Serialize(new { type = "response_item", payload = new string('x', 2 * 1024 * 1024) }));
+        if (evidence == "conflicting-context")
+            records.Add(Context(turnId, "different-model", "low"));
+        await File.WriteAllLinesAsync(path, records, ct);
+
+        await using var native = new NativeSourcePeer();
+        native.Thread = JsonSerializer.SerializeToElement(new
+        {
+            id = "fixture", path, status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
+        });
+        native.ExtraSend = (stream, request) =>
+        {
+            switch (Method(request))
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, new { data = new[] { new { id = turnId, status = "completed" } } });
+                    break;
+                case "thread/sample":
+                    stream.Reply(request, new { sourceTurnId = turnId, text = "Check the results." });
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected composer prediction operation.");
+            }
+        };
+        await using var source = new NativeCodexSource(native.Context, native.Observations, native.Clock,
+            composerPredictions: new NativeComposerPredictions(native.Context, native.Clock, storedContext: new NativeStoredContext(profile.Root)));
+        await using var server = new ServerFixture { OverrideSource = source };
+        server.UseRealHttp();
+        using var phone = (await server.Phone()).Client;
+
+        var expected = new ComposerPrediction(turnId, "Check the results.")
+        {
+            Settings = evidence is "matched" or "long-reply" ? new("previous-model", "medium") : null
+        };
+        Assert.Equal(expected, await Predict(phone, turnId, ct));
+
+        static string Context(string id, string model, string? effort) =>
+            JsonSerializer.Serialize(new { type = "turn_context", payload = new { turn_id = id, model, effort } });
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task PredictionDispatchStartsOneTurnWithThePriorSettingsAndRejectsAnOlderOffer()
+    {
+        const string sendRoute = "/v1/threads/fixture/messages";
+        const string priorTurn = "turn-1";
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var directory = Path.Combine(profile.Root, "sessions");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "rollout-fixture.jsonl");
+        await File.WriteAllLinesAsync(path, [
+            """{"type":"session_meta","payload":{"id":"fixture"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"turn-1","model":"previous-model","effort":"medium"}}"""
+        ], ct);
+
+        await using var native = new NativeSourcePeer();
+        native.Thread = JsonSerializer.SerializeToElement(new
+        {
+            id = "fixture", name = "Synthetic", path, status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
+        });
+        var latest = priorTurn;
+        native.ExtraSend = (stream, request) =>
+        {
+            switch (Method(request))
+            {
+                case "thread/turns/list":
+                    stream.Reply(request, new { data = new[] { new { id = latest, status = "completed" } } });
+                    break;
+                case "thread/sample":
+                    stream.Reply(request, new { sourceTurnId = latest, text = "Check the results." });
+                    break;
+                case "model/list":
+                    stream.Reply(request, new { data = new[]
+                    {
+                        new { model = "previous-model", supportedReasoningEfforts = new[] { new { reasoningEffort = "medium" }, new { reasoningEffort = "high" } } },
+                        new { model = "current-model", supportedReasoningEfforts = new[] { new { reasoningEffort = "high" } } }
+                    } });
+                    break;
+                case "plugin/installed":
+                    stream.Reply(request, new { marketplaces = Array.Empty<object>() });
+                    break;
+                case "thread/resume":
+                    stream.Reply(request, new { thread = native.Thread, model = "current-model", reasoningEffort = "high" });
+                    break;
+                case "turn/start":
+                    stream.Reply(request, new { turn = new { id = "turn-2" } });
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected operation during direct prediction send.");
+            }
+        };
+
+        var storedContext = new NativeStoredContext(profile.Root);
+        await using var catalog = new NativeComposerCatalog(native.Context, native.Clock);
+        var session = new NativeSessionConnection(native.Context, native.Rpc, native.Observations, sharedDesktop: true);
+        var messages = new NativeMessages(native.Context, native.Observations, catalog, session, predictionContext: storedContext);
+        var authorization = new DeviceAuthorization(new MemoryDocuments(), native.Clock);
+        var retention = new NativeHistoryAttachments(native.Context, new(profile.Root), new ObservedAttachments(), authorization, native.Clock);
+        var queue = new NativeQueues(native.Context, native.Observations, catalog, session, messages, retention);
+        await using var source = new NativeCodexSource(native.Context, native.Observations, native.Clock, messages: messages, queues: queue,
+            composerPredictions: new NativeComposerPredictions(native.Context, native.Clock, storedContext: storedContext));
+        await using var server = new ServerFixture { OverrideSource = source };
+        server.UseRealHttp();
+        using var phone = (await server.Phone()).Client;
+
+        var prediction = Assert.IsType<ComposerPrediction>(await Predict(phone, priorTurn, ct));
+        var settings = Assert.IsType<ComposerPredictionSettings>(prediction.Settings);
+        Assert.Equal(new ComposerPredictionSettings("previous-model", "medium"), settings);
+        var message = new MessageRequest(Guid.NewGuid().ToString(), prediction.Text!, settings.Model, settings.Effort, [], [],
+            Delivery: "prediction", PredictionTurnId: prediction.TurnId);
+
+        using var mismatch = await phone.PostAsJsonAsync(sendRoute,
+            message with { OperationId = Guid.NewGuid().ToString(), Effort = "high" }, ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
+        Assert.Equal("prediction_send_unavailable", (await mismatch.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!.Error);
+
+        using var first = await phone.PostAsJsonAsync(sendRoute, message, ApiJson.Wire, ct);
+        first.EnsureSuccessStatusCode();
+        var result = (await first.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct))!;
+        Assert.Equal(CommandState.Accepted, result.Status);
+        Assert.Equal(CommandAction.Send, result.Action);
+        Assert.Equal(message.OperationId, result.OperationId);
+
+        latest = "turn-2";
+        using var replay = await phone.PostAsJsonAsync(sendRoute, message, ApiJson.Wire, ct);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(result, await replay.Content.ReadFromJsonAsync<CommandResult>(ApiJson.Wire, ct));
+
+        using var stale = await phone.PostAsJsonAsync(sendRoute, message with { OperationId = Guid.NewGuid().ToString() }, ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
+        Assert.Equal("prediction_turn_changed", (await stale.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!.Error);
+
+        var dispatch = Assert.Single(native.Requests, request => Method(request) == "turn/start").GetProperty("params");
+        Assert.Equal(message.OperationId, dispatch.GetProperty("clientUserMessageId").GetString());
+        Assert.Equal("Check the results.", dispatch.GetProperty("input")[0].GetProperty("text").GetString());
+        Assert.Equal("previous-model", dispatch.GetProperty("model").GetString());
+        Assert.Equal("medium", dispatch.GetProperty("effort").GetString());
+        Assert.DoesNotContain(native.Requests, request => Method(request) is "turn/steer" or "thread/settings/update" or "thread/queue/add");
     }
 
     [Fact(Timeout = 30000)]

@@ -168,7 +168,8 @@ data class AttachmentSource(val name: String, val mimeType: String, val size: Lo
     val operationId: String, val text: String, val model: String? = null, val effort: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val mode: String? = null, val pluginIds: List<String> = emptyList(), val attachmentIds: List<String> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val delivery: String? = null,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val permission: String? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val permission: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val predictionTurnId: String? = null,
 )
 @Serializable data class QueuePreviewAttachment(val name: String, val kind: String)
 @OptIn(ExperimentalSerializationApi::class)

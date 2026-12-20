@@ -1700,7 +1700,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 val text = result?.takeIf { it.turnId == target.turnId }?.text
                     ?.takeIf { it.isNotBlank() && it.length <= 480 && it.none(Char::isISOControl) }
                 val panel = when {
-                    text != null -> ComposerPredictionPanelState.Offered(ComposerPredictionOffer(target, text))
+                    text != null -> ComposerPredictionPanelState.Offered(
+                        ComposerPredictionOffer(target, text, result?.settings?.takeIf { it.isValid() }),
+                    )
                     request.showStatus -> ComposerPredictionPanelState.Unavailable(target)
                     else -> null
                 }
@@ -1724,6 +1726,15 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (panel?.prediction !== prediction || !canShowComposerPrediction(observer, prediction.target, manual = true)) return false
         clearComposerPrediction(observer)
         draft(prediction.text)
+        return true
+    }
+
+    internal fun sendComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
+        val observer = composerPredictionObserver ?: return false
+        if (!state.value.canSendComposerPrediction(prediction) ||
+            !canShowComposerPrediction(observer, prediction.target, manual = true) ||
+            !commands.submitPrediction(prediction)) return false
+        clearComposerPrediction(observer)
         return true
     }
 

@@ -15,7 +15,7 @@ using static CodexMobile.Infrastructure.Codex.Composer.NativeMessageInput;
 namespace CodexMobile.Infrastructure.Codex.Composer;
 
 /// <summary>One native message engine for ordinary sends, deferred sends and question replies.</summary>
-public sealed partial class NativeMessages(NativeSourceContext source, IThreadObservations observations, NativeComposerCatalog catalog, NativeSessionConnection sessions, INativeMessageOwner? owners = null, Action<string, string>? invalidate = null, TimeProvider? time = null, NativeThreadTitles? titles = null, IDesktopQueueWake? desktopWake = null, IDesktopPendingQueue? desktopPending = null, bool preferLoadedSession = false) : INativeAnswerSender, IAsyncDisposable
+public sealed partial class NativeMessages(NativeSourceContext source, IThreadObservations observations, NativeComposerCatalog catalog, NativeSessionConnection sessions, INativeMessageOwner? owners = null, Action<string, string>? invalidate = null, TimeProvider? time = null, NativeThreadTitles? titles = null, IDesktopQueueWake? desktopWake = null, IDesktopPendingQueue? desktopPending = null, bool preferLoadedSession = false, NativeStoredContext? predictionContext = null) : INativeAnswerSender, IAsyncDisposable
 {
     private readonly NativeActionLifetime actions = new();
     private readonly TimeProvider clock = time ?? TimeProvider.System;
@@ -34,6 +34,18 @@ public sealed partial class NativeMessages(NativeSourceContext source, IThreadOb
         var choices = answerTurnId is null ? await catalog.ReadAsync(scope.Epoch, owned).ConfigureAwait(false) : null;
         var (owner, fallback) = await NativeOwnerRouting.HoldForMutationAsync(source, observations, owners, sessions, id, scope, thread, authority, owned).ConfigureAwait(false);
         using var hold = fallback;
+        if (input.PredictionTurnId is { } predictionTurnId)
+        {
+            if (owner is not null || predictionContext is null)
+                throw new ApiFault(422, "prediction_send_unavailable", "This conversation cannot send the suggestion directly.");
+            if (Field(thread, "archived").ValueKind == JsonValueKind.True ||
+                !(NativeThreadReads.QuietRuntime(thread, "idle") || NativeThreadReads.QuietRuntime(thread, "notLoaded")) ||
+                !await NativeComposerPredictions.IsLatestCompletedTurnAsync(source, id, predictionTurnId, scope, owned).ConfigureAwait(false))
+                throw PredictionTurnChanged();
+            var settings = await predictionContext.ReadTurnSettingsAsync(id, thread, predictionTurnId, owned).ConfigureAwait(false);
+            if (settings is null || settings.Model != input.Model || settings.Effort != input.Effort)
+                throw new ApiFault(422, "prediction_send_unavailable", "The model and reasoning level for that reply could not be verified.");
+        }
         CommandAction result;
         if (owner is null && answerTurnId is not null)
         {
@@ -64,6 +76,8 @@ public sealed partial class NativeMessages(NativeSourceContext source, IThreadOb
         var owner = await CurrentOwner(id, scope, thread, ct).ConfigureAwait(false); var observed = observations.Observed().FirstOrDefault(value => value.Id == id);
         return owner is not null && Text(owner.Settings, "resumeState") == "resumed" && string.IsNullOrEmpty(owner.ActiveTurnId) && observed?.Phase == "idle" && !observed.Queued;
     }
+    private static ApiFault PredictionTurnChanged() =>
+        new(422, "prediction_turn_changed", "The conversation has changed. Request a suggestion for its latest reply.");
     private static ApiFault QuestionTurnChanged() => new(409, "question_changed", "The question turn ended or changed. Refresh before answering.");
     private async Task<CommandAction> SendDesktop(string id, MessageRequest input, ResolvedUpload[] attachments, ComposerCatalog choices, DesktopOwnerObservation owner, JsonElement thread, NativeReadScope scope, CommandContext authority, bool idleOnly, string? answerTurnId, CancellationToken ct)
     {

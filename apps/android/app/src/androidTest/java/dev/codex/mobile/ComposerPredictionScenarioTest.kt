@@ -35,6 +35,7 @@ class ComposerPredictionScenarioTest {
         val requests = mutableListOf<Triple<String, String, Boolean>>()
         var completed = alreadyCompleted
         var manuallyUnavailable = false
+        var predictionSettings: ComposerPredictionSettings? = ComposerPredictionSettings("reference-model-40", "high")
         var manualGate: CompletableDeferred<Unit>? = null
         var automaticGate: CompletableDeferred<Unit>? = null
         val api = object : MobileApi by reference {
@@ -58,7 +59,7 @@ class ComposerPredictionScenarioTest {
             override suspend fun composerPrediction(token: String, id: String, turnId: String, manual: Boolean): ComposerPrediction {
                 requests += Triple(id, turnId, manual)
                 (if (manual) manualGate else automaticGate)?.await()
-                return ComposerPrediction(turnId, suggestion.takeUnless { manual && manuallyUnavailable })
+                return ComposerPrediction(turnId, suggestion.takeUnless { manual && manuallyUnavailable }, predictionSettings)
             }
         }
         val store = FixtureStore(session)
@@ -149,6 +150,38 @@ class ComposerPredictionScenarioTest {
         compose.onNodeWithTag("scroll-to-latest").performClick()
         compose.onNodeWithTag("composer-prediction-text", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(suggestion)
         compose.runOnIdle { assertEquals(listOf(Triple("reference-chat", "source-turn", false)), requests) }
+    }
+
+    @Test fun sendsSuggestionFromTheCardWithThePreviousTurnSettings() = withConversation {
+        finishTurn()
+        waitForTag("composer-prediction")
+        compose.waitUntil(5000) { controller.state.value.composerUi().predictionCanSend }
+        assertEquals("", draftText())
+
+        compose.onNodeWithTag("composer-prediction-send").assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        compose.waitUntil(5000) { reference.sent.size == 1 }
+        compose.onNodeWithTag("composer-prediction").assertDoesNotExist()
+        compose.onNodeWithTag("draft-input").assertIsNotFocused()
+        assertEquals("", draftText())
+        compose.runOnIdle {
+            val sent = reference.sent.single()
+            assertEquals(suggestion, sent.text)
+            assertEquals("reference-model-40", sent.model)
+            assertEquals("high", sent.effort)
+            assertEquals("prediction", sent.delivery)
+            assertEquals("source-turn", sent.predictionTurnId)
+            assertNull(store.value.drafts["reference-chat"])
+        }
+    }
+
+    @Test fun unverifiedPreviousSettingsStillAllowEditingTheSuggestion() = withConversation {
+        compose.runOnIdle { predictionSettings = null }
+        finishTurn()
+        waitForTag("composer-prediction")
+        compose.onNodeWithTag("composer-prediction-send").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("composer-prediction").performClick()
+        assertEquals(suggestion, draftText())
+        compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
     }
 
     @Test fun tappingPredictionInsertsEditableDraftWithoutSending() = withConversation {

@@ -831,9 +831,9 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/subagents?cursor=…` | Bearer access | `SubagentPage`; up to twenty direct children, metadata only, at most 64 KiB |
 | GET `/v1/composer/new` | Bearer access | Read-only `ComposerOptions` for a draft without a thread |
 | GET `/v1/threads/{id}/composer` | Bearer access | `ComposerOptions`; models, efforts, modes, installed plugins and owner readiness |
-| POST `/v1/threads/{id}/composer/prediction` | Bearer access | Request a suggested next message for `{turnId}` through the shared App Server. Optional `manual: true` allows a request for an unloaded chat. Returns `{turnId, text}` with nullable `text`. |
+| POST `/v1/threads/{id}/composer/prediction` | Bearer access | Request a suggested next message for `{turnId}` through the shared App Server. Optional `manual: true` allows a request for an unloaded chat. Returns `{turnId, text, settings?}` with nullable `text` and optional exact completed-turn `{model, effort}`. |
 | POST `/v1/threads/{id}/composer/speed` | Bearer access | Explicit, journaled next-turn speed selection; no message dispatch |
-| POST `/v1/threads/{id}/messages` | Bearer access + operation UUID | `CommandResult`; text/model/effort/optional legacy mode/plugin IDs/attachment IDs and optional delivery (`queue` or `now`) |
+| POST `/v1/threads/{id}/messages` | Bearer access + operation UUID | `CommandResult`; text/model/effort/optional legacy mode/plugin IDs/attachment IDs and optional delivery (`queue`, `now` or `prediction`). Prediction delivery requires `predictionTurnId` and the matching previous-turn settings. |
 | POST `/v1/threads/{id}/messages/receipt` | Bearer access + original `MessageRequest` | `MessageReceipt`; only an exact committed accepted receipt, otherwise `{ receipt: null }` |
 | GET `/v1/threads/{id}/queue` | Bearer access | Native `QueuePage` with `source: codex` and a separate projection of saved recovery items. If the queue read is refused and the exact chat is confirmed archived, the native rows are empty and saved rows and the revision are read-only. Read-only saved rows describe their saved state without advertising recovery actions. |
 | POST `/v1/threads/{id}/queue` | Bearer access + operation UUID | `QueuePage`; revision-checked edit, move, remove, `send_now` or explicit saved-row recovery |
@@ -859,8 +859,13 @@ Generation is bounded and matching requests can share a result. A stale,
 unavailable or empty sample produces `text: null`. Android displays the full
 suggestion at the end of the scrollable chat history. Returning to the end
 reveals the same offer. Closing the offer or focusing the editor dismisses it.
-Tapping the suggestion inserts editable text in the local draft. The normal
-explicit Send or Queue action dispatches a message.
+Tapping the suggestion inserts editable text in the local draft. The card's
+Send button uses the exact completed turn's model and reasoning effort when the
+Bridge can verify them. It submits a text-only request with
+`delivery: "prediction"`, `predictionTurnId`, `model` and `effort`, using the
+regular message journal with the full original intent. The Bridge checks that
+the completed turn is still latest and starts a new idle turn. The regular
+composer and suggestion editing remain available if direct delivery is unavailable.
 
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after

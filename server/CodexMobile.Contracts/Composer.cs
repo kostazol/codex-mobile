@@ -26,11 +26,14 @@ public sealed record ComposerOptions(ComposerModel[] Models, ComposerPlugin[] Pl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ComposerLastSavedDesktopSettings? LastSavedDesktopSettings { get; init; }
 }
-public sealed record ComposerPrediction(string TurnId, string? Text);
+public sealed record ComposerPredictionSettings(string Model, string Effort);
+public sealed record ComposerPrediction(string TurnId, string? Text,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ComposerPredictionSettings? Settings = null);
 public sealed record ComposerSelection(string Model, string? Effort, string? Tier);
 public sealed record ComposerSpeedChange(string OperationId, string Model, string? Effort, string? Tier, ComposerSelection Expected);
 public sealed record ConnectedSession(bool Connected);
 public sealed record MessageRequest(string OperationId, string Text, string? Model, string? Effort, string[] PluginIds, string[] AttachmentIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Mode = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Delivery = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Permission = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Permission = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PredictionTurnId = null);

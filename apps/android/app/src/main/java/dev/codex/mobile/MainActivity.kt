@@ -670,10 +670,12 @@ class MainActivity : ComponentActivity() {
                             key(prediction) {
                                 ComposerPredictionPanel(
                                     text = prediction.text,
+                                    canSend = composer.predictionCanSend,
                                     onUse = {
                                         if (composerActions.acceptPrediction(prediction)) predictionToEdit = prediction.text
                                     },
                                     onDismiss = { composerActions.dismissPrediction(prediction.target) },
+                                    onSend = { if (composerActions.sendPrediction(prediction)) revealLatest() },
                                 )
                             }
                         } else {

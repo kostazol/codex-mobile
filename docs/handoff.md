@@ -1,5 +1,14 @@
 # Local operation
 
+## Android direct suggestion send, 2026-12-20
+
+Android 0.11.113 gives the suggestion card a Send button. It submits the
+suggested text directly using the verified model and reasoning level of the
+latest completed turn. Tapping the text still opens an editable draft. The
+paired Bridge supplies the turn's settings and confirms the turn is current
+before dispatch. Run `node scripts/mobile.mjs validation status` for current
+candidate evidence.
+
 ## Android suggestion placement, 2026-12-20
 
 Android 0.11.112 scrolls the suggested next message with the conversation after

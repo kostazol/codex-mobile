@@ -1,15 +1,20 @@
+using System.Text;
 using System.Text.Json;
+using CodexMobile.Contracts;
 using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Infrastructure.Media;
 using static CodexMobile.Infrastructure.Codex.UsageProjection;
 
 namespace CodexMobile.Infrastructure.Codex;
 
-/// <summary>Last measured token occupancy from the exact local thread's persisted rollout.</summary>
+/// <summary>Bounded reads from the exact local thread's persisted rollout.</summary>
 public sealed class NativeStoredContext(string profileHome)
 {
     private const int HeaderBytes = 32768;
     private const int TailBytes = 1048576;
+    // The turn context precedes the reply and its tool output. Keep this
+    // wider window exclusive to the turn-settings lookup.
+    private const int TurnSettingsTailBytes = 8 * TailBytes;
     private readonly string[] sessionDirectories = [Path.GetFullPath(Path.Combine(profileHome, "sessions")), Path.GetFullPath(Path.Combine(profileHome, "archived_sessions"))];
 
     internal Task<ContextMeasurement?> ReadAsync(string id, JsonElement thread, CancellationToken ct) =>
@@ -19,8 +24,20 @@ public sealed class NativeStoredContext(string profileHome)
         JsonElement question, CancellationToken ct) => ReadRolloutAsync(id, thread,
             (tail, partial) => UserInputAnswer(tail, partial, turnId, itemId, question), ct);
 
+    internal async Task<ComposerPredictionSettings?> ReadTurnSettingsAsync(string id, JsonElement thread, string turnId, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadRolloutAsync(id, thread, (tail, partial) => TurnSettings(tail, partial, turnId), ct, TurnSettingsTailBytes).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private async Task<T?> ReadRolloutAsync<T>(string id, JsonElement thread, Func<byte[], bool, T?> project,
-        CancellationToken ct) where T : class
+        CancellationToken ct, int tailBytes = TailBytes) where T : class
     {
         var nativePath = Text(Field(thread, "path"));
         if (Text(Field(thread, "id")) != id || nativePath is null || !HistoricalMediaReader.SafeLocalPath(nativePath) || !Path.IsPathFullyQualified(nativePath)) return null;
@@ -37,11 +54,46 @@ public sealed class NativeStoredContext(string profileHome)
         using var header = JsonDocument.Parse(head.AsMemory(0, newline));
         if (Text(Field(header.RootElement, "type")) != "session_meta" || Text(Field(Field(header.RootElement, "payload"), "id")) != id) return null;
 
-        var offset = Math.Max(0, file.Length - TailBytes);
-        var tail = await ReadAtAsync(file, offset, TailBytes, ct).ConfigureAwait(false);
+        var offset = Math.Max(0, file.Length - tailBytes);
+        var tail = await ReadAtAsync(file, offset, tailBytes, ct).ConfigureAwait(false);
         var result = project(tail, offset != 0);
         file.RequireUnchanged();
         return result;
+    }
+
+    private static ComposerPredictionSettings? TurnSettings(byte[] bytes, bool partial, string turnId)
+    {
+        ComposerPredictionSettings? settings = null;
+        var start = 0;
+        while (start < bytes.Length)
+        {
+            var remaining = bytes.AsMemory(start);
+            var newline = remaining.Span.IndexOf((byte)'\n');
+            if (newline < 0) break;
+            var line = remaining[..newline];
+            start += newline + 1;
+            if (partial) { partial = false; continue; }
+            if (line.Span.IndexOf("\"turn_context\""u8) < 0) continue;
+            using var document = JsonDocument.Parse(line);
+            var record = document.RootElement;
+            var payload = Field(record, "payload");
+            if (Text(Field(record, "type")) != "turn_context" || Text(Field(payload, "turn_id")) != turnId) continue;
+            var model = ReadSetting(payload, "model");
+            var effort = ReadSetting(payload, "effort");
+            if (model is null || effort is null) return null;
+            var observed = new ComposerPredictionSettings(model, effort);
+            if (settings is not null && settings != observed) return null;
+            settings = observed;
+        }
+        return settings;
+
+        static string? ReadSetting(JsonElement payload, string key)
+        {
+            var value = Text(Field(payload, key));
+            return value is { Length: > 0 and <= 200 } &&
+                value.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune) && !Rune.IsWhiteSpace(rune))
+                ? value : null;
+        }
     }
 
     private static string? UserInputAnswer(byte[] bytes, bool partial, string turnId, string itemId, JsonElement question)

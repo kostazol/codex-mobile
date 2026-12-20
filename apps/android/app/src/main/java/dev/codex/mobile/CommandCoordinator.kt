@@ -188,31 +188,48 @@ internal class CommandCoordinator(
     }
 
     fun submit(action: String, delivery: String? = null) {
+        submit(action, delivery, explicitMessage = null)
+    }
+
+    fun submitPrediction(prediction: ComposerPredictionOffer): Boolean {
+        val settings = prediction.settings ?: return false
+        val message = MessageRequest(UUID.randomUUID().toString(), prediction.text, settings.model, settings.effort,
+            delivery = "prediction", predictionTurnId = prediction.target.turnId)
+        return submit("send", message.delivery, explicitMessage = message)
+    }
+
+    private fun submit(action: String, delivery: String?, explicitMessage: MessageRequest?): Boolean {
         val reading = context()
-        if (reading.isSubagent || reading.settingsBusy || (action == "send" && reading.editingQueue)) return
-        val id = reading.threadId ?: return; val options = reading.composer ?: return
-        if (isRunning(id) || settlingReceiptThreadId == id) return
+        if (reading.isSubagent || reading.settingsBusy || (action == "send" && reading.editingQueue)) return false
+        val id = reading.threadId ?: return false; val options = reading.composer ?: return false
+        if (isRunning(id) || settlingReceiptThreadId == id) return false
         val pending = storage.pendingCommand(id)
-        if (options.queueOnly && (action == "send" && delivery != "queue" || pending == null && action == "stop")) return
-        if (pending?.uncertain == true) { error(uncertainCommandMessage(pending)); return }
-        if (pending != null && pending.action != action) { error("Confirm the previous command before starting another one."); return }
-        if (action == "send" && (pending?.message?.delivery ?: delivery.takeIf { pending == null }) == "queue" && reading.capabilities?.messageQueue != true) { error(QUEUE_UNAVAILABLE); return }
-        if (pending == null && ((action == "send" && !options.canSend) || (action == "stop" && !options.canStop))) { error(options.unavailableReason ?: "This action is unavailable for this conversation."); return }
-        // Inherit live settings for new queue entries. A journal retry uses its
-        // original request below even if the owner capability has changed.
-        val selection = if (options.queueOnly) ComposerSelection(pluginIds = reading.selection.pluginIds) else reading.selection
-        if (action == "send" && pending == null && !options.pluginsAvailable && selection.pluginIds.isNotEmpty()) { error(options.pluginsUnavailableReason ?: "Plugins are unavailable. Refresh or remove selected plugins before sending."); return }
+        if (explicitMessage != null && pending != null) return false
+        if (options.queueOnly && (action == "send" && delivery != "queue" || pending == null && action == "stop")) return false
+        if (pending?.uncertain == true) { error(uncertainCommandMessage(pending)); return false }
+        if (pending != null && pending.action != action) { error("Confirm the previous command before starting another one."); return false }
+        if (action == "send" && (pending?.message?.delivery ?: delivery.takeIf { pending == null }) == "queue" && reading.capabilities?.messageQueue != true) { error(QUEUE_UNAVAILABLE); return false }
+        if (pending == null && ((action == "send" && !options.canSend) || (action == "stop" && !options.canStop))) { error(options.unavailableReason ?: "This action is unavailable for this conversation."); return false }
+        // A suggestion owns its text and model settings. Regular queue entries
+        // inherit live settings. A retry uses its original journal request.
+        val selection = when {
+            explicitMessage != null -> ComposerSelection()
+            options.queueOnly -> ComposerSelection(pluginIds = reading.selection.pluginIds)
+            else -> reading.selection
+        }
+        if (action == "send" && pending == null && !options.pluginsAvailable && selection.pluginIds.isNotEmpty()) { error(options.pluginsUnavailableReason ?: "Plugins are unavailable. Refresh or remove selected plugins before sending."); return false }
         if (action == "send" && pending == null && selection.permission != null) {
             val permissions = options.permissions
-            if (permissions?.known != true || !permissions.canSelect || selection.permission !in PERMISSION_PRESETS || selection.permission !in permissions.available) { error("The selected permissions are unavailable. Refresh or keep the current permissions."); return }
-            if (delivery == "now" && options.canStop && selection.permission != permissions.current) { error("Queue this message to apply its permissions after the current response."); return }
+            if (permissions?.known != true || !permissions.canSelect || selection.permission !in PERMISSION_PRESETS || selection.permission !in permissions.available) { error("The selected permissions are unavailable. Refresh or keep the current permissions."); return false }
+            if (delivery == "now" && options.canStop && selection.permission != permissions.current) { error("Queue this message to apply its permissions after the current response."); return false }
         }
-        if (pending == null && storage.pendingCommandCount >= 20) { error("Review pending commands in other conversations first."); return }
-        val attachments = reading.attachments
-        if (action == "send" && pending == null && attachments.any { it.expiresAt != null && it.expiresAt <= now() }) { refreshDraft(id); error("An attached file expired. Remove it and select it again before sending."); return }
-        if (action == "send" && pending == null && (attachments.any { it.uploading || it.error != null } || (reading.draft.isBlank() && attachments.isEmpty()))) return
-        val operation = pending?.operationId ?: UUID.randomUUID().toString()
-        val next = pending ?: PendingCommand(operation, action, if (action == "send") MessageRequest(operation, reading.draft,
+        if (pending == null && storage.pendingCommandCount >= 20) { error("Review pending commands in other conversations first."); return false }
+        val attachments = if (explicitMessage == null) reading.attachments else emptyList()
+        if (action == "send" && pending == null && attachments.any { it.expiresAt != null && it.expiresAt <= now() }) { refreshDraft(id); error("An attached file expired. Remove it and select it again before sending."); return false }
+        val text = explicitMessage?.text ?: reading.draft
+        if (action == "send" && pending == null && (attachments.any { it.uploading || it.error != null } || (text.isBlank() && attachments.isEmpty()))) return false
+        val operation = pending?.operationId ?: explicitMessage?.operationId ?: UUID.randomUUID().toString()
+        val next = pending ?: PendingCommand(operation, action, if (action == "send") explicitMessage ?: MessageRequest(operation, text,
             selection.model, selection.effort, pluginIds = selection.pluginIds, attachmentIds = attachments.map { it.id },
             delivery = delivery, permission = selection.permission) else null)
         val requestOwner = owner
@@ -275,6 +292,7 @@ internal class CommandCoordinator(
             }
         }
         requestOwner.jobs[id] = job; job.start()
+        return true
     }
     fun confirmReviewed(id: String? = context().threadId, pending: PendingCommand? = storage.pendingCommand(id)) {
         if (id == null || pending?.uncertain != true || !matchesReservation(id, pending) ||

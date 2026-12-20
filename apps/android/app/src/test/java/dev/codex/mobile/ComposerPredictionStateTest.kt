@@ -9,8 +9,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
-private class PredictionApi : MobileApi by SharedQueueApi() {
-    val capabilities = Capabilities(activity = true, composerPredictions = true)
+private class PredictionApi(directSend: Boolean = false) : MobileApi by SharedQueueApi() {
+    val capabilities = Capabilities(activity = true, commands = directSend, composer = directSend, composerPredictions = true)
     val session = Session(1, "test-server", "test-account", capabilities, "test-device", "access", "refresh",
         Long.MAX_VALUE, Long.MAX_VALUE)
     data class Request(val threadId: String, val turnId: String, val manual: Boolean)
@@ -21,7 +21,17 @@ private class PredictionApi : MobileApi by SharedQueueApi() {
     var phase = "idle"
     var gate: CompletableDeferred<Unit>? = null
     var result: (String) -> ComposerPrediction = { ComposerPrediction(it, "Run the focused checks.") }
-    var sends = 0
+    val sentMessages = mutableListOf<MessageRequest>()
+    var sendFailure: ApiFailure? = null
+    val sends get() = sentMessages.size
+
+    override suspend fun composer(token: String, id: String) = ComposerOptions(
+        models = listOf(
+            ComposerModel("draft-model", "Current composer", efforts = listOf("low"), defaultEffort = "low"),
+            ComposerModel("last-model", "Prior reply", efforts = listOf("high"), defaultEffort = "high"),
+        ),
+        selectedModel = "draft-model", selectedEffort = "low", canSend = true,
+    )
 
     override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, capabilities)
     override suspend fun activity(token: String, id: String, revision: String?) =
@@ -38,8 +48,10 @@ private class PredictionApi : MobileApi by SharedQueueApi() {
     }
 
     override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
-        sends++
-        error("Accepting a prediction must only edit the local draft.")
+        sentMessages += body
+        check(body.delivery == "prediction") { "Accepting a prediction must only edit the local draft." }
+        sendFailure?.let { throw it }
+        return CommandResult(body.operationId, "accepted", "send")
     }
 
     fun store() = SharedQueueStore(SavedState(serverUrl = "https://example.com", session = session, selectedId = "parent"))
@@ -96,6 +108,8 @@ class ComposerPredictionStateTest {
             assertEquals(listOf(PredictionApi.Request("parent", "turn-one", manual = false)), api.requests)
             val prediction = requireNotNull(controller.state.value.composerUi().prediction)
             assertEquals("Run the focused checks.", prediction.text)
+            assertFalse(controller.state.value.composerUi().predictionCanSend)
+            assertFalse(controller.sendComposerPrediction(prediction))
             assertTrue(controller.acceptComposerPrediction(prediction))
             assertFalse(controller.acceptComposerPrediction(prediction))
             advanceTimeBy(5000); runCurrent()
@@ -103,6 +117,61 @@ class ComposerPredictionStateTest {
             assertEquals(prediction.text, store.value.drafts["parent"])
             assertEquals(1, api.requests.size)
             assertEquals(0, api.sends)
+        } finally {
+            observer.cancel()
+            controller.background()
+        }
+    }
+
+    @Test fun sendingPredictionUsesPriorTurnSettingsWithoutDraftAndRetriesTheOriginalRequest() = runTest {
+        val api = PredictionApi(directSend = true).apply {
+            result = { ComposerPrediction(it, "Send this follow-up.", ComposerPredictionSettings("last-model", "high")) }
+            sendFailure = ApiFailure(503, "Delivery could not be confirmed.")
+        }
+        val store = api.store()
+        val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
+        runCurrent(); controller.foreground(); runCurrent()
+        val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+        try {
+            runCurrent()
+            assertEquals("draft-model", controller.state.value.selectedModel)
+            assertEquals("low", controller.state.value.selectedEffort)
+            val target = requireNotNull(controller.state.value.composerUi().predictionTarget)
+            controller.requestComposerPrediction(target); runCurrent()
+            val dismissed = requireNotNull(controller.state.value.composerUi().prediction)
+            controller.dismissComposerPrediction(target)
+            controller.requestComposerPrediction(target); runCurrent()
+            val prediction = requireNotNull(controller.state.value.composerUi().prediction)
+
+            assertTrue(controller.state.value.composerUi().predictionCanSend)
+            assertFalse(controller.sendComposerPrediction(dismissed))
+            assertTrue(controller.sendComposerPrediction(prediction))
+            assertFalse(controller.sendComposerPrediction(prediction))
+            assertEquals("", controller.state.value.draft)
+            runCurrent()
+
+            val sent = api.sentMessages.single()
+            assertEquals("Send this follow-up.", sent.text)
+            assertEquals(target.turnId, sent.predictionTurnId)
+            assertEquals("last-model", sent.model)
+            assertEquals("high", sent.effort)
+            assertEquals("prediction", sent.delivery)
+            assertTrue(sent.attachmentIds.isEmpty())
+            assertTrue(sent.pluginIds.isEmpty())
+            assertEquals("", controller.state.value.draft)
+            assertFalse(store.value.drafts.containsKey("parent"))
+            val pending = requireNotNull(store.value.pendingCommands["parent"])
+            assertEquals(sent, pending.message)
+            assertNull(controller.state.value.composerUi().prediction)
+
+            api.sendFailure = null
+            assertTrue(controller.retryCommand("parent", controller.state.value.pendingCommand))
+            runCurrent()
+            assertEquals(listOf(sent, sent), api.sentMessages)
+            assertFalse(store.value.pendingCommands.containsKey("parent"))
+            assertFalse(store.value.drafts.containsKey("parent"))
+            assertEquals("draft-model", controller.state.value.selectedModel)
+            assertEquals("low", controller.state.value.selectedEffort)
         } finally {
             observer.cancel()
             controller.background()

@@ -21,6 +21,7 @@ internal data class ComposerUiState(
     val predictionTarget: ComposerPredictionTarget? = null,
     val predictionBusy: Boolean = false,
     val predictionUnavailable: Boolean = false,
+    val predictionCanSend: Boolean = false,
 ) {
     val selectedId get() = settings.selectedId
     val connection get() = dictation.connection
@@ -33,13 +34,15 @@ internal fun ScreenState.composerUi(predictionsVisible: Boolean = true): Compose
     val queueState = queueUi()
     val predictionTarget = if (predictionsVisible) composerPredictionTarget(manual = true) else null
     val panel = composerPredictionPanel?.takeIf { it.target == predictionTarget }
+    val prediction = (panel as? ComposerPredictionPanelState.Offered)?.prediction
     return ComposerUiState(ComposerSettingsUiState(selectedId, queueEdit, composer, composerBusy,
         composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy, selectedModel, selectedEffort, selectedPermission,
         session?.capabilities?.sessionConnect == true, recordedDictation != null), queueState, queueState.goal, dictationUi(), draft,
         attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation,
         pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn,
-        prediction = (panel as? ComposerPredictionPanelState.Offered)?.prediction, predictionTarget = predictionTarget,
-        predictionBusy = panel is ComposerPredictionPanelState.Loading, predictionUnavailable = panel is ComposerPredictionPanelState.Unavailable)
+        prediction = prediction, predictionTarget = predictionTarget,
+        predictionBusy = panel is ComposerPredictionPanelState.Loading, predictionUnavailable = panel is ComposerPredictionPanelState.Unavailable,
+        predictionCanSend = prediction?.let { canSendComposerPrediction(it) } == true)
 }
 
 internal interface ComposerSettingsUiActions {
@@ -58,6 +61,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun connectDesktopHandoff()
     fun draft(value: String)
     fun acceptPrediction(prediction: ComposerPredictionOffer): Boolean = false
+    fun sendPrediction(prediction: ComposerPredictionOffer): Boolean = false
     fun requestPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(target: ComposerPredictionTarget) {}
     fun attach(source: AttachmentSource)
@@ -87,6 +91,7 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun changeSpeed(tier: String?) { controller.changeSpeed(tier) }
     override fun draft(value: String) { controller.draft(value) }
     override fun acceptPrediction(prediction: ComposerPredictionOffer) = controller.acceptComposerPrediction(prediction)
+    override fun sendPrediction(prediction: ComposerPredictionOffer) = controller.sendComposerPrediction(prediction)
     override fun requestPrediction(target: ComposerPredictionTarget) = controller.requestComposerPrediction(target)
     override fun dismissPrediction(target: ComposerPredictionTarget) = controller.dismissComposerPrediction(target)
     override fun attach(source: AttachmentSource) { controller.attach(source) }

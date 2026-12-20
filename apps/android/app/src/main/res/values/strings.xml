@@ -22,6 +22,8 @@
     <string name="composer_placeholder">Work with Codex</string>
     <string name="ui_use_composer_prediction">Use suggested message</string>
     <string name="ui_composer_prediction_title">Suggested message</string>
+    <string name="ui_send_composer_prediction">Send</string>
+    <string name="ui_composer_prediction_send_unavailable">Direct sending is unavailable. Tap the text to edit it.</string>
     <string name="ui_dismiss_composer_prediction">Dismiss suggested message</string>
     <string name="ui_request_composer_prediction">Suggest the next message</string>
     <string name="ui_composer_prediction_generating">Generating a suggestion…</string>

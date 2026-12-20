@@ -39,7 +39,9 @@ internal static class ChatWire
             {
                 "text" => JsonValue.Create(Text(field.Value, 0, 16000)), "model" or "effort" => Nullable(field.Value, 0, 200),
                 "pluginIds" => Array(field.Value, false), "attachmentIds" => Array(field.Value, true),
-                "mode" => JsonValue.Create(Choice(field.Value, "default", "plan")), "delivery" => JsonValue.Create(Choice(field.Value, "queue", "now")),
+                "mode" => JsonValue.Create(Choice(field.Value, "default", "plan")), "delivery" => JsonValue.Create(Choice(field.Value, "queue", "now", "prediction")),
+                "predictionTurnId" => field.Value.ValueKind == JsonValueKind.String
+                    ? JsonValue.Create(Text(field.Value, 1, 200)) : throw ApiFault.InvalidRequest(),
                 "permission" => JsonValue.Create(Choice(field.Value, "default", "auto-review", "read-only", "full-access")), _ => null
             };
             else if (kind == "queue") value = field.Name switch
@@ -48,7 +50,7 @@ internal static class ChatWire
                 "itemId" => Nullable(field.Value, 1, 128), "text" => JsonValue.Create(Text(field.Value, 0, 16000)), "index" => AttachmentWire.IntegerValue(field.Value), _ => null
             };
             else value = null;
-            var known = field.Name == "operationId" || kind == "message" && field.Name is "text" or "model" or "effort" or "pluginIds" or "attachmentIds" or "mode" or "delivery" or "permission" || kind == "queue" && field.Name is "expectedRevision" or "action" or "itemId" or "text" or "index";
+            var known = field.Name == "operationId" || kind == "message" && field.Name is "text" or "model" or "effort" or "pluginIds" or "attachmentIds" or "mode" or "delivery" or "permission" or "predictionTurnId" || kind == "queue" && field.Name is "expectedRevision" or "action" or "itemId" or "text" or "index";
             if (known) { result.Add(field.Name, value); required.Remove(field.Name); }
         }
         if (required.Count != 0) throw ApiFault.InvalidRequest();

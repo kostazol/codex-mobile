@@ -11,7 +11,8 @@ namespace CodexMobile.Infrastructure.Codex.Composer;
 
 /// <summary>Suggests a follow-up for the latest completed turn without resuming the conversation.</summary>
 public sealed class NativeComposerPredictions(NativeSourceContext context, TimeProvider clock,
-    NativeTitleGeneration? metadataGeneration = null, NativeChatArchive? archive = null) : IAsyncDisposable
+    NativeTitleGeneration? metadataGeneration = null, NativeChatArchive? archive = null,
+    NativeStoredContext? storedContext = null) : IAsyncDisposable
 {
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(35);
     private const string Prompt = """
@@ -30,13 +31,23 @@ public sealed class NativeComposerPredictions(NativeSourceContext context, TimeP
         try
         {
             var cold = manual && metadataGeneration is not null && archive is not null &&
-                await QuietChatAsync(id, "notLoaded", scope, budget.Token).ConfigureAwait(false);
+                await ReadQuietChatAsync(id, "notLoaded", scope, budget.Token).ConfigureAwait(false) is not null;
             // An automatic cold refusal must not join or suppress the explicit request.
             var cacheKey = id + "/" + turnId + (cold ? "/cold" : "");
             var sample = await samples.ReadAsync(cacheKey, scope.Epoch,
                 (current, owned) => SampleAsync(id, empty, cold, current, scope, authority, owned), budget.Token).ConfigureAwait(false);
             context.Check(scope);
-            if (sample.Text is not null && !await EligibleAsync(id, turnId, cold, scope, budget.Token).ConfigureAwait(false)) return empty;
+            if (sample.Text is not null)
+            {
+                var thread = await EligibleThreadAsync(id, turnId, cold, scope, budget.Token).ConfigureAwait(false);
+                if (thread is null) return empty;
+                if (storedContext is not null &&
+                    await storedContext.ReadTurnSettingsAsync(id, thread.Value, turnId, budget.Token).ConfigureAwait(false) is { } settings)
+                {
+                    if (!await IsLatestCompletedTurnAsync(context, id, turnId, scope, budget.Token).ConfigureAwait(false)) return empty;
+                    sample = sample with { Settings = settings };
+                }
+            }
             authority.Check();
             return sample;
         }
@@ -94,19 +105,28 @@ public sealed class NativeComposerPredictions(NativeSourceContext context, TimeP
         }
     }
 
-    private async Task<bool> QuietChatAsync(string id, string runtime, NativeReadScope scope, CancellationToken ct)
+    private async Task<JsonElement?> ReadQuietChatAsync(string id, string runtime, NativeReadScope scope, CancellationToken ct)
     {
         var thread = await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false);
         var ephemeral = Field(thread, "ephemeral").ValueKind;
         return NativeThreadReads.QuietRuntime(thread, runtime) && !SubagentProjection.IsSubagent(thread) &&
             (runtime == "notLoaded" ? ephemeral == JsonValueKind.False : ephemeral != JsonValueKind.True) &&
-            Field(thread, "archived").ValueKind != JsonValueKind.True;
+            Field(thread, "archived").ValueKind != JsonValueKind.True ? thread : null;
     }
 
-    private async Task<bool> EligibleAsync(string id, string turnId, bool cold, NativeReadScope scope, CancellationToken ct)
+    private async Task<bool> EligibleAsync(string id, string turnId, bool cold, NativeReadScope scope, CancellationToken ct) =>
+        await EligibleThreadAsync(id, turnId, cold, scope, ct).ConfigureAwait(false) is not null;
+
+    private async Task<JsonElement?> EligibleThreadAsync(string id, string turnId, bool cold, NativeReadScope scope, CancellationToken ct)
     {
-        if (!await QuietChatAsync(id, cold ? "notLoaded" : "idle", scope, ct).ConfigureAwait(false)) return false;
-        if (cold && await archive!.ReadArchiveStateAsync(id, scope, ct).ConfigureAwait(false) != false) return false;
+        var thread = await ReadQuietChatAsync(id, cold ? "notLoaded" : "idle", scope, ct).ConfigureAwait(false);
+        if (thread is null || cold && await archive!.ReadArchiveStateAsync(id, scope, ct).ConfigureAwait(false) != false) return null;
+        return await IsLatestCompletedTurnAsync(context, id, turnId, scope, ct).ConfigureAwait(false) ? thread : null;
+    }
+
+    internal static async Task<bool> IsLatestCompletedTurnAsync(NativeSourceContext context, string id, string turnId,
+        NativeReadScope scope, CancellationToken ct)
+    {
         var result = await context.ReadAsync(scope, "thread/turns/list",
             new { threadId = id, limit = 1, sortDirection = "desc", itemsView = "summary" }, ct).ConfigureAwait(false);
         var data = Field(result, "data");

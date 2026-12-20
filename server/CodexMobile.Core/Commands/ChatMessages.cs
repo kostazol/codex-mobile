@@ -37,6 +37,14 @@ public sealed class ChatMessages(ICodexSource source, CommandJournal journal, At
         HistoryQuery.Validate(id, null); OperationIdentifier.Validate(message.OperationId);
         if (!source.Capabilities.Commands || source is not IChatMessageSource sender) throw new ApiFault(501, "not_supported", "Sending is not supported by this backend.");
         if (QueueJson.Trim(message.Text).Length == 0 && message.AttachmentIds.Length == 0) throw new ApiFault(400, "empty_message", "Write a message or attach a file.");
+        var fromPrediction = message.Delivery == "prediction";
+        if (fromPrediction != (message.PredictionTurnId is not null) ||
+            fromPrediction && (string.IsNullOrWhiteSpace(message.PredictionTurnId) || string.IsNullOrWhiteSpace(message.Model) ||
+                string.IsNullOrWhiteSpace(message.Effort) || message.Mode is not null || message.Permission is not null ||
+                message.PluginIds.Length != 0 || message.AttachmentIds.Length != 0))
+            throw ApiFault.InvalidRequest();
+        if (fromPrediction && !source.Capabilities.ComposerPredictions)
+            throw new ApiFault(422, "prediction_send_unavailable", "This PC server cannot send the suggestion directly.");
         var intent = Intent(id, body); var origin = new AttachmentPinOrigin(message.OperationId, LegacyJson.Revision(intent));
         return await journal.ExecuteAsync(context.Scope, message.OperationId, intent, message.Delivery == "queue" ? CommandAction.Queue : CommandAction.Send, async () =>
         {
@@ -46,7 +54,7 @@ public sealed class ChatMessages(ICodexSource source, CommandJournal journal, At
                 if (!source.Capabilities.MessageQueue || source is not IChatQueueSource native) throw new ApiFault(501, "not_supported", "The Codex queue is unavailable.");
                 return new(await Enqueue(native, id, message, files, context, origin).ConfigureAwait(false));
             }
-            return new(await attachments.Retained(context.Scope, id, message, async () => { await Admit().ConfigureAwait(false); return await sender.SendAsync(id, message, files, context, false, CancellationToken.None).ConfigureAwait(false); }, origin).ConfigureAwait(false));
+            return new(await attachments.Retained(context.Scope, id, message, async () => { await Admit().ConfigureAwait(false); return await sender.SendAsync(id, message, files, context, fromPrediction, CancellationToken.None).ConfigureAwait(false); }, origin).ConfigureAwait(false));
         }, Admit, messageSourceEpoch: context.Epoch).ConfigureAwait(false);
         async Task Admit() { work.RequireOpen(); await original.Admit().ConfigureAwait(false); work.RequireOpen(); }
     }, ct, () => { message = message with { PluginIds = message.PluginIds.ToArray(), AttachmentIds = message.AttachmentIds.ToArray() }; body = body.Clone(); });

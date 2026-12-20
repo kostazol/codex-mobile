@@ -2,12 +2,26 @@ package dev.codex.mobile
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class ComposerPrediction(val turnId: String, val text: String? = null)
+@Serializable data class ComposerPredictionSettings(val model: String, val effort: String) {
+    internal fun isValid(): Boolean = listOf(model, effort).all { value ->
+        value.length in 1..200 && value.none { it.isWhitespace() || it.isISOControl() || it == '\uFFFD' }
+    }
+}
+
+@Serializable data class ComposerPrediction(
+    val turnId: String,
+    val text: String? = null,
+    val settings: ComposerPredictionSettings? = null,
+)
 
 internal data class ComposerPredictionTarget(val owner: HistoryThreadOwner, val turnId: String)
 
 @ConsistentCopyVisibility
-data class ComposerPredictionOffer internal constructor(internal val target: ComposerPredictionTarget, val text: String)
+data class ComposerPredictionOffer internal constructor(
+    internal val target: ComposerPredictionTarget,
+    val text: String,
+    val settings: ComposerPredictionSettings? = null,
+)
 
 sealed class ComposerPredictionPanelState {
     internal abstract val target: ComposerPredictionTarget
@@ -23,6 +37,14 @@ internal data class ComposerPredictionActivity(val turnId: String?, val phase: S
 
 @ConsistentCopyVisibility
 data class PendingPushPrediction internal constructor(val eventId: String, val expiresAt: Long)
+
+internal fun ScreenState.canSendComposerPrediction(prediction: ComposerPredictionOffer): Boolean =
+    (composerPredictionPanel as? ComposerPredictionPanelState.Offered)?.prediction === prediction &&
+        prediction.settings != null && composerPredictionTarget(manual = true) == prediction.target &&
+        session?.capabilities?.commands == true && composer?.let { it.canSend && !it.queueOnly } == true &&
+        !composerBusy && !composerErrorIsLoad &&
+        !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
+        !answering && !pendingAnswer && !answerUncertain && !goalBusy && !goalPending
 
 internal fun ScreenState.currentComposerPredictionActivity() =
     activity?.takeIf { activityCurrent && it.threadId == selectedId }
