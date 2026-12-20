@@ -1,5 +1,14 @@
 # Local operation
 
+## Public quick start and demos, 2026-12-21
+
+The GitHub README and its Russian translation explain how to install Bridge,
+connect the phone directly over HTTPS, and use an API provider. The linked demos
+use rendered WinForms Bridge windows with example settings and footage of the
+signed APK on an Android emulator with fixture data. See the [English quick start](../README.md#get-started) or
+[Russian quick start](../README.ru.md). Run `node scripts/mobile.mjs validation status`
+to inspect the documentation change's validation receipt.
+
 ## Android chat download progress, 2026-12-20
 
 Android 0.11.117 shows file save progress in a silent File downloads notification
