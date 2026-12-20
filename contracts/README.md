@@ -859,8 +859,8 @@ Generation is bounded and matching requests can share a result. A stale,
 unavailable or empty sample produces `text: null`. Android presents the
 suggestion in the existing message field at the end of the conversation.
 Scrolling up shows a single-line preview in the composer. Tapping the preview
-or returning to the end shows the same offer. Generation progress appears in
-the activity row above the composer. The in-field cross dismisses the suggestion. Editing the text stores the
+or returning to the end shows the same offer. An explicit request shows its
+progress in the activity row above the composer. The in-field cross dismisses the suggestion. Editing the text stores the
 edited value as the current chat's local draft. If direct delivery is unavailable,
 focusing the field makes the suggestion an ordinary draft.
 The composer shows the verified model and reasoning effort before the user sends

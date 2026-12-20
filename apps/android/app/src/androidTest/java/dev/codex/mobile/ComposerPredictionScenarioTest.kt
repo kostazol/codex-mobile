@@ -177,6 +177,9 @@ class ComposerPredictionScenarioTest {
         val gate = CompletableDeferred<Unit>()
         compose.runOnIdle { automaticGate = gate }
         finishTurn()
+        compose.waitUntil(5000) { requests == listOf(Triple("reference-chat", "source-turn", false)) }
+        // A manual request reveals progress for the existing automatic request.
+        openManualPrediction()
         waitForTag("composer-prediction-generating")
         generating.assertIsDisplayed().assert(hasAnyAncestor(hasTestTag("conversation-support")))
         activityProgress.assertDoesNotExist()

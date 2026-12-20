@@ -139,7 +139,7 @@ turn and use `thread/sample` on loaded chats.
 
 #### Scenario: Prepare a suggestion
 
-- **GIVEN** a suggestion request is in progress
+- **GIVEN** the user has requested a suggestion from **Add to chat** and the request is in progress
 - **THEN** Android shows its progress in the conversation activity row above the composer
 - **AND** the composer keeps its compact height during generation
 

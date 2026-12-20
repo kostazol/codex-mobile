@@ -4,7 +4,7 @@
 
 Android 0.11.116 shows the start of the suggestion in the collapsed message
 field. Tap the preview or return to the bottom to expand the same suggestion.
-The generation spinner uses the conversation activity row above the composer.
+A suggestion requested from Add to chat uses the activity row above the composer for progress.
 Use `node scripts/mobile.mjs validation status` for current candidate evidence.
 
 ## Android suggestion in the message field, 2026-12-20
