@@ -157,6 +157,14 @@ another mutation. Never replay a consumed activation plan or delete its lock.
 
 ## Deliver
 
+For Android changes that affect the installed app, build and verify a signed,
+installable APK before closing the task. Give the owner a direct download link
+to the verified APK in the final response, with its version and validation
+status. Keep a versioned copy under `artifacts/` so rebuilding the project
+leaves the delivered bytes available. Use a workspace download link when
+delivering in Codex Mobile. Publish through the established release channel when
+the owner requests publication.
+
 At an owner publication request, immediately run
 `node scripts/mobile.mjs deliver begin --targets apk` or the requested
 `apk,server` targets. Use `--requested-at` with the owner message timestamp when

@@ -2,10 +2,10 @@
 
 ## Android suggestion placement, 2026-12-20
 
-The suggested next message scrolls with the conversation after the completed
-reply. Returning to the end reveals the existing offer. Tap it to edit a local
-draft or use its close button to dismiss it. An explicit request from Add to
-chat takes the reader to the end. Use
+Android 0.11.112 scrolls the suggested next message with the conversation after
+the completed reply. Returning to the end reveals the existing offer. Tap it
+to edit a local draft or use its close button to dismiss it. An explicit
+request from Add to chat takes the reader to the end. Use
 `node scripts/mobile.mjs validation status` for current candidate evidence.
 
 ## Android Push configuration from the paired Bridge
