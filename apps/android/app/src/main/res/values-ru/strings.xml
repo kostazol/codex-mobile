@@ -28,7 +28,7 @@
     <string name="ui_composer_prediction_connection_unavailable">Bridge не подтвердил возможность прямой отправки.</string>
     <string name="ui_composer_prediction_checking">Проверяем возможность отправки…</string>
     <string name="ui_dismiss_composer_prediction">Скрыть предложение</string>
-    <string name="ui_expand_composer_prediction">??????? ???????????? ?????????</string>
+    <string name="ui_expand_composer_prediction">Открыть предложенное сообщение</string>
     <string name="ui_request_composer_prediction">Предложить следующий запрос</string>
     <string name="ui_composer_prediction_generating">Готовим предложение…</string>
     <string name="ui_composer_prediction_unavailable">Для этого ответа нет предложения.</string>
