@@ -167,6 +167,9 @@ Desktop completed a newer one. In another test, `thread/archive` interrupted a
 turn Desktop started after a separate idle read. Keep the Retry action scoped to
 its qualified owner and use the established Desktop operation for loaded idle
 archive. The shared queue preserves its exact claim and delivery rules.
+Direct sending from a suggestion rechecks the completed turn before resuming
+and again before `turn/start`. The current native start accepts no atomic
+condition on the latest completed turn.
 
 The experimental `turn/settings/update` succeeds only for the exact running
 turn with `step_model_switching` enabled. The pinned binary verified it with

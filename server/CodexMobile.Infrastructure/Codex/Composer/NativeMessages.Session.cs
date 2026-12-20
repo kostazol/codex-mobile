@@ -44,7 +44,8 @@ public sealed partial class NativeMessages
         var model = Text(request, "model"); var effort = Text(request, "effort"); var native = (JsonArray)request["input"]!; var mode = request["collaborationMode"];
         await source.RequireAsync(scope, ct).ConfigureAwait(false); session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
         if (input.PredictionTurnId is { } predictionTurnId &&
-            (session.TurnId is not null || !Observation.NativeThreadReads.QuietRuntime(session.Thread, "idle") ||
+            (session.TurnId is not null || Field(session.Thread, "archived").ValueKind == JsonValueKind.True ||
+                !Observation.NativeThreadReads.QuietRuntime(session.Thread, "idle") ||
                 !await NativeComposerPredictions.IsLatestCompletedTurnAsync(source, id, predictionTurnId, scope, ct).ConfigureAwait(false)))
             throw PredictionTurnChanged();
         if (idleOnly && session.TurnId is not null) throw new ApiFault(409, "queue_waiting", "Waiting for the current turn to finish.");

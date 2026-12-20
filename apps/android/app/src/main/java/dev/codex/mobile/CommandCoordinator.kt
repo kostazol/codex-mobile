@@ -266,9 +266,14 @@ internal class CommandCoordinator(
                 if (failure is CancellationException) throw failure
                 if (requestOwner !== owner) return@launch
                 if (failure is ApiFailure && failure.status == 401) { revoked(failure.message); return@launch }
+                // An older Bridge can refuse the new request shape before it can
+                // consult a receipt left by the newer Bridge.
+                val unsupportedPredictionRetry = pending?.message?.delivery == "prediction" &&
+                    failure is ApiFailure && failure.status == 400 && failure.code == "invalid_request"
                 if (failure is ApiFailure) {
                     transportLost = sendStarted && failure.status == 0
-                    if (failure.isMessagePreDispatchRefusal()) storage.removeCommand(id, operation)
+                    if (unsupportedPredictionRetry) storage.markCommandUncertain(id, next)
+                    else if (failure.isMessagePreDispatchRefusal()) storage.removeCommand(id, operation)
                     else if (failure.status == 409) storage.markCommandUncertain(id, next)
                     try { persistLatest() } catch (saveFailure: Exception) {
                         if (saveFailure is CancellationException) throw saveFailure
@@ -280,7 +285,8 @@ internal class CommandCoordinator(
                         compatibilityCommand = action to next.message?.delivery
                         view = view.copy(compatibilityIssue = it)
                     }
-                    error(failure.message ?: "The command could not be confirmed. Retry checks the same operation.")
+                    error(if (unsupportedPredictionRetry) uncertainCommandMessage(next)
+                        else failure.message ?: "The command could not be confirmed. Retry checks the same operation.")
                 }
             } finally {
                 if (requestOwner.jobs[id] == currentCoroutineContext()[Job]) requestOwner.jobs.remove(id)

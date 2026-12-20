@@ -2426,6 +2426,11 @@
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "predictionRetryRetainsUncertaintyWhenBridgeCannotReadItsWireFormat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
           "test": "latePredictionCannotReplaceDraftOrReturnAfterLeaving"
         },
         {

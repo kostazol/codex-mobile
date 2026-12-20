@@ -38,13 +38,15 @@ public sealed partial class NativeMessages(NativeSourceContext source, IThreadOb
         {
             if (owner is not null || predictionContext is null)
                 throw new ApiFault(422, "prediction_send_unavailable", "This conversation cannot send the suggestion directly.");
-            if (Field(thread, "archived").ValueKind == JsonValueKind.True ||
+            if (Field(thread, "archived").ValueKind == JsonValueKind.True || Field(thread, "ephemeral").ValueKind == JsonValueKind.True ||
                 !(NativeThreadReads.QuietRuntime(thread, "idle") || NativeThreadReads.QuietRuntime(thread, "notLoaded")) ||
                 !await NativeComposerPredictions.IsLatestCompletedTurnAsync(source, id, predictionTurnId, scope, owned).ConfigureAwait(false))
                 throw PredictionTurnChanged();
             var settings = await predictionContext.ReadTurnSettingsAsync(id, thread, predictionTurnId, owned).ConfigureAwait(false);
             if (settings is null || settings.Model != input.Model || settings.Effort != input.Effort)
                 throw new ApiFault(422, "prediction_send_unavailable", "The model and reasoning level for that reply could not be verified.");
+            if (choices?.Models.Any(model => model.Id == settings.Model && model.Efforts.Contains(settings.Effort, StringComparer.Ordinal)) != true)
+                throw new ApiFault(422, "prediction_send_unavailable", "The model or reasoning level for that reply is no longer available.");
         }
         CommandAction result;
         if (owner is null && answerTurnId is not null)

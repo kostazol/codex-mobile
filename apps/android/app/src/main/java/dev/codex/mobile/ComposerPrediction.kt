@@ -38,13 +38,16 @@ internal data class ComposerPredictionActivity(val turnId: String?, val phase: S
 @ConsistentCopyVisibility
 data class PendingPushPrediction internal constructor(val eventId: String, val expiresAt: Long)
 
-internal fun ScreenState.canSendComposerPrediction(prediction: ComposerPredictionOffer): Boolean =
-    (composerPredictionPanel as? ComposerPredictionPanelState.Offered)?.prediction === prediction &&
-        prediction.settings != null && composerPredictionTarget(manual = true) == prediction.target &&
-        session?.capabilities?.commands == true && composer?.let { it.canSend && !it.queueOnly } == true &&
+internal fun ScreenState.canSendComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
+    val settings = prediction.settings ?: return false
+    val options = composer ?: return false
+    return (composerPredictionPanel as? ComposerPredictionPanelState.Offered)?.prediction === prediction &&
+        composerPredictionTarget(manual = true) == prediction.target && session?.capabilities?.commands == true &&
+        options.canSend && !options.queueOnly && options.models.any { it.id == settings.model && settings.effort in it.efforts } &&
         !composerBusy && !composerErrorIsLoad &&
         !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
         !answering && !pendingAnswer && !answerUncertain && !goalBusy && !goalPending
+}
 
 internal fun ScreenState.currentComposerPredictionActivity() =
     activity?.takeIf { activityCurrent && it.threadId == selectedId }

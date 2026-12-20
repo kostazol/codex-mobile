@@ -28,7 +28,8 @@ public sealed class NativeStoredContext(string profileHome)
     {
         try
         {
-            return await ReadRolloutAsync(id, thread, (tail, partial) => TurnSettings(tail, partial, turnId), ct, TurnSettingsTailBytes).ConfigureAwait(false);
+            return await ReadRolloutAsync(id, thread, (tail, partial) => TurnSettings(tail, partial, turnId), ct,
+                TurnSettingsTailBytes, requireActiveSession: true).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
@@ -37,7 +38,7 @@ public sealed class NativeStoredContext(string profileHome)
     }
 
     private async Task<T?> ReadRolloutAsync<T>(string id, JsonElement thread, Func<byte[], bool, T?> project,
-        CancellationToken ct, int tailBytes = TailBytes) where T : class
+        CancellationToken ct, int tailBytes = TailBytes, bool requireActiveSession = false) where T : class
     {
         var nativePath = Text(Field(thread, "path"));
         if (Text(Field(thread, "id")) != id || nativePath is null || !HistoricalMediaReader.SafeLocalPath(nativePath) || !Path.IsPathFullyQualified(nativePath)) return null;
@@ -45,7 +46,7 @@ public sealed class NativeStoredContext(string profileHome)
         var filename = Path.GetFileName(path);
         if (!filename.StartsWith("rollout-", StringComparison.Ordinal) || !filename.EndsWith("-" + id + ".jsonl", StringComparison.Ordinal)) return null;
         var root = sessionDirectories.FirstOrDefault(directory => HistoricalMediaReader.Inside(directory, path));
-        if (root is null) return null;
+        if (root is null || requireActiveSession && root != sessionDirectories[0]) return null;
 
         using var file = StableMediaFile.Open(root, path);
         var head = await ReadAtAsync(file, 0, HeaderBytes, ct).ConfigureAwait(false);

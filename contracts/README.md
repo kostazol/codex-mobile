@@ -863,7 +863,9 @@ Tapping the suggestion inserts editable text in the local draft. The card's
 Send button uses the exact completed turn's model and reasoning effort when the
 Bridge can verify them. It submits a text-only request with
 `delivery: "prediction"`, `predictionTurnId`, `model` and `effort`, using the
-regular message journal with the full original intent. The Bridge checks that
+regular message journal with the full original intent. If a rollback leaves an
+older Bridge unable to read a pending prediction request, Android retains the
+reservation for review. The Bridge checks that
 the completed turn is still latest and starts a new idle turn. The regular
 composer and suggestion editing remain available if direct delivery is unavailable.
 

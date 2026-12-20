@@ -143,7 +143,11 @@ class ComposerPredictionStateTest {
             controller.requestComposerPrediction(target); runCurrent()
             val prediction = requireNotNull(controller.state.value.composerUi().prediction)
 
-            assertTrue(controller.state.value.composerUi().predictionCanSend)
+            val state = controller.state.value
+            assertTrue(state.composerUi().predictionCanSend)
+            val options = requireNotNull(state.composer)
+            val retired = state.copy(composer = options.copy(models = options.models.filter { it.id != "last-model" }))
+            assertFalse(retired.canSendComposerPrediction(prediction))
             assertFalse(controller.sendComposerPrediction(dismissed))
             assertTrue(controller.sendComposerPrediction(prediction))
             assertFalse(controller.sendComposerPrediction(prediction))
@@ -172,6 +176,37 @@ class ComposerPredictionStateTest {
             assertFalse(store.value.drafts.containsKey("parent"))
             assertEquals("draft-model", controller.state.value.selectedModel)
             assertEquals("low", controller.state.value.selectedEffort)
+        } finally {
+            observer.cancel()
+            controller.background()
+        }
+    }
+
+    @Test fun predictionRetryRetainsUncertaintyWhenBridgeCannotReadItsWireFormat() = runTest {
+        val api = PredictionApi(directSend = true).apply {
+            result = { ComposerPrediction(it, "Send this follow-up.", ComposerPredictionSettings("last-model", "high")) }
+            sendFailure = ApiFailure(503, "Delivery could not be confirmed.")
+        }
+        val store = api.store()
+        val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
+        runCurrent(); controller.foreground(); runCurrent()
+        val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+        try {
+            runCurrent()
+            controller.requestComposerPrediction(requireNotNull(controller.state.value.composerUi().predictionTarget))
+            runCurrent()
+            assertTrue(controller.sendComposerPrediction(requireNotNull(controller.state.value.composerUi().prediction)))
+            runCurrent()
+            val original = requireNotNull(store.value.pendingCommands["parent"])
+
+            api.sendFailure = ApiFailure(400, "Invalid request.", code = "invalid_request")
+            assertTrue(controller.retryCommand("parent", controller.state.value.pendingCommand))
+            runCurrent()
+
+            assertEquals(listOf(original.message, original.message), api.sentMessages)
+            assertEquals(original.copy(uncertain = true), store.value.pendingCommands["parent"])
+            assertTrue(controller.state.value.commandUncertain)
+            assertEquals("", controller.state.value.draft)
         } finally {
             observer.cancel()
             controller.background()
