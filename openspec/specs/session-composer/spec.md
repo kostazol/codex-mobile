@@ -154,6 +154,12 @@ turn and use `thread/sample` on loaded chats.
 - **AND** editing remains available for a current suggestion even when direct send is disabled
 - **AND** a retry of an admitted operation retains its original message and settings
 
+#### Scenario: Recover completed turn settings from a Windows rollout
+
+- **GIVEN** the native Windows thread reports the exact active rollout using an extended-length local drive path
+- **WHEN** Bridge reads the settings of the specified completed turn
+- **THEN** Bridge verifies the same local session boundary and returns the settings of that turn
+
 #### Scenario: Open a completed reply from a notification
 
 - **GIVEN** a completion notification belongs to the current saved pairing

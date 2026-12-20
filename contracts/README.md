@@ -861,8 +861,11 @@ suggestion inline at the end of the scrollable chat history. Returning to the en
 reveals the same offer. Closing the offer or focusing the editor dismisses it.
 Tapping the text or the edit action inserts editable text in the local draft.
 The compact send arrow uses the exact completed turn's model and reasoning effort
-when the Bridge can verify them. Android identifies the reason when direct send
-is disabled and keeps the edit action available for the current suggestion. It submits a text-only request with
+when the Bridge can verify them. The Bridge accepts the native Windows
+extended-length drive form of the active rollout path within the same local
+session boundary. Android identifies the reason when direct send is disabled
+and keeps the edit action available for the current suggestion. It submits a
+text-only request with
 `delivery: "prediction"`, `predictionTurnId`, `model` and `effort`, using the
 regular message journal with the full original intent. If a rollback leaves an
 older Bridge unable to read a pending prediction request, Android retains the

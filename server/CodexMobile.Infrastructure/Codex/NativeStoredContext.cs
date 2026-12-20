@@ -41,6 +41,12 @@ public sealed class NativeStoredContext(string profileHome)
         CancellationToken ct, int tailBytes = TailBytes, bool requireActiveSession = false) where T : class
     {
         var nativePath = Text(Field(thread, "path"));
+        // App Server can report a canonical Windows drive path with its
+        // extended-length prefix. Validate only the equivalent local path.
+        if (OperatingSystem.IsWindows() && nativePath is { Length: > 7 } &&
+            nativePath.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            char.IsAsciiLetter(nativePath[4]) && nativePath[5] == ':' && nativePath[6] == '\\')
+            nativePath = nativePath[4..];
         if (Text(Field(thread, "id")) != id || nativePath is null || !HistoricalMediaReader.SafeLocalPath(nativePath) || !Path.IsPathFullyQualified(nativePath)) return null;
         var path = Path.GetFullPath(nativePath);
         var filename = Path.GetFileName(path);

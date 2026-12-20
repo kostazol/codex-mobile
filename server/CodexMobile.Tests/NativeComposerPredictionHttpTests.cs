@@ -90,12 +90,16 @@ public sealed class NativeComposerPredictionHttpTests
     [InlineData("missing-effort")]
     [InlineData("conflicting-context")]
     [InlineData("outside-storage")]
+    [InlineData("windows-extended-drive")]
+    [InlineData("windows-extended-unc")]
+    [InlineData("windows-extended-outside-storage")]
+    [InlineData("windows-extended-traversal")]
     public async Task PredictionOnlyReturnsSettingsFromTheExactCompletedTurn(string evidence)
     {
         const string turnId = "turn-1";
         var ct = TestContext.Current.CancellationToken;
         using var profile = new TestDirectory();
-        var directory = Path.Combine(profile.Root, evidence == "outside-storage" ? "outside" : "sessions");
+        var directory = Path.Combine(profile.Root, evidence is "outside-storage" or "windows-extended-outside-storage" ? "outside" : "sessions");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "rollout-fixture.jsonl");
         var records = new List<string>
@@ -109,11 +113,18 @@ public sealed class NativeComposerPredictionHttpTests
         if (evidence == "conflicting-context")
             records.Add(Context(turnId, "different-model", "low"));
         await File.WriteAllLinesAsync(path, records, ct);
+        var nativePath = evidence switch
+        {
+            "windows-extended-drive" or "windows-extended-outside-storage" => @"\\?\" + path,
+            "windows-extended-unc" => @"\\?\UNC\localhost\sessions\rollout-fixture.jsonl",
+            "windows-extended-traversal" => @"\\?\" + Path.Combine(directory, "child", "..", Path.GetFileName(path)),
+            _ => path
+        };
 
         await using var native = new NativeSourcePeer();
         native.Thread = JsonSerializer.SerializeToElement(new
         {
-            id = "fixture", path, status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
+            id = "fixture", path = nativePath, status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
         });
         native.ExtraSend = (stream, request) =>
         {
@@ -135,10 +146,9 @@ public sealed class NativeComposerPredictionHttpTests
         server.UseRealHttp();
         using var phone = (await server.Phone()).Client;
 
-        var expected = new ComposerPrediction(turnId, "Check the results.")
-        {
-            Settings = evidence is "matched" or "long-reply" ? new("previous-model", "medium") : null
-        };
+        var settingsVerified = evidence is "matched" or "long-reply" ||
+            (evidence == "windows-extended-drive" && OperatingSystem.IsWindows());
+        var expected = new ComposerPrediction(turnId, "Check the results.", settingsVerified ? new("previous-model", "medium") : null);
         Assert.Equal(expected, await Predict(phone, turnId, ct));
 
         static string Context(string id, string model, string? effort) =>
@@ -163,7 +173,8 @@ public sealed class NativeComposerPredictionHttpTests
         await using var native = new NativeSourcePeer();
         native.Thread = JsonSerializer.SerializeToElement(new
         {
-            id = "fixture", name = "Synthetic", path, status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
+            id = "fixture", name = "Synthetic", path = OperatingSystem.IsWindows() ? @"\\?\" + path : path,
+            status = new { type = "idle" }, model = "current-model", reasoningEffort = "high"
         });
         var latest = priorTurn;
         native.ExtraSend = (stream, request) =>
