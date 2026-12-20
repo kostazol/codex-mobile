@@ -20,8 +20,6 @@
     <string name="new_chat_finish_check">Закончить проверку</string>
     <string name="new_chat_uncertain">Проверка сохранённого запроса вернёт результат без создания дубликата. Если результат не подтвердится, проверьте список чатов проекта перед новым запросом на создание.</string>
     <string name="composer_placeholder">Работайте с Codex</string>
-    <string name="ui_use_composer_prediction">Изменить предложение</string>
-    <string name="ui_composer_prediction_title">Предложенное сообщение</string>
     <string name="ui_send_composer_prediction">Отправить предложение</string>
     <string name="ui_composer_prediction_prior_settings_unavailable">Не удалось подтвердить модель или уровень размышлений предыдущего ответа.</string>
     <string name="ui_composer_prediction_model_unavailable">Модель или уровень размышлений предыдущего ответа недоступны в этом чате.</string>

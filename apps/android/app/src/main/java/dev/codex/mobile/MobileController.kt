@@ -1657,6 +1657,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearComposerPrediction(observer)
     }
 
+    internal fun dismissComposerPrediction(prediction: ComposerPredictionOffer) {
+        val panel = state.value.composerPredictionPanel as? ComposerPredictionPanelState.Offered
+        if (panel?.prediction === prediction) dismissComposerPrediction(prediction.target)
+    }
+
     private fun startComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, origin: ComposerPredictionOrigin) {
         val threadId = target.owner.threadId ?: return
         if (!canShowComposerPrediction(observer, target, origin.allowsUnloaded)) return
@@ -1720,12 +1725,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         job.start()
     }
 
-    internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
+    internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer, text: String): Boolean {
         val observer = composerPredictionObserver ?: return false
         val panel = state.value.composerPredictionPanel as? ComposerPredictionPanelState.Offered
         if (panel?.prediction !== prediction || !canShowComposerPrediction(observer, prediction.target, manual = true)) return false
         clearComposerPrediction(observer)
-        draft(prediction.text)
+        draft(text)
         return true
     }
 

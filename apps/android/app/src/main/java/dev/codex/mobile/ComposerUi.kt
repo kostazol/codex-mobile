@@ -61,10 +61,11 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     val dictationUiActions: DictationUiActions
     fun connectDesktopHandoff()
     fun draft(value: String)
-    fun acceptPrediction(prediction: ComposerPredictionOffer): Boolean = false
+    fun acceptPrediction(prediction: ComposerPredictionOffer, text: String): Boolean = false
     fun sendPrediction(prediction: ComposerPredictionOffer): Boolean = false
     fun requestPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(target: ComposerPredictionTarget) {}
+    fun dismissPrediction(prediction: ComposerPredictionOffer) {}
     fun attach(source: AttachmentSource)
     fun attachAll(sources: List<AttachmentSource>) { sources.forEach(::attach) }
     fun composerError(message: String?)
@@ -91,10 +92,11 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun permission(value: String?) { controller.permission(value) }
     override fun changeSpeed(tier: String?) { controller.changeSpeed(tier) }
     override fun draft(value: String) { controller.draft(value) }
-    override fun acceptPrediction(prediction: ComposerPredictionOffer) = controller.acceptComposerPrediction(prediction)
+    override fun acceptPrediction(prediction: ComposerPredictionOffer, text: String) = controller.acceptComposerPrediction(prediction, text)
     override fun sendPrediction(prediction: ComposerPredictionOffer) = controller.sendComposerPrediction(prediction)
     override fun requestPrediction(target: ComposerPredictionTarget) = controller.requestComposerPrediction(target)
     override fun dismissPrediction(target: ComposerPredictionTarget) = controller.dismissComposerPrediction(target)
+    override fun dismissPrediction(prediction: ComposerPredictionOffer) = controller.dismissComposerPrediction(prediction)
     override fun attach(source: AttachmentSource) { controller.attach(source) }
     override fun composerError(message: String?) { controller.composerError(message) }
     override fun togglePlugin(id: String) { controller.togglePlugin(id) }

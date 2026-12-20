@@ -124,31 +124,33 @@ show the explicit model and reasoning effort before the first send.
 ### Requirement: Suggested next message after a completed turn
 
 After a reply completes in a visible chat with an empty composer, Android SHALL
-show the full next-message suggestion as an inline block at the end of the
-scrollable chat history. The **Add to chat** menu SHALL allow an explicit request for the latest
-completed turn. The PC server SHALL require a text-only result for the exact
+show the next-message suggestion in the existing message field at the end of
+the conversation. The **Add to chat** menu SHALL allow an explicit request for
+the latest completed turn. The PC server SHALL require a text-only result for the exact
 turn and use `thread/sample` on loaded chats.
 
 #### Scenario: Review the reply before deciding
 
 - **GIVEN** a suggestion is available for the latest completed reply
 - **WHEN** the user scrolls up through the reply
-- **THEN** the suggestion scrolls out of view with the history
-- **AND** scrolling back to the end reveals the same suggestion without another request
-- **AND** the close action explicitly dismisses the suggestion
+- **THEN** the composer collapses as the user moves away from the latest reply
+- **AND** scrolling back to the end restores the same suggestion in the field without another request
+- **AND** the close action inside the composer explicitly dismisses the suggestion
 
 #### Scenario: Accept the suggestion
 
 - **GIVEN** the selected chat is idle, its latest turn completed, and the composer is empty
-- **WHEN** the user taps the matching suggestion's text or its edit action
-- **THEN** its text becomes the editable local draft for that chat
+- **WHEN** the user changes the suggested text in the message field
+- **THEN** the edited text becomes the local draft for that chat
+- **AND** the close action can clear the draft created from the suggestion
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
 #### Scenario: Send directly from the suggestion
 
-- **GIVEN** the card's exact completed turn has a verified model and reasoning level and its chat can accept a new turn
-- **WHEN** the user taps the suggestion's compact send arrow
+- **GIVEN** the suggestion's completed turn has a verified model and reasoning level and its chat can accept a new turn
+- **WHEN** the user taps the composer send arrow with the suggestion unchanged
 - **THEN** Android submits the suggestion as a new message with that exact model and reasoning level and leaves the draft empty
+- **AND** Android shows those settings in the composer before sending
 - **AND** Bridge verifies that the named turn is still the latest completed turn before dispatch
 - **AND** Android explains the current reason when direct send is disabled
 - **AND** editing remains available for a current suggestion even when direct send is disabled
@@ -169,9 +171,9 @@ turn and use `thread/sample` on loaded chats.
 
 #### Scenario: Write instead of accepting the suggestion
 
-- **GIVEN** the suggestion is visible at the end of the chat history
-- **WHEN** the user focuses the editor directly
-- **THEN** the suggestion closes and the editor is ready for their own message
+- **GIVEN** the suggestion is present in the composer at the end of the conversation
+- **WHEN** the user closes it with the cross
+- **THEN** the composer is ready for their own message
 - **AND** the same suggestion only returns if the user requests it explicitly
 
 #### Scenario: Request a suggestion from a reopened chat

@@ -1,5 +1,14 @@
 # Local operation
 
+## Android suggestion in the message field, 2026-12-20
+
+Android 0.11.115 shows the suggestion directly in the existing message field.
+The in-field cross dismisses it, or clears the draft derived from it. Scrolling
+up collapses the composer and scrolling back restores the offer. The normal
+send arrow sends an unchanged suggestion with the displayed prior-turn model
+and reasoning effort. Use `node scripts/mobile.mjs validation status` for current
+candidate evidence.
+
 ## Android inline suggestion controls, 2026-12-20
 
 Android 0.11.114 places the suggestion inline at the end of the chat. The

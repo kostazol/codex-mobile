@@ -51,8 +51,7 @@ import androidx.core.view.WindowInsetsCompat
 @Composable internal fun ChatComposer(
     state: ComposerUiState,
     controller: ComposerUiActions,
-    predictionToEdit: String? = null,
-    onPredictionEdited: () -> Unit = {},
+    showPrediction: Boolean = true,
     onPredictionRequest: () -> Unit = {},
     onSend: () -> Unit = {},
 ) {
@@ -66,24 +65,43 @@ import androidx.core.view.WindowInsetsCompat
     val editorFocus = remember { FocusRequester() }
     val queueEdit = state.queueUi.queueEdit
     val goalEditor = state.goal.goalEditor.takeIf { queueEdit == null }
-    val editorText = queueEdit?.text ?: goalEditor?.text ?: state.draft
+    val imeVisible = rememberImeVisibility()
+    var focusedOffer by remember { mutableStateOf<ComposerPredictionOffer?>(null) }
+    var predictionDraft by rememberSaveable(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf(false) }
+    val prediction = state.prediction?.takeIf { showPrediction && (!focused || focusedOffer === it) }
+    val showPredictionClear = prediction != null ||
+        predictionDraft && state.draft.isNotEmpty() && queueEdit == null && goalEditor == null &&
+            state.recordedDictation == null && (showPrediction || (focused && imeVisible))
+    val editorText = queueEdit?.text ?: goalEditor?.text ?: prediction?.text ?: state.draft
     // Keep one mounted field and two bounded editing values. Opening a queued
     // message starts at its end; closing it restores the independent draft caret.
     var draftValue by remember(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf(TextFieldValue(state.draft)) }
     var queueValue by remember(queueEdit?.contextId) { mutableStateOf(TextFieldValue(queueEdit?.text.orEmpty(), TextRange(queueEdit?.text?.length ?: 0))) }
     var goalValue by remember(goalEditor?.contextId) { mutableStateOf(TextFieldValue(goalEditor?.text.orEmpty(), TextRange(goalEditor?.text?.length ?: 0))) }
-    val retainedValue = if (queueEdit != null) queueValue else if (goalEditor != null) goalValue else draftValue
+    var predictionValue by remember(state.prediction) {
+        mutableStateOf(TextFieldValue(state.prediction?.text.orEmpty()))
+    }
+    val retainedValue = when {
+        queueEdit != null -> queueValue
+        goalEditor != null -> goalValue
+        prediction != null -> predictionValue
+        else -> draftValue
+    }
     val editorValue = retainedValue.copy(text = editorText)
     SideEffect {
         // Match the String overload's external-text synchronization while retaining
         // selection and ongoing IME composition during ordinary input/dictation.
         if (editorValue.selection != retainedValue.selection || editorValue.composition != retainedValue.composition) {
-            if (queueEdit != null) queueValue = editorValue else if (goalEditor != null) goalValue = editorValue else draftValue = editorValue
+            when {
+                queueEdit != null -> queueValue = editorValue
+                goalEditor != null -> goalValue = editorValue
+                prediction != null -> predictionValue = editorValue
+                else -> draftValue = editorValue
+            }
         }
     }
     var pluginQuery by rememberSaveable { mutableStateOf("") }
-    val imeVisible = rememberImeVisibility()
-    val expanded = state.settings.newDraft || (focused && imeVisible) || queueEdit != null || goalEditor != null
+    val expanded = state.settings.newDraft || (focused && imeVisible) || queueEdit != null || goalEditor != null || showPredictionClear
     val placeholder = when {
         queueEdit != null -> R.string.composer_edit
         goalEditor != null -> R.string.goal_objective
@@ -145,6 +163,7 @@ import androidx.core.view.WindowInsetsCompat
     val canSend = !state.continuingInterruptedTurn && when {
         queueEdit != null -> state.queueUi.queueEditCanSave
         goalEditor != null -> state.goal.goalComposerCanSubmit && !locked
+        prediction != null -> state.predictionCanSend && !locked
         else -> (options?.canSend == true || state.pendingSend) &&
             (state.pendingSend || (hasPayload && !unavailableSelectedPlugins && state.attachments.none { it.uploading || it.error != null })) &&
             !state.sending && !state.settings.settingsBusy && !state.commandUncertain && !state.pendingStop && state.recordedDictation == null
@@ -153,16 +172,18 @@ import androidx.core.view.WindowInsetsCompat
     val continuation = state.continueAction
     val predictionTarget = state.predictionTarget
     val composing = focused && imeVisible
-    if (predictionToEdit != null && predictionToEdit == state.draft) {
-        LaunchedEffect(predictionToEdit) {
-            draftValue = TextFieldValue(predictionToEdit, TextRange(predictionToEdit.length))
-            editorFocus.requestFocus()
-            keyboard?.show()
-            onPredictionEdited()
+    fun editPrediction(offer: ComposerPredictionOffer, value: TextFieldValue) {
+        if (controller.acceptPrediction(offer, value.text)) {
+            draftValue = value
+            predictionDraft = value.text.isNotEmpty()
         }
     }
-    LaunchedEffect(composing, predictionTarget) {
-        if (focused && imeVisible && predictionTarget != null) controller.dismissPrediction(predictionTarget)
+    LaunchedEffect(state.draft) {
+        if (state.draft.isEmpty()) predictionDraft = false
+    }
+    LaunchedEffect(composing, predictionTarget, state.prediction) {
+        if (composing && predictionTarget != null && (state.prediction == null || state.prediction !== focusedOffer))
+            controller.dismissPrediction(predictionTarget)
     }
     val openSheet: (String) -> Unit = { keyboard?.hide(); sheet = it }
     val hasQueue = state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
@@ -298,25 +319,59 @@ import androidx.core.view.WindowInsetsCompat
                     }, editor = {
                     val selectionColors = LocalTextSelectionColors.current
                     CompositionLocalProvider(LocalTextSelectionColors provides if (replacingEditor) TextSelectionColors(Color.Transparent, Color.Transparent) else selectionColors) {
-                    BasicTextField(value = editorValue, onValueChange = { value ->
-                        if (editorEditable) {
-                            if (queueEdit != null) queueValue = value else if (goalEditor != null) goalValue = value else draftValue = value
-                            if (value.text != editorText) { if (queueEdit != null) controller.queueActions.queueEditText(value.text) else controller.draft(value.text) }
-                        }
-                    }, enabled = editorEditable || replacingEditor, maxLines = if (expanded) 6 else 1,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp).padding(horizontal = if (expanded) 16.dp else 2.dp, vertical = 12.dp)
-                            .focusRequester(editorFocus).onFocusChanged {
-                                val gained = it.isFocused && !focused
-                                focused = it.isFocused
-                                if (gained && predictionTarget != null) controller.dismissPrediction(predictionTarget)
+                    Box(Modifier.fillMaxWidth()) {
+                        val horizontal = if (expanded) 16.dp else 2.dp
+                        BasicTextField(value = editorValue, onValueChange = { value ->
+                            if (editorEditable) {
+                                if (prediction != null) {
+                                    if (value.text == editorText) predictionValue = value
+                                    else editPrediction(prediction, value)
+                                } else {
+                                    if (queueEdit != null) queueValue = value else if (goalEditor != null) goalValue = value else draftValue = value
+                                    if (value.text != editorText) {
+                                        if (queueEdit != null) controller.queueActions.queueEditText(value.text)
+                                        else controller.draft(value.text)
+                                    }
+                                }
                             }
-                            .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
-                        decorationBox = { input -> Box {
-                            if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            input()
-                        } })
+                        }, enabled = editorEditable || replacingEditor, maxLines = if (expanded) 6 else 1,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp)
+                                .padding(start = horizontal, end = if (showPredictionClear) 52.dp else horizontal, top = 12.dp, bottom = 12.dp)
+                                .focusRequester(editorFocus).onFocusChanged {
+                                    val gained = it.isFocused && !focused
+                                    focused = it.isFocused
+                                    if (!focused) focusedOffer = null
+                                    if (gained) {
+                                        focusedOffer = prediction
+                                        if (prediction != null && state.predictionSendBlock != null)
+                                            editPrediction(prediction, editorValue)
+                                        if (prediction == null && predictionTarget != null)
+                                            controller.dismissPrediction(predictionTarget)
+                                    }
+                                }
+                                .then(if (replacingEditor) Modifier.clearAndSetSemantics {} else Modifier.testTag("draft-input").semantics { stateDescription = layoutDescription }),
+                            decorationBox = { input -> Box {
+                                if (editorText.isEmpty()) Text(stringResource(placeholder), style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                input()
+                            } })
+                        if (showPredictionClear) Box(Modifier.align(Alignment.TopEnd).testTag("composer-prediction")) {
+                            IconButton(enabled = editorEditable, modifier = Modifier.testTag("composer-prediction-dismiss"), onClick = {
+                                if (prediction != null) controller.dismissPrediction(prediction)
+                                else {
+                                    predictionDraft = false
+                                    draftValue = TextFieldValue()
+                                    controller.draft("")
+                                }
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                            }) {
+                                ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                     }
                     }, trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,6 +392,12 @@ import androidx.core.view.WindowInsetsCompat
                             when {
                                 queueEdit != null -> controller.queueActions.saveQueueEdit()
                                 state.pendingSend -> { if (controller.retryCommand(state.selectedId, state.pendingCommand)) onSend() }
+                                prediction != null -> {
+                                    if (controller.sendPrediction(prediction)) {
+                                        focusManager.clearFocus()
+                                        onSend()
+                                    }
+                                }
                                 else -> {
                                     if (!state.settings.newDraft && goalEditor == null) focusManager.clearFocus()
                                     onSend()
@@ -345,13 +406,29 @@ import androidx.core.view.WindowInsetsCompat
                             }
                         }, enabled = canSend, modifier = Modifier.testTag("send-message")) {
                             if (state.sending || (queueEdit != null && state.queueUi.queueMutating) || goalEditor != null && state.goal.goalBusy) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                            else ComposerIcon(if (queueEdit != null) ChatGlyph.Check else ChatGlyph.Send, if (queueEdit != null) stringResource(R.string.ui_save_queue) else if (goalEditor != null) stringResource(if (goalEditor.action == "edit") R.string.goal_save else R.string.goal_create_action) else if (state.pendingSend) stringResource(R.string.ui_retry_send) else stringResource(R.string.ui_send_message), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            else ComposerIcon(if (queueEdit != null) ChatGlyph.Check else ChatGlyph.Send, if (queueEdit != null) stringResource(R.string.ui_save_queue) else if (goalEditor != null) stringResource(if (goalEditor.action == "edit") R.string.goal_save else R.string.goal_create_action) else if (state.pendingSend) stringResource(R.string.ui_retry_send) else if (prediction != null) stringResource(R.string.ui_send_composer_prediction) else stringResource(R.string.ui_send_message), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }, settings = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (goalEditor != null) GoalModeControl(state.goal, controller.goalActions)
-                    if (!queueOnly || queueEdit != null) Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable) }
+                    if (prediction != null) {
+                        val settings = prediction.settings
+                        if (settings != null) {
+                            val label = options?.models?.firstOrNull { it.id == settings.model }?.label ?: settings.model
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 4.dp)
+                                .testTag("composer-prediction-settings").semantics(mergeDescendants = true) {}) {
+                                Text(label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(composerEffortLabel(settings.effort), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else if (!queueOnly || queueEdit != null) {
+                        Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable) }
+                    }
                 } }, replacement = if (replacingEditor) ({ RecordedDictationControls(recording!!, controller.dictationUiActions, goal = goalEditor != null) }) else null)
+                if (showPrediction && (state.predictionBusy || state.predictionUnavailable))
+                    ComposerPredictionFeedback(busy = state.predictionBusy)
+                if (prediction != null) state.predictionSendBlock?.let { ComposerPredictionSendReason(it) }
                 if (state.settings.composerBusy || goalEditor != null && state.goal.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

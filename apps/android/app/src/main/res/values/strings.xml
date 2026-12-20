@@ -20,8 +20,6 @@
     <string name="new_chat_finish_check">Finish checking</string>
     <string name="new_chat_uncertain">Check this saved request to recover its result without creating a duplicate. If creation cannot be confirmed, check the project chat list before starting another request.</string>
     <string name="composer_placeholder">Work with Codex</string>
-    <string name="ui_use_composer_prediction">Edit suggestion</string>
-    <string name="ui_composer_prediction_title">Suggested message</string>
     <string name="ui_send_composer_prediction">Send suggestion</string>
     <string name="ui_composer_prediction_prior_settings_unavailable">The model or reasoning level of the previous reply could not be verified.</string>
     <string name="ui_composer_prediction_model_unavailable">The previous model or reasoning level is unavailable in this chat.</string>

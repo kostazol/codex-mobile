@@ -856,12 +856,14 @@ unloaded chat, a request from Add to chat or a matching completion notification
 can generate a suggestion in an isolated metadata turn from the saved exchange
 without resuming the original chat.
 Generation is bounded and matching requests can share a result. A stale,
-unavailable or empty sample produces `text: null`. Android displays the full
-suggestion inline at the end of the scrollable chat history. Returning to the end
-reveals the same offer. Closing the offer or focusing the editor dismisses it.
-Tapping the text or the edit action inserts editable text in the local draft.
-The compact send arrow uses the exact completed turn's model and reasoning effort
-when the Bridge can verify them. The Bridge accepts the native Windows
+unavailable or empty sample produces `text: null`. Android presents the
+suggestion in the existing message field at the end of the conversation.
+Scrolling up collapses the field. Returning to the end shows the same offer.
+The in-field cross dismisses the suggestion. Editing the text stores the
+edited value as the current chat's local draft. If direct delivery is unavailable,
+focusing the field makes the suggestion an ordinary draft.
+The composer shows the verified model and reasoning effort before the user sends
+the unchanged suggestion with its regular arrow. The Bridge accepts the native Windows
 extended-length drive form of the active rollout path within the same local
 session boundary. Android identifies the reason when direct send is disabled
 and keeps the edit action available for the current suggestion. It submits a
