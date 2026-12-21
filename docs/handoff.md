@@ -1,5 +1,14 @@
 # Local operation
 
+## Bridge Setup with active shared Desktop work
+
+A Bridge-only update can keep the exact launcher and running managed App
+Server. Its inspector verifies ownership of active native turns and Setup
+drains the Bridge before replacement. The launcher-replacement path still
+checks for idle native work. See the
+[Windows Setup update procedure](pc-server-lifecycle.md#windows-setup-update)
+for preflight and installed readback.
+
 ## Shared Desktop startup in Windows Bridge
 
 **Connection** shows separate sign-in switches for Bridge and ChatGPT Desktop

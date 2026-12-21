@@ -117,6 +117,10 @@ managed App Server package selection.
 - **THEN** Setup verifies the affected work boundary, drains and updates the
   Bridge, and leaves the installed launcher files, its settings and any
   verified shared Desktop connection in place.
+- **AND** when the exact running App Server and launcher can be retained,
+  active native turns with a verified current Desktop owner can continue
+  through the update. Unverified active ownership blocks replacement. Setup
+  rechecks the retained identities before shutdown and after replacement.
 - **AND** Setup verifies that the retained launcher files and settings match
   after the update. Rollback and interrupted update recovery verify their
   recorded identity and restore the Bridge without closing the shared

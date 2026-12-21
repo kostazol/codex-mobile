@@ -5,6 +5,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../server/CodexMobile.Infrastructure/CodexMobile.Infrastructure.csproj" />
     <Compile Include="../launcher/LauncherEnvironment.cs" Link="LauncherEnvironment.cs" />
     <Compile Include="../launcher/DesktopOwnership.cs" Link="DesktopOwnership.cs" />
     <Compile Include="../launcher/AliasChecks.cs" Link="AliasChecks.cs" />

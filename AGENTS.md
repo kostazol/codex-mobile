@@ -74,9 +74,10 @@ server correction includes automatic installation and readback; do not stop at
 packaging or ask whether to install. For recovery of an already correct package,
 use its installed CLI/settings to restart without rebuilding or reinstalling.
 Documentation-only changes require no runtime action. For an installed Windows
-Setup update, check the exact installer's native idle gate from the
+Setup update, identify early whether Setup can retain the launcher and the
+running App Server. Use the matching check from the
 [Setup update procedure](docs/pc-server-lifecycle.md#windows-setup-update)
-early. Establish whether the coordinating chat itself is active on that daemon.
+and establish the ownership of any active work that could be affected.
 
 Follow [Desktop compatibility checks](docs/desktop-compatibility.md) after relevant
 Desktop/native or adapter changes. Health/GET success does not prove sends or

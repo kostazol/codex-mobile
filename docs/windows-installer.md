@@ -208,9 +208,12 @@ running App Server. A separate inspection utility bundled with Setup checks
 the installed profile and work before replacing the Bridge.
 When the packaged launcher files match the installed launcher and its
 qualification and settings can stay in place, Setup leaves the launcher
-running and the shared Desktop stays open. Bridge still drains its work
-before switching packages. Rollback and interrupted recovery also leave
-the retained launcher in place.
+running and the shared Desktop stays open. Setup confirms the current Desktop
+owner for active native turns when it can keep that launcher and the exact
+running App Server. Verified Desktop work continues while Bridge drains its
+own work. If Setup cannot establish the owner of an active turn, it leaves
+the installed package in place. Rollback and interrupted recovery also retain
+the launcher when its recorded identity matches.
 
 If the launcher package or its qualification changes, Setup closes the
 verified shared Desktop session before replacing the launcher. Other Desktop

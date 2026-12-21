@@ -250,6 +250,21 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256, [string]$PayloadDir
     }
 }
 
+function Assert-RetainedUpdateBoundary($RetainedRuntime, [string]$PayloadDirectory = $PSScriptRoot, [switch]$IdentityOnly) {
+    if ((Get-UpdateInventory $launcherFolder -Launcher) -cne $RetainedRuntime.LauncherInventory) {
+        throw 'The verified shared Desktop launcher changed during Bridge update.'
+    }
+    Confirm-UnchangedManagedAppServer $RetainedRuntime.Selection $RetainedRuntime.Qualification `
+        $RetainedRuntime.Daemon $RetainedRuntime.PriorPin
+    if ($IdentityOnly) { return }
+    $configuration = Join-Path $launcherFolder 'launcher.json'
+    $inspection = Invoke-SetupShutdownInspection $PayloadDirectory ('--check-bridge-retained "{0}"' -f $configuration)
+    if (-not $inspection.succeeded) {
+        if ($inspection.message) { throw $inspection.message }
+        throw 'Setup could not verify which active work can continue through the Bridge update.'
+    }
+}
+
 function Get-TestedAppServerExecutable($Pin) {
     return Join-Path $codexHome "packages\app-server-daemon\releases\$($Pin.version)-x86_64-pc-windows-msvc\bin\codex.exe"
 }
@@ -532,7 +547,7 @@ function Complete-UpdateControllerQuit($Expected, $Startup, $Tray, $Supervisor, 
 
 function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
     [string]$PackagedAppServerSha256, [ref]$StopAttempted, [ref]$QuitRequested,
-    [string]$PayloadDirectory = $PSScriptRoot) {
+    [string]$PayloadDirectory = $PSScriptRoot, $RetainedRuntime) {
     $observed = Read-UpdateDrainController $Status
     if (-not $observed) {
         Assert-UpdateControllersAbsent
@@ -559,6 +574,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
             Assert-UpdateBackendStopped -AllowStale
         }
         if ($AppServerStopped) { Assert-AppServerOwnerAbsent }
+        elseif ($RetainedRuntime) { Assert-RetainedUpdateBoundary $RetainedRuntime $PayloadDirectory }
         else { Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 -PayloadDirectory $PayloadDirectory }
         if ($missingBackend) { Assert-UpdateProcessSet @($tray.Id, $supervisor.Id) }
         else { Assert-UpdateKnownControllers $observed $currentStartup }
@@ -584,7 +600,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped,
                 Write-Host "Bridge stop acknowledgement was lost ($($stop.error)). Verifying the shutdown boundary."
             }
             if ($backend -and -not $backend.WaitForExit(10000)) { throw 'The old Bridge backend is still running.' }
-            if ($unconfirmed -and $backend -and $backend.ExitCode -ne 0) { throw 'The old Bridge backend did not exit cleanly.' }
+            if (($unconfirmed -or $RetainedRuntime) -and $backend -and $backend.ExitCode -ne 0) { throw 'The old Bridge backend did not exit cleanly.' }
             $allowStaleRecords = -not $observed.backend.processId -and -not $unconfirmed
             Assert-UpdateBackendStopped -AllowStale:$allowStaleRecords
             $stopped = Read-UpdateController
@@ -920,6 +936,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     $candidateHost = $null
     $daemon = Get-UpdateDaemon $qualification $priorDaemonPin -AllowStopped
     $launcherLease = $null
+    $retainedRuntime = $null
     try {
         Close-SetupPairingWindows -PayloadDirectory $PayloadDirectory
         $status = Resolve-UpdateControllerBoundary $status $startup
@@ -937,6 +954,17 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
                 (Get-UpdateHash $launcherConfig) -cne $launcherConfigHash) {
                 throw 'The retained launcher changed while Setup checked the update boundary.'
             }
+            if ($daemon) {
+                $retainedSelection = if ($qualification.untestedSelection) { $qualification.untestedSelection }
+                    else { $qualification.testedNativePin }
+                if (-not $retainedSelection -or $retainedSelection.sha256 -cne $qualification.nativeSha256) {
+                    throw 'Setup could not bind the retained App Server package.'
+                }
+                $retainedRuntime = @{
+                    Daemon = $daemon; Selection = $retainedSelection; Qualification = $qualification
+                    PriorPin = $priorDaemonPin; LauncherInventory = $retainedLauncherInventory
+                }
+            }
             Write-Host 'Keeping the installed shared Desktop launcher and its configuration.'
         } else {
             Write-Host 'The shared Desktop launcher or its configuration changed. Checking shutdown before replacement.'
@@ -952,7 +980,8 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             else { Start-UpdatedBridge $startup '' -AllowWaitingForAppServer:(-not $daemon) | Out-Null }
             return
         }
-        if ($daemon) { Assert-UpdateIdle -PackagedAppServerSha256 $qualifiedSha -PayloadDirectory $PayloadDirectory }
+        if ($retainedRuntime) { Assert-RetainedUpdateBoundary $retainedRuntime $PayloadDirectory }
+        elseif ($daemon) { Assert-UpdateIdle -PackagedAppServerSha256 $qualifiedSha -PayloadDirectory $PayloadDirectory }
         if ($status) {
             $currentController = Read-UpdateDrainController $status
             if ($currentController) {
@@ -1014,9 +1043,10 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         if ($status) {
             Stop-UpdateControllers $status $startup -AppServerStopped:(-not $daemon) `
                 -PackagedAppServerSha256 $qualifiedSha -StopAttempted ([ref]$controllerStopAttempted) -QuitRequested ([ref]$controllerQuitRequested) `
-                -PayloadDirectory $PayloadDirectory
+                -PayloadDirectory $PayloadDirectory -RetainedRuntime $retainedRuntime
         } else { Assert-UpdateControllersAbsent }
-        if (-not $daemon) { Assert-AppServerOwnerAbsent }
+        if ($retainedRuntime) { Assert-RetainedUpdateBoundary $retainedRuntime $PayloadDirectory -IdentityOnly }
+        elseif (-not $daemon) { Assert-AppServerOwnerAbsent }
         $backup = Backup-UpdateState
         if ((Read-UpdatePairing (Join-Path $backup 'data')) -cne $pairing -or (Read-UpdatePairing $state) -cne $pairing -or
             (Get-UpdateInventory $app) -cne $oldAppInventory -or (Get-UpdateInventory $runtime) -cne $oldRuntimeInventory -or
@@ -1047,7 +1077,8 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         $bootAttempted = $true
         $candidate = Start-UpdatedBridge $startup $status.hostInstance ([ref]$candidateHost) -AllowWaitingForAppServer:(-not $daemon)
         $candidateReady = $candidate.backend.phase -cne 'waitingForCodex'
-        if ($selection -and $candidateReady) { Confirm-UnchangedManagedAppServer $selection $qualification $daemon $priorDaemonPin -VerifyReportedVersion:$reconcile }
+        if ($retainedRuntime) { Assert-RetainedUpdateBoundary $retainedRuntime $PayloadDirectory -IdentityOnly }
+        elseif ($selection -and $candidateReady) { Confirm-UnchangedManagedAppServer $selection $qualification $daemon $priorDaemonPin -VerifyReportedVersion:$reconcile }
         elseif (-not $daemon -and $candidateReady) {
             $startedDaemon = Get-UpdateDaemon $qualification
             $startedDaemon.Dispose()
@@ -1081,7 +1112,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
                 if ($replacement) {
                     if (-not $candidateHost -or $replacement.status.hostInstance -cne $candidateHost) { throw 'The controller outcome is ambiguous.' }
                     $rollbackDaemon = Get-UpdateDaemon $qualification $priorDaemonPin -AllowStopped
-                    try { Stop-UpdateControllers $replacement.status $startup -AppServerStopped:(-not $rollbackDaemon) -PayloadDirectory $PayloadDirectory }
+                    try { Stop-UpdateControllers $replacement.status $startup -AppServerStopped:(-not $rollbackDaemon) -PayloadDirectory $PayloadDirectory -RetainedRuntime $retainedRuntime }
                     finally { if ($rollbackDaemon) { $rollbackDaemon.Dispose() } }
                 } else { Assert-UpdateControllersAbsent }
             } elseif (-not $oldAppMoved -and -not $oldRuntimeMoved) {

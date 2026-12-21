@@ -10,8 +10,9 @@ delivery timing. [Validation and delivery specification](../openspec/specs/valid
 For changes to Setup dispatch, installation paths, or sign-in registration,
 exercise the affected Setup command with an isolated Windows fixture. The
 entry-point test runs the real update dispatch and the startup hash reader
-with fixture data. The transaction tests cover update, rollback and recovery
-with active-owner refusals. Use the owned launcher and shortcut checks in
+with fixture data. The transaction tests cover update, rollback and recovery,
+including an active Desktop owner with a retained launcher and a refusal if
+that retained boundary changes before the Bridge drains. Use the owned launcher and shortcut checks in
 `tests/windows-installer.test.mjs` to verify which entries are created,
 preserved and removed.
 

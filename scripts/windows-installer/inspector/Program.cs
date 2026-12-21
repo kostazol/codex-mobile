@@ -13,6 +13,8 @@ internal static partial class Program
         if (args is ["--verify-app-server-stopped", var stoppedConfiguration] &&
             IsInstalledLauncherConfiguration(stoppedConfiguration))
             return await CheckAppServerStoppedAsync();
+        if (args is ["--check-bridge-retained", var retainedLauncher])
+            return await CheckRetainedBridgeAsync(retainedLauncher);
         if (args is ["--check-update-idle", var installedLauncher])
             return await CheckUpdateIdleAsync(installedLauncher);
         if (args is ["--check-update-idle", var launcher, "--packaged-app-server-sha256", var sha256])

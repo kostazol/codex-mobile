@@ -126,21 +126,28 @@ within its scope; ask only for a genuinely new, separately unapproved action.
 
 Use the installer's supported `-Update -NonInteractive` operation. Check the
 installed and candidate launcher inventories and qualification to identify the
-path that can retain Desktop. Run the corresponding inspector against the
-installed launcher configuration using `--check-update-idle` for a Bridge-only
-update with a running App Server. Use the verified packaged pin for
-requalification and Setup's stopped-owner check for a stopped App Server.
-Check early when an inspector with matching update behavior is available.
-Repeat preflight with the candidate immediately before applying it.
+path that can retain Desktop. When Setup can keep the launcher and the exact
+running managed App Server, use `--check-bridge-retained` with the installed
+launcher configuration. The inspector matches active native turns to their
+current independent Desktop owner. Setup still drains the Bridge's admitted
+work and verifies the retained launcher and App Server during the transaction.
+An active turn with unverified ownership blocks replacement.
 
-If the inspector reports an active or unverified native session, read bounded
-thread status from the verified managed App Server. Compare the coordinating
+Use `--check-update-idle` for the path that replaces the launcher, including the
+verified packaged pin when updating its qualification. Use Setup's
+stopped-owner check when the App Server is stopped. Check early when an
+inspector with matching update behavior is available. Repeat preflight with
+the candidate immediately before applying it.
+
+If the inspector refuses the update, read bounded thread status from the
+verified managed App Server. Compare the coordinating
 session's `CODEX_THREAD_ID` with `thread/loaded/list` and
 `thread/read(includeTurns: false)`. Use only the status and the identity match
-in diagnostics. An active match means the installer cannot pass this gate
-while the coordinating turn is still running. Use an independently verified
-coordinator outside the guarded daemon if one is available. Preserve the
-installer's gate and the active work.
+in diagnostics. With a required idle check, an active match means the
+coordinating turn holds the gate. With a retained launcher, the exact Desktop
+ownership check determines whether that turn can continue. If the coordinating
+turn holds the gate, use an independently verified coordinator outside the
+guarded daemon if one is available. Preserve the active work.
 
 When this turn itself holds the gate and the update is authorized, a bounded
 one-use worker can wait outside the turn's process job and invoke Setup after

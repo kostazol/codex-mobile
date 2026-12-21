@@ -19,7 +19,7 @@ function Assert-FixtureLauncherEvidence([string]$File, [string]$Hash, [datetime]
 function Get-SharedDesktopQualification {
     $current = if ($untested) { $untested } elseif ($reconciliation -or $splitSelection) { $newPin } else { $oldPin }
     return @{ desktopVersion = $fixtureQualifiedVersion; nativeVersion = $current.version; nativeSha256 = $current.sha256
-        untestedSelection = $untested }
+        untestedSelection = $untested; testedNativePin = $current }
 }
 function Read-ManagedAppServerSelection { return $mock.selected }
 function Confirm-ManagedAppServerRunning($ProfileDirectory, $Selected) {
@@ -138,6 +138,7 @@ function Invoke-BridgeCli([string[]]$Command, [switch]$AllowUnavailable, [switch
                 return @{ status = @{ hostPid = $mock.hostPid; hostInstance = $mock.controller; backend = @{ phase = 'stopped'; processId = $null } } }
             }
             $mock.controller = $null
+            $mock.supervisorAlive = $false
             return
         }
         'status' {}
@@ -176,6 +177,7 @@ function Read-UpdateStartup {
 }
 
 function Read-UpdateBackend([string]$Route, [int]$BackendId) {
+    $mock.storageChecks++
     if ($BackendId -eq $mock.staleBackendPid) {
         $mock.staleStorageReads++
         $null = Get-UpdateHash (Join-Path $state 'instance.lock')
@@ -240,6 +242,7 @@ function Close-SetupUpdateBlockers([switch]$AppServerStopped) {
 }
 
 function Assert-UpdateIdle([string]$PackagedAppServerSha256, [string]$PayloadDirectory) {
+    $mock.idleChecks++
     Require ($PayloadDirectory -ceq $payload) 'The idle check did not use the candidate Setup payload.'
     Require ([bool]$PackagedAppServerSha256 -eq $reconciliation) 'The idle check used the wrong App Server qualification.'
     if ($reconciliation) { Require ($PackagedAppServerSha256 -ceq $newPin.sha256) 'The idle preflight did not bind the exact packaged pin.' }
@@ -249,19 +252,39 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256, [string]$PayloadDir
     if ($mock.busy) { throw 'Fixture native owner is active.' }
 }
 
+function Assert-RetainedUpdateBoundary($RetainedRuntime, [string]$PayloadDirectory, [switch]$IdentityOnly) {
+    Require ($PayloadDirectory -ceq $payload -and $mock.launcherKept -and $mock.launcherActive) 'Setup checked a retained boundary without the exact candidate and launcher lease.'
+    Require ($RetainedRuntime.Daemon.Id -eq 13000 -and -not $RetainedRuntime.Daemon.HasExited -and
+        $RetainedRuntime.Daemon.Path -ceq (Get-TestedAppServerExecutable $oldPin) -and
+        $RetainedRuntime.Selection.sha256 -ceq $oldPin.sha256 -and
+        $RetainedRuntime.Selection.version -ceq $oldPin.version) 'Setup did not bind the exact running App Server and its selection.'
+    Require ($RetainedRuntime.LauncherInventory -ceq (Get-UpdateInventory $launcherFolder -Launcher) -and
+        (Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Setup did not bind the installed launcher inventory and qualification.'
+    if ($IdentityOnly) {
+        Require ($mock.stop -gt 0) 'Setup omitted the work check before draining the Bridge.'
+        $mock.retainedIdentityChecks++
+        return
+    }
+    $mock.retainedWorkChecks++
+    if ($scenario -ceq 'bridge-retained-launcher-drift' -and $mock.retainedWorkChecks -eq 2) {
+        throw 'Fixture retained App Server changed.'
+    }
+}
+
 function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [string]$PackagedAppServerSha256,
-    [ref]$StopAttempted, [ref]$QuitRequested, [string]$PayloadDirectory) {
+    [ref]$StopAttempted, [ref]$QuitRequested, [string]$PayloadDirectory, $RetainedRuntime) {
     if ($mock.stallQuit -or $mock.stopTimeout -or $scenario -ceq 'applied-stale-backend-at-start') {
         & $installedStopUpdateControllers @PSBoundParameters
         return
     }
     if ($scenario -in 'applied-controller-appears', 'applied-stale-owner-with-idle-tray', 'applied-backend-recovered',
-        'applied-backend-stopped', 'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
+        'applied-backend-stopped', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher',
+        'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
         if ($scenario -ceq 'bridge-tray-changed') {
             $mock.controller = 'fixture-other-controller'
             $mock.hostPid = 13006
         } elseif ($scenario -ceq 'applied-backend-stopped') { $mock.backendPid = $null }
-        elseif ($scenario -cnotin 'applied-controller-appears', 'applied-stale-owner-with-idle-tray') {
+        elseif ($scenario -in 'applied-backend-recovered', 'bridge-storage-refused', 'bridge-stop-refused') {
             $mock.backendPid = 13005
             $mock.recoverReads = 1
         }
@@ -271,7 +294,9 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [s
     Require ($Status.hostInstance -ceq $mock.controller) 'Stopping a different fixture controller.'
     if ($StopAttempted) { $StopAttempted.Value = $true }
     if ($mock.boot -eq 0) {
-        if ($Status.backend.processId -and -not $AppServerStopped) {
+        if ($RetainedRuntime) {
+            Assert-RetainedUpdateBoundary $RetainedRuntime -PayloadDirectory $PayloadDirectory
+        } elseif ($Status.backend.processId -and -not $AppServerStopped) {
             Assert-UpdateIdle -PackagedAppServerSha256 $PackagedAppServerSha256 -PayloadDirectory $PayloadDirectory
         }
     } elseif ($reconciliation) {
@@ -298,8 +323,12 @@ function Start-UpdatedBridge($Startup, [string]$PreviousHost, [ref]$StartedHost,
     }
     $mock.boot++
     $mock.controller = 'fixture-boot-' + $mock.boot
+    $mock.supervisorAlive = [bool]$Startup.startup.enabled
     if ($StartedHost) { $StartedHost.Value = $mock.controller }
-    if ($mock.fail -and $mock.boot -eq 1) { throw 'Fixture candidate readiness failed.' }
+    if ($mock.fail -and $mock.boot -eq 1) {
+        if ($scenario -ceq 'rollback-retained-launcher') { $mock.backendPid = 13005 }
+        throw 'Fixture candidate readiness failed.'
+    }
     if ($mock.waiting) { Require $AllowWaitingForAppServer 'A Bridge-only update required a ready App Server after verifying it was stopped.' }
     else { $mock.daemonStopped = $false }
     $phase = if ($mock.waiting) { 'waitingForCodex' } else { 'ready' }
@@ -312,7 +341,7 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 
 try {
     foreach ($scenario in 'applied-retained-launcher', 'applied-launcher-updated-qualification', 'rollback-retained-launcher',
-        'busy-retained-launcher', 'recovery-retained-launcher', 'recovery-retained-launcher-offline',
+        'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'recovery-retained-launcher', 'recovery-retained-launcher-offline',
         'recovery-retained-launcher-untested', 'recovery-retained-launcher-drift',
         'applied', 'applied-stop-timeout-settles', 'applied-stop-timeout-stale', 'applied-stale-backend-at-start',
         'bridge-stop-timeout-live', 'bridge-stop-timeout-exit-error', 'bridge-stop-timeout-replacement',
@@ -462,7 +491,7 @@ try {
         $stallQuit = $scenario -in 'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement'
         $alreadyClosing = $scenario -ceq 'applied-quit-already-closing'
         $supervisorPid = if ($scenario -in 'applied-quit-stalled', 'applied-stop-timeout-stale',
-            'applied-stale-backend-at-start', 'busy-retained-launcher') { 13007 }
+            'applied-stale-backend-at-start', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift') { 13007 }
         if ($supervisorPid) {
             $scope = (Get-UpdateTextDigest ([IO.Path]::GetFullPath($state).TrimEnd('\').ToUpperInvariant())).ToLowerInvariant()
             $startupShortcut = Join-Path $startupFolder "CodexMobileBridge-$scope.lnk"
@@ -485,14 +514,17 @@ try {
             controllerAppears = $controllerAppears; unavailableReads = [int]$controllerAppears
             inspected = [Collections.Generic.List[int]]::new(); recoverReads = 0
             failNewStorage = $scenario -ceq 'bridge-storage-refused'; failStop = $scenario -ceq 'bridge-stop-refused'
-            busy = $scenario -in 'busy', 'reconcile-busy', 'busy-retained-launcher'
+            busy = $scenario -in 'busy', 'reconcile-busy', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher'
             fail = $scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher'
             extraWindow = $scenario -in 'pairing-window', 'unknown-bridge-window'
             launcherActive = $retainFixture -or $scenario -in 'launcher-active', 'unknown-launcher', 'applied-launcher-updated-qualification'
             launcherLease = $false; launcherChecks = 0; launcherKept = $false
             daemonStopped = $offline -or $scenario -eq 'applied-waiting-source'; waiting = $scenario -eq 'applied-waiting-source'
-            runningMismatch = $scenario -eq 'reconcile-running-mismatch'; nativeChecks = 0; daemonChecks = 0
-            selected = $(if ($untested) { $untested } elseif ($scenario -eq 'reconcile-selection-changed') { $oldPin } else { $newPin }) }
+            runningMismatch = $scenario -eq 'reconcile-running-mismatch'; nativeChecks = 0; daemonChecks = 0; idleChecks = 0; storageChecks = 0
+            retainedWorkChecks = 0; retainedIdentityChecks = 0
+            selected = $(if ($untested) { $untested } elseif (-not $newPin -or $scenario -eq 'reconcile-selection-changed') {
+                $oldPin + @{ binary = Get-TestedAppServerExecutable $oldPin }
+            } else { $newPin }) }
         $installed = @{ nativePairing = $true; settings = @{
             schema = 2; protectedStateDirectory = $state; port = 18731; protectedPort = 18731; mobileListener = $null
             nativeObservationMode = 'shared'; nativeEnabled = $true; startDaemon = $true
@@ -638,6 +670,11 @@ try {
             if ($scenario -ceq 'applied-backend-stopped') {
                 Require (($mock.inspected -join ',') -ceq '13001') 'Setup opened an exited backend while draining its tray.'
             }
+            if ($scenario -ceq 'applied-retained-launcher-busy') {
+                Require ($mock.idleChecks -eq 0 -and $mock.storageChecks -ge 2 -and $mock.retainedWorkChecks -ge 2 -and
+                    $mock.retainedIdentityChecks -ge 2) 'The retained update must verify Bridge storage and keep the verified native owner running.'
+                Require ($mock.busy -and $mock.quit -eq 1 -and $mock.supervisorAlive -and $mock.terminated.Count -eq 0) 'Setup did not drain and restart the supervised Bridge while native work continued.'
+            }
             if ($stallQuit) {
                 $expectedTermination = if ($supervisorPid) { '13007,13001' } else { '13001' }
                 Require (($mock.terminated -join ',') -ceq $expectedTermination) 'Setup did not limit fallback to the verified closing controllers in safe order.'
@@ -686,6 +723,9 @@ try {
             Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Refusal or rollback changed the previous Desktop qualification or launcher configuration.'
             if ($scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher') {
                 Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
+                if ($scenario -ceq 'rollback-retained-launcher') {
+                    Require ($mock.idleChecks -eq 0 -and $mock.retainedWorkChecks -ge 3 -and $mock.quit -eq 2) 'Rollback did not drain both Bridge owners while preserving active native work.'
+                }
             } elseif ($stopTimeout) {
                 Require ($failure -and $mock.stop -eq 1 -and $mock.quit -eq 0 -and $mock.boot -eq 0 -and $mock.terminated.Count -eq 0) "Setup mutated an unconfirmed controller after the stop timeout: $failure"
                 Require ($mock.staleStorageReads -eq 0) 'Setup attempted authenticated storage readback for an exited backend.'
@@ -713,7 +753,8 @@ try {
                 Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             } else {
                 $message = switch ($scenario) {
-                    { $_ -in 'busy', 'reconcile-busy', 'busy-retained-launcher' } { 'Fixture native owner is active.' }
+                    { $_ -in 'busy', 'reconcile-busy' } { 'Fixture native owner is active.' }
+                    'bridge-retained-launcher-drift' { 'Fixture retained App Server changed.' }
                     'reconcile-running-mismatch' { 'Fixture running App Server did not match.' }
                     'reconcile-selection-changed' { 'The managed App Server selection changed or did not match the requested release.' }
                     'unknown-launcher' { 'Fixture launcher owns the active gateway.' }
@@ -727,10 +768,15 @@ try {
                 Require ($failure -ceq $message -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation."
                 $expectedController = if ($scenario -ceq 'bridge-tray-changed') { 'fixture-other-controller' } else { 'fixture-original' }
                 Require ($mock.controller -ceq $expectedController) "The $scenario refusal changed the ready controller."
-                if ($scenario -ceq 'busy-retained-launcher') {
-                    Require ($mock.quit -eq 0 -and $mock.supervisorAlive -and $mock.terminated.Count -eq 0) 'The idle gate disturbed the supervised Bridge.'
+                if ($scenario -ceq 'bridge-retained-launcher-drift') {
+                    Require ($mock.idleChecks -eq 0 -and $mock.retainedWorkChecks -eq 2 -and $mock.supervisorAlive -and
+                        $mock.quit -eq 0 -and $mock.terminated.Count -eq 0) 'Setup stopped the Bridge after the retained owner changed.'
+                    Require (@(Get-ChildItem -LiteralPath $installPath -Filter 'transition.json' -Recurse).Count -eq 0) 'Setup recorded a package switch after verifying a changed retained owner.'
+                }
+                if ($scenario -in 'busy', 'reconcile-busy') {
+                    Require ($mock.idleChecks -eq 1 -and $mock.quit -eq 0 -and $mock.terminated.Count -eq 0) 'The idle gate did not protect active native work.'
                     $staged = @(Get-ChildItem -LiteralPath $installPath -Filter 'update-*' -Directory)
-                    Require ($staged.Count -eq 0) 'Setup staged a package while the retained native owner was active.'
+                    Require ($staged.Count -eq 0) 'Setup staged a package that would displace active native work.'
                 }
                 Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             }
