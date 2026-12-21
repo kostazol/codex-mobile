@@ -1,6 +1,6 @@
 # Codex Mobile
 
-[Читать по-русски](README.ru.md) · [Wiki](https://github.com/kostazol/codex-mobile/wiki) · [0BSD license](LICENSE.md)
+[Читать по-русски](README.ru.md) · [Wiki](https://github.com/kostazol/codex-mobile/wiki) · [License](LICENSE.md)
 
 **Step away from your desk and keep working in the same Codex chat.** On Android you can see what the agent is doing, answer a question, send a follow-up, or save its result.
 
@@ -60,4 +60,4 @@ On Linux, use `bash scripts/mobile.sh` with the same commands. An agent can read
 
 ## About and contributions
 
-Codex Mobile was developed by an AI agent. The original project material is available under [0BSD](LICENSE.md) as is, without warranties. Ideas, reports, and pull requests are welcome. [Project history and credits](docs/wiki/Project.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+Codex Mobile was developed by an AI agent. The source is available for noncommercial use and is provided as is, without warranties. Commercial use requires the project owner's prior written permission. Ideas, reports, and pull requests are welcome. [License](LICENSE.md) · [Contact the project owner](https://github.com/kostazol) · [Project history and credits](docs/wiki/Project.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

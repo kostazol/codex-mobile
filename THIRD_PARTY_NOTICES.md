@@ -1,6 +1,6 @@
 # Third-party notices and project credits
 
-The [BSD Zero Clause License](LICENSE.md) applies to original Codex Mobile
+The [Codex Mobile Noncommercial License](LICENSE.md) applies to original Codex Mobile
 contributions. Third-party components retain the terms provided by their
 authors and distributors.
 

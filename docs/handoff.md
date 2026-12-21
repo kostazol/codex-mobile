@@ -1,11 +1,21 @@
 # Local operation
 
+## Noncommercial terms and provider setup, 2026-12-21
+
+Original Codex Mobile material distributed with the new [license](../LICENSE.md)
+requires the project owner's written permission for commercial use. Rights
+already granted under 0BSD are preserved. The bilingual
+[API provider guide](wiki/API-Providers.md) and release 1.6.6 notes explain
+first-time setup and reusing a local provider profile.
+Run `node scripts/mobile.mjs validation status` for the documentation receipt.
+
 ## Public wiki and open-source license, 2026-12-21
 
 The bilingual [GitHub Wiki](https://github.com/kostazol/codex-mobile/wiki) and its
 [source pages](wiki/Home.md) cover the quick start, benefits,
 architecture, providers, troubleshooting and agent development. Original project
-material uses [0BSD](../LICENSE.md), with separate [third-party notices](../THIRD_PARTY_NOTICES.md).
+material in that snapshot used [0BSD](https://github.com/kostazol/codex-mobile/blob/4338cb2916fa54e03197b28c6007ce2fde25052a/LICENSE.md),
+with separate [third-party notices](../THIRD_PARTY_NOTICES.md).
 The related [Codex Custom Provider 1.6.6 release](https://github.com/kostazol/codex-custom-provider/releases/tag/v1.6.6)
 was built from its public source and verified after download. Run
 `node scripts/mobile.mjs validation status` for the documentation receipt.

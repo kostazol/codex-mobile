@@ -12,6 +12,11 @@
 - **codex-lb** — исходный открытый проект Soju06. Он предоставляет совместимый с OpenAI API, обновляет сведения о доступных моделях и показывает статистику использования. [Исходный проект](https://github.com/Soju06/codex-lb)
 - **codexLB-up** — поддерживаемый Lok3rn3t форк codex-lb. Рекомендуем его как вариант с обновляемым каталогом моделей. Фактический набор моделей определяется возможностями настроенного провайдера и доступом к нему. [Релизы codexLB-up](https://github.com/Lok3rn3t/codexLB-up/releases)
 
+### Первый запуск Codex Custom Provider 1.6.6
+
+- **На новом ПК** введите адрес провайдера и API‑ключ вручную. В файле `connection.json` из ZIP адрес пустой.
+- **На уже настроенном ПК** запустите утилиту под тем же пользователем Windows. Она подхватит адрес из локальных настроек или профиля и предложит использовать сохранённый ключ. Если оба параметра уже сохранены, вводить их повторно не нужно.
+
 ## Использование с Codex Mobile
 
 1. Подготовьте совместимый API на ПК. Проверьте соединение и список моделей в Codex Desktop. Если нужен графический мастер настройки, используйте Codex Custom Provider.
@@ -31,6 +36,11 @@ In the default setup you can sign in to Codex with ChatGPT on your PC. A paid Ch
 - **Codex Custom Provider** is a separate Windows utility. It checks the provider connection and configures it for Codex Desktop. It works with codex-lb. [Codex Custom Provider releases](https://github.com/kostazol/codex-custom-provider/releases/tag/v1.6.6)
 - **codex-lb** is the original open-source project by Soju06. It offers an OpenAI-compatible API, updates model availability, and shows usage in a dashboard. [Upstream project](https://github.com/Soju06/codex-lb)
 - **codexLB-up** is Lok3rn3t's maintained fork of codex-lb. We recommend it as an option with an updated model catalog. Actual model availability depends on the provider you configure and your access to it. [codexLB-up releases](https://github.com/Lok3rn3t/codexLB-up/releases)
+
+### First launch of Codex Custom Provider 1.6.6
+
+- **On a new PC**, enter the provider address and API key manually. The ZIP ships with a blank address in `connection.json`.
+- **On a configured PC**, run the utility as the same Windows user. It loads the address from the local settings or profile and offers to reuse the saved API key. Both values can be reused when already saved.
 
 ### Using a provider with Codex Mobile
 

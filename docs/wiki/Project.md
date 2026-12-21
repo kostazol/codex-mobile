@@ -4,7 +4,9 @@ Codex Mobile разработан ИИ-агентом по задачам вла
 
 ## Лицензия
 
-Оригинальный код и материалы Codex Mobile распространяются по **BSD Zero Clause (0BSD)**. Их можно использовать, менять и распространять для любых целей, в том числе коммерческих. Проект предоставляется **как есть**, без гарантий и обязательства поддержки. Сторонние компоненты сохраняют свои условия. [Лицензия](https://github.com/kostazol/codex-mobile/blob/main/LICENSE.md) · [Уведомления о сторонних компонентах](https://github.com/kostazol/codex-mobile/blob/main/THIRD_PARTY_NOTICES.md)
+Оригинальный код и материалы Codex Mobile можно использовать, менять и распространять в некоммерческих целях на условиях лицензии проекта. **Коммерческое использование требует предварительного письменного согласия владельца.** Это относится, например, к работе внутри коммерческой компании, платным услугам и включению кода в коммерческий продукт. [Лицензия](https://github.com/kostazol/codex-mobile/blob/main/LICENSE.md) · [Связаться с владельцем](https://github.com/kostazol)
+
+Проект предоставляется как есть, без гарантий и обязательства поддержки. Права, уже полученные по предыдущей лицензии 0BSD, сохраняются. Сторонние компоненты распространяются на своих условиях. [Предыдущая лицензия](https://github.com/kostazol/codex-mobile/blob/4338cb2916fa54e03197b28c6007ce2fde25052a/LICENSE.md) · [Уведомления о сторонних компонентах](https://github.com/kostazol/codex-mobile/blob/main/THIRD_PARTY_NOTICES.md)
 
 ## Как помочь
 
@@ -23,7 +25,9 @@ Codex Mobile was developed by an AI agent under the project owner's direction. I
 
 ### License
 
-Original Codex Mobile code and materials are available under the **BSD Zero Clause License (0BSD)**. You may use, modify and distribute them for any purpose, including commercial use. The project is provided **as is**, without warranties or a support commitment. Third-party components keep their own terms. [License](https://github.com/kostazol/codex-mobile/blob/main/LICENSE.md) · [Third-party notices](https://github.com/kostazol/codex-mobile/blob/main/THIRD_PARTY_NOTICES.md)
+You may use, modify and redistribute original Codex Mobile code and materials for noncommercial purposes under the project's license. **Commercial use requires prior written permission from the project owner.** Examples include internal use at a for-profit business, paid services, and incorporation into a commercial product. [License](https://github.com/kostazol/codex-mobile/blob/main/LICENSE.md) · [Contact the project owner](https://github.com/kostazol)
+
+The project is provided as is, without warranties or a support commitment. Permissions previously granted under 0BSD remain in effect. Third-party components keep their own terms. [Previous license](https://github.com/kostazol/codex-mobile/blob/4338cb2916fa54e03197b28c6007ce2fde25052a/LICENSE.md) · [Third-party notices](https://github.com/kostazol/codex-mobile/blob/main/THIRD_PARTY_NOTICES.md)
 
 ### Contributing
 
