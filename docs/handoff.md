@@ -9,9 +9,13 @@ Desktop both confirmed that the exact diagnostic chat was idle. Archive
 readiness and dispatch now use the shared Desktop endpoint already verified
 for project operations.
 
-Validate the Bridge change with `node scripts/mobile.mjs validation run --base c906aa56`.
-Build its Windows Setup with
-`node scripts/mobile.mjs windows-installer --version 0.11.117-preview.5`.
+Installed [Bridge `0.11.117-preview.5`](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.117-preview.5)
+passed the shared-mode checks with both Desktop processes present. The original
+diagnostic chats were archived through the updated Bridge and temporary device
+access was revoked. See the [acceptance record](reference/shared-compatibility-20261221.md)
+and the [public compatibility catalog](../compatibility/windows-shared.json).
+Run `node scripts/mobile.mjs deliver status` for the published package and
+installation receipts.
 
 ## Bridge Setup window
 
