@@ -1,8 +1,12 @@
 # Codex Mobile
 
-[Читать по-русски](README.ru.md)
+[Читать по-русски](README.ru.md) · [Wiki](https://github.com/kostazol/codex-mobile/wiki) · [0BSD license](LICENSE.md)
 
-**Open your Windows Codex chats on Android.** Follow a running task, read its answers, send a follow-up, or save a file from the chat. The same conversation is available on your PC.
+**Step away from your desk and keep working in the same Codex chat.** On Android you can see what the agent is doing, answer a question, send a follow-up, or save its result.
+
+- **Connect directly to your PC.** Use your Wi‑Fi, VPN, or your own HTTPS address. The phone connection needs no OpenAI relay.
+- **Pair the phone once.** Changing the Codex account keeps the PC connection and your saved local history.
+- **Choose how Codex reaches the model.** Use ChatGPT sign-in or a supported API provider on the PC. A paid ChatGPT subscription is optional in API mode.
 
 [Download the Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Download Windows Bridge Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.97-preview.1/CodexMobileSetup.exe) · [All releases](https://github.com/kostazol/codex-mobile/releases)
 
@@ -37,6 +41,7 @@ Background notifications are optional. If you want them, you can configure a Pus
 
 ## Project documentation
 
+- [Wiki sources](docs/wiki/Home.md) contain the quick start, benefits, architecture, troubleshooting, and related projects.
 - [Operations](docs/operations.md) covers pairing, networking, updates and recovery.
 - [Windows compatibility](docs/desktop-compatibility.md) lists tested Desktop and App Server combinations.
 - [Capabilities](openspec/specs/) and the [API contract](contracts/README.md) describe what the Android app and Bridge support.
@@ -51,4 +56,8 @@ Android uses Kotlin and Compose. Windows Bridge runs the C#/.NET server. The fro
 .\scripts\mobile.ps1 validation run --functional-only
 ```
 
-On Linux, use `bash scripts/mobile.sh` with the same commands. See [AGENTS.md](AGENTS.md) for checkout, build and verification rules.
+On Linux, use `bash scripts/mobile.sh` with the same commands. An agent can read `AGENTS.md`, install the pinned tools with the project wrapper, and run the checks for its change. [Agent development guide](docs/wiki/Development.md)
+
+## About and contributions
+
+Codex Mobile was developed by an AI agent. The original project material is available under [0BSD](LICENSE.md) as is, without warranties. Ideas, reports, and pull requests are welcome. [Project history and credits](docs/wiki/Project.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

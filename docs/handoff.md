@@ -1,5 +1,15 @@
 # Local operation
 
+## Public wiki and open-source license, 2026-12-21
+
+The bilingual [GitHub Wiki](https://github.com/kostazol/codex-mobile/wiki) and its
+[source pages](wiki/Home.md) cover the quick start, benefits,
+architecture, providers, troubleshooting and agent development. Original project
+material uses [0BSD](../LICENSE.md), with separate [third-party notices](../THIRD_PARTY_NOTICES.md).
+The related [Codex Custom Provider 1.6.6 release](https://github.com/kostazol/codex-custom-provider/releases/tag/v1.6.6)
+was built from its public source and verified after download. Run
+`node scripts/mobile.mjs validation status` for the documentation receipt.
+
 ## Public quick start and demos, 2026-12-21
 
 The GitHub README and its Russian translation explain how to install Bridge,

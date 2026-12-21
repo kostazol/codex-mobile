@@ -1,8 +1,12 @@
 # Codex Mobile
 
-[Read in English](README.md)
+[Read in English](README.md) · [Wiki](https://github.com/kostazol/codex-mobile/wiki) · [Лицензия 0BSD](LICENSE.md)
 
-**Открывайте чаты Codex с Windows на Android.** С телефона можно следить за задачей, читать ответы, отправлять уточнения и сохранять файлы из чата. На компьютере остаётся тот же разговор.
+**Отойдите от компьютера и продолжайте работу в том же чате Codex.** На Android можно посмотреть, чем занят агент, ответить на вопрос, отправить уточнение или забрать файл с результатом.
+
+- **Связь напрямую с вашим ПК.** Подойдёт своя сеть, VPN или HTTPS-адрес. Для связи телефона с Bridge серверы OpenAI не нужны.
+- **Телефон привязывается к ПК.** При смене аккаунта сохраняются подключение и история Codex на компьютере.
+- **Провайдера модели выбираете вы.** Codex на ПК может работать через ChatGPT или поддерживаемый API. При работе через API платная подписка ChatGPT не обязательна.
 
 [Скачать APK для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Скачать установщик Bridge для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.97-preview.1/CodexMobileSetup.exe) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
 
@@ -35,4 +39,8 @@
 
 Если нужны фоновые уведомления, для них можно отдельно настроить Push-ретранслятор. [Как включить уведомления](docs/push-service.md#ask-an-agent-to-set-up-push)
 
-[Документация проекта и инструкции для разработки](README.md#project-documentation)
+## О проекте и вклад сообщества
+
+Codex Mobile разработан ИИ-агентом и распространяется как есть, без гарантий, под [лицензией 0BSD](LICENSE.md) для оригинальных материалов проекта. Предложения, сообщения об ошибках и pull request приветствуются. Инструкции уже в репозитории. Агент может сам установить зафиксированные инструменты и запустить нужные проверки.
+
+[Разработка с агентом](docs/wiki/Development.md) · [О проекте и благодарности](docs/wiki/Project.md) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
