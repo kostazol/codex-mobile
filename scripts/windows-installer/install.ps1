@@ -572,6 +572,7 @@ function Install-WindowsBridge {
 
     $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
     $desktopFolder = [Environment]::GetFolderPath('DesktopDirectory')
+    $startupFolder = [Environment]::GetFolderPath('Startup')
     $programsFolder = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
     $nativeExecutable = Join-Path $codexHome 'packages\app-server-daemon\current\bin\codex.exe'
     $base = Join-Path $localAppData 'CodexMobile'

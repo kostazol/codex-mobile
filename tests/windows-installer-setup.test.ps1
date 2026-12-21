@@ -1,10 +1,42 @@
+using namespace System.Management.Automation.Language
+
 $ErrorActionPreference = 'Stop'
 $setup = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/windows-installer'
+
+function Assert-SetupStartupFolderBound([ScriptBlockAst]$Script) {
+    $install = $Script.Find({
+        param($node)
+        $node -is [FunctionDefinitionAst] -and $node.Name -eq 'Install-WindowsBridge'
+    }, $false)
+    if (-not $install) { throw 'Setup entry point is missing.' }
+
+    # The update transaction reads this binding through the install function's scope.
+    $bindings = @($install.Body.EndBlock.Statements | Where-Object {
+        $_ -is [AssignmentStatementAst] -and $_.Left.VariablePath.UserPath -eq 'startupFolder'
+    })
+    $dispatch = $install.Body.Find({
+        param($node)
+        $node -is [CommandAst] -and $node.GetCommandName() -eq 'Invoke-RequestedSetupUpdate'
+    }, $false)
+    if ($bindings.Count -ne 1 -or -not $dispatch -or $bindings[0].Extent.EndOffset -ge $dispatch.Extent.StartOffset) {
+        throw 'Setup must initialize the current-user Startup folder before dispatching an update.'
+    }
+
+    $lookup = $bindings[0].Right.Expression
+    if ($lookup -isnot [InvokeMemberExpressionAst] -or -not $lookup.Static -or
+        $lookup.Expression.TypeName.FullName -notin 'Environment', 'System.Environment' -or
+        $lookup.Member.Value -ne 'GetFolderPath' -or $lookup.Arguments.Count -ne 1 -or
+        $lookup.Arguments[0].Value -ne 'Startup') {
+        throw 'Setup must resolve the Windows Startup folder for the current user.'
+    }
+}
+
 foreach ($file in 'install.ps1', 'prerequisites.ps1', 'firewall.ps1', 'desktop.ps1', 'pair.ps1') {
     $tokens = $null
     $errors = $null
-    [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $setup $file), [ref]$tokens, [ref]$errors)
+    $script = [Parser]::ParseFile((Join-Path $setup $file), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw "$file did not parse: $errors" }
+    if ($file -eq 'install.ps1') { Assert-SetupStartupFolderBound $script }
 }
 . (Join-Path $setup 'install.ps1')
 
