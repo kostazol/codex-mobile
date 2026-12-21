@@ -30,7 +30,9 @@ within its scope; ask only for a genuinely new, separately unapproved action.
    `status` and `startup status`; confirm the actual host incarnation, backend PID,
    production listener, source and enabled/disabled startup policy. The wrapper's
    `desktop-cli` selects a preview and is not the production shortcut. If the
-   requested fix is already installed and healthy, finish with readback.
+   requested fix is already installed and healthy, finish with readback. For a
+   Windows Setup replacement, establish the
+   [installer gate and coordinator](#windows-setup-update) here.
 2. **Reuse the known lifecycle boundary.** Start with the current handoff and its
    latest successful source-bound activation. Retain the
    [stream-13 lifecycle evidence](reference/desktop-stream-13-20261115.md#installed-correction)
@@ -119,6 +121,36 @@ within its scope; ask only for a genuinely new, separately unapproved action.
    cannot later apply another package. Do not leave an old waiting status as the
    current result. Server changes are complete only after installation/readback;
    APK/source publication is a separate task.
+
+## Windows Setup update
+
+Use the installer's supported `-Update -NonInteractive` operation. Check the
+installed and candidate launcher inventories and qualification to identify the
+path that can retain Desktop. Run the corresponding inspector against the
+installed launcher configuration using `--check-update-idle` for a Bridge-only
+update with a running App Server. Use the verified packaged pin for
+requalification and Setup's stopped-owner check for a stopped App Server.
+Check early when an inspector with matching update behavior is available.
+Repeat preflight with the candidate immediately before applying it.
+
+If the inspector reports an active or unverified native session, read bounded
+thread status from the verified managed App Server. Compare the coordinating
+session's `CODEX_THREAD_ID` with `thread/loaded/list` and
+`thread/read(includeTurns: false)`. Use only the status and the identity match
+in diagnostics. An active match means the installer cannot pass this gate
+while the coordinating turn is still running. Use an independently verified
+coordinator outside the guarded daemon if one is available. Preserve the
+installer's gate and the active work.
+
+When this turn itself holds the gate and the update is authorized, a bounded
+one-use worker can wait outside the turn's process job and invoke Setup after
+the inspector permits the update. Bind the worker to the exact admitted
+package hash, installed owner and settings. Give it a deadline and record its
+identity, the single activation attempt and the actual readback. A waiting
+receipt means production is still on the observed version. Take fresh
+readback after the update, including the actual installed window when the
+request calls for a UI check. Check the result of a running worker before
+starting another attempt.
 
 ## Same-package restart command
 

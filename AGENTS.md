@@ -73,7 +73,10 @@ Follow the [ordered algorithm](docs/pc-server-lifecycle.md). A completed compati
 server correction includes automatic installation and readback; do not stop at
 packaging or ask whether to install. For recovery of an already correct package,
 use its installed CLI/settings to restart without rebuilding or reinstalling.
-Documentation-only changes require no runtime action.
+Documentation-only changes require no runtime action. For an installed Windows
+Setup update, check the exact installer's native idle gate from the
+[Setup update procedure](docs/pc-server-lifecycle.md#windows-setup-update)
+early. Establish whether the coordinating chat itself is active on that daemon.
 
 Follow [Desktop compatibility checks](docs/desktop-compatibility.md) after relevant
 Desktop/native or adapter changes. Health/GET success does not prove sends or
@@ -101,6 +104,11 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   the implementation, affected contracts, evidence and documentation together.
   Keep accepted test assertions and stable names. Record the reason for an
   intentional behavior change against the previous baseline.
+- For Windows Setup changes, exercise the affected entry point through its
+  normal command-line dispatch in an isolated profile. Retain the real first
+  consumer of any changed setup inputs in that test. Use the
+  [Setup validation boundaries](docs/test-validation.md#windows-setup-validation)
+  when selecting evidence for packaging and activation.
 - Iterate with focused checks or `validation run --functional-only`. Freeze
   source, docs and the source commit before the final normal validation run.
   The impact plan is the default release gate. Broad `recheck` and legacy

@@ -5,6 +5,24 @@ are explicit. This guide describes the commands and reports. The specification
 defines current requirements for test selection, evidence, authorization and
 delivery timing. [Validation and delivery specification](../openspec/specs/validation-delivery/spec.md)
 
+## Windows Setup validation
+
+For changes to Setup dispatch, installation paths, or sign-in registration,
+exercise the affected Setup command with an isolated Windows fixture. The
+entry-point test runs the real update dispatch and the startup hash reader
+with fixture data. The transaction tests cover update, rollback and recovery
+with active-owner refusals. Use the owned launcher and shortcut checks in
+`tests/windows-installer.test.mjs` to verify which entries are created,
+preserved and removed.
+
+Record payload validation, isolated update execution and installed readback as
+separate results. `-ValidateOnly` checks the package and prerequisites.
+An isolated update test establishes the dispatch and its state-preservation
+boundary. For an authorized live replacement, follow the
+[Windows Setup update procedure](pc-server-lifecycle.md#windows-setup-update)
+and verify the installed version, retained state and any requested UI in
+the running Bridge.
+
 ## Normal work
 
 For Desktop/native integration, apply the [compatibility acceptance procedure](desktop-compatibility.md)

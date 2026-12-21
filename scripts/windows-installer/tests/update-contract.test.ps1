@@ -461,7 +461,8 @@ try {
         $controllerAppears = $scenario -ceq 'applied-controller-appears'
         $stallQuit = $scenario -in 'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement'
         $alreadyClosing = $scenario -ceq 'applied-quit-already-closing'
-        $supervisorPid = if ($scenario -in 'applied-quit-stalled', 'applied-stop-timeout-stale', 'applied-stale-backend-at-start') { 13007 }
+        $supervisorPid = if ($scenario -in 'applied-quit-stalled', 'applied-stop-timeout-stale',
+            'applied-stale-backend-at-start', 'busy-retained-launcher') { 13007 }
         if ($supervisorPid) {
             $scope = (Get-UpdateTextDigest ([IO.Path]::GetFullPath($state).TrimEnd('\').ToUpperInvariant())).ToLowerInvariant()
             $startupShortcut = Join-Path $startupFolder "CodexMobileBridge-$scope.lnk"
@@ -726,6 +727,11 @@ try {
                 Require ($failure -ceq $message -and $mock.stop -eq 0 -and $mock.boot -eq 0) "The $scenario guard did not refuse before mutation."
                 $expectedController = if ($scenario -ceq 'bridge-tray-changed') { 'fixture-other-controller' } else { 'fixture-original' }
                 Require ($mock.controller -ceq $expectedController) "The $scenario refusal changed the ready controller."
+                if ($scenario -ceq 'busy-retained-launcher') {
+                    Require ($mock.quit -eq 0 -and $mock.supervisorAlive -and $mock.terminated.Count -eq 0) 'The idle gate disturbed the supervised Bridge.'
+                    $staged = @(Get-ChildItem -LiteralPath $installPath -Filter 'update-*' -Directory)
+                    Require ($staged.Count -eq 0) 'Setup staged a package while the retained native owner was active.'
+                }
                 Require ($warnings.Count -eq 0) "The $scenario refusal reported unverified rollback without a failed recovery."
             }
         }
