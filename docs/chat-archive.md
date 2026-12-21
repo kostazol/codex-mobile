@@ -77,6 +77,9 @@ confirm is unloaded uses `thread/archive`. App Server 0.172 can shut down a
 loaded conversation during `thread/archive` and accepts no expected turn or
 idle condition. Both routes still require affirmative native catalog readback.
 
+With multiple Desktop processes, the Bridge verifies the shared Desktop
+process for both the readiness read and the archive command.
+
 ## Retry and compatibility
 
 Keep the operation ID for retries and outcome checks. An accepted durable receipt

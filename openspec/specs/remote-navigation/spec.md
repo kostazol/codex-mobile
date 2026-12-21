@@ -177,6 +177,9 @@ uncertain operations SHALL NOT replay a potentially dispatched archive command.
   app-tools channel and requires an exact thread acknowledgement plus positive
   native archive-state confirmation.
 - **AND** owner, source or device changes before dispatch refuse the operation.
+- **AND** in installed shared mode, archive readiness and dispatch use the
+  verified shared Desktop process's app-tools endpoint when other Desktop
+  processes offer their own endpoints.
 
 #### Scenario: Both app servers have unloaded a settled chat
 

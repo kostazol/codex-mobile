@@ -1,5 +1,18 @@
 # Local operation
 
+## Shared Desktop archive with multiple Desktop processes
+
+Bridge `0.11.117-preview.4` returned `archive_state_unavailable` when shared
+Desktop `26.1215.5372.0` and a second Desktop process exposed app-tools
+endpoints on the same PC. The managed App Server `0.179.0` and the shared
+Desktop both confirmed that the exact diagnostic chat was idle. Archive
+readiness and dispatch now use the shared Desktop endpoint already verified
+for project operations.
+
+Validate the Bridge change with `node scripts/mobile.mjs validation run --base c906aa56`.
+Build its Windows Setup with
+`node scripts/mobile.mjs windows-installer --version 0.11.117-preview.5`.
+
 ## Bridge Setup window
 
 The Setup window follows the Bridge palette and keeps its log collapsed during

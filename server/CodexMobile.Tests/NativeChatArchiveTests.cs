@@ -1,20 +1,25 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Core.Authorization;
+using CodexMobile.Core.Codex;
 using CodexMobile.Core.Commands;
 using CodexMobile.Core.Persistence;
 using CodexMobile.Core.Queues;
 using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.Catalog;
 using CodexMobile.Infrastructure.Codex.Chats;
 using CodexMobile.Infrastructure.Codex.Composer;
 using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Infrastructure.Codex.Queues;
 using CodexMobile.Infrastructure.Codex.Observation;
+using CodexMobile.Server.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -156,6 +161,37 @@ public sealed class NativeChatArchiveTests
         }
         public async ValueTask DisposeAsync()
         { DesktopAcknowledgement.TrySetResult(); await stop.CancelAsync(); await pump; await Archive.DisposeAsync(); await Sessions.DisposeAsync(); await Desktop.DisposeAsync(); await Native.DisposeAsync(); stop.Dispose(); }
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task ProductionSharedArchiveReusesTheOwnerVerifiedProjectTools()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        Directory.CreateDirectory(directory.Root);
+        var executable = Path.Combine(directory.Root, "synthetic-not-executed.exe");
+        await File.WriteAllBytesAsync(executable, [1], ct);
+
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton<IPrivateDocuments>(new MemoryDocuments());
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Bff:Native:Enabled"] = "true", ["Bff:Native:StartDaemon"] = "true",
+            ["Bff:Native:ObservationMode"] = "shared", ["Bff:Native:CodexHome"] = directory.Root,
+            ["Bff:Native:CodexExecutable"] = executable
+        }).Build());
+        services.AddCodexSource();
+        await using var provider = services.BuildServiceProvider();
+        var source = Assert.IsType<NativeCodexSource>(provider.GetRequiredService<ICodexSource>());
+        var projects = WiredDependency<NativeProjectIndex>(WiredDependency<NativeCatalog>(source));
+        var projectTools = WiredDependency<IDesktopThreadActivityTool>(projects);
+        var archive = WiredDependency<NativeChatArchive>(source);
+        Assert.Same(projectTools, WiredDependency<IDesktopThreadActivityTool>(archive));
+        Assert.Same(projectTools, WiredDependency<IDesktopArchiveTools>(archive));
+
+        static T WiredDependency<T>(object target) where T : class => Assert.IsAssignableFrom<T>(
+            Assert.Single(target.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic), field => field.FieldType == typeof(T)).GetValue(target));
     }
 
     [Fact(Timeout = 30000)]

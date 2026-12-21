@@ -113,7 +113,7 @@ public static class NativeSourceComposition
             var archiveIpc = ipc ?? new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock);
             var archive = new NativeChatArchive(context, sessions, archiveIpc, desktopQueue,
                 epoch => catalog.Invalidate(epoch), ownsDesktop: ipc is null, observations: observations,
-                desktopOwners: commands, desktopArchive: appTools, desktopActivity: desktop is not null || sharedMode ? appTools : null,
+                desktopOwners: commands, desktopArchive: projectTools, desktopActivity: desktop is not null || sharedMode ? projectTools : null,
                 useSharedDesktop: sharedMode ? () => true : null);
             var memberships = new DesktopProjectMemberships(context, projectState, provider.GetRequiredService<IPrivateDocuments>(),
                 projectTools, clock,
