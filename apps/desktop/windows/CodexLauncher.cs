@@ -213,7 +213,7 @@ public sealed class CodexLauncher : IBridgeApplication
         }
     }
 
-    private static string RequireLauncherFiles(string launcherDirectory)
+    internal static string RequireLauncherFiles(string launcherDirectory)
     {
         var launcher = Path.Combine(launcherDirectory, "SharedDesktopLauncher.exe");
         if ((File.GetAttributes(launcherDirectory) & FileAttributes.ReparsePoint) != 0 ||

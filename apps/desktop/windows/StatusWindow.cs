@@ -9,6 +9,7 @@ internal sealed partial class StatusWindow : Form
     private readonly string settingsFile;
     private readonly BackendSupervisor supervisor;
     private readonly CodexLauncher launcher;
+    private readonly SharedDesktopStartup? desktopStartup;
     private readonly PhoneManagement phones;
     private readonly Button startCodex = BridgeUi.Button(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), primary: true, glyph: "\uE768");
     private readonly Button switchCodex = BridgeUi.Button(UiText.RestartInSharedMode, glyph: "\uE72C");
@@ -50,13 +51,15 @@ internal sealed partial class StatusWindow : Form
 
     public event Action<string>? CompatibilityWarningObserved;
 
-    public StatusWindow(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, Func<Task> exit)
+    public StatusWindow(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, Func<Task> exit,
+        SharedDesktopStartup? desktopStartup = null)
     {
         this.supervisor = supervisor;
         this.launcher = launcher;
         this.settingsFile = settingsFile;
         var supportedInstall = CodexLauncher.IsInstalledBridge(settings, settingsFile);
         HasSharedModeRestart = CodexLauncher.CanRestartInSharedMode(settings, settingsFile);
+        this.desktopStartup = desktopStartup ?? (HasSharedModeRestart ? SharedDesktopStartup.ForInstalledProfile(settingsFile) : null);
         installedVersion = supportedInstall ? ReadInstalledVersion() : null;
         showManagedVersions = supportedInstall && settings.NativeEnabled;
         installedCompatibility = showManagedVersions ? AppServerCompatibility.LoadInstalled() : null;

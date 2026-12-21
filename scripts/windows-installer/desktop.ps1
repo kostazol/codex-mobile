@@ -321,16 +321,16 @@ function Get-BridgeStartMenuLink($Shell, [string]$Path, [string]$InstallDirector
     return @{ path = $Path; action = 'preserve' }
 }
 
-function Remove-OwnedSharedDesktopShortcut($Shell, [string]$Folder, [string]$LauncherDirectory, [string]$Arguments) {
-    $path = Join-Path $Folder 'Codex Desktop - Shared App Server.lnk'
+function Remove-OwnedSharedDesktopShortcut($Shell, [string]$DesktopFolder, [string]$LauncherDirectory) {
+    $path = Join-Path $DesktopFolder 'Codex Desktop - Shared App Server.lnk'
     try {
         $file = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
         if (-not (Test-NormalSetupShortcut $file)) { return }
-        Assert-SafePath $Folder
+        Assert-SafePath $DesktopFolder
         $hash = (Get-FileHash -LiteralPath $path).Hash
         $existing = Read-SetupShortcut $Shell $path
         if ($existing.target -ieq (Join-Path $LauncherDirectory 'SharedDesktopLauncher.exe') -and
-            $existing.directory -ieq $LauncherDirectory -and $existing.arguments -ceq $Arguments -and
+            $existing.directory -ieq $LauncherDirectory -and $existing.arguments -ceq '' -and
             (Get-FileHash -LiteralPath $path).Hash -ceq $hash) {
             [IO.File]::Delete($path)
         }
@@ -342,7 +342,6 @@ function Install-BridgeStartMenuShortcut {
         [Parameter(Mandatory)][string]$InstallDirectory,
         [Parameter(Mandatory)][string]$ProgramsFolder,
         [Parameter(Mandatory)][string]$DesktopFolder,
-        [Parameter(Mandatory)][string]$StartupFolder,
         [switch]$CheckOnly
     )
 
@@ -394,8 +393,7 @@ function Install-BridgeStartMenuShortcut {
         $verified = Get-BridgeStartMenuLink $shell $plan.path $directory $target $arguments $settings
         if ($verified.action -cne 'keep') { throw 'The Bridge shortcut did not pass readback.' }
         $launcher = Join-Path $directory 'shared-launcher'
-        Remove-OwnedSharedDesktopShortcut $shell $DesktopFolder $launcher ''
-        Remove-OwnedSharedDesktopShortcut $shell $StartupFolder $launcher '--logon'
+        Remove-OwnedSharedDesktopShortcut $shell $DesktopFolder $launcher
         Write-Host "Open $([IO.Path]::GetFileNameWithoutExtension($plan.path)) from the Windows Start menu."
     }
     finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }

@@ -32,7 +32,10 @@ internal sealed partial class StatusWindow
     private readonly Label localAddress = Label("", 9.5f);
     private readonly Label portCaption = Label(UiText.Text("Local port", "Локальный порт"), 9.5f);
     private readonly Label portValue = Label("", 9.5f);
-    private readonly Switch login = new(UiText.Text("Start when I sign in to Windows", "Запускать при входе в Windows"));
+    private readonly Switch login = new(UiText.Text("Start Bridge at Windows sign-in", "Запускать Bridge при входе в Windows"));
+    private static string DesktopLoginCaption => UiText.Text("Start ChatGPT Desktop in shared mode at sign-in",
+        "Запускать ChatGPT Desktop при входе в общем режиме");
+    private readonly Switch desktopLogin = new(DesktopLoginCaption) { AutoCheck = false };
     private readonly Label updatesTitle = Label("", 11.5f, true);
     private readonly Label bridgeCaption = Label("Bridge");
     private readonly Label serverCaption = Label("App Server");
@@ -55,7 +58,7 @@ internal sealed partial class StatusWindow
         PreparePlacement(settings);
         hero.Controls.AddRange([symbol, desktopTitle, desktopMode, startCodex, switchCodex]);
         devices.Controls.Add(phones);
-        network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort, login]);
+        network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort, login, desktopLogin]);
         releases.Controls.AddRange([updatesTitle, checkUpdates, bridgeIcon, bridgeCaption, bridgeVersion, nextBridge, serverIcon, serverCaption, versions,
             serverVersion, warning, installBridge, downloadStatus, downloadUpdates]);
         body.Controls.AddRange([hero, statusDot, status, originCaption, phoneAddress, copyPhone, folds[0], devices, folds[1], network, folds[2], releases]);
@@ -116,8 +119,50 @@ internal sealed partial class StatusWindow
                 }
             };
         }
+        desktopLogin.Visible = desktopStartup is not null;
+        desktopLogin.Click += (_, _) => ChangeDesktopStartup();
+        hints.SetToolTip(desktopLogin, UiText.Text("Keep Bridge startup enabled for automatic shared launch.",
+            "Для запуска Desktop в общем режиме также включите автозапуск Bridge."));
+        RefreshDesktopStartup();
         built = true;
         ApplyTheme();
+    }
+
+    private SharedDesktopStartupState RefreshDesktopStartup()
+    {
+        if (desktopStartup is null) return SharedDesktopStartupState.Unavailable;
+        var state = desktopStartup.Read();
+        var caption = state switch
+        {
+            SharedDesktopStartupState.BlockedByWindows => UiText.Text("Windows blocked shared Desktop startup",
+                "Windows отключила автозапуск Desktop в общем режиме"),
+            SharedDesktopStartupState.Unavailable => UiText.Text("Shared Desktop startup could not be verified",
+                "Не удалось проверить автозапуск Desktop в общем режиме"),
+            _ => DesktopLoginCaption
+        };
+        bool captionChanged = desktopLogin.Text != caption;
+        desktopLogin.Text = desktopLogin.AccessibleName = caption;
+        desktopLogin.Checked = state == SharedDesktopStartupState.On;
+        desktopLogin.Enabled = state is SharedDesktopStartupState.Off or SharedDesktopStartupState.On;
+        if (captionChanged && built) PerformLayout();
+        return state;
+    }
+
+    private void ChangeDesktopStartup()
+    {
+        if (desktopStartup is null || !desktopLogin.Enabled) return;
+        bool enable = !desktopLogin.Checked;
+        try { desktopStartup.SetEnabled(enable); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+            or COMException or System.Security.SecurityException)
+        {
+            MessageBox.Show(this, UiText.Text("Could not change shared Desktop startup. Check the Windows Startup folder and run Setup if the launcher is missing.",
+                "Не удалось изменить автозапуск Desktop. Проверьте папку автозагрузки Windows. Если лаунчера нет, запустите Setup."), Text);
+        }
+        var state = RefreshDesktopStartup();
+        if (enable && state == SharedDesktopStartupState.BlockedByWindows)
+            MessageBox.Show(this, UiText.Text("Turn on the shared Desktop entry in Windows Settings → Apps → Startup.",
+                "Включите запись Desktop в общем режиме в Windows → Приложения → Автозагрузка."), Text);
     }
 
     private void SelectSection(Section value)
@@ -161,6 +206,7 @@ internal sealed partial class StatusWindow
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
+        RefreshDesktopStartup();
         var wasDark = Dark;
         ReadTheme();
         if (wasDark != Dark) ApplyTheme();

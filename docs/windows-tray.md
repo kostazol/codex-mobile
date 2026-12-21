@@ -76,9 +76,14 @@ restart and normal connection checks remain available.
 
 ### Connection
 
-**On this PC** shows the loopback address. The sign-in switch controls
-automatic startup for this Windows user. Copy the HTTPS address in the
-header for the phone. To change the local port, choose the pencil beside
+**On this PC** shows the loopback address. **Start Bridge at Windows sign-in**
+controls the Bridge supervisor for this Windows user. **Start ChatGPT Desktop
+in shared mode at sign-in** controls the installed shared launcher separately.
+Keep both switches on for automatic shared launch after signing in. The Desktop
+switch reflects the exact startup entry and reports if Windows blocked it or
+Bridge could not verify it. Use **Windows Settings > Apps > Startup** to re-enable
+a Windows-blocked entry. The header shows the current Desktop mode. Copy the
+HTTPS address in the header for the phone. To change the local port, choose the pencil beside
 **Local port**, enter a value from 1024 to 65535 and select **Apply port**.
 The production default is 8787. Bridge refuses an occupied port before
 draining the current backend. It verifies authenticated storage readiness

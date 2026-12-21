@@ -468,7 +468,7 @@ function Test-BridgeStartMenuShortcuts {
     $pair = Join-Path $desktop 'Pair Codex Mobile.lnk'
     $supervisor = Join-Path $startup 'CodexMobileBridge-scope.lnk'
     $launchArgs = '--open --show --settings "{0}"' -f $settings
-    $options = @{ InstallDirectory = $install; ProgramsFolder = $programs; DesktopFolder = $desktop; StartupFolder = $startup }
+    $options = @{ InstallDirectory = $install; ProgramsFolder = $programs; DesktopFolder = $desktop }
     $shell = New-Object -ComObject WScript.Shell
     function Write-FixtureShortcut([string]$Path, [string]$Target, [string]$Directory, [string]$Arguments) {
         $link = $shell.CreateShortcut($Path)
@@ -507,6 +507,7 @@ function Test-BridgeStartMenuShortcuts {
         Write-FixtureShortcut $desktopBridge $oldHelper $helper ''
         Write-FixtureShortcut $desktopShared $shared $launcher ''
         Write-FixtureShortcut $startupShared $shared $launcher '--logon'
+        $startupSharedHash = (Get-FileHash -LiteralPath $startupShared).Hash
         Write-FixtureShortcut $pair $bridge $install ('--add-phone --settings "{0}"' -f $settings)
         Write-FixtureShortcut $supervisor $bridge $install ('--supervise --settings "{0}"' -f $settings)
         $otherShortcuts = @{}
@@ -518,7 +519,10 @@ function Test-BridgeStartMenuShortcuts {
             (Read-SetupShortcut $shell $menu).target -ine $oldHelper) { throw 'Preflight migrated a shortcut.' }
         Install-BridgeStartMenuShortcut @options
         Assert-BridgeLaunchLink $menu
-        if ([IO.File]::Exists($desktopShared) -or [IO.File]::Exists($startupShared)) { throw 'Setup retained an owned shared Desktop shortcut.' }
+        if ([IO.File]::Exists($desktopShared)) { throw 'Setup retained the old shared Desktop icon.' }
+        if (-not [IO.File]::Exists($startupShared) -or (Get-FileHash -LiteralPath $startupShared).Hash -cne $startupSharedHash) {
+            throw 'Setup changed the shared Desktop startup shortcut.'
+        }
         if (-not [IO.File]::Exists($oldHelper)) { throw 'Setup removed the legacy helper binary.' }
         foreach ($path in $otherShortcuts.Keys) {
             if ((Get-FileHash -LiteralPath $path).Hash -cne $otherShortcuts[$path]) { throw "Setup changed an unrelated shortcut at $path." }

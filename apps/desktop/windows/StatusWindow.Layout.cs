@@ -142,7 +142,7 @@ internal sealed partial class StatusWindow
 
     private int ArrangeConnection(int width, bool roomy)
     {
-        int pad = P(14), right = width - pad, w = right - pad, row = P(roomy ? 41 : 35);
+        int pad = P(14), right = width - pad, w = right - pad, row = P(roomy && desktopStartup is null ? 41 : 35);
         int button = Math.Min(w, ButtonWidth(restart));
         bool wrap = w - button < Measure(connectionTitle);
         connectionTitle.SetBounds(pad, P(8), wrap ? w : w - button, row);
@@ -163,7 +163,9 @@ internal sealed partial class StatusWindow
         editPort.SetBounds(right - row, y, row, row);
         network.Divider = y + row;
         login.SetBounds(pad, y + row + P(2), w, Math.Max(row, TextHeight(login, w - P(43)) + P(8)));
-        return login.Bottom + P(9);
+        if (desktopStartup is null) return login.Bottom + P(9);
+        desktopLogin.SetBounds(pad, login.Bottom, w, Math.Max(row, TextHeight(desktopLogin, w - P(43)) + P(8)));
+        return desktopLogin.Bottom + P(9);
     }
 
     private int ArrangeUpdates(int width, bool roomy)

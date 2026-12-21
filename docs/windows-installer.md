@@ -30,6 +30,20 @@ requests elevation separately.
    **Paste link**, check the HTTPS address and confirm pairing. Choose
    **Manually** to enter the address and code separately.
 
+## Start shared Desktop at Windows sign-in
+
+Open **Connection** in Bridge and enable **Start ChatGPT Desktop in shared mode
+at sign-in** if you use local scheduled tasks. Keep **Start Bridge at Windows
+sign-in** enabled so the launcher can connect. A fresh Setup leaves Desktop
+startup off. Repair and updates retain an existing registration.
+
+If Windows blocks the shared Desktop entry, Bridge reports it in **Connection**.
+Enable **Codex Desktop - Shared App Server** under **Windows Settings > Apps >
+Startup**. If the stock Desktop startup opens Desktop first, the shared launcher
+leaves that instance running. Use the header to check the running mode. To use
+shared startup on the next sign-in, turn off the stock Desktop entry in Windows.
+Local scheduled tasks need ChatGPT Desktop running when the task is due.
+
 ## Diagnose a shared Desktop launch
 
 The installed launcher's `--preflight` command checks the local Bridge and
@@ -120,7 +134,7 @@ Rerun the current **CodexMobileSetup.exe** from the same Windows account.
 Choose **Repair** to repair the existing installation. Setup checks the installed
 profile, shared launcher registration and Bridge CLI, then uses that CLI to
 verify supervised startup. Setup restores the **Codex Mobile Bridge** entry in
-Start and retires its previous shared Desktop shortcuts. Repair preserves the
+Start, removes its former shared Desktop icon, and preserves the sign-in entry. Repair preserves the
 existing binaries, saved address, Bridge state and paired devices. Upgrading
 Bridge adds the ability to reopen its already-running window from that entry.
 

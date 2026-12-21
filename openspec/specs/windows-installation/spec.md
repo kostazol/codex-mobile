@@ -260,7 +260,8 @@ in shared mode.
   manual enlargement in English and Russian.
 - **AND** the header shows Desktop mode, Bridge readiness and the saved phone
   HTTPS address separately. **Connection** contains the local address,
-  **Restart Bridge**, port editing and Windows sign-in controls.
+  **Restart Bridge**, port editing and separate Windows sign-in switches for
+  Bridge and shared Desktop.
 - **AND** a narrow window opens one section at a time, initially **Phones**.
   The window reflows without horizontal scrolling and keeps **Hide to tray**
   and **Quit** accessible.
@@ -272,9 +273,22 @@ in shared mode.
 
 - **WHEN** Setup installs, repairs or updates Bridge for the owning Windows user
 - **THEN** Setup verifies the Start menu entry and removes its previous shared
-  Desktop shortcuts from the user's Desktop and Startup folders
-- **AND** other shortcuts and Bridge startup policy remain independent. Setup
-  preserves a conflicting shortcut and creates a distinct Start menu entry.
+  Desktop shortcut from the user's Desktop folder.
+- **AND** Setup preserves existing Startup entries, including the shared
+  Desktop launcher. A fresh setup registers only Bridge for sign-in. Setup
+  preserves a conflicting Start menu shortcut and creates a distinct entry.
+
+#### Scenario: Opt in to shared Desktop at Windows sign-in
+
+- **WHEN** the installed shared Bridge operator opens **Connection**
+- **THEN** the Desktop switch shows whether the exact current-user shared
+  launcher is registered and allowed by Windows. Bridge displays a Windows
+  block or an unverified registration explicitly.
+- **AND** selecting the switch creates or removes only the owned launcher
+  shortcut with its logon argument. The running Desktop, the stock Desktop
+  startup entry and the Bridge sign-in registration are independent.
+- **AND** the launcher waits for Bridge at sign-in and leaves an existing
+  Desktop running. The header reports the current Desktop mode separately.
 
 #### Scenario: Keep qualified adopted state at its original path
 

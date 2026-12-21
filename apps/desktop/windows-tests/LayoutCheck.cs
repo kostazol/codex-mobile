@@ -26,8 +26,65 @@ internal static class LayoutCheck
             Exercise(args.Contains("--ru") ? "ru-RU" : "en-US", capture: false, visible: true);
             return;
         }
+        CheckSharedDesktopRegistration();
         foreach (var culture in new[] { "ru-RU", "en-US" }) Exercise(culture, args.Contains("--capture"));
         Console.WriteLine("PASS Windows overview modes, update choices, DPI layout and placement");
+    }
+
+    private static void CheckSharedDesktopRegistration()
+    {
+        string fixture = Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName());
+        string startup = Path.Combine(fixture, "s");
+        string launcher = Path.Combine(fixture, "l");
+        string entry = Path.Combine(startup, SharedDesktopStartup.ShortcutName);
+        string launcherExe = Path.Combine(launcher, "SharedDesktopLauncher.exe");
+        string config = Path.Combine(launcher, "launcher.json");
+        bool blocked = false;
+        var registration = new SharedDesktopStartup(startup, launcher, _ => blocked);
+
+        void Require(bool state, string description)
+        {
+            if (!state) throw new InvalidOperationException(description);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(launcher);
+            File.WriteAllText(launcherExe, "fixture only");
+            File.WriteAllText(config, "{}");
+            Require(registration.Read() == SharedDesktopStartupState.Off, "Fresh installation leaves Desktop startup off.");
+            registration.SetEnabled(true);
+            var original = File.ReadAllBytes(entry);
+            Require(registration.Read() == SharedDesktopStartupState.On, "Exact launcher registration reads as on.");
+            registration.SetEnabled(true);
+            Require(File.ReadAllBytes(entry).SequenceEqual(original), "Repeated enable preserves the exact entry.");
+            blocked = true;
+            Require(registration.Read() == SharedDesktopStartupState.BlockedByWindows, "Windows can disable a registered entry.");
+            blocked = false;
+            File.Delete(config);
+            Require(registration.Read() == SharedDesktopStartupState.Unavailable, "A missing launcher configuration cannot report on.");
+            registration.SetEnabled(false);
+            Require(registration.Read() == SharedDesktopStartupState.Off, "Disable removes the exact entry even if the package is missing.");
+
+            File.WriteAllText(entry, new string('x', 32769));
+            Require(registration.Read() == SharedDesktopStartupState.Unavailable, "An unrelated entry is unverified.");
+            foreach (bool enable in new[] { false, true })
+            {
+                bool refused = false;
+                try { registration.SetEnabled(enable); }
+                catch (InvalidOperationException) { refused = true; }
+                Require(refused && new FileInfo(entry).Length == 32769, "An unrelated entry is preserved.");
+            }
+        }
+        finally
+        {
+            File.Delete(entry);
+            File.Delete(config);
+            File.Delete(launcherExe);
+            if (Directory.Exists(startup)) Directory.Delete(startup);
+            if (Directory.Exists(launcher)) Directory.Delete(launcher);
+            if (Directory.Exists(fixture)) Directory.Delete(fixture);
+        }
     }
 
     private static void Exercise(string culture, bool capture, bool visible = false)
@@ -42,7 +99,9 @@ internal static class LayoutCheck
         var file = Path.Combine(dir, "test.json");
         var supervisor = new BackendSupervisor(settings, null!, null!);
         CultureInfo.CurrentUICulture = new CultureInfo(culture);
-        using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings), SystemIcons.Information, () => Task.CompletedTask);
+        var desktopStartup = new SharedDesktopStartup(Path.Combine(dir, "test-startup"), Path.Combine(dir, "test-launcher"), _ => false);
+        using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings),
+            SystemIcons.Information, () => Task.CompletedTask, desktopStartup);
         form.ShowInTaskbar = visible;
         if (visible) form.Text = "Bridge Overview Test";
         else form.Opacity = 0;
@@ -70,7 +129,7 @@ internal static class LayoutCheck
             .Where(button => button.Visible && button != Field("checkUpdates") && button != Field("versions")).ToArray();
         Field("phoneAddress").Text = "https://mobile.example.com";
         Field("copyPhone").Enabled = true;
-        Field("login").Text = culture=="ru-RU" ? "Запускать при входе в Windows" : "Start when I sign in to Windows";
+        var desktopLogin = (CheckBox)Field("desktopLogin");
         if (visible)
         {
             form.AllowClose = true;
@@ -121,12 +180,14 @@ internal static class LayoutCheck
         Render("overview");
         Assert(!((Panel)Field("canvas")).VerticalScroll.Visible,"default window scrolls");
         Assert(Field("devices").Visible && Field("network").Visible && Field("releases").Visible,"overview hides a section");
+        Assert(desktopLogin.Visible && desktopLogin.Enabled && !desktopLogin.Checked && desktopLogin.Top >= Field("login").Bottom,
+            "Desktop sign-in state is visible and separate from Bridge sign-in");
         Assert(Field("status").Text == UiText.Phase(BridgePhase.Ready, true), "shared server status");
         Assert(Field("switchCodex").Visible && !Field("startCodex").Visible && form.Shared, "shared action");
         Assert(Field("switchCodex").Text == UiText.RestartDesktop && Field("switchCodex").Enabled, "direct restart");
         Assert(UpdateButtons().SequenceEqual(new[] { Field("installBridge") }), "a newer release offers only Bridge");
         Assert(Field("desktopMode").Text.Contains(culture=="ru-RU" ? "Общий режим" : "Shared mode"), "shared banner");
-        foreach (var name in new[] { "copyPhone", "switchCodex", "restart", "copyLocal", "versions", "installBridge", "login", "downloadUpdates", "hide" })
+        foreach (var name in new[] { "copyPhone", "switchCodex", "restart", "copyLocal", "versions", "installBridge", "login", "desktopLogin", "downloadUpdates", "hide" })
         {
             var control = Field(name);
             var background = control.Parent is BridgeUi.Card card ? card.Fill : control.Parent!.BackColor;
@@ -180,6 +241,9 @@ internal static class LayoutCheck
         Render("small");
         form.ClientSize = form.LogicalToDeviceUnits(new Size(500,500));
         Render("compact");
+        Call(form, "SelectSection", Enum.Parse(form.GetType().GetNestedType("Section", BindingFlags.NonPublic)!, "Connection"));
+        Render("compact-connection");
+        Assert(desktopLogin.Visible, "Desktop sign-in state is discoverable in compact Connection");
         form.ShowConnection();
         Assert(Field("releases").Visible && !Field("devices").Visible && Field("startCodex").Visible, "compact section");
         Render("compact-updates");

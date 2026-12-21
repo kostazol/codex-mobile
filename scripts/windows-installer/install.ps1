@@ -404,7 +404,7 @@ function Assert-CompatibleStartupReply($Reply) {
 
 function Set-SetupLaunchShortcuts([switch]$CheckOnly) {
     Install-BridgeStartMenuShortcut -InstallDirectory $installPath -ProgramsFolder $programsFolder `
-        -DesktopFolder $desktopFolder -StartupFolder $startupFolder -CheckOnly:$CheckOnly
+        -DesktopFolder $desktopFolder -CheckOnly:$CheckOnly
 }
 
 function Invoke-SetupBridgeUpdate {
@@ -572,7 +572,6 @@ function Install-WindowsBridge {
 
     $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
     $desktopFolder = [Environment]::GetFolderPath('DesktopDirectory')
-    $startupFolder = [Environment]::GetFolderPath('Startup')
     $programsFolder = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
     $nativeExecutable = Join-Path $codexHome 'packages\app-server-daemon\current\bin\codex.exe'
     $base = Join-Path $localAppData 'CodexMobile'

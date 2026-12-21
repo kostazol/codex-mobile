@@ -1,5 +1,13 @@
 # Local operation
 
+## Shared Desktop startup in Windows Bridge
+
+**Connection** shows separate sign-in switches for Bridge and ChatGPT Desktop
+in shared mode. The shared launcher is opt-in on a fresh install and Setup
+preserves an existing registration during repair and updates. Read the
+[Windows startup steps](windows-installer.md#start-shared-desktop-at-windows-sign-in)
+for the blocked and already-running cases.
+
 ## Windows Setup for Push, 2026-12-21
 
 Windows Setup [0.11.117-preview.2](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.117-preview.2)
