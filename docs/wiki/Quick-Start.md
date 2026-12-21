@@ -16,7 +16,7 @@
 - **Через интернет.** Настройте публично доступный HTTPS на своём роутере или прокси. При динамическом белом IP DDNS даёт постоянное имя. При CGNAT используйте доступный VPN или другой маршрут до ПК.
 - **Границы доступа.** Публичному адресу нужны маршрут проверки состояния и API для телефона. Администрирование оставьте внутри ПК. [Настройка HTTPS](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#https-for-the-phone)
 
-Пока вы пользуетесь приложением, ПК должен быть включён. [Что делать, если подключение не получилось](Troubleshooting.md) · [Демо Windows и Android](https://github.com/kostazol/codex-mobile#see-it-in-action)
+Пока вы пользуетесь приложением, ПК должен быть включён. [Настроить уведомления](Push-Notifications.md) · [Что делать, если подключение не получилось](Troubleshooting.md) · [Демо Windows и Android](https://github.com/kostazol/codex-mobile#see-it-in-action)
 
 ## English
 
@@ -28,4 +28,4 @@ You will need a Windows x64 PC, Codex Desktop, the .NET 10 runtimes, and an Andr
 
 Use trusted HTTPS on your LAN or VPN. For access over the internet, set up a reachable public HTTPS edge. A DDNS hostname gives a dynamic public IP a stable name. Keep PC administration private. [HTTPS setup](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#https-for-the-phone)
 
-Keep the PC on while using the app. [Connection troubleshooting](Troubleshooting.md) · [Windows and Android demos](https://github.com/kostazol/codex-mobile#see-it-in-action)
+Keep the PC on while using the app. [Set up notifications](Push-Notifications.md#english) · [Connection troubleshooting](Troubleshooting.md) · [Windows and Android demos](https://github.com/kostazol/codex-mobile#see-it-in-action)

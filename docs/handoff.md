@@ -1,5 +1,13 @@
 # Local operation
 
+## Native Android comparison and Push guide, 2026-12-21
+
+The bilingual [comparison](wiki/Why-Codex-Mobile.md) describes the earlier
+codex-web setup and the native Android experience. The [Push guide](wiki/Push-Notifications.md)
+covers enabling alerts, deploying a relay under your own accounts, and free
+service quotas. Run `node scripts/mobile.mjs validation status` for the
+documentation receipt.
+
 ## Noncommercial terms and provider setup, 2026-12-21
 
 Original Codex Mobile material distributed with the new [license](../LICENSE.md)

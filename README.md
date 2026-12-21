@@ -5,6 +5,7 @@
 **Step away from your desk and keep working in the same Codex chat.** On Android you can see what the agent is doing, answer a question, send a follow-up, or save its result.
 
 - **Connect directly to your PC.** Use your Wi‑Fi, VPN, or your own HTTPS address. The phone connection needs no OpenAI relay.
+- **Open a native Android app.** The APK includes all its screens. When you return to a chat, a recent saved copy can appear while the app reconnects to your PC. [Compared with codex-web](https://github.com/kostazol/codex-mobile/wiki/Why-Codex-Mobile#how-it-differs-from-codex-web)
 - **Pair the phone once.** Changing the Codex account keeps the PC connection and your saved local history.
 - **Choose how Codex reaches the model.** Use ChatGPT sign-in or a supported API provider on the PC. A paid ChatGPT subscription is optional in API mode.
 
@@ -37,7 +38,9 @@ Both demos use test data.
 
 **Changing your Codex sign-in keeps the phone paired.** The Bridge address and router forwarding belong to the PC, so you can keep using the same connection. Changing the sign-in leaves saved Codex history on the PC. The active profile and provider determine which chats you can open. [Pairing and account changes](docs/operations.md#signing-updates-and-rollback)
 
-Background notifications are optional. If you want them, you can configure a Push relay separately. [Notification setup](docs/push-service.md#ask-an-agent-to-set-up-push)
+## Background notifications
+
+Get an Android notification when Codex finishes or needs your input, even with the chat closed. With a Push-enabled Bridge, turn on notifications for your PC in the app and allow them in Android. For your own Bridge, an agent can set up a Push relay using the free Cloudflare and Firebase plans. [How Push works and how to set it up](https://github.com/kostazol/codex-mobile/wiki/Push-Notifications#english)
 
 ## Project documentation
 

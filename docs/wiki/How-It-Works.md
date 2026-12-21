@@ -6,7 +6,7 @@
 
 **Android → HTTPS → Windows Bridge → Codex на ПК → провайдер модели.** Телефон обращается к Bridge по вашему адресу. На компьютере Bridge и Codex Desktop в общем режиме подключены к одному Codex App Server. Поэтому в Android можно открыть тот же чат, увидеть ход работы, ответить на вопрос или поставить сообщение в очередь. Файлы рабочего проекта остаются на ПК. Телефон получает данные открытых чатов и файлы, которые вы запросили.
 
-Провайдер модели настраивается в Codex на ПК. Если выбран OpenAI, запросы к модели получает OpenAI. При подключении через совместимый API запросы идут через настроенного провайдера. Уведомления о завершении работы можно включить отдельно через Push-реле. [API-провайдеры](API-Providers.md) · [Фоновые уведомления](https://github.com/kostazol/codex-mobile/blob/main/docs/push-service.md)
+Провайдер модели настраивается в Codex на ПК. Если выбран OpenAI, запросы к модели получает OpenAI. При подключении через совместимый API запросы идут через настроенного провайдера. Уведомления о завершении работы можно включить отдельно через Push-ретранслятор. [API-провайдеры](API-Providers.md) · [Фоновые уведомления](Push-Notifications.md)
 
 ## Привязка телефона относится к ПК
 
@@ -34,7 +34,7 @@ Codex App Server — открытый интерфейс, который OpenAI 
 
 **Android → HTTPS → Windows Bridge → Codex on your PC → model provider.** The phone connects to Bridge at your address. In shared mode, Bridge and Codex Desktop use the same local Codex App Server. Open the same chat on Android to follow progress, answer a question, or queue a message. The project files stay on the PC. The phone receives the chat data and files you ask to open.
 
-Codex on the PC uses the model provider you configure. If you choose OpenAI, OpenAI handles the model requests. A compatible API setup sends requests through its configured provider. You can set up a separate Push relay for background notifications. [API providers](API-Providers.md#english) · [Push setup](https://github.com/kostazol/codex-mobile/blob/main/docs/push-service.md)
+Codex on the PC uses the model provider you configure. If you choose OpenAI, OpenAI handles the model requests. A compatible API setup sends requests through its configured provider. You can set up a separate Push relay for background notifications. [API providers](API-Providers.md#english) · [Push setup](Push-Notifications.md#english)
 
 ### Pairing belongs to the PC
 
