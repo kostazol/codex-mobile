@@ -1,5 +1,15 @@
 # Local operation
 
+## Windows Setup for Push, 2026-12-21
+
+Windows Setup [0.11.117-preview.2](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.117-preview.2)
+ships a Bridge that supplies Firebase settings to the paired
+[Android APK 0.11.117](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.117-preview.1).
+The Setup ships with neutral Push settings. Reuse an existing compatible relay
+or follow [Push setup](push-service.md#ask-an-agent-to-set-up-push). Run
+`node scripts/mobile.mjs deliver status` for the release readback and
+`node scripts/mobile.mjs validation status` for the validation receipt.
+
 ## Native Android comparison and Push guide, 2026-12-21
 
 The bilingual [comparison](wiki/Why-Codex-Mobile.md) describes the earlier

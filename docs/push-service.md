@@ -11,10 +11,11 @@ Use this request.
 > Configure the Bridge to use the relay and verify delivery on the isolated
 > Android emulator. Prompt me when I need to sign in or make an account decision.
 
-Push setup with Codex Mobile 0.11.111 requires a Bridge that supplies the Android
-Firebase configuration to the phone. For a first installation or an older Bridge,
-the agent can [build Windows Setup](windows-installer.md#build-and-test) from this
-repository and follow [the Windows installation guide](windows-installer.md).
+Android APK 0.11.117 receives its Firebase configuration from the paired Bridge.
+For a first installation or an older Bridge, use the published
+[Windows Setup v0.11.117-preview.2](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe)
+and follow [the Windows installation guide](windows-installer.md).
+Configure a compatible Push relay and the Firebase settings after installation.
 
 The agent identifies the installed Bridge, the exact APK package and any existing
 relay. For a working relay, follow [the Bridge configuration steps](#configure-an-installed-bridge).

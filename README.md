@@ -9,7 +9,7 @@
 - **Pair the phone once.** Changing the Codex account keeps the PC connection and your saved local history.
 - **Choose how Codex reaches the model.** Use ChatGPT sign-in or a supported API provider on the PC. A paid ChatGPT subscription is optional in API mode.
 
-[Download the Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Download Windows Bridge Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.97-preview.1/CodexMobileSetup.exe) · [All releases](https://github.com/kostazol/codex-mobile/releases)
+[Download the Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Download Windows Bridge Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) · [All releases](https://github.com/kostazol/codex-mobile/releases)
 
 ## How it works
 
@@ -40,7 +40,7 @@ Both demos use test data.
 
 ## Background notifications
 
-Get an Android notification when Codex finishes or needs your input, even with the chat closed. With a Push-enabled Bridge, turn on notifications for your PC in the app and allow them in Android. For your own Bridge, an agent can set up a Push relay using the free Cloudflare and Firebase plans. [How Push works and how to set it up](https://github.com/kostazol/codex-mobile/wiki/Push-Notifications#english)
+Get an Android notification when Codex finishes or needs your input, even with the chat closed. The Windows installer above supports Push with the current APK. Connect Bridge to a compatible Push relay, then turn on notifications for your PC in the app and allow them in Android. An agent can set up a relay using the free Cloudflare and Firebase plans. [How Push works and how to set it up](https://github.com/kostazol/codex-mobile/wiki/Push-Notifications#english)
 
 ## Project documentation
 

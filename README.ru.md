@@ -9,7 +9,7 @@
 - **Телефон привязывается к ПК.** При смене аккаунта сохраняются подключение и история Codex на компьютере.
 - **Провайдера модели выбираете вы.** Codex на ПК может работать через ChatGPT или поддерживаемый API. При работе через API платная подписка ChatGPT не обязательна.
 
-[Скачать APK для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Скачать установщик Bridge для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.97-preview.1/CodexMobileSetup.exe) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
+[Скачать APK для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk) · [Скачать установщик Bridge для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
 
 ## Как это работает
 
@@ -40,7 +40,7 @@
 
 ## Фоновые уведомления
 
-Android сообщит, когда Codex закончит работу или ему понадобится ваш ответ, даже если чат закрыт. Если Push уже настроен на Bridge, достаточно включить уведомления для этого ПК в приложении и разрешить их в Android. Для своего Bridge можно поручить агенту настройку Push на бесплатных тарифах Cloudflare и Firebase. [Как работают и настраиваются уведомления](https://github.com/kostazol/codex-mobile/wiki/Push-Notifications)
+Android сообщит, когда Codex закончит работу или ему понадобится ваш ответ, даже если чат закрыт. Установщик Windows по ссылке выше поддерживает Push с текущим APK. Подключите Bridge к совместимому Push-реле, затем включите уведомления для этого ПК в приложении и разрешите их в Android. Агент может настроить реле на бесплатных тарифах Cloudflare и Firebase. [Как работают и настраиваются уведомления](https://github.com/kostazol/codex-mobile/wiki/Push-Notifications)
 
 ## О проекте и вклад сообщества
 

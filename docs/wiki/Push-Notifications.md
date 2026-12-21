@@ -11,7 +11,7 @@
 - **Если на Bridge уже настроен Push**, привяжите телефон. Откройте **Настройки → Уведомления**, включите **Получать уведомления** для нужного ПК, разрешите уведомления в Android и нажмите **Проверка уведомлений**. Своих аккаунтов Firebase и Cloudflare для этого шага не требуется.
 - **Если Push на Bridge ещё не настроен**, чат, история и файлы сразу доступны по вашему подключению к ПК. Чтобы добавить фоновые уведомления, один раз настройте реле по инструкции ниже. Тот же APK получит настройки Push от привязанного Bridge.
 
-Windows Setup **v0.11.97-preview.1** из [быстрого старта](Quick-Start.md) подходит для обычного подключения, а для Push с текущим публичным APK нужен Bridge, который передаёт Android настройки Firebase. Если у вас эта версия Bridge, попросите агента собрать и установить Setup из актуальных исходников с сохранением привязок. [Релиз v0.11.97-preview.1](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.97-preview.1) · [Сборка Windows Setup](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#build-and-test)
+Установщик Windows **v0.11.117-preview.2** содержит Bridge с поддержкой Push для Android APK **0.11.117**. Если у вас старая версия Bridge, скачайте установщик, запустите его и выберите **Обновить Bridge**, чтобы сохранить привязки. Реле и настройки Firebase добавляются отдельно. [Скачать Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) · [Как обновить Bridge](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#install-a-bridge-update)
 
 ### Как уведомление доходит до телефона
 
@@ -25,9 +25,9 @@ Windows Setup **v0.11.97-preview.1** из [быстрого старта](Quick-
 
 ```text
 Настрой Push для моего Codex Mobile по docs/push-service.md. Проверь версию
-установленного Bridge и моего APK. Если для Push нужен новый Bridge, собери
-Windows Setup из актуальных исходников и обнови мой Bridge с сохранением
-привязок. Используй моё существующее реле, если оно уже настроено. Иначе
+установленного Bridge и моего APK. При необходимости обнови Bridge через
+опубликованный Windows Setup с сохранением привязок. Используй моё
+существующее реле, если оно уже настроено. Иначе
 разверни Firebase Cloud Messaging и Cloudflare Workers + D1 в моих аккаунтах
 на бесплатных тарифах. Позови меня для входа или выбора проекта. Настрой
 Bridge и проверь доставку и открытие нужного чата на отдельном эмуляторе Android.
@@ -56,7 +56,7 @@ Leave Codex working on your PC and put your phone away. Android lets you know wh
 - **If your Bridge already has Push configured**, pair your phone. Open **Settings → Notifications**, turn on **Receive notifications** for that PC, grant Android notification permission, and send a **Test notification**. You can do this without your own Firebase or Cloudflare accounts.
 - **If your Bridge has no Push setup yet**, chats, history, and files are available over your connection to the PC. Set up a relay once to add background alerts. The same APK receives Push settings from the paired Bridge.
 
-Windows Setup **v0.11.97-preview.1** in the [quick start](Quick-Start.md#english) supports the basic connection. Push with the current public APK requires a Bridge that supplies Android with Firebase settings. If you have this Bridge version, ask your agent to build and install Setup from the current source while preserving your pairings. [v0.11.97-preview.1 release](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.97-preview.1) · [Build Windows Setup](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#build-and-test)
+Windows Setup **v0.11.117-preview.2** includes Bridge with Push support for Android APK **0.11.117**. If you have an older Bridge, download Setup and choose **Update Bridge** to keep your pairings. The relay and Firebase settings are configured separately. [Download Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) · [How to update Bridge](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#install-a-bridge-update)
 
 ### How alerts reach your phone
 
@@ -70,9 +70,9 @@ For a first deployment you need a **Google account** with permission to set up F
 
 ```text
 Set up Push for my Codex Mobile using docs/push-service.md. Check my installed
-Bridge version and APK. If Push requires a newer Bridge, build Windows Setup
-from the current source and update my Bridge while preserving its pairings.
-Reuse my existing relay if configured. Otherwise deploy Firebase Cloud
+Bridge version and APK. If needed, use the published Windows Setup to update
+Bridge while preserving its pairings. Reuse my existing relay if configured.
+Otherwise deploy Firebase Cloud
 Messaging and Cloudflare Workers with D1 in my accounts on their free plans.
 Prompt me to sign in or choose a project. Configure the Bridge and verify
 delivery and opening the right chat on a separate Android emulator.
