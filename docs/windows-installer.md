@@ -202,7 +202,9 @@ The same checks handle an earlier tray that still displays an exited backend's
 PID. A live or unverified owner blocks replacement and Setup preserves the
 ownership files, recovery guard, and staged packages for diagnosis.
 A confirmed Setup run saves a log in `%LOCALAPPDATA%\CodexMobile\SetupLogs`.
-Use **Open log** for stage timing, process ownership and failure details.
+Setup keeps the log collapsed during progress and after the result. If you
+need stage timing, process ownership or failure details, select **Show log**
+and then **Open log file** for the saved report.
 A Bridge update preserves the selected App Server package and any independent
 running App Server. A separate inspection utility bundled with Setup checks
 the installed profile and work before replacing the Bridge.

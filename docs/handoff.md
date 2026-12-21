@@ -1,5 +1,14 @@
 # Local operation
 
+## Bridge Setup window
+
+The Setup window follows the Bridge palette and keeps its log collapsed during
+progress and after completion. **Show log** expands the captured output and
+**Open log file** opens the saved report. The isolated Windows `setup-ui` case
+checks the confirmation, progress, failure and success states.
+Build a local candidate with
+`node scripts/mobile.mjs windows-installer --version 0.11.117-preview.4`.
+
 ## Bridge Setup with active shared Desktop work
 
 A Bridge-only update can keep the exact launcher and running managed App

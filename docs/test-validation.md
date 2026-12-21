@@ -16,6 +16,11 @@ that retained boundary changes before the Bridge drains. Use the owned launcher 
 `tests/windows-installer.test.mjs` to verify which entries are created,
 preserved and removed.
 
+For Setup window changes, use the Windows `setup-ui` case in the same suite.
+Check the confirmation, running and result states with an isolated payload.
+Verify that diagnostics start collapsed, that the user can toggle them during
+and after Setup, and that failures keep the saved report accessible.
+
 Record payload validation, isolated update execution and installed readback as
 separate results. `-ValidateOnly` checks the package and prerequisites.
 An isolated update test establishes the dispatch and its state-preservation

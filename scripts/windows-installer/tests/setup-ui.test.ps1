@@ -21,6 +21,7 @@ if ($PrepareAppServer) {
 }
 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'dispatch.txt'), "dispatched`r`n")
 Write-Host "NonInteractive=$NonInteractive Update=$Update UpdateAppServer=$UpdateAppServer Version=$ExpectedAppServerVersion"
+if ($ExpectedAppServerSha256 -eq 'success') { exit 0 }
 if ($ExpectedAppServerSha256 -eq 'fixture') { [Console]::Error.WriteLine('Synthetic shutdown refusal') }
 if ($ExpectedAppServerSha256 -eq 'flood') {
     $line = 'x' * 5000
@@ -142,9 +143,10 @@ public static class SetupUiFixture
         string logPath;
         using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
         {
+            ShowWithoutTopLevelWindow(form);
             if (form.Handle == IntPtr.Zero || ((ComboBox)choice.GetValue(form)).Items.Count != 1 || File.Exists(dispatched) || Directory.Exists(logs))
                 throw new InvalidOperationException("Setup dispatched before confirmation or changed the requested operation.");
-            var details = Confirm(type, form);
+            var details = Confirm(type, form, expectedExitCode: 23, checkDisclosure: true);
             logPath = (string)type.GetField("logPath", Instance).GetValue(form);
             if (!details.Contains(expected) || !details.Contains("Synthetic shutdown refusal") ||
                 logPath == null || !details.Contains(logPath) || File.ReadAllLines(dispatched).Length != 1)
@@ -160,8 +162,9 @@ public static class SetupUiFixture
         update[update.Length - 1] = "flood";
         using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
         {
+            ShowWithoutTopLevelWindow(form);
             if (form.Handle == IntPtr.Zero) throw new InvalidOperationException("Setup did not create its diagnostics window.");
-            var details = Confirm(type, form);
+            var details = Confirm(type, form, expectedExitCode: 23);
             var nextLogPath = (string)type.GetField("logPath", Instance).GetValue(form);
             var terminal = "Synthetic terminal detail after long output";
             log = File.ReadAllText(nextLogPath);
@@ -176,9 +179,18 @@ public static class SetupUiFixture
         File.WriteAllText(unavailable, "retained");
         using (var form = (Form)constructor.Invoke(new object[] { payload, update, unavailable }))
         {
-            if (form.Handle == IntPtr.Zero || !Confirm(type, form).Contains("Synthetic shutdown refusal") ||
+            ShowWithoutTopLevelWindow(form);
+            if (form.Handle == IntPtr.Zero || !Confirm(type, form, expectedExitCode: 23).Contains("Synthetic shutdown refusal") ||
                 type.GetField("logPath", Instance).GetValue(form) != null || File.ReadAllText(unavailable) != "retained")
                 throw new InvalidOperationException("An unavailable log directory changed the installer result or its diagnostic output.");
+        }
+
+        update[update.Length - 1] = "success";
+        using (var form = (Form)constructor.Invoke(new object[] { payload, update, logs }))
+        {
+            ShowWithoutTopLevelWindow(form);
+            if (!Confirm(type, form, expectedExitCode: 0).Contains(expected))
+                throw new InvalidOperationException("Successful Setup discarded output while diagnostics were collapsed.");
         }
     }
 
@@ -187,19 +199,71 @@ public static class SetupUiFixture
         return (string[])action.GetType().GetField("Arguments", Instance).GetValue(action);
     }
 
-    private static string Confirm(Type type, Form form)
+    private static void ShowWithoutTopLevelWindow(Form form)
     {
-        type.GetMethod("Apply", Instance).Invoke(form, new object[] { null, EventArgs.Empty });
+        form.TopLevel = false;
+        form.ShowInTaskbar = false;
+        form.Show();
+    }
+
+    private static string Confirm(Type type, Form form, int expectedExitCode, bool checkDisclosure = false)
+    {
+        var details = (TextBox)type.GetField("details", Instance).GetValue(form);
+        var openLog = (Button)type.GetField("openLog", Instance).GetValue(form);
+        var apply = (Button)type.GetField("apply", Instance).GetValue(form);
+        var notice = (Label)type.GetField("notice", Instance).GetValue(form);
         var running = type.GetField("running", Instance);
-        var clock = Stopwatch.StartNew();
-        while ((bool)running.GetValue(form) && clock.Elapsed < TimeSpan.FromSeconds(12))
+        if (details.Visible || openLog.Visible || !apply.CanSelect || form.AcceptButton != apply || !notice.Visible)
+            throw new InvalidOperationException("Setup must show its confirmation with diagnostics collapsed.");
+        var confirmation = notice.Text;
+        var toggleField = type.GetField("toggleDetails", Instance);
+        var toggle = toggleField == null ? null : (Button)toggleField.GetValue(form);
+        string progress;
+        try
         {
-            Application.DoEvents();
-            Thread.Sleep(20);
+            apply.PerformClick();
+            if (!(bool)running.GetValue(form) || details.Visible || openLog.Visible || !notice.Visible || notice.Text == confirmation)
+                throw new InvalidOperationException("Setup must show progress with diagnostics collapsed by default.");
+            if (toggle == null || !toggle.CanSelect || !toggle.TabStop)
+                throw new InvalidOperationException("Setup diagnostics must be reachable by keyboard during installation.");
+            if (checkDisclosure)
+                CheckDisclosure(form, toggle, details, openLog, hasSavedLog: false);
+            progress = notice.Text;
         }
-        if ((bool)running.GetValue(form) || (int)type.GetProperty("ExitCode", Instance).GetValue(form, null) != 23)
+        finally
+        {
+            var clock = Stopwatch.StartNew();
+            while ((bool)running.GetValue(form) && clock.Elapsed < TimeSpan.FromSeconds(12))
+            {
+                Application.DoEvents();
+                Thread.Sleep(20);
+            }
+        }
+        if ((bool)running.GetValue(form) || (int)type.GetProperty("ExitCode", Instance).GetValue(form, null) != expectedExitCode)
             throw new InvalidOperationException("Setup failed to return the installer exit code.");
-        return ((TextBox)type.GetField("details", Instance).GetValue(form)).Text;
+        var close = (Button)type.GetField("close", Instance).GetValue(form);
+        if (!notice.Visible || string.IsNullOrWhiteSpace(notice.Text) || notice.Text == progress ||
+            notice.Text.Contains("Synthetic shutdown refusal") || details.Visible || openLog.Visible ||
+            !close.CanSelect || form.AcceptButton != close || !toggle.CanSelect)
+            throw new InvalidOperationException("The Setup result must remain readable and diagnostics must stay collapsed.");
+
+        if (checkDisclosure)
+            CheckDisclosure(form, toggle, details, openLog, hasSavedLog: true);
+        return details.Text;
+    }
+
+    private static void CheckDisclosure(Form form, Button toggle, TextBox details, Button openLog, bool hasSavedLog)
+    {
+        var collapsedHeight = form.ClientSize.Height;
+        var collapsedLabel = toggle.Text;
+        var capturedOutput = details.Text;
+        toggle.PerformClick();
+        if (!details.Visible || !details.ReadOnly || openLog.Visible != hasSavedLog ||
+            form.ClientSize.Height <= collapsedHeight || toggle.Text == collapsedLabel || details.Text != capturedOutput)
+            throw new InvalidOperationException("Opening Setup diagnostics must reveal the captured text and the saved log action when available.");
+        toggle.PerformClick();
+        if (details.Visible || openLog.Visible || form.ClientSize.Height > collapsedHeight || toggle.Text != collapsedLabel || details.Text != capturedOutput)
+            throw new InvalidOperationException("Closing Setup diagnostics must restore a compact view and preserve the captured output.");
     }
 }
 '@

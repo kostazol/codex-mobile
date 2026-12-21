@@ -56,7 +56,9 @@ managed App Server package selection.
   settle before requesting a graceful exit. It continues automatically when
   those processes and handles have exited
 - **AND** Setup shows progress and the outcome in one window. A remaining
-  active or unverifiable owner is reported with the component and the reason.
+  active or unverifiable owner is reported in the log with the component and
+  the reason. The window uses the Bridge colors for the current Windows
+  theme and respects Windows high contrast.
 - **AND** when a Bridge update requires replacing the shared launcher, Setup
   selects only a Desktop owner served by that launcher. Setup waits for the
   exact owner to exit and preserves independently running Desktop sessions.
@@ -66,8 +68,10 @@ managed App Server package selection.
   its exit code on Windows PowerShell 5.1, including successful checks that
   emit no diagnostic.
 - **AND** after confirmation, Setup records progress, process ownership,
-  command outcomes and failure details in a per-run local log. The result
-  window links to the log when available.
+  command outcomes and failure details in a per-run local log. The window
+  keeps the inline log collapsed by default, including on failure. The user
+  can expand it during or after Setup. The expanded section opens the saved
+  log file when available.
 - **AND** if the drained Bridge accepts quit but its tray or startup
   supervisor remains, Setup verifies the same processes and stopped backend
   before closing them and checking that they exited. It preserves other
