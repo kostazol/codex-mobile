@@ -64,8 +64,8 @@ async function gradle(tasks) {
   const signing = path.join(root, '.local/signing');
   await mkdir(signing, { recursive: true });
   if (!await exists(path.join(signing, 'debug.keystore'))) run(path.join(env.JAVA_HOME, 'bin', win ? 'keytool.exe' : 'keytool'), ['-genkeypair', '-keystore', path.join(signing, 'debug.keystore'), '-storepass', 'android', '-keypass', 'android', '-alias', 'androiddebugkey', '-dname', 'CN=Android Debug,O=Android,C=US', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000'], { env });
-  if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'gradlew.bat', '--no-daemon', '--console=plain', ...tasks], { cwd, env });
-  else run('bash', ['gradlew', '--no-daemon', '--console=plain', ...tasks], { cwd, env });
+  if (win) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'gradlew.bat', '--no-daemon', '--console=plain', '-Pkotlin.incremental=false', ...tasks], { cwd, env });
+  else run('bash', ['gradlew', '--no-daemon', '--console=plain', '-Pkotlin.incremental=false', ...tasks], { cwd, env });
 }
 try {
   switch (command) {

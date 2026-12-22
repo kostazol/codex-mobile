@@ -1,5 +1,25 @@
 # Local operation
 
+## Android APK build and architecture hardening, 2026-12-22
+
+Android `0.11.118` (versionCode `132`) decouples `release` from
+`inferInstrumentationUsage` (`androidTest` R8 rules and Node.js invocation),
+restores incremental Kotlin compilation for local development while passing
+`-Pkotlin.incremental=false` from reproducible validation and release runners,
+adds ETag (`If-None-Match` / `304`) caching to `GitHubAppUpdateReleases`,
+skips redundant AES-GCM re-encryption and disk writes in `EncryptedStore` when
+canonical plaintext bytes are unchanged, and extracts
+`ComposerPredictionCoordinator` out of `MobileController`.
+
+The signed preview APK (`artifacts/codex-mobile-0.11.118.apk`, SHA-256
+`a83b97de65cb68301052f3a9f893ebb18e9b5f5815a9b1d7995bd2944cef8459`) retains
+`dev.codex.mobile.debug` and the established signing identity for compatibility
+with existing Firebase Push and emulator profiles. All JVM unit tests,
+`lintPreview`, `inferInstrumentationUsage`, `distribution.test.mjs`, and
+`impact-reuse-execution.test.mjs` passed. Full emulator/security release
+admission remains a separate step via
+`node scripts/mobile.mjs validation run --base 0491e547`.
+
 ## Shared compatibility with Desktop 26.1215.8310.0
 
 Installed Bridge `0.11.117-preview.5`, Desktop `26.1215.8310.0` and managed App

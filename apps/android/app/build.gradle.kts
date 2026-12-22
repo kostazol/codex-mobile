@@ -159,8 +159,8 @@ android {
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 131
-        versionName = "0.11.117"
+        versionCode = 132
+        versionName = "0.11.118"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -282,6 +282,6 @@ androidComponents.onVariants { variant ->
         tests.artifacts.forScope(ScopedArtifacts.Scope.ALL).use(instrumentationUsage).toGet(
             ScopedArtifact.CLASSES, InstrumentationKeepTask::sourceJars, InstrumentationKeepTask::sourceDirectories)
     }
-    if (variant.name in setOf("release", "preview", "benchmark"))
+    if (variant.name in setOf("preview", "benchmark"))
         variant.proguardFiles.add(instrumentationUsage.flatMap { it.rules })
 }

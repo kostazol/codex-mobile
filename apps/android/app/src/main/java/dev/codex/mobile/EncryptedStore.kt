@@ -79,32 +79,55 @@ class EncryptedStore(context: Context, private val ioDispatcher: CoroutineDispat
     companion object {
         // Serialize reads, recovery and writes across store instances.
         private val mutex = Mutex()
+        private val persistedDigests = HashMap<String, String>()
     }
-    private val file = AtomicPrivateFile(File(context.noBackupFilesDir, "private-state-v1.bin"))
+    private val stateFile = File(context.noBackupFilesDir, "private-state-v1.bin")
+    private val file = AtomicPrivateFile(stateFile)
     private val alias = "codex-mobile-state-v1"
+    private fun cacheKey(): String = runCatching { stateFile.canonicalPath }.getOrDefault(stateFile.absolutePath)
     override suspend fun load(): SavedState = mutex.withLock { withContext(ioDispatcher) {
-        val input = file.openRead() ?: return@withContext SavedState()
+        val key = cacheKey()
+        val input = file.openRead() ?: run {
+            persistedDigests.remove(key)
+            return@withContext SavedState()
+        }
         val encrypted = input.use {
-            if (it.channel.size() !in 29L..(5L * 1024 * 1024)) throw PrivateStateReadException(PrivateStateRestoreFailure.Unreadable)
+            if (it.channel.size() !in 29L..(5L * 1024 * 1024)) {
+                persistedDigests.remove(key)
+                throw PrivateStateReadException(PrivateStateRestoreFailure.Unreadable)
+            }
             it.readBytes()
         }
         val state = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, privateStateKey(alias, create = false), GCMParameterSpec(128, encrypted.copyOfRange(0, 12)))
-            decodePrivateState(cipher.doFinal(encrypted.copyOfRange(12, encrypted.size)).toString(Charsets.UTF_8))
+            val plain = cipher.doFinal(encrypted.copyOfRange(12, encrypted.size))
+            decodePrivateState(plain.toString(Charsets.UTF_8)).also {
+                persistedDigests[key] = sha256(plain)
+            }
         } catch (error: AEADBadTagException) {
+            persistedDigests.remove(key)
             throw PrivateStateReadException(PrivateStateRestoreFailure.Unreadable, error)
         } catch (error: KeyPermanentlyInvalidatedException) {
+            persistedDigests.remove(key)
             throw PrivateStateReadException(PrivateStateRestoreFailure.Unreadable, error)
+        } catch (error: PrivateStateReadException) {
+            persistedDigests.remove(key)
+            throw error
         }
         boundSavedState(state, System.currentTimeMillis())
     } }
     override suspend fun save(value: SavedState) = mutex.withLock { withContext(ioDispatcher) {
+        val key = cacheKey()
         val plain = encodePrivateState(privateStateForWrite(value, System.currentTimeMillis())).toByteArray(Charsets.UTF_8)
         // Leave room for the GCM nonce and authentication tag within the read limit.
         if (plain.size >= 5 * 1024 * 1024 - 64) throw PrivateStateCapacityException()
+        val digest = sha256(plain)
+        if (persistedDigests[key] == digest && stateFile.isFile) return@withContext
+        persistedDigests.remove(key)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, privateStateKey(alias, create = true))
         val encoded = cipher.iv + cipher.doFinal(plain)
         file.write(encoded)
+        persistedDigests[key] = digest
     } }
 }

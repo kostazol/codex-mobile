@@ -24,7 +24,7 @@ export async function executeAsync(executable, args, {root, log, env=process.env
  } finally { closeSync(fd); }
 }
 export function gradleInvocation(tasks,env) {
- const args=['--no-daemon','--console=plain',...(env.CODEX_MOBILE_OFFLINE_VALIDATION==='1'?['--offline','-Pandroid.builder.sdkDownload=false']:[]),...tasks];
+ const args=['--no-daemon','--console=plain','-Pkotlin.incremental=false',...(env.CODEX_MOBILE_OFFLINE_VALIDATION==='1'?['--offline','-Pandroid.builder.sdkDownload=false']:[]),...tasks];
  return win?[env.ComSpec||'cmd.exe',['/d','/c','gradlew.bat',...args]]:['bash',['gradlew',...args]];
 }
 export async function requireCachedGradleDistribution(root,gradleHome) {

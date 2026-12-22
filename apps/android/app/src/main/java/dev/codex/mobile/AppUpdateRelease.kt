@@ -125,6 +125,10 @@ internal class GitHubAppUpdateReleases(
         repositorySlug.matches(it) && it.substringAfter('/') !in setOf(".", "..")
     }
 
+    private data class CachedApiResponse(val etag: String, val body: String)
+    private val etagLock = Any()
+    private val etagCache = LinkedHashMap<String, CachedApiResponse>(16, 0.75f, true)
+
     private fun repositoryName() = repository ?: throw AppUpdateException(AppUpdateProblem.ChannelUnavailable)
 
     override suspend fun latest(token: String?, currentVersion: String): AppUpdateRelease? {
@@ -142,13 +146,11 @@ internal class GitHubAppUpdateReleases(
         for (page in 1..MAX_PAGES) {
             val url = api.newBuilder().addPathSegment("releases").addQueryParameter("per_page", "$PAGE_SIZE")
                 .addQueryParameter("page", "$page").build()
-            val releases = exchange(apiRequest(url, releaseToken, GitHubJson)) { response ->
-                requireSuccess(response, authenticated = releaseToken != null)
-                try {
-                    WireJson.decodeFromString<List<GitHubRelease>>(response.text(2L * 1024 * 1024))
-                } catch (_: SerializationException) {
-                    invalidRelease()
-                }
+            val body = cachedApiText(url, releaseToken, 2L * 1024 * 1024) ?: invalidRelease()
+            val releases = try {
+                WireJson.decodeFromString<List<GitHubRelease>>(body)
+            } catch (_: SerializationException) {
+                invalidRelease()
             }
             if (releases.size > PAGE_SIZE) invalidRelease()
             for (release in releases) {
@@ -205,21 +207,46 @@ internal class GitHubAppUpdateReleases(
         }
     }
 
-    private suspend fun readRepository(api: HttpUrl, name: String, token: String?): GitHubRepository? =
-        exchange(apiRequest(api, token, GitHubJson)) { response ->
-            if (token == null && response.code == 404) return@exchange null
-            requireSuccess(response, authenticated = token != null)
-            val result = try {
-                WireJson.decodeFromString<GitHubRepository>(response.text(64L * 1024))
-            } catch (_: SerializationException) {
-                invalidRelease()
-            }
-            if (!result.fullName.equals(name, ignoreCase = true) || (token == null && result.isPrivate)) invalidRelease()
-            result
+    private suspend fun readRepository(api: HttpUrl, name: String, token: String?): GitHubRepository? {
+        val body = cachedApiText(api, token, 64L * 1024, allowNotFound = token == null) ?: return null
+        val result = try {
+            WireJson.decodeFromString<GitHubRepository>(body)
+        } catch (_: SerializationException) {
+            invalidRelease()
         }
+        if (!result.fullName.equals(name, ignoreCase = true) || (token == null && result.isPrivate)) invalidRelease()
+        return result
+    }
 
-    private fun apiRequest(url: HttpUrl, token: String?, accept: String) = Request.Builder().url(url)
-        .header("Accept", accept).apply { if (token != null) header("Authorization", "Bearer $token") }
+    private suspend fun cachedApiText(url: HttpUrl, token: String?, limit: Long, allowNotFound: Boolean = false): String? {
+        val key = "${token != null}:$url"
+        val cached = synchronized(etagLock) { etagCache[key] }
+        return exchange(apiRequest(url, token, GitHubJson, cached?.etag)) { response ->
+            if (allowNotFound && response.code == 404) {
+                synchronized(etagLock) { etagCache.remove(key) }
+                return@exchange null
+            }
+            if (response.code == 304 && cached != null) return@exchange cached.body
+            requireSuccess(response, authenticated = token != null)
+            val text = response.text(limit)
+            val etag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 }
+            synchronized(etagLock) {
+                if (etag != null) {
+                    etagCache[key] = CachedApiResponse(etag, text)
+                    if (etagCache.size > 16) etagCache.remove(etagCache.keys.first())
+                } else {
+                    etagCache.remove(key)
+                }
+            }
+            text
+        }
+    }
+
+    private fun apiRequest(url: HttpUrl, token: String?, accept: String, etag: String? = null) = Request.Builder().url(url)
+        .header("Accept", accept).apply {
+            if (token != null) header("Authorization", "Bearer $token")
+            if (etag != null) header("If-None-Match", etag)
+        }
         .header("X-GitHub-Api-Version", "2022-11-28").build()
 
     private suspend fun <T> asset(root: HttpUrl, token: String?, tag: String, asset: AppUpdateAsset, read: (Response) -> T): T {

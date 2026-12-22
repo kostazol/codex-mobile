@@ -236,7 +236,23 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             override fun stopped() { mutable.value = mutable.value.copy(historyBusy = false, olderBusy = false) }
         }, computationDispatcher = computationDispatcher)
     private var selectionGeneration = 0
-    private var composerPredictionObserver: ComposerPredictionObserver? = null
+    private val predictions by lazy {
+        ComposerPredictionCoordinator(
+            sessions = sessions,
+            scope = scope,
+            state = state,
+            now = now,
+            isVisible = { visible },
+            canChangeServer = ::canChangeServer,
+            selectionGeneration = { selectionGeneration },
+            accountGeneration = { accountGeneration },
+            isCommandPending = commands::isPending,
+            updateState = { change -> mutable.update(change) },
+            onUnauthorized = { account, message -> if (account == accountGeneration) clearPrivate(message) },
+            onAcceptDraft = ::draft,
+            onSubmitPrediction = commands::submitPrediction,
+        )
+    }
     private val openedCompletionPushes = linkedSetOf<Triple<UiConnection, String?, String>>()
     private var accountGeneration = 0
     private var serverSelectionGeneration = 0
@@ -791,8 +807,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         else current.copy(listBusy = false, catalogCurrent = false, listError = message, backgroundReadErrors = backgroundErrors)
     }
     private fun clearFeatureRuntime(currentJob: Job? = null) {
-        composerPredictionObserver?.let(::clearComposerPrediction)
-        composerPredictionObserver = null
+        predictions.clear()
         mutable.update { it.copy(pendingPushPrediction = null) }
         desktopApplication.clear(currentJob)
         dictationStatusJob?.cancel()
@@ -1538,210 +1553,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             } catch (error: Exception) { if (epoch == accountGeneration) failure(error, false) }
         }
     }
-    private class ComposerPredictionObserver(val owner: HistoryThreadOwner, val scope: CoroutineScope, var selection: Int) {
-        private var previousActivity: ComposerPredictionActivity? = null
-        var automaticTurnId: String? = null
-            private set
-        var handledTurnId: String? = null
-        var request: ComposerPredictionRequest? = null
-
-        fun reset(selection: Int) {
-            this.selection = selection
-            previousActivity = null
-            automaticTurnId = null
-            handledTurnId = null
-        }
-
-        fun observe(activity: ComposerPredictionActivity) {
-            val previous = previousActivity
-            if (activity == previous) return
-            previousActivity = activity
-            // The first current activity is the opening baseline. A turn can finish between two polls.
-            automaticTurnId = activity.turnId.takeIf {
-                activity.phase == "idle" && previous != null &&
-                    (previous.turnId != activity.turnId || previous.phase == "running" || previous.phase == "waiting")
-            }
-        }
-    }
-
-    private enum class ComposerPredictionOrigin {
-        ObservedTurn, CompletionPush, Manual;
-
-        val allowsUnloaded get() = this != ObservedTurn
-    }
-
-    private class ComposerPredictionRequest(val target: ComposerPredictionTarget, val origin: ComposerPredictionOrigin) {
-        var showStatus = origin == ComposerPredictionOrigin.Manual
-        var job: Job? = null
-    }
-
-    internal suspend fun observeComposerPredictions(owner: HistoryThreadOwner) = coroutineScope {
-        if (owner.threadId == null || state.value.historyThreadOwner() != owner) return@coroutineScope
-        composerPredictionObserver?.let(::clearComposerPrediction)
-        val observer = ComposerPredictionObserver(owner, this, selectionGeneration)
-        composerPredictionObserver = observer
-        try {
-            state.collect { current ->
-                if (composerPredictionObserver !== observer) return@collect
-                if (observer.selection != selectionGeneration) {
-                    clearComposerPrediction(observer)
-                    observer.reset(selectionGeneration)
-                }
-                if (!visible || !canChangeServer() || current.historyThreadOwner() != owner) {
-                    clearComposerPrediction(observer)
-                    return@collect
-                }
-                val panel = current.composerPredictionPanel
-                val request = observer.request
-                if (panel != null && !canShowComposerPrediction(observer, panel.target, manual = true) ||
-                    request != null && !canShowComposerPrediction(observer, request.target, request.origin.allowsUnloaded)) {
-                    clearComposerPrediction(observer)
-                }
-                current.currentComposerPredictionActivity()?.let {
-                    observer.observe(ComposerPredictionActivity(it.turnId, it.phase))
-                }
-                if (offerCompletionPushPrediction(observer, current)) return@collect
-                val target = current.composerPredictionTarget() ?: return@collect
-                if (observer.automaticTurnId == target.turnId && observer.handledTurnId != target.turnId) {
-                    startComposerPrediction(observer, target, ComposerPredictionOrigin.ObservedTurn)
-                }
-            }
-        } finally {
-            if (composerPredictionObserver === observer) {
-                clearComposerPrediction(observer)
-                if (state.value.historyThreadOwner() == owner) mutable.update { it.copy(pendingPushPrediction = null) }
-                composerPredictionObserver = null
-            }
-        }
-    }
-
-    private fun offerCompletionPushPrediction(observer: ComposerPredictionObserver, current: ScreenState): Boolean {
-        val pending = current.pendingPushPrediction ?: return false
-        if (now() >= pending.expiresAt || current.draft.isNotEmpty()) {
-            mutable.update { it.copy(pendingPushPrediction = null) }
-            return false
-        }
-        val target = current.composerPredictionTarget(manual = true) ?: return false
-        val threadId = target.owner.threadId ?: return false
-        if (!isCompletionPushEvent(pending.eventId, threadId, target.turnId)) return false
-        mutable.update { it.copy(pendingPushPrediction = null) }
-        if (observer.handledTurnId != target.turnId) startComposerPrediction(observer, target, ComposerPredictionOrigin.CompletionPush)
-        return true
-    }
-
-    private fun canShowComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, manual: Boolean): Boolean {
-        val threadId = target.owner.threadId ?: return false
-        return composerPredictionObserver === observer && observer.owner == target.owner && observer.selection == selectionGeneration &&
-            visible && canChangeServer() && !commands.isPending(threadId) && state.value.composerPredictionTarget(manual) == target
-    }
-
-    private fun clearComposerPrediction(observer: ComposerPredictionObserver) {
-        val request = observer.request
-        observer.request = null
-        request?.job?.cancel()
-        if (state.value.composerPredictionPanel != null) {
-            mutable.value = state.value.copy(composerPredictionPanel = null)
-        }
-    }
-
-    internal fun requestComposerPrediction(target: ComposerPredictionTarget) {
-        val observer = composerPredictionObserver ?: return
-        startComposerPrediction(observer, target, ComposerPredictionOrigin.Manual)
-    }
-
-    internal fun dismissComposerPrediction(target: ComposerPredictionTarget) {
-        val observer = composerPredictionObserver ?: return
-        if (!canShowComposerPrediction(observer, target, manual = true)) return
-        observer.handledTurnId = target.turnId
-        mutable.update { it.copy(pendingPushPrediction = null) }
-        clearComposerPrediction(observer)
-    }
-
-    internal fun dismissComposerPrediction(prediction: ComposerPredictionOffer) {
-        val panel = state.value.composerPredictionPanel as? ComposerPredictionPanelState.Offered
-        if (panel?.prediction === prediction) dismissComposerPrediction(prediction.target)
-    }
-
-    private fun startComposerPrediction(observer: ComposerPredictionObserver, target: ComposerPredictionTarget, origin: ComposerPredictionOrigin) {
-        val threadId = target.owner.threadId ?: return
-        if (!canShowComposerPrediction(observer, target, origin.allowsUnloaded)) return
-        observer.handledTurnId = target.turnId
-        val showStatus = origin == ComposerPredictionOrigin.Manual
-
-        val pending = observer.request
-        if (pending?.target == target) {
-            if (showStatus && !pending.showStatus) {
-                pending.showStatus = true
-                mutable.value = state.value.copy(composerPredictionPanel = ComposerPredictionPanelState.Loading(target))
-            }
-            return
-        }
-        val visibleOffer = state.value.composerPredictionPanel as? ComposerPredictionPanelState.Offered
-        if (visibleOffer?.target == target) return
-        clearComposerPrediction(observer)
-
-        val request = ComposerPredictionRequest(target, origin)
-        val account = accountGeneration
-        observer.request = request
-        if (showStatus) mutable.value = state.value.copy(composerPredictionPanel = ComposerPredictionPanelState.Loading(target))
-        fun ownsRequest() = observer.request === request && canShowComposerPrediction(observer, target, origin.allowsUnloaded)
-        val job = observer.scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val result = try {
-                    authorized { token ->
-                        if (!ownsRequest()) throw CancellationException("Composer prediction target changed.")
-                        composerPrediction(token, threadId, target.turnId, manual = origin.allowsUnloaded)
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    if (error is ApiFailure && error.status == 401) scope.launch {
-                        if (account == accountGeneration) clearPrivate(error.message)
-                    }
-                    null
-                }
-                currentCoroutineContext().ensureActive()
-                if (!ownsRequest()) return@launch
-                val text = result?.takeIf { it.turnId == target.turnId }?.text
-                    ?.takeIf { it.isNotBlank() && it.length <= 480 && it.none(Char::isISOControl) }
-                val panel = when {
-                    text != null -> ComposerPredictionPanelState.Offered(
-                        ComposerPredictionOffer(target, text, result?.settings?.takeIf { it.isValid() }),
-                    )
-                    request.showStatus -> ComposerPredictionPanelState.Unavailable(target)
-                    else -> null
-                }
-                mutable.value = state.value.copy(composerPredictionPanel = panel)
-            } finally {
-                if (observer.request === request) {
-                    observer.request = null
-                    if (state.value.composerPredictionPanel == ComposerPredictionPanelState.Loading(target)) {
-                        mutable.value = state.value.copy(composerPredictionPanel = null)
-                    }
-                }
-            }
-        }
-        request.job = job
-        job.start()
-    }
-
-    internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer, text: String): Boolean {
-        val observer = composerPredictionObserver ?: return false
-        val panel = state.value.composerPredictionPanel as? ComposerPredictionPanelState.Offered
-        if (panel?.prediction !== prediction || !canShowComposerPrediction(observer, prediction.target, manual = true)) return false
-        clearComposerPrediction(observer)
-        draft(text)
-        return true
-    }
-
-    internal fun sendComposerPrediction(prediction: ComposerPredictionOffer): Boolean {
-        val observer = composerPredictionObserver ?: return false
-        if (!state.value.canSendComposerPrediction(prediction) ||
-            !canShowComposerPrediction(observer, prediction.target, manual = true) ||
-            !commands.submitPrediction(prediction)) return false
-        clearComposerPrediction(observer)
-        return true
-    }
+    internal suspend fun observeComposerPredictions(owner: HistoryThreadOwner) = predictions.observe(owner)
+    internal fun requestComposerPrediction(target: ComposerPredictionTarget) = predictions.request(target)
+    internal fun dismissComposerPrediction(target: ComposerPredictionTarget) = predictions.dismiss(target)
+    internal fun dismissComposerPrediction(prediction: ComposerPredictionOffer) = predictions.dismiss(prediction)
+    internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer, text: String): Boolean = predictions.accept(prediction, text)
+    internal fun sendComposerPrediction(prediction: ComposerPredictionOffer): Boolean = predictions.send(prediction)
 
     fun draft(value: String) {
         val current = state.value; val id = current.selectedId ?: return

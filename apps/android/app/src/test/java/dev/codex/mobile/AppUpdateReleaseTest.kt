@@ -427,7 +427,45 @@ class AppUpdateReleaseTest {
         privateChannel = privateChannel,
     )
 
-    private fun response(request: Request, body: ByteArray, code: Int = 200, location: String? = null): Response =
+    @Test(timeout = 10_000) fun reusesCachedPublicMetadataOnNotModifiedEtag() = runBlocking {
+        var repoCalls = 0
+        var releaseCalls = 0
+        val public = client(privateChannel = false) { request ->
+            when (request.url.encodedPath) {
+                repo -> {
+                    repoCalls++
+                    if (repoCalls == 1) {
+                        assertNull(request.header("If-None-Match"))
+                        response(request, repository(isPrivate = false).toByteArray(), etag = "\"repo-v1\"")
+                    } else {
+                        assertEquals("\"repo-v1\"", request.header("If-None-Match"))
+                        response(request, byteArrayOf(), code = 304)
+                    }
+                }
+                "$repo/releases" -> {
+                    releaseCalls++
+                    if (releaseCalls == 1) {
+                        assertNull(request.header("If-None-Match"))
+                        response(request, "[${release("0.11.100", 1)}]".toByteArray(), etag = "\"rel-v1\"")
+                    } else {
+                        assertEquals("\"rel-v1\"", request.header("If-None-Match"))
+                        response(request, byteArrayOf(), code = 304)
+                    }
+                }
+                else -> error("Unexpected API path")
+            }
+        }
+        val first = requireNotNull(public.latest(null, "0.11.87"))
+        val second = requireNotNull(public.latest(null, "0.11.87"))
+        assertEquals(first.tag, second.tag)
+        assertEquals(2, repoCalls)
+        assertEquals(2, releaseCalls)
+    }
+
+    private fun response(request: Request, body: ByteArray, code: Int = 200, location: String? = null, etag: String? = null): Response =
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Fixture")
-            .body(body.toResponseBody()).apply { if (location != null) header("Location", location) }.build()
+            .body(body.toResponseBody()).apply {
+                if (location != null) header("Location", location)
+                if (etag != null) header("ETag", etag)
+            }.build()
 }
