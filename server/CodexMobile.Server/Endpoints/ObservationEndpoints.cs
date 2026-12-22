@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Core.Catalog;
@@ -15,9 +16,15 @@ public static class ObservationEndpoints
     private const int MinWaitMs = 1_000;
     private const int MaxWaitMs = 25_000;
     private const int WaitStepMs = 400;
+    private const int DefaultKeepaliveMs = 15_000;
+    private const int StreamFallbackStepMs = 2_000;
     private static readonly HashSet<string> WaitQueryKeys = new(StringComparer.Ordinal)
     {
         "threadId", "catalogRevision", "historyRevision", "activityRevision", "timeoutMs"
+    };
+    private static readonly HashSet<string> StreamQueryKeys = new(StringComparer.Ordinal)
+    {
+        "threadId", "catalogRevision", "historyRevision", "activityRevision", "keepaliveMs"
     };
 
     public static void MapObservations(this WebApplication app)
@@ -39,7 +46,7 @@ public static class ObservationEndpoints
         {
             var http = context.HttpContext; if (http.Request.Query.Count != 0) throw ApiFault.InvalidRequest(); QuestionQuery.Validate((string)http.Request.RouteValues["id"]!); return await next(context);
         }).WithSourceFence();
-        app.MapGet("/v1/events/wait", async (HttpContext http, CatalogQueries catalog, LazyHistoryIndex history, ActivityQuery activity, ICodexSource source, TimeProvider clock, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+        app.MapGet("/v1/events/wait", async (HttpContext http, CatalogQueries catalog, LazyHistoryIndex history, ActivityQuery activity, ICodexSource source, LiveEventHub liveEvents, TimeProvider clock, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             if (!source.Capabilities.LiveEvents) throw new ApiFault(501, "not_supported", "Live event waiting is unavailable.");
             var request = http.Request;
@@ -47,15 +54,17 @@ public static class ObservationEndpoints
             var catalogRevision = QueryValue(request, "catalogRevision");
             var historyRevision = QueryValue(request, "historyRevision");
             var activityRevision = QueryValue(request, "activityRevision");
-            var timeoutMs = ParseTimeoutMs(QueryValue(request, "timeoutMs"));
+            var timeoutMs = ParseTimeoutMs(QueryValue(request, "timeoutMs"), DefaultWaitMs);
             var epoch = (string)http.Items[SourceFence.EpochKey]!;
             var deviceId = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
             var deadline = clock.GetUtcNow().AddMilliseconds(timeoutMs);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
+            using var subscription = liveEvents.Subscribe(threadId);
             while (true)
             {
                 if (lifetime.ApplicationStopping.IsCancellationRequested)
                     return TypedResults.Ok(new LiveWaitResult(false, false, false, false));
+                subscription.DrainPending();
                 var catalogChanged = false;
                 var historyChanged = false;
                 var activityChanged = false;
@@ -81,7 +90,7 @@ public static class ObservationEndpoints
                     return TypedResults.Ok(new LiveWaitResult(false, false, false, false));
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(WaitStepMs, remaining)), clock, linked.Token);
+                    await subscription.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(WaitStepMs, remaining)), clock, linked.Token);
                 }
                 catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested && !ct.IsCancellationRequested)
                 {
@@ -97,7 +106,113 @@ public static class ObservationEndpoints
             ValidateRevision(QueryValue(request, "catalogRevision"));
             ValidateRevision(QueryValue(request, "historyRevision"));
             ValidateRevision(QueryValue(request, "activityRevision"));
-            ParseTimeoutMs(QueryValue(request, "timeoutMs"));
+            ParseTimeoutMs(QueryValue(request, "timeoutMs"), DefaultWaitMs);
+            return await next(context);
+        }).WithSourceFence();
+        app.MapGet("/v1/events/stream", async (HttpContext http, CatalogQueries catalog, LazyHistoryIndex history, ActivityQuery activity, ICodexSource source, LiveEventHub liveEvents, TimeProvider clock, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+        {
+            if (!source.Capabilities.LiveEvents) throw new ApiFault(501, "not_supported", "Live event streaming is unavailable.");
+            var request = http.Request;
+            var threadId = QueryValue(request, "threadId");
+            var trackedCatalog = QueryValue(request, "catalogRevision");
+            var trackedHistory = QueryValue(request, "historyRevision");
+            var trackedActivity = QueryValue(request, "activityRevision");
+            var trackCatalog = trackedCatalog is not null || (threadId is null && trackedHistory is null && trackedActivity is null);
+            var trackHistory = threadId is not null && (trackedHistory is not null || (trackedCatalog is null && trackedActivity is null));
+            var trackActivity = threadId is not null && source.Capabilities.Activity && (trackedActivity is not null || (trackedCatalog is null && trackedHistory is null));
+            var keepaliveMs = ParseTimeoutMs(QueryValue(request, "keepaliveMs"), DefaultKeepaliveMs);
+            var epoch = (string)http.Items[SourceFence.EpochKey]!;
+            var deviceId = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
+            using var subscription = liveEvents.Subscribe(threadId);
+            var response = http.Response;
+            response.Headers.ContentType = "text/event-stream; charset=utf-8";
+            response.Headers.CacheControl = "no-cache, no-store";
+            response.Headers["X-Accel-Buffering"] = "no";
+            await response.WriteAsync(": connected\n\n", linked.Token);
+            await response.Body.FlushAsync(linked.Token);
+            var lastWrite = clock.GetUtcNow();
+            try
+            {
+                while (!linked.IsCancellationRequested)
+                {
+                    subscription.DrainPending();
+                    var catalogChanged = false;
+                    var historyChanged = false;
+                    var activityChanged = false;
+                    if (trackCatalog)
+                    {
+                        var page = await catalog.ThreadsAsync(epoch, null, new(null, false), linked.Token, "", deviceId);
+                        if (trackedCatalog is null) trackedCatalog = page.Revision;
+                        else if (!string.Equals(page.Revision, trackedCatalog, StringComparison.Ordinal))
+                        {
+                            trackedCatalog = page.Revision;
+                            catalogChanged = true;
+                        }
+                    }
+                    if (trackHistory && threadId is not null)
+                    {
+                        var page = await history.HistoryAsync(threadId, epoch, null, linked.Token);
+                        if (trackedHistory is null) trackedHistory = page.Revision;
+                        else if (!string.Equals(page.Revision, trackedHistory, StringComparison.Ordinal))
+                        {
+                            trackedHistory = page.Revision;
+                            historyChanged = true;
+                        }
+                    }
+                    if (trackActivity && threadId is not null)
+                    {
+                        var page = await activity.ReadAsync(threadId, epoch, linked.Token);
+                        if (trackedActivity is null) trackedActivity = page.Revision;
+                        else if (!string.Equals(page.Revision, trackedActivity, StringComparison.Ordinal))
+                        {
+                            trackedActivity = page.Revision;
+                            activityChanged = true;
+                        }
+                    }
+                    if (catalogChanged || historyChanged || activityChanged)
+                    {
+                        var payload = JsonSerializer.Serialize(new LiveWaitResult(true, catalogChanged, historyChanged, activityChanged), ApiJson.Wire);
+                        await response.WriteAsync($"event: changed\ndata: {payload}\n\n", linked.Token);
+                        await response.Body.FlushAsync(linked.Token);
+                        lastWrite = clock.GetUtcNow();
+                        continue;
+                    }
+                    var untilKeepalive = keepaliveMs - (int)(clock.GetUtcNow() - lastWrite).TotalMilliseconds;
+                    if (untilKeepalive <= 0)
+                    {
+                        await response.WriteAsync(": keepalive\n\n", linked.Token);
+                        await response.Body.FlushAsync(linked.Token);
+                        lastWrite = clock.GetUtcNow();
+                        untilKeepalive = keepaliveMs;
+                    }
+                    var waitMs = Math.Min(StreamFallbackStepMs, Math.Max(50, untilKeepalive));
+                    await subscription.WaitAsync(TimeSpan.FromMilliseconds(waitMs), clock, linked.Token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (ApiFault fault) when (fault.Code == "source_changed")
+            {
+                if (!ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await response.WriteAsync("event: reset\ndata: {\"reason\":\"source_changed\"}\n\n", CancellationToken.None);
+                        await response.Body.FlushAsync(CancellationToken.None);
+                    }
+                    catch { }
+                }
+            }
+        }).AddEndpointFilter(async (context, next) =>
+        {
+            var request = context.HttpContext.Request;
+            if (request.Query.Any(pair => !StreamQueryKeys.Contains(pair.Key) || pair.Value.Count != 1)) throw ApiFault.InvalidRequest();
+            var threadId = QueryValue(request, "threadId");
+            if (threadId is not null) ActivityQuery.Validate(threadId);
+            ValidateRevision(QueryValue(request, "catalogRevision"));
+            ValidateRevision(QueryValue(request, "historyRevision"));
+            ValidateRevision(QueryValue(request, "activityRevision"));
+            ParseTimeoutMs(QueryValue(request, "keepaliveMs"), DefaultKeepaliveMs);
             return await next(context);
         }).WithSourceFence();
     }
@@ -108,9 +223,9 @@ public static class ObservationEndpoints
         if (revision is null) return;
         if (revision.Length is 0 or > 128 || revision.Any(char.IsControl)) throw ApiFault.InvalidRequest();
     }
-    private static int ParseTimeoutMs(string? raw)
+    private static int ParseTimeoutMs(string? raw, int defaultMs)
     {
-        if (raw is null) return DefaultWaitMs;
+        if (raw is null) return defaultMs;
         if (!int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ms) || ms is < MinWaitMs or > MaxWaitMs)
             throw ApiFault.InvalidRequest();
         return ms;

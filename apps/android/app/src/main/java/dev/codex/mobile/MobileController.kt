@@ -313,6 +313,32 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             override fun projectChats(reset: Boolean) { projectState.loadProjectChats(reset) }
             override suspend fun catalog(reset: Boolean) { refreshList(reset) }
             override suspend fun history(reset: Boolean) { refreshHistory(reset) }
+            override suspend fun observeLiveEvents(onConnected: () -> Unit, onChanged: () -> Unit): Boolean {
+                if (saved.session?.capabilities?.liveEvents != true) return false
+                val current = state.value
+                val selected = current.selectedId
+                val catalogRev = current.catalog?.revision
+                val historyRev = current.history?.takeIf { it.threadId == selected }?.revision
+                val activityRev = current.activity?.takeIf { current.activityCurrent && it.threadId == selected }?.revision
+                return try {
+                    authorized { token ->
+                        streamEvents(token, selected, catalogRev, historyRev, activityRev, onConnected = onConnected) { event ->
+                            if (event.activityChanged || event.historyChanged) {
+                                observations.refresh()
+                                questions.refreshQuestions()
+                            }
+                            onChanged()
+                        }
+                    }
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: ApiFailure) {
+                    if (failure.status == 404 || failure.status == 501) false else true
+                } catch (_: Exception) {
+                    true
+                }
+            }
             override suspend fun waitForNextCycle(): Boolean {
                 if (saved.session?.capabilities?.liveEvents != true) return false
                 val current = state.value

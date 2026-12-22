@@ -63,12 +63,21 @@ public static class NativeSourceComposition
                 () => provider.GetRequiredService<DeviceAuthorization>().Identity) : null;
             var proxy = new ActiveProxyFactory(executable, settings.CodexHome, settings.StartDaemon);
             var sharedMode = settings.ObservationMode == "shared";
+            var liveEvents = provider.GetService<CodexMobile.Core.Observation.LiveEventHub>();
             var rpc = new NativeRpc(proxy, clock, NativeRpcMode.Shared, managedAccount,
                 preserveUnhandledServerRequests: sharedMode, localCodexLb: localAuthority);
+            if (liveEvents is not null)
+            {
+                rpc.Notification += notice => liveEvents.Publish(ExtractNotificationThreadId(notice));
+            }
             DesktopSubscriptions? desktop = null; DesktopIpcClient? ipc = null;
             IThreadObservations observations = settings.ObservationMode == "desktop"
                 ? new DesktopThreadObservations(desktop = new DesktopSubscriptions(ipc = new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock))
                 : new SessionThreadObservations(rpc);
+            if (liveEvents is not null && desktop is not null)
+            {
+                desktop.Changed += change => liveEvents.Publish(change.Thread.Id);
+            }
             var context = new NativeSourceContext(rpc, observations, accountResources);
             var projectState = new ProjectStateReader(settings.CodexHome);
             var appTools = new DesktopProjectTools(new DesktopProjectToolsTransport(settings.CodexHome));
@@ -97,6 +106,7 @@ public static class NativeSourceComposition
             {
                 activity.Invalidate(id); questions.Invalidate(id);
                 try { catalog.Invalidate(epoch); } catch (ApiFault error) when (error.Code == "source_changed") { }
+                liveEvents?.Publish(id);
             }
             var choices = new NativeComposerCatalog(context, clock);
             var sessions = new NativeSessionConnection(context, rpc, observations, desktop is null ? null : clock, sharedDesktop: sharedMode);
@@ -172,6 +182,17 @@ public static class NativeSourceComposition
         // NativeChatLifecycle owns cancellation/drain, before the state lease is released.
         public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
     }
+    private static string? ExtractNotificationThreadId(RpcNotification notice)
+    {
+        if (notice.Parameters is not { ValueKind: System.Text.Json.JsonValueKind.Object } obj) return null;
+        if (obj.TryGetProperty("threadId", out var direct) && direct.ValueKind == System.Text.Json.JsonValueKind.String)
+            return direct.GetString();
+        if (obj.TryGetProperty("thread", out var thread) && thread.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            thread.TryGetProperty("id", out var nested) && nested.ValueKind == System.Text.Json.JsonValueKind.String)
+            return nested.GetString();
+        return null;
+    }
+
     private sealed class UnsupportedStatusSource : ISessionStatusSource
     {
         public Task<SessionStatusPage> SessionStatusAsync(string threadId, string expectedEpoch, CancellationToken cancellationToken) =>

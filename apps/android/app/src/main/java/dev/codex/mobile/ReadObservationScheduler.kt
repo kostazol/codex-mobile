@@ -6,11 +6,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ObservationAvailability(val ready: Boolean, val connected: Boolean)
 
@@ -24,6 +27,8 @@ internal interface ApplicationReads {
     fun projectChats(reset: Boolean)
     suspend fun catalog(reset: Boolean)
     suspend fun history(reset: Boolean)
+    /** Optional persistent SSE stream; returns false when unsupported so the scheduler falls back. */
+    suspend fun observeLiveEvents(onConnected: () -> Unit, onChanged: () -> Unit): Boolean = false
     /** Optional hybrid long-poll wait; returns true when it already waited or detected a change. */
     suspend fun waitForNextCycle(): Boolean = false
     suspend fun failed(error: Exception)
@@ -52,6 +57,9 @@ internal class ReadObservationScheduler(
             var first = true
             var initialized = false
             val retry = ReadRetryBackoff()
+            val streamConnected = AtomicBoolean(false)
+            val wake = Channel<Unit>(Channel.CONFLATED)
+            var streamJob: Job? = null
             try {
                 while (current(owner)) {
                     var primaryFailureReported = false
@@ -76,7 +84,36 @@ internal class ReadObservationScheduler(
                         ensureCurrent(owner)
                         firstRead?.complete(Unit)
                         first = false; retry.reset()
-                        if (!reads.waitForNextCycle()) delay(5000)
+                        if (streamJob == null) {
+                            streamJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                                var reconnectDelayMs = 1_000L
+                                while (current(owner)) {
+                                    val supported = try {
+                                        reads.observeLiveEvents(
+                                            onConnected = {
+                                                reconnectDelayMs = 1_000L
+                                                streamConnected.set(true)
+                                            },
+                                            onChanged = { wake.trySend(Unit) },
+                                        )
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        true
+                                    } finally {
+                                        if (streamConnected.getAndSet(false)) wake.trySend(Unit)
+                                    }
+                                    if (!supported || !current(owner)) break
+                                    delay(reconnectDelayMs)
+                                    reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(5_000L)
+                                }
+                            }
+                        }
+                        if (streamConnected.get()) {
+                            withTimeoutOrNull(30_000L) { wake.receive() }
+                        } else if (!reads.waitForNextCycle()) {
+                            withTimeoutOrNull(5_000L) { wake.receive() }
+                        }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -91,6 +128,8 @@ internal class ReadObservationScheduler(
                     }
                 }
             } finally {
+                streamJob?.cancel()
+                wake.close()
                 firstRead?.complete(Unit)
                 if (run === owner) run = null
             }

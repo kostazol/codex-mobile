@@ -341,6 +341,10 @@ interface MobileApi {
     suspend fun activity(token: String, id: String, revision: String? = null): Reply<ActivityPage> = throw ApiFailure(501, "Update the PC backend to view activity.")
     suspend fun waitForChanges(token: String, threadId: String? = null, catalogRevision: String? = null,
         historyRevision: String? = null, activityRevision: String? = null, timeoutMs: Int = 15_000): LiveWaitResult = LiveWaitResult()
+    suspend fun streamEvents(token: String, threadId: String? = null, catalogRevision: String? = null,
+        historyRevision: String? = null, activityRevision: String? = null,
+        onConnected: () -> Unit = {}, onEvent: suspend (LiveWaitResult) -> Unit): Unit =
+        throw ApiFailure(501, "Live event streaming is unavailable.")
     suspend fun timeline(token: String, id: String, turnId: String, cursor: String? = null, revision: String? = null): Reply<TimelinePage> = throw ApiFailure(501, "Update the PC backend to view ordered events.")
     suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
         requireActive: () -> Unit): MessageMediaState = throw ApiFailure(501, "Update the PC backend to open message attachments.")

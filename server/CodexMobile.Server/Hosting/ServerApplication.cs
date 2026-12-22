@@ -38,6 +38,7 @@ public static class ServerApplication
         builder.Services.AddAttachmentStorage();
         builder.Services.AddCommands();
         builder.Services.AddCodexSource();
+        builder.Services.AddSingleton<CodexMobile.Core.Observation.LiveEventHub>();
         builder.Services.AddSingleton<SourceBoundary>();
         builder.Services.AddSingleton<DesktopHookObservations>();
         builder.Services.AddSingleton<ServerLifetime>();

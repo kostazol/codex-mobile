@@ -15,12 +15,15 @@ private class ScheduledReads : ApplicationReads {
     var onCatalog: suspend (Boolean) -> Unit = {}
     var onHistory: suspend (Boolean) -> Unit = {}
     var onWait: suspend () -> Boolean = { false }
+    var onStream: (suspend (() -> Unit, () -> Unit) -> Boolean)? = null
     override fun prepare() { preparations++ }
     override suspend fun validateIdentity() { identityReads++; identity() }
     override fun begin() { begins++ }
     override fun projectChats(reset: Boolean) { projects += reset }
     override suspend fun catalog(reset: Boolean) { catalogs += reset; onCatalog(reset) }
     override suspend fun history(reset: Boolean) { histories += reset; onHistory(reset) }
+    override suspend fun observeLiveEvents(onConnected: () -> Unit, onChanged: () -> Unit): Boolean =
+        onStream?.invoke(onConnected, onChanged) ?: false
     override suspend fun waitForNextCycle(): Boolean = onWait()
     override suspend fun failed(error: Exception) { failures += error }
 }
@@ -173,6 +176,38 @@ class ReadObservationSchedulerTest {
         assertEquals(2, reads.catalogs.size)
         advanceTimeBy(1); runCurrent()
         assertEquals("Fallback wait must preserve the 5s polling cadence", 3, reads.catalogs.size)
+        scheduler.background()
+    }
+
+    @Test fun sseStreamWakesImmediatelyAndFallsBackWhenDisconnected() = runTest {
+        val emit = CompletableDeferred<Unit>()
+        val closeStream = CompletableDeferred<Unit>()
+        var streamStarts = 0
+        val reads = ScheduledReads().apply {
+            onStream = { onConnected, onChanged ->
+                streamStarts++
+                if (streamStarts == 1) {
+                    onConnected()
+                    emit.await()
+                    onChanged()
+                    closeStream.await()
+                    false
+                } else {
+                    false
+                }
+            }
+        }
+        val scheduler = ReadObservationScheduler(backgroundScope, { ObservationAvailability(true, true) }, reads)
+        scheduler.foreground(); runCurrent()
+        assertEquals(1, reads.catalogs.size)
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals("Active SSE stream must suppress 5s polling", 1, reads.catalogs.size)
+        emit.complete(Unit); runCurrent()
+        assertEquals("SSE change signal must trigger an immediate read", 2, reads.catalogs.size)
+        closeStream.complete(Unit); runCurrent()
+        assertEquals("Stream disconnect wakes the loop to re-enter fallback", 3, reads.catalogs.size)
+        advanceTimeBy(5000); runCurrent()
+        assertEquals("After SSE becomes unsupported, scheduler falls back to 5s polling", 4, reads.catalogs.size)
         scheduler.background()
     }
 }

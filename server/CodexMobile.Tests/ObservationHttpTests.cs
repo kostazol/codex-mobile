@@ -504,4 +504,45 @@ public sealed class ObservationHttpTests
         Assert.False(unchanged.Changed);
         Assert.False(unchanged.ActivityChanged);
     }
+
+    [Fact(Timeout = 30000)]
+    public async Task LiveEventsStreamEmitsSseChangesImmediatelyRejectsInvalidQueriesAndEnforcesAuth()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new ObservationPeer();
+        await peer.Start();
+        await using var server = new ServerFixture { OverrideSource = peer.Source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        using (var anonymous = server.CreateClient())
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/events/stream", ct)).StatusCode);
+        foreach (var bad in new[] { "/v1/events/stream?unknown=1", "/v1/events/stream?keepaliveMs=500", "/v1/events/stream?keepaliveMs=99999", "/v1/events/stream?threadId=bad.id" })
+        {
+            using var rejected = await client.GetAsync(bad, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        using var streamCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/events/stream?threadId=chat&activityRevision=stale-rev&keepaliveMs=5000");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, streamCts.Token);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        await using var stream = await response.Content.ReadAsStreamAsync(streamCts.Token);
+        using var reader = new StreamReader(stream);
+        var connected = await reader.ReadLineAsync(streamCts.Token);
+        Assert.Equal(": connected", connected);
+        string? eventLine = null;
+        string? dataLine = null;
+        while (dataLine is null)
+        {
+            var line = await reader.ReadLineAsync(streamCts.Token);
+            Assert.NotNull(line);
+            if (line!.StartsWith("event:", StringComparison.Ordinal)) eventLine = line[6..].Trim();
+            else if (line.StartsWith("data:", StringComparison.Ordinal)) dataLine = line[5..].Trim();
+        }
+        Assert.Equal("changed", eventLine);
+        var payload = JsonSerializer.Deserialize<LiveWaitResult>(dataLine!, ApiJson.Wire)!;
+        Assert.True(payload.Changed);
+        Assert.True(payload.ActivityChanged);
+        await streamCts.CancelAsync();
+    }
 }

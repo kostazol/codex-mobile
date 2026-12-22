@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -115,6 +117,74 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
         }
         return WireJson.decodeFromString(text)
     }
+    override suspend fun streamEvents(token: String, threadId: String?, catalogRevision: String?,
+        historyRevision: String?, activityRevision: String?,
+        onConnected: () -> Unit, onEvent: suspend (LiveWaitResult) -> Unit) {
+        require(threadId == null || threadId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        val url = (base + "/v1/events/stream").toHttpUrl().newBuilder().apply {
+            if (threadId != null) addQueryParameter("threadId", threadId)
+            if (catalogRevision != null) addQueryParameter("catalogRevision", catalogRevision)
+            if (historyRevision != null) addQueryParameter("historyRevision", historyRevision)
+            if (activityRevision != null) addQueryParameter("activityRevision", activityRevision)
+        }.build()
+        val request = Request.Builder().url(url)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "text/event-stream")
+            .header("Cache-Control", "no-cache")
+            .build()
+        withContext(ioDispatcher) {
+            val call = sseClient.newCall(request)
+            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
+            try {
+                call.execute().use { res ->
+                    if (res.code != 200) {
+                        throw ApiFailure(res.code, "Live event stream unavailable.", res.code >= 500 || res.code == 429)
+                    }
+                    val contentType = res.header("Content-Type").orEmpty()
+                    if (!contentType.contains("text/event-stream", ignoreCase = true)) {
+                        throw ApiFailure(502, "Unexpected live stream content type.", retryable = true)
+                    }
+                    val source = res.body?.source() ?: throw ApiFailure(502, "Empty live event stream.", retryable = true)
+                    var connectedSignaled = false
+                    var eventName: String? = null
+                    val data = StringBuilder()
+                    while (true) {
+                        val line = source.readUtf8Line() ?: break
+                        if (!connectedSignaled) {
+                            connectedSignaled = true
+                            onConnected()
+                        }
+                        if (line.isEmpty()) {
+                            val payload = data.toString()
+                            val currentEvent = eventName
+                            eventName = null
+                            data.setLength(0)
+                            if (currentEvent == "reset") break
+                            if ((currentEvent == null || currentEvent == "changed") && payload.isNotEmpty()) {
+                                val parsed = WireJson.decodeFromString<LiveWaitResult>(payload)
+                                if (parsed.changed) onEvent(parsed)
+                            }
+                            continue
+                        }
+                        if (line.startsWith(":")) continue
+                        when {
+                            line.startsWith("event:") -> eventName = line.substring(6).trim()
+                            line.startsWith("data:") -> {
+                                if (data.isNotEmpty()) data.append('\n')
+                                data.append(line.substring(5).trimStart())
+                            }
+                        }
+                    }
+                }
+            } catch (error: IOException) {
+                if (currentCoroutineContext().job.isCancelled) throw CancellationException("Live stream cancelled.", error)
+                throw transportFailure(error)
+            } finally {
+                cancelHandle.dispose()
+                call.cancel()
+            }
+        }
+    }
     override suspend fun startDesktop(token: String, request: DesktopApplicationStart): DesktopApplicationResult = WireJson.decodeFromString(request("/v1/desktop/start", token, jsonBody = WireJson.encodeToString(request), httpClient = commandClient).text)
     constructor(serverUrl: String) : this(serverUrl, MobileExecution().io)
     override suspend fun branch(token: String, id: String, request: BranchRequest): CreateThreadResult {
@@ -156,6 +226,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     private val dictationClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
     private val predictionClient = client.newBuilder().readTimeout(42, TimeUnit.SECONDS).callTimeout(42, TimeUnit.SECONDS).build()
     private val longPollClient = readClient.newBuilder().readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
+    private val sseClient = readClient.newBuilder().readTimeout(45, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
     // Settings, owner revalidation and dispatch are sequential acknowledgements.
     // Keep observation budgets short and never replay a command on transport loss.
     private val commandClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()

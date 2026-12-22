@@ -1,5 +1,21 @@
 # Local operation
 
+## Event-driven SSE live updates, 2026-12-22
+
+The C# server adds an in-process `LiveEventHub` subscribed to `NativeRpc.Notification`,
+`DesktopSubscriptions.Changed`, and command/mutation invalidations, powering both
+source-fenced SSE (`GET /v1/events/stream`, `text/event-stream` with `X-Accel-Buffering: no`
+and `: keepalive` heartbeats) and event-driven wakeups in `GET /v1/events/wait`.
+
+Android `0.11.120` (versionCode `134`) uses `auto` live transport in
+`ReadObservationScheduler`: a persistent OkHttp SSE stream wakes catalog, history,
+activity, and questions reads immediately when supported, automatically falling back
+to `GET /v1/events/wait` long-poll and then 5-second polling on older Bridges or
+buffering proxies.
+
+Run `node scripts/mobile.mjs validation status` for current candidate evidence and
+`node scripts/mobile.mjs deliver status` for publication receipts.
+
 ## Hybrid live event waiting, split encrypted store and controller refactor, 2026-12-22
 
 The C# server adds source-fenced `GET /v1/events/wait` advertised through
