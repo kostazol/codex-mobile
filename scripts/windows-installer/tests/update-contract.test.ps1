@@ -254,12 +254,13 @@ function Assert-UpdateIdle([string]$PackagedAppServerSha256, [string]$PayloadDir
 
 function Assert-RetainedUpdateBoundary($RetainedRuntime, [string]$PayloadDirectory, [switch]$IdentityOnly) {
     Require ($PayloadDirectory -ceq $payload -and $mock.launcherKept -and $mock.launcherActive) 'Setup checked a retained boundary without the exact candidate and launcher lease.'
+    $expectedBoundPin = if ($reconciliation) { $newPin } else { $oldPin }
     Require ($RetainedRuntime.Daemon.Id -eq 13000 -and -not $RetainedRuntime.Daemon.HasExited -and
-        $RetainedRuntime.Daemon.Path -ceq (Get-TestedAppServerExecutable $oldPin) -and
-        $RetainedRuntime.Selection.sha256 -ceq $oldPin.sha256 -and
-        $RetainedRuntime.Selection.version -ceq $oldPin.version) 'Setup did not bind the exact running App Server and its selection.'
+        $RetainedRuntime.Daemon.Path -ceq (Get-TestedAppServerExecutable $expectedBoundPin) -and
+        $RetainedRuntime.Selection.sha256 -ceq $expectedBoundPin.sha256 -and
+        $RetainedRuntime.Selection.version -ceq $expectedBoundPin.version) 'Setup did not bind the exact running App Server and its selection.'
     Require ($RetainedRuntime.LauncherInventory -ceq (Get-UpdateInventory $launcherFolder -Launcher) -and
-        (Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Setup did not bind the installed launcher inventory and qualification.'
+        ($reconciliation -or (Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash)) 'Setup did not bind the installed launcher inventory and qualification.'
     if ($IdentityOnly) {
         Require ($mock.stop -gt 0) 'Setup omitted the work check before draining the Bridge.'
         $mock.retainedIdentityChecks++
@@ -278,7 +279,7 @@ function Stop-UpdateControllers($Status, $Startup, [switch]$AppServerStopped, [s
         return
     }
     if ($scenario -in 'applied-controller-appears', 'applied-stale-owner-with-idle-tray', 'applied-backend-recovered',
-        'applied-backend-stopped', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher',
+        'applied-backend-stopped', 'applied-retained-launcher-busy', 'applied-retained-launcher-reconcile-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher', 'rollback-retained-launcher-reconcile',
         'bridge-tray-changed', 'bridge-storage-refused', 'bridge-stop-refused') {
         if ($scenario -ceq 'bridge-tray-changed') {
             $mock.controller = 'fixture-other-controller'
@@ -341,7 +342,7 @@ $area = Join-Path $repo ('.local\installer-update-test-' + [guid]::NewGuid().ToS
 
 try {
     foreach ($scenario in 'applied-retained-launcher', 'applied-launcher-updated-qualification', 'rollback-retained-launcher',
-        'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'recovery-retained-launcher', 'recovery-retained-launcher-offline',
+        'applied-retained-launcher-busy', 'applied-retained-launcher-reconcile-busy', 'rollback-retained-launcher-reconcile', 'bridge-retained-launcher-drift', 'recovery-retained-launcher', 'recovery-retained-launcher-offline',
         'recovery-retained-launcher-untested', 'recovery-retained-launcher-drift',
         'applied', 'applied-stop-timeout-settles', 'applied-stop-timeout-stale', 'applied-stale-backend-at-start',
         'bridge-stop-timeout-live', 'bridge-stop-timeout-exit-error', 'bridge-stop-timeout-replacement',
@@ -392,7 +393,7 @@ try {
         $priorDesktopVersion = if ($retainFixture) { $fixtureQualifiedVersion }
             elseif ($scenario -ceq 'applied-newer-baseline') { '26.1205.1000.0' }
             else { '26.1203.1000.0' }
-        $reconciliation = $scenario.StartsWith('applied-reconciled') -or $scenario.StartsWith('reconcile-') -or $scenario -ceq 'recovery-launcher-reconciled'
+        $reconciliation = $scenario.StartsWith('applied-reconciled') -or $scenario.StartsWith('reconcile-') -or $scenario -ceq 'recovery-launcher-reconciled' -or $scenario -like '*-retained-launcher-reconcile*'
         $splitSelection = $scenario.EndsWith('-split')
         $sameRelease = $scenario -ceq 'applied-reconciled-same-release'
         $oldPin = @{ schema = 1; version = '0.173.0'; sha256 = 'a' * 64 }
@@ -491,7 +492,7 @@ try {
         $stallQuit = $scenario -in 'applied-quit-stalled', 'applied-quit-already-closing', 'bridge-quit-replacement'
         $alreadyClosing = $scenario -ceq 'applied-quit-already-closing'
         $supervisorPid = if ($scenario -in 'applied-quit-stalled', 'applied-stop-timeout-stale',
-            'applied-stale-backend-at-start', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift') { 13007 }
+            'applied-stale-backend-at-start', 'applied-retained-launcher-busy', 'applied-retained-launcher-reconcile-busy', 'bridge-retained-launcher-drift') { 13007 }
         if ($supervisorPid) {
             $scope = (Get-UpdateTextDigest ([IO.Path]::GetFullPath($state).TrimEnd('\').ToUpperInvariant())).ToLowerInvariant()
             $startupShortcut = Join-Path $startupFolder "CodexMobileBridge-$scope.lnk"
@@ -514,8 +515,8 @@ try {
             controllerAppears = $controllerAppears; unavailableReads = [int]$controllerAppears
             inspected = [Collections.Generic.List[int]]::new(); recoverReads = 0
             failNewStorage = $scenario -ceq 'bridge-storage-refused'; failStop = $scenario -ceq 'bridge-stop-refused'
-            busy = $scenario -in 'busy', 'reconcile-busy', 'applied-retained-launcher-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher'
-            fail = $scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher'
+            busy = $scenario -in 'busy', 'reconcile-busy', 'applied-retained-launcher-busy', 'applied-retained-launcher-reconcile-busy', 'bridge-retained-launcher-drift', 'rollback-retained-launcher', 'rollback-retained-launcher-reconcile'
+            fail = $scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher', 'rollback-retained-launcher-reconcile'
             extraWindow = $scenario -in 'pairing-window', 'unknown-bridge-window'
             launcherActive = $retainFixture -or $scenario -in 'launcher-active', 'unknown-launcher', 'applied-launcher-updated-qualification'
             launcherLease = $false; launcherChecks = 0; launcherKept = $false
@@ -670,7 +671,7 @@ try {
             if ($scenario -ceq 'applied-backend-stopped') {
                 Require (($mock.inspected -join ',') -ceq '13001') 'Setup opened an exited backend while draining its tray.'
             }
-            if ($scenario -ceq 'applied-retained-launcher-busy') {
+            if ($scenario -in 'applied-retained-launcher-busy', 'applied-retained-launcher-reconcile-busy') {
                 Require ($mock.idleChecks -eq 0 -and $mock.storageChecks -ge 2 -and $mock.retainedWorkChecks -ge 2 -and
                     $mock.retainedIdentityChecks -ge 2) 'The retained update must verify Bridge storage and keep the verified native owner running.'
                 Require ($mock.busy -and $mock.quit -eq 1 -and $mock.supervisorAlive -and $mock.terminated.Count -eq 0) 'Setup did not drain and restart the supervised Bridge while native work continued.'
@@ -696,7 +697,10 @@ try {
                 $installedQualification.nativeSha256 -ceq $expectedPin.sha256 -and
                 $installedQualification.nativeVersion -ceq $expectedPin.version -and
                 $installedQualification.additionalSetting.retained -eq $true) 'The update changed an unqualified launcher setting or did not advance its tested versions.'
-            if ($reconciliation) { Require ($mock.nativeChecks -eq 2) 'The running App Server did not receive verified preflight and installed readback.' }
+            if ($reconciliation) {
+                $expectedChecks = if ($retainFixture) { $mock.nativeChecks -ge 1 -and $mock.retainedIdentityChecks -ge 2 } else { $mock.nativeChecks -eq 2 }
+                Require $expectedChecks 'The running App Server did not receive verified preflight and installed readback.'
+            }
             if ($untested) { Require ($mock.daemonChecks -eq 3) 'The untested App Server did not receive verified preflight and installed readback.' }
             if ($scenario -ceq 'applied-newer-baseline') {
                 Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'The update rewrote a newer existing Desktop baseline.'
@@ -708,7 +712,7 @@ try {
             if ($retainFixture) {
                 $transition = Read-UpdateJson (Join-Path $receipt[0].DirectoryName 'transition.json') 32768
                 Require ($transition.schema -eq 5 -and $mock.launcherKept -and
-                    $transition.launcher.retained -ceq (Get-UpdateTextDigest (Get-UpdateInventory $launcherFolder -Launcher))) 'The transition did not bind the retained launcher.'
+                    ($reconciliation -or $transition.launcher.retained -ceq (Get-UpdateTextDigest (Get-UpdateInventory $launcherFolder -Launcher)))) 'The transition did not bind the retained launcher.'
                 foreach ($directory in 'candidate', 'previous') {
                     Require (-not (Test-Path -LiteralPath (Join-Path (Join-Path $receipt[0].DirectoryName $directory) 'shared-launcher'))) 'Setup staged or moved the retained launcher.'
                 }
@@ -721,9 +725,9 @@ try {
             Require (([IO.File]::ReadAllText($oldApp) -ceq 'fixture old app') -and ([IO.File]::ReadAllText($oldServer) -ceq 'fixture old runtime')) 'The previous package changed after refusal or rollback.'
             Require ([IO.File]::ReadAllText($oldLauncher) -ceq 'fixture old launcher') 'The previous launcher changed after refusal or rollback.'
             Require ((Get-UpdateHash $launcherConfig) -ceq $priorLauncherHash) 'Refusal or rollback changed the previous Desktop qualification or launcher configuration.'
-            if ($scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher') {
+            if ($scenario -in 'rollback', 'reconcile-rollback', 'rollback-retained-launcher', 'rollback-retained-launcher-reconcile') {
                 Require ($failure -ceq 'Fixture candidate readiness failed.' -and $mock.stop -eq 2 -and $mock.boot -eq 2) 'Rollback did not restore and read back the exact previous package.'
-                if ($scenario -ceq 'rollback-retained-launcher') {
+                if ($scenario -in 'rollback-retained-launcher', 'rollback-retained-launcher-reconcile') {
                     Require ($mock.idleChecks -eq 0 -and $mock.retainedWorkChecks -ge 3 -and $mock.quit -eq 2) 'Rollback did not drain both Bridge owners while preserving active native work.'
                 }
             } elseif ($stopTimeout) {

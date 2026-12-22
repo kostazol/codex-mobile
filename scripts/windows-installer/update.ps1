@@ -255,7 +255,7 @@ function Assert-RetainedUpdateBoundary($RetainedRuntime, [string]$PayloadDirecto
         throw 'The verified shared Desktop launcher changed during Bridge update.'
     }
     Confirm-UnchangedManagedAppServer $RetainedRuntime.Selection $RetainedRuntime.Qualification `
-        $RetainedRuntime.Daemon $RetainedRuntime.PriorPin
+        $RetainedRuntime.Daemon $RetainedRuntime.PriorPin -VerifyReportedVersion:([bool]$RetainedRuntime.VerifyReportedVersion)
     if ($IdentityOnly) { return }
     $configuration = Join-Path $launcherFolder 'launcher.json'
     $inspection = Invoke-SetupShutdownInspection $PayloadDirectory ('--check-bridge-retained "{0}"' -f $configuration)
@@ -930,7 +930,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
     $history = Join-Path $installPath ('update-' + [guid]::NewGuid().ToString('N'))
     $next = Join-Path $history 'candidate'
     $prior = Join-Path $history 'previous'
-    $oldAppMoved = $oldRuntimeMoved = $oldLauncherMoved = $candidateAppMoved = $candidateRuntimeMoved = $candidateLauncherMoved = $false
+    $oldAppMoved = $oldRuntimeMoved = $oldLauncherMoved = $candidateAppMoved = $candidateRuntimeMoved = $candidateLauncherMoved = $reconciledLauncherConfig = $false
     $controllerStopAttempted = $controllerQuitRequested = $bootAttempted = $false
     $backup = $null
     $candidateHost = $null
@@ -944,7 +944,7 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         if ($reconcile -and -not $daemon) { $reconcile = $false }
         $qualifiedSha = if ($reconcile) { $NativePin.sha256 }
         $candidateLauncherInventory = Get-UpdateInventory $candidateLauncher -Launcher
-        $retainLauncher = -not $advanceDesktop -and -not $reconcile -and
+        $retainLauncher = -not $advanceDesktop -and
             (Get-UpdateInventory $launcherFolder -Launcher -IgnoreLauncherConfiguration) -ceq $candidateLauncherInventory
         if ($retainLauncher) {
             # Retain this mutex handle if the shared session exits naturally during the update.
@@ -955,7 +955,8 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
                 throw 'The retained launcher changed while Setup checked the update boundary.'
             }
             if ($daemon) {
-                $retainedSelection = if ($qualification.untestedSelection) { $qualification.untestedSelection }
+                $retainedSelection = if ($reconcile) { $NativePin }
+                    elseif ($qualification.untestedSelection) { $qualification.untestedSelection }
                     else { $qualification.testedNativePin }
                 if (-not $retainedSelection -or $retainedSelection.sha256 -cne $qualification.nativeSha256) {
                     throw 'Setup could not bind the retained App Server package.'
@@ -963,9 +964,11 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
                 $retainedRuntime = @{
                     Daemon = $daemon; Selection = $retainedSelection; Qualification = $qualification
                     PriorPin = $priorDaemonPin; LauncherInventory = $retainedLauncherInventory
+                    VerifyReportedVersion = $reconcile
                 }
             }
-            Write-Host 'Keeping the installed shared Desktop launcher and its configuration.'
+            if ($reconcile) { Write-Host 'Keeping the installed shared Desktop launcher and reconciling its App Server pin.' }
+            else { Write-Host 'Keeping the installed shared Desktop launcher and its configuration.' }
         } else {
             Write-Host 'The shared Desktop launcher or its configuration changed. Checking shutdown before replacement.'
             Close-SetupUpdateBlockers -PayloadDirectory $PayloadDirectory -AppServerStopped:(-not $daemon) -PackagedAppServerSha256 $qualifiedSha
@@ -1010,6 +1013,11 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         }
         if ($retainLauncher) {
             $oldLauncherInventory = $nextLauncherInventory = $retainedLauncherInventory
+            if ($reconcile) {
+                $reconciledQualification = Read-UpdateJson $launcherConfig 32768
+                $reconciledQualification.nativeSha256 = $NativePin.sha256
+                $reconciledQualification | Add-Member -NotePropertyName nativeVersion -NotePropertyValue $NativePin.version -Force
+            }
         } else {
             $stagedLauncherConfig = Join-Path $next 'shared-launcher\launcher.json'
             [IO.File]::Copy($launcherConfig, $stagedLauncherConfig)
@@ -1072,6 +1080,11 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
         [IO.Directory]::Move((Join-Path $next 'runtime'), $runtime); $candidateRuntimeMoved = $true
         if (-not $retainLauncher) {
             [IO.Directory]::Move((Join-Path $next 'shared-launcher'), $launcherFolder); $candidateLauncherMoved = $true
+        } elseif ($reconcile) {
+            Set-AppServerLauncherQualification $launcherConfig $launcherConfigHash $reconciledQualification $history 'launcher-reconciled'
+            $reconciledLauncherConfig = $true
+            $nextLauncherInventory = Get-UpdateInventory $launcherFolder -Launcher
+            if ($retainedRuntime) { $retainedRuntime.LauncherInventory = $nextLauncherInventory }
         }
         Write-Host "Starting Bridge $($nextRelease.name)."
         $bootAttempted = $true
@@ -1104,7 +1117,8 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             throw
         }
         try {
-            if ($retainLauncher -and (Get-UpdateInventory $launcherFolder -Launcher) -cne $oldLauncherInventory) {
+            $expectedRollbackLauncher = if ($reconciledLauncherConfig) { $nextLauncherInventory } else { $oldLauncherInventory }
+            if ($retainLauncher -and (Get-UpdateInventory $launcherFolder -Launcher) -cne $expectedRollbackLauncher) {
                 throw 'The retained launcher changed before Bridge rollback.'
             }
             if ($bootAttempted) {
@@ -1145,6 +1159,14 @@ function Invoke-InstalledBridgeUpdate($Installed, [string]$PayloadDirectory = $P
             if ($oldAppMoved) { [IO.Directory]::Move((Join-Path $prior 'app'), $app) }
             if ($oldRuntimeMoved) { [IO.Directory]::Move((Join-Path $prior 'runtime'), $runtime) }
             if ($oldLauncherMoved) { [IO.Directory]::Move((Join-Path $prior 'shared-launcher'), $launcherFolder) }
+            if ($reconciledLauncherConfig) {
+                $previousLauncherConfig = Join-Path $history 'launcher-reconciled.previous'
+                $restoreStage = Join-Path $history 'launcher-reconciled.restore'
+                [IO.File]::Copy($previousLauncherConfig, $restoreStage, $true)
+                [IO.File]::Replace($restoreStage, $launcherConfig, (Join-Path $history 'launcher-reconciled.reverted'))
+                $reconciledLauncherConfig = $false
+                if ($retainedRuntime) { $retainedRuntime.LauncherInventory = $oldLauncherInventory }
+            }
             $restored = Start-UpdatedBridge $startup $status.hostInstance -AllowWaitingForAppServer:(-not $daemon)
             if ((Read-UpdatePairing $state) -cne $pairing -or
                 (Get-UpdateInventory $launcherFolder -Launcher) -cne $oldLauncherInventory) {

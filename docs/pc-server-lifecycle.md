@@ -126,15 +126,17 @@ within its scope; ask only for a genuinely new, separately unapproved action.
 
 Use the installer's supported `-Update -NonInteractive` operation. Check the
 installed and candidate launcher inventories and qualification to identify the
-path that can retain Desktop. When Setup can keep the launcher and the exact
-running managed App Server, use `--check-bridge-retained` with the installed
-launcher configuration. The inspector matches active native turns to their
-current independent Desktop owner. Setup still drains the Bridge's admitted
-work and verifies the retained launcher and App Server during the transaction.
-An active turn with unverified ownership blocks replacement.
+path that can retain Desktop. When Setup can keep the launcher and the exact running managed App Server
+(including reconciling only the packaged App Server pin in `launcher.json` when
+the launcher binaries are unchanged and the running App Server already matches
+the new pin), use `--check-bridge-retained` with the installed launcher
+configuration. The inspector matches active native turns to their current
+independent Desktop owner. Setup still drains the Bridge's admitted work and
+verifies the retained launcher and App Server during the transaction. An active
+turn with unverified ownership blocks replacement.
 
-Use `--check-update-idle` for the path that replaces the launcher, including the
-verified packaged pin when updating its qualification. Use Setup's
+Use `--check-update-idle` for the path that replaces the launcher binaries or
+advances the Desktop qualification. Use Setup's
 stopped-owner check when the App Server is stopped. Check early when an
 inspector with matching update behavior is available. Repeat preflight with
 the candidate immediately before applying it.

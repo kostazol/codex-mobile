@@ -21,7 +21,7 @@ for (const [name, file] of Object.entries(cases)) {
   test(`Windows installer ${name} checks`, { skip: !win }, () => {
     const powershell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
     // The full transaction matrix also exercises controller discovery and recovery waits.
-    const timeout = name === 'update' ? 60000 : 30000;
+    const timeout = name === 'update' ? 180000 : 30000;
     const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
       '-File', path.join(root, file)], {
       cwd: root, encoding: 'utf8', windowsHide: true, timeout
