@@ -1,5 +1,16 @@
 # Local operation
 
+## Shared compatibility with Desktop 26.1215.8310.0
+
+Installed Bridge `0.11.117-preview.5`, Desktop `26.1215.8310.0` and managed App
+Server `0.179.0` passed send, FIFO queue consumption, Stop and archive through
+the installed Mobile HTTPS API. Desktop and App Server confirmed the exact
+turns, and App Server confirmed the archive state. The temporary credential was
+revoked. See the
+[acceptance record](reference/shared-compatibility-desktop-26-1215-8310-20261222.md)
+and the [shared compatibility catalog](../compatibility/windows-shared.json).
+Run `node scripts/mobile.mjs desktop-test` to validate catalog loading.
+
 ## Shared Desktop archive with multiple Desktop processes
 
 Bridge `0.11.117-preview.4` returned `archive_state_unavailable` when shared
