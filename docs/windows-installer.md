@@ -81,7 +81,7 @@ separately.
   Server preflight succeed.
   See [built-in browser availability](desktop-compatibility.md#built-in-browser-with-shared-desktop)
   when using a shared launch.
-- The tested managed App Server for this release is **0.177.4 x64**.
+- The tested managed App Server for this release is **0.179.0 x64**.
   Setup expects the OpenAI-managed package at
   `%USERPROFILE%\.codex\packages\app-server-daemon\current\bin\codex.exe`
   and checks the tested binary against its exact SHA-256. Setup can use an

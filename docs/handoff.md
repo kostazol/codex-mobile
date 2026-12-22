@@ -1,5 +1,14 @@
 # Local operation
 
+## App Server 0.179.0 compatibility pin, 2026-12-22
+
+Updated `config/app-server-compatibility.json` to the verified managed Windows x64
+App Server `0.179.0` (SHA-256
+`a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213`, previously
+qualified in shared mode with Desktop `26.1215.5372.0` and `26.1215.8310.0`).
+Windows Bridge and Setup now recognize installed App Server `0.179.0` as the
+tested version without an untested-version warning.
+
 ## Event-driven SSE live updates, 2026-12-22
 
 The C# server adds an in-process `LiveEventHub` subscribed to `NativeRpc.Notification`,
