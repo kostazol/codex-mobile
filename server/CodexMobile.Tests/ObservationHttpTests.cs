@@ -469,4 +469,39 @@ public sealed class ObservationHttpTests
         source.Progress = "Published";
         source.Wrong = true; Assert.Equal("source_budget_exceeded", (await Assert.ThrowsAsync<ApiFault>(() => activity.ReadAsync("chat", "epoch", ct))).Code); Assert.Equal("source_budget_exceeded", (await Assert.ThrowsAsync<ApiFault>(() => questions.ReadAsync("chat", "epoch", ct))).Code);
     }
+
+    [Fact(Timeout = 30000)]
+    public async Task LiveEventsWaitDetectsRevisionChangesRejectsInvalidQueriesAndEnforcesAuth()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new ObservationPeer();
+        await peer.Start();
+        await using var server = new ServerFixture { OverrideSource = peer.Source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        using (var anonymous = server.CreateClient())
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/events/wait", ct)).StatusCode);
+        foreach (var bad in new[] { "/v1/events/wait?unknown=1", "/v1/events/wait?timeoutMs=500", "/v1/events/wait?timeoutMs=99999", "/v1/events/wait?threadId=bad.id" })
+        {
+            using var rejected = await client.GetAsync(bad, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        using var sessionResponse = await client.GetAsync("/v1/session", ct);
+        sessionResponse.EnsureSuccessStatusCode();
+        var session = (await sessionResponse.Content.ReadFromJsonAsync<Identity>(ApiJson.Wire, ct))!;
+        Assert.True(session.Capabilities.LiveEvents);
+        using var immediate = await client.GetAsync("/v1/events/wait?threadId=chat&activityRevision=stale-rev&timeoutMs=2000", ct);
+        immediate.EnsureSuccessStatusCode();
+        var changed = (await immediate.Content.ReadFromJsonAsync<LiveWaitResult>(ApiJson.Wire, ct))!;
+        Assert.True(changed.Changed);
+        Assert.True(changed.ActivityChanged);
+        using var currentActivity = await client.GetAsync("/v1/threads/chat/activity?view=compact", ct);
+        currentActivity.EnsureSuccessStatusCode();
+        var activityPage = (await currentActivity.Content.ReadFromJsonAsync<ActivitySnapshot>(ApiJson.Wire, ct))!;
+        using var timedOut = await client.GetAsync($"/v1/events/wait?threadId=chat&activityRevision={Uri.EscapeDataString(activityPage.Revision)}&timeoutMs=1000", ct);
+        timedOut.EnsureSuccessStatusCode();
+        var unchanged = (await timedOut.Content.ReadFromJsonAsync<LiveWaitResult>(ApiJson.Wire, ct))!;
+        Assert.False(unchanged.Changed);
+        Assert.False(unchanged.ActivityChanged);
+    }
 }

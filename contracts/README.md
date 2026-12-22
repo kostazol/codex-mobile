@@ -1,5 +1,16 @@
 # Mobile API v1
 
+### Hybrid live event waiting
+
+Optional `capabilities.liveEvents` advertises authenticated, source-fenced
+`GET /v1/events/wait`. Accepted query parameters are `threadId`,
+`catalogRevision`, `historyRevision`, `activityRevision` and `timeoutMs`
+(`1000..25000`, default `15000`). The server performs bounded read-only
+revision checks without starting or resuming chats and returns
+`{changed, catalogChanged, historyChanged, activityChanged}` as soon as any
+supplied revision changes or when `timeoutMs` elapses. Older Bridges omit the
+capability and Android falls back to its 5-second polling cadence.
+
 ### Scheduled tasks on a paired PC
 
 `capabilities.scheduledTasks` enables the authenticated, source-fenced

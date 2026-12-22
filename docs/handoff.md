@@ -1,5 +1,20 @@
 # Local operation
 
+## Hybrid live event waiting, split encrypted store and controller refactor, 2026-12-22
+
+The C# server adds source-fenced `GET /v1/events/wait` advertised through
+`capabilities.liveEvents`. Android `0.11.119` (versionCode `133`) uses hybrid
+long-poll waiting in `ReadObservationScheduler` when supported and falls back
+to its 5-second polling cadence on older Bridges or transient wait failures.
+
+`EncryptedStore` now isolates durable credentials, pairings and drafts in
+`private-state-v1.bin` from disposable read snapshots in a separate encrypted
+fail-open `read-cache-v1.bin` while preserving upgrades from single-file state.
+`MessageEditCoordinator` is extracted from `MobileController` and Android
+sources are organized into domain subdirectories under `dev/codex/mobile/`.
+
+Run `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## Android APK build and architecture hardening, 2026-12-22
 
 Android `0.11.118` (versionCode `132`) decouples `release` from

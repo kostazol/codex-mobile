@@ -28,6 +28,7 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
     val projects: Boolean = false, val activity: Boolean = false, val questions: Boolean = false, val activityDetails: Boolean = false, val subagents: Boolean = false,
     val scheduledTasks: Boolean = false,
     val composerPredictions: Boolean = false,
+    val liveEvents: Boolean = false,
 )
 @Serializable data class Identity(val apiVersion: Int, val serverId: String, val accountEpoch: String, val capabilities: Capabilities)
 @Serializable data class Session(
@@ -287,6 +288,12 @@ internal fun downloadChanged() = ApiFailure(409, "The attachment changed. Review
 
 enum class ComputerReachability { Reachable, Unreachable, Unverified }
 
+@Serializable data class LiveWaitResult(
+    val changed: Boolean = false,
+    val catalogChanged: Boolean = false,
+    val historyChanged: Boolean = false,
+    val activityChanged: Boolean = false,
+)
 interface MobileApi {
     suspend fun computerReachability(): ComputerReachability = ComputerReachability.Unverified
     suspend fun desktopStatus(token: String): DesktopApplicationStatus = throw ApiFailure(501, "PC Bridge activation is unavailable.")
@@ -332,6 +339,8 @@ interface MobileApi {
     suspend fun projects(token: String, cursor: String? = null, revision: String? = null, query: String? = null): Reply<ProjectPage> = throw ApiFailure(501, "Update the PC backend to browse projects.")
     suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String? = null, revision: String? = null): Reply<ChatPage> = throw ApiFailure(501, "Update the PC backend to browse project chats.")
     suspend fun activity(token: String, id: String, revision: String? = null): Reply<ActivityPage> = throw ApiFailure(501, "Update the PC backend to view activity.")
+    suspend fun waitForChanges(token: String, threadId: String? = null, catalogRevision: String? = null,
+        historyRevision: String? = null, activityRevision: String? = null, timeoutMs: Int = 15_000): LiveWaitResult = LiveWaitResult()
     suspend fun timeline(token: String, id: String, turnId: String, cursor: String? = null, revision: String? = null): Reply<TimelinePage> = throw ApiFailure(501, "Update the PC backend to view ordered events.")
     suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment,
         requireActive: () -> Unit): MessageMediaState = throw ApiFailure(501, "Update the PC backend to open message attachments.")

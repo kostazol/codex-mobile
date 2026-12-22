@@ -14,7 +14,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** A conversation host owns read recovery; explicit dialogs retain their actions. */
 internal val LocalConversationRecovery = staticCompositionLocalOf { false }
@@ -31,7 +33,7 @@ private const val BACKGROUND_READ_GRACE_MS = 7_000L
     LaunchedEffect(state.selectedId, state.serverSelectionGeneration, hasProblems) {
         // Changes to the set or wording of failures do not extend an existing wait.
         if (hasProblems && state.backgroundRetryOnly) {
-            delay(BACKGROUND_READ_GRACE_MS)
+            withContext(Dispatchers.Default) { delay(BACKGROUND_READ_GRACE_MS) }
             presented = true
         }
     }

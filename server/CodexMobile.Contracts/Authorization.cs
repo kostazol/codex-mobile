@@ -44,4 +44,6 @@ public sealed record Capabilities
     public bool MessageQueue { get; init; }
     public bool Dictation { get; init; }
     public bool Timeline { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LiveEvents { get; init; }
 }

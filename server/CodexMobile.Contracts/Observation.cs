@@ -22,3 +22,4 @@ public sealed record QuestionPage(int SchemaVersion, string ThreadId, PendingQue
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PendingNativeTurnId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PendingNativeApproval { get; init; }
 }
+public sealed record LiveWaitResult(bool Changed, bool CatalogChanged, bool HistoryChanged, bool ActivityChanged);

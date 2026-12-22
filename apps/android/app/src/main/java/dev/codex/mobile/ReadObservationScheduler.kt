@@ -24,6 +24,8 @@ internal interface ApplicationReads {
     fun projectChats(reset: Boolean)
     suspend fun catalog(reset: Boolean)
     suspend fun history(reset: Boolean)
+    /** Optional hybrid long-poll wait; returns true when it already waited or detected a change. */
+    suspend fun waitForNextCycle(): Boolean = false
     suspend fun failed(error: Exception)
 }
 
@@ -74,7 +76,7 @@ internal class ReadObservationScheduler(
                         ensureCurrent(owner)
                         firstRead?.complete(Unit)
                         first = false; retry.reset()
-                        delay(5000)
+                        if (!reads.waitForNextCycle()) delay(5000)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {

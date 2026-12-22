@@ -14,12 +14,14 @@ private class ScheduledReads : ApplicationReads {
     var identity: suspend () -> Unit = {}
     var onCatalog: suspend (Boolean) -> Unit = {}
     var onHistory: suspend (Boolean) -> Unit = {}
+    var onWait: suspend () -> Boolean = { false }
     override fun prepare() { preparations++ }
     override suspend fun validateIdentity() { identityReads++; identity() }
     override fun begin() { begins++ }
     override fun projectChats(reset: Boolean) { projects += reset }
     override suspend fun catalog(reset: Boolean) { catalogs += reset; onCatalog(reset) }
     override suspend fun history(reset: Boolean) { histories += reset; onHistory(reset) }
+    override suspend fun waitForNextCycle(): Boolean = onWait()
     override suspend fun failed(error: Exception) { failures += error }
 }
 
@@ -149,5 +151,28 @@ class ReadObservationSchedulerTest {
         parent.cancel(); runCurrent()
         assertTrue(cancelled.isCompleted); assertEquals(0, reads.identityReads); assertTrue(reads.catalogs.isEmpty())
         scheduler.background(); assertFalse(scheduler.visible)
+    }
+
+    @Test fun hybridWaitWakesImmediatelyOnChangeAndFallsBackToFiveSecondPolling() = runTest {
+        val gate = CompletableDeferred<Boolean>()
+        var calls = 0
+        val reads = ScheduledReads().apply {
+            onWait = {
+                calls++
+                if (calls == 1) gate.await() else false
+            }
+        }
+        val scheduler = ReadObservationScheduler(backgroundScope, { ObservationAvailability(true, true) }, reads)
+        scheduler.foreground(); runCurrent()
+        assertEquals(1, reads.catalogs.size)
+        advanceTimeBy(100); runCurrent()
+        assertEquals(1, reads.catalogs.size)
+        gate.complete(true); runCurrent()
+        assertEquals("Hybrid long-poll wake must refresh immediately without waiting 5s", 2, reads.catalogs.size)
+        advanceTimeBy(4999); runCurrent()
+        assertEquals(2, reads.catalogs.size)
+        advanceTimeBy(1); runCurrent()
+        assertEquals("Fallback wait must preserve the 5s polling cadence", 3, reads.catalogs.size)
+        scheduler.background()
     }
 }

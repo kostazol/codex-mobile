@@ -83,6 +83,38 @@ fun validateServerUrl(input: String, debug: Boolean): String {
 class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     private val computationDispatcher: CoroutineDispatcher = MobileExecution().computation) : MobileApi {
     override suspend fun desktopStatus(token: String): DesktopApplicationStatus = WireJson.decodeFromString(request("/v1/desktop", token).text)
+    override suspend fun waitForChanges(token: String, threadId: String?, catalogRevision: String?,
+        historyRevision: String?, activityRevision: String?, timeoutMs: Int): LiveWaitResult {
+        require(threadId == null || threadId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        val clamped = timeoutMs.coerceIn(1_000, 25_000)
+        val url = (base + "/v1/events/wait").toHttpUrl().newBuilder().apply {
+            if (threadId != null) addQueryParameter("threadId", threadId)
+            if (catalogRevision != null) addQueryParameter("catalogRevision", catalogRevision)
+            if (historyRevision != null) addQueryParameter("historyRevision", historyRevision)
+            if (activityRevision != null) addQueryParameter("activityRevision", activityRevision)
+            addQueryParameter("timeoutMs", clamped.toString())
+        }.build()
+        val call = longPollClient.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build())
+        val text = suspendCancellableCoroutine<String> { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(transportFailure(e))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { res ->
+                        if (res.code != 200) {
+                            if (continuation.isActive) continuation.resumeWithException(ApiFailure(res.code, "Live wait unavailable.", res.code >= 500 || res.code == 429))
+                            return
+                        }
+                        val body = res.body?.string().orEmpty()
+                        if (continuation.isActive) continuation.resume(body)
+                    }
+                }
+            })
+        }
+        return WireJson.decodeFromString(text)
+    }
     override suspend fun startDesktop(token: String, request: DesktopApplicationStart): DesktopApplicationResult = WireJson.decodeFromString(request("/v1/desktop/start", token, jsonBody = WireJson.encodeToString(request), httpClient = commandClient).text)
     constructor(serverUrl: String) : this(serverUrl, MobileExecution().io)
     override suspend fun branch(token: String, id: String, request: BranchRequest): CreateThreadResult {
@@ -123,6 +155,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     private val downloadClient = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
     private val dictationClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
     private val predictionClient = client.newBuilder().readTimeout(42, TimeUnit.SECONDS).callTimeout(42, TimeUnit.SECONDS).build()
+    private val longPollClient = readClient.newBuilder().readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
     // Settings, owner revalidation and dispatch are sequential acknowledgements.
     // Keep observation budgets short and never replay a command on transport loss.
     private val commandClient = client.newBuilder().readTimeout(50, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
