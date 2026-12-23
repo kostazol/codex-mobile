@@ -317,15 +317,17 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 if (saved.session?.capabilities?.liveEvents != true) return false
                 val current = state.value
                 val selected = current.selectedId
+                val selection = selectionGeneration
                 val catalogRev = current.catalog?.revision
                 val historyRev = current.history?.takeIf { it.threadId == selected }?.revision
                 val activityRev = current.activity?.takeIf { current.activityCurrent && it.threadId == selected }?.revision
                 return try {
                     authorized { token ->
                         streamEvents(token, selected, catalogRev, historyRev, activityRev, onConnected = onConnected) { event ->
+                            if (selection != selectionGeneration || !visible) return@streamEvents
                             if (event.activityChanged || event.historyChanged) {
-                                observations.refresh()
-                                questions.refreshQuestions()
+                                observations.onLiveUpdate()
+                                questions.onLiveUpdate()
                             }
                             onChanged()
                         }

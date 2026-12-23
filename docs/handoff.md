@@ -1,5 +1,14 @@
 # Local operation
 
+## Live update retry recovery, 2026-12-23
+
+Bridge coalesces bursts in live-event revision checks and uses a five-second
+probe interval without notifications. Android 0.11.121 closes retired streams
+even during a blocked socket read and handles stream callbacks on the current
+owner dispatcher with automatic retry backoff.
+
+Use `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## App Server 0.179.0 compatibility pin, 2026-12-22
 
 Updated `config/app-server-compatibility.json` to the verified managed Windows x64

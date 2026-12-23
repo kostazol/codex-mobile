@@ -119,6 +119,7 @@ internal class QuestionCoordinator(
         }
     }
     fun refreshQuestions() = loadQuestions(resetFailures = true)
+    fun onLiveUpdate() = loadQuestions(resetFailures = false)
     fun conversationVisible(threadId: String, visible: Boolean) {
         if (visible && context().threadId == threadId) {
             visibleConversation = threadId

@@ -73,6 +73,7 @@ internal class ActivityCoordinator(
         requestOwner.poll = job; job.start()
     }
     fun refresh() = load(resetFailures = true)
+    fun onLiveUpdate() = load(resetFailures = false)
     private fun load(resetFailures: Boolean) {
         val reading = context(); val id = reading.threadId ?: return; val requestOwner = owner
         if (resetFailures) requestOwner.retry.reset()

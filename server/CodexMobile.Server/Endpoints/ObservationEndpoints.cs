@@ -15,9 +15,9 @@ public static class ObservationEndpoints
     private const int DefaultWaitMs = 15_000;
     private const int MinWaitMs = 1_000;
     private const int MaxWaitMs = 25_000;
-    private const int WaitStepMs = 400;
     private const int DefaultKeepaliveMs = 15_000;
-    private const int StreamFallbackStepMs = 2_000;
+    private const int FallbackProbeMs = 5_000;
+    private const int MinimumProbeIntervalMs = 1_000;
     private static readonly HashSet<string> WaitQueryKeys = new(StringComparer.Ordinal)
     {
         "threadId", "catalogRevision", "historyRevision", "activityRevision", "timeoutMs"
@@ -64,6 +64,7 @@ public static class ObservationEndpoints
             {
                 if (lifetime.ApplicationStopping.IsCancellationRequested)
                     return TypedResults.Ok(new LiveWaitResult(false, false, false, false));
+                var probeStarted = clock.GetTimestamp();
                 subscription.DrainPending();
                 var catalogChanged = false;
                 var historyChanged = false;
@@ -90,7 +91,7 @@ public static class ObservationEndpoints
                     return TypedResults.Ok(new LiveWaitResult(false, false, false, false));
                 try
                 {
-                    await subscription.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(WaitStepMs, remaining)), clock, linked.Token);
+                    await WaitForProbeAsync(subscription, clock, probeStarted, remaining, linked.Token);
                 }
                 catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested && !ct.IsCancellationRequested)
                 {
@@ -136,6 +137,7 @@ public static class ObservationEndpoints
             {
                 while (!linked.IsCancellationRequested)
                 {
+                    var probeStarted = clock.GetTimestamp();
                     subscription.DrainPending();
                     var catalogChanged = false;
                     var historyChanged = false;
@@ -176,7 +178,6 @@ public static class ObservationEndpoints
                         await response.WriteAsync($"event: changed\ndata: {payload}\n\n", linked.Token);
                         await response.Body.FlushAsync(linked.Token);
                         lastWrite = clock.GetUtcNow();
-                        continue;
                     }
                     var untilKeepalive = keepaliveMs - (int)(clock.GetUtcNow() - lastWrite).TotalMilliseconds;
                     if (untilKeepalive <= 0)
@@ -186,8 +187,7 @@ public static class ObservationEndpoints
                         lastWrite = clock.GetUtcNow();
                         untilKeepalive = keepaliveMs;
                     }
-                    var waitMs = Math.Min(StreamFallbackStepMs, Math.Max(50, untilKeepalive));
-                    await subscription.WaitAsync(TimeSpan.FromMilliseconds(waitMs), clock, linked.Token);
+                    await WaitForProbeAsync(subscription, clock, probeStarted, untilKeepalive, linked.Token);
                 }
             }
             catch (OperationCanceledException) { }
@@ -216,6 +216,15 @@ public static class ObservationEndpoints
             return await next(context);
         }).WithSourceFence();
     }
+    private static async Task WaitForProbeAsync(LiveEventSubscription subscription, TimeProvider clock, long probeStarted, int remainingMs, CancellationToken ct)
+    {
+        await subscription.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(FallbackProbeMs, remainingMs)), clock, ct);
+        // A notification arriving during a projection must not spin up another
+        // round of native reads. Bursts are coalesced by the next probe.
+        var delay = Math.Min(remainingMs, MinimumProbeIntervalMs - clock.GetElapsedTime(probeStarted).TotalMilliseconds);
+        if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), clock, ct);
+    }
+
     private static string? QueryValue(HttpRequest request, string key) =>
         request.Query.TryGetValue(key, out var values) ? values.Count == 1 ? values[0] : throw ApiFault.InvalidRequest() : null;
     private static void ValidateRevision(string? revision)

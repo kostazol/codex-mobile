@@ -3,11 +3,16 @@ package dev.codex.mobile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -119,7 +124,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     }
     override suspend fun streamEvents(token: String, threadId: String?, catalogRevision: String?,
         historyRevision: String?, activityRevision: String?,
-        onConnected: () -> Unit, onEvent: suspend (LiveWaitResult) -> Unit) {
+        onConnected: () -> Unit, onEvent: suspend (LiveWaitResult) -> Unit): Unit = coroutineScope {
         require(threadId == null || threadId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         val url = (base + "/v1/events/stream").toHttpUrl().newBuilder().apply {
             if (threadId != null) addQueryParameter("threadId", threadId)
@@ -132,10 +137,14 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
             .header("Accept", "text/event-stream")
             .header("Cache-Control", "no-cache")
             .build()
-        withContext(ioDispatcher) {
-            val call = sseClient.newCall(request)
-            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
-            try {
+        val call = sseClient.newCall(request)
+        val ownerContext = currentCoroutineContext().minusKey(Job)
+        // Socket reads can block even as the owning chat is cancelled.
+        val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            withContext(ioDispatcher) {
                 call.execute().use { res ->
                     if (res.code != 200) {
                         throw ApiFailure(res.code, "Live event stream unavailable.", res.code >= 500 || res.code == 429)
@@ -149,10 +158,11 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
                     var eventName: String? = null
                     val data = StringBuilder()
                     while (true) {
+                        ensureActive()
                         val line = source.readUtf8Line() ?: break
                         if (!connectedSignaled) {
                             connectedSignaled = true
-                            onConnected()
+                            withContext(ownerContext) { onConnected() }
                         }
                         if (line.isEmpty()) {
                             val payload = data.toString()
@@ -162,7 +172,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
                             if (currentEvent == "reset") break
                             if ((currentEvent == null || currentEvent == "changed") && payload.isNotEmpty()) {
                                 val parsed = WireJson.decodeFromString<LiveWaitResult>(payload)
-                                if (parsed.changed) onEvent(parsed)
+                                if (parsed.changed) withContext(ownerContext) { onEvent(parsed) }
                             }
                             continue
                         }
@@ -176,13 +186,13 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
                         }
                     }
                 }
-            } catch (error: IOException) {
-                if (currentCoroutineContext().job.isCancelled) throw CancellationException("Live stream cancelled.", error)
-                throw transportFailure(error)
-            } finally {
-                cancelHandle.dispose()
-                call.cancel()
             }
+        } catch (error: IOException) {
+            ensureActive()
+            throw transportFailure(error)
+        } finally {
+            cancellation.cancel()
+            call.cancel()
         }
     }
     override suspend fun startDesktop(token: String, request: DesktopApplicationStart): DesktopApplicationResult = WireJson.decodeFromString(request("/v1/desktop/start", token, jsonBody = WireJson.encodeToString(request), httpClient = commandClient).text)

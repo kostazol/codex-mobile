@@ -10,6 +10,7 @@ using CodexMobile.Core.Observation;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Chats;
 using CodexMobile.Infrastructure.Codex.Observation;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -455,7 +456,12 @@ public sealed class ObservationHttpTests
     {
         public bool Wrong;
         public string Progress = "Published";
-        public Task<ActivitySnapshot> ActivityAsync(string id, string epoch, CancellationToken ct) => Task.FromResult(new ActivitySnapshot(1, Wrong ? "other" : id, "turn", "waiting", Enumerable.Range(0, 21).Select(index => new ActivityItem("tool" + index, "tool", "Terminal", "Published", "completed", false)).ToArray(), true, new("progress", Progress, false), [], false, true, new("Goal", false, "active", 1, null, 2), "source", 0));
+        public Action? OnActivity;
+        public Task<ActivitySnapshot> ActivityAsync(string id, string epoch, CancellationToken ct)
+        {
+            OnActivity?.Invoke();
+            return Task.FromResult(new ActivitySnapshot(1, Wrong ? "other" : id, "turn", "waiting", Enumerable.Range(0, 21).Select(index => new ActivityItem("tool" + index, "tool", "Terminal", "Published", "completed", false)).ToArray(), true, new("progress", Progress, false), [], false, true, new("Goal", false, "active", 1, null, 2), "source", 0));
+        }
         public Task<QuestionPage> QuestionsAsync(string id, string epoch, CancellationToken ct) => Task.FromResult(new QuestionPage(1, Wrong ? "other" : id, Enumerable.Range(0, 13).Select(index => new PendingQuestion("q" + index, "turn", "Which?", [], null)).ToArray(), false, true, null, "source", 0));
     }
     [Fact]
@@ -503,6 +509,30 @@ public sealed class ObservationHttpTests
         var unchanged = (await timedOut.Content.ReadFromJsonAsync<LiveWaitResult>(ApiJson.Wire, ct))!;
         Assert.False(unchanged.Changed);
         Assert.False(unchanged.ActivityChanged);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task LiveWaitCoalescesNotificationsEmittedDuringARevisionProbe()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new ObservationPeer();
+        await peer.Start();
+        var observation = new OversizedObservations();
+        await using var server = new ServerFixture { OverrideSource = peer.Source, ConfigureServices = services =>
+            services.AddSingleton<IActivitySource>(observation) };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var baseline = (await client.GetFromJsonAsync<ActivitySnapshot>("/v1/threads/chat/activity?view=compact", ApiJson.Wire, ct))!;
+        var events = server.Services.GetRequiredService<LiveEventHub>();
+        var probes = 0;
+        observation.OnActivity = () =>
+        {
+            if (Interlocked.Increment(ref probes) <= 10) events.Publish("chat");
+        };
+        using var response = await client.GetAsync($"/v1/events/wait?threadId=chat&activityRevision={baseline.Revision}&timeoutMs=1200", ct);
+        response.EnsureSuccessStatusCode();
+        Assert.False((await response.Content.ReadFromJsonAsync<LiveWaitResult>(ApiJson.Wire, ct))!.Changed);
+        Assert.InRange(probes, 1, 3);
     }
 
     [Fact(Timeout = 30000)]

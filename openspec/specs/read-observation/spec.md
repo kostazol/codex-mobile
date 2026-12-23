@@ -145,6 +145,16 @@ readers SHALL retain their independent ownership and existing display policy.
 - **THEN** the originating read can finish suspending durable cleanup without
   cancellation of its ancestor; the retired loop admits no subsequent iteration.
 
+#### Scenario: Event notifications arrive in a burst
+- **WHEN** live wait or SSE receives repeated source notifications
+- **THEN** the PC coalesces them and spaces native revision probes on the request
+- **AND** Android runs any resulting reads with the existing automatic retry policy.
+
+#### Scenario: The reader leaves a chat with an open event stream
+- **WHEN** navigation or backgrounding retires the stream owner
+- **THEN** Android cancels the HTTP call even if the response is waiting for its next event,
+  and stream callbacks can publish only through the current owner.
+
 ### Requirement: Side observations and child navigation have feature owners
 Android SHALL give activity polling, explicit command details and agent discovery
 independent request, retry and volatile-cache ownership. Question cancellation

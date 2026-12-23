@@ -20,6 +20,41 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadTransportTest {
+    @Test fun liveStreamDeliversOnTheOwnerAndCancellationClosesAnOpenResponse() = runBlocking<Unit> {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val fixture = executor.submit<Int> {
+            server.accept().use { socket ->
+                socket.soTimeout = 5000
+                assertTrue(readRequest(socket).startsWith("GET /v1/events/stream?threadId=chat "))
+                socket.getOutputStream().apply {
+                    write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
+                        "Connection: close\r\n\r\n: connected\n\n" +
+                        "event: changed\ndata: {\"changed\":true,\"catalogChanged\":false," +
+                        "\"historyChanged\":true,\"activityChanged\":false}\n\n").toByteArray())
+                    flush()
+                }
+                socket.getInputStream().read()
+            }
+        }
+        try {
+            val owner = Thread.currentThread()
+            val event = CompletableDeferred<LiveWaitResult>()
+            val stream = async {
+                HttpApi("http://127.0.0.1:${server.localPort}").streamEvents(
+                    "synthetic-token", threadId = "chat",
+                    onConnected = { assertSame(owner, Thread.currentThread()) }
+                ) {
+                    assertSame(owner, Thread.currentThread())
+                    event.complete(it)
+                }
+            }
+            assertTrue(withTimeout(3000) { event.await() }.historyChanged)
+            withTimeout(3000) { stream.cancelAndJoin() }
+            assertEquals(-1, fixture.get(3, TimeUnit.SECONDS).toInt())
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
     @Test fun computerProbeRecognizesTheAnonymousBridgeHealthResponse() = runBlocking<Unit> {
         checkProbe(ComputerReachability.Reachable, ProbeReply("/healthz", 200, """{"ok":true,"apiVersion":1}"""))
     }

@@ -13,6 +13,10 @@ App Server notifications, Desktop IPC changes and command invalidations, perform
 bounded read-only revision checks without starting or resuming chats, and emit
 `{changed, catalogChanged, historyChanged, activityChanged}`. Older Bridges omit the
 capability and Android falls back to its 5-second polling cadence.
+The server coalesces notification bursts and spaces revision checks at least
+one second apart while subscribed, with a five-second fallback probe when idle.
+Android cancels retired streams and observes their updates with automatic read
+backoff.
 
 ### Scheduled tasks on a paired PC
 
