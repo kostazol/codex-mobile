@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
@@ -8,9 +8,10 @@ import { featureSourceDigest } from './feature-inventory.mjs';
 import { git } from './impact-util.mjs';
 import { assertReleasePath, assertReleaseTree } from './release-paths.mjs';
 import { stageServerRuntime } from './server-package.mjs';
+import { buildMacInstaller } from './macos-installer.mjs';
 
 const runtime = 'osx-arm64';
-const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server', 'runtime/createdump']);
+const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server']);
 const payloadFiles = new Map([
   ['start.sh', 'scripts/macos-server/start.sh'],
   ['README.md', 'docs/macos-server.md'],
@@ -76,13 +77,28 @@ async function requireArm64MachO(file) {
   } finally { await descriptor.close(); }
 }
 
+async function requireExternalDotnet(directory) {
+  const config = JSON.parse(await readFile(path.join(directory, 'CodexMobile.Server.runtimeconfig.json'), 'utf8'));
+  const deps = JSON.parse(await readFile(path.join(directory, 'CodexMobile.Server.deps.json'), 'utf8'));
+  const options = config.runtimeOptions;
+  const frameworks = options?.frameworks;
+  if (!Array.isArray(frameworks) || frameworks.length !== 2 || options.includedFrameworks || options.rollForward
+      || !['Microsoft.NETCore.App', 'Microsoft.AspNetCore.App'].every(name => frameworks.some(row => row.name === name && row.version === '10.0.0'))
+      || !deps.runtimeTarget?.name?.endsWith('/' + runtime) || Object.keys(deps.libraries ?? {}).some(name => name.startsWith('runtimepack.')))
+    throw Error('The macOS server requires separate .NET and ASP.NET Core 10 runtimes.');
+  for (const file of ['libcoreclr.dylib', 'libhostfxr.dylib', 'libhostpolicy.dylib', 'System.Private.CoreLib.dll', 'createdump'])
+    if (await exists(path.join(directory, file))) throw Error('The macOS server archive must omit the .NET runtime.');
+  return frameworks;
+}
+
 export async function packageMacServer(args) {
   const [flag, version] = args;
   if (args.length !== 2 || flag !== '--version' || version.length > 35
-      || !/^\d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?$/.test(version))
-    throw Error('Use server-macos-package --version <version>.');
+      || !/^\d+\.\d+\.\d+(?:-macos-preview\.\d+)?$/.test(version))
+    throw Error('Use server-macos-package --version x.y.z or x.y.z-macos-preview.N.');
   const name = `codex-mobile-server-${version}-macos-arm64`;
   const archiveName = name + '.tar.gz';
+  const packageName = name + '.pkg';
   const artifacts = path.join(root, 'artifacts');
   const destination = path.join(artifacts, name);
   const scratch = path.join(root, '.local', 'macos-server-builds');
@@ -97,26 +113,33 @@ export async function packageMacServer(args) {
     const target = path.join(payload, 'runtime');
     const source = git(root, ['rev-parse', 'HEAD']).trim();
     const sourceInputs = await featureSourceDigest(root);
-    const executable = await stageServerRuntime(target, { runtime });
-    for (const binary of [executable, path.join(target, 'libcoreclr.dylib'), path.join(target, 'libe_sqlite3.dylib')])
+    const executable = await stageServerRuntime(target, { runtime, selfContained: false });
+    const frameworks = await requireExternalDotnet(target);
+    for (const binary of [executable, path.join(target, 'libe_sqlite3.dylib')])
       await requireArm64MachO(binary);
     for (const [file, input] of payloadFiles) await copyFile(path.join(root, input), path.join(payload, file));
-    await writeFile(path.join(payload, 'build.json'), JSON.stringify({ version, runtime, source, sourceInputs }, null, 2) + '\n', { flag: 'wx' });
+    await writeFile(path.join(payload, 'build.json'), JSON.stringify({ version, runtime, source, sourceInputs, frameworks }, null, 2) + '\n', { flag: 'wx' });
     await assertReleaseTree(payload);
     await mkdir(output);
     const archive = path.join(output, archiveName);
     await pipeline(tarStream(payload, name), createGzip(), createWriteStream(archive, { flags: 'wx' }));
+    const installer = path.join(output, packageName);
+    const installedPackage = await buildMacInstaller(payload, installer, version, work);
     if (git(root, ['rev-parse', 'HEAD']).trim() !== source || await featureSourceDigest(root) !== sourceInputs)
       throw Error('Source changed during macOS packaging. Rebuild against frozen inputs.');
     const sha256 = await digest(archive);
     const checksumName = archiveName + '.sha256';
     await writeFile(path.join(output, checksumName), `${sha256}  ${archiveName}\n`, { flag: 'wx' });
+    const installerSha256 = installedPackage.sha256;
+    await writeFile(path.join(output, packageName + '.sha256'), `${installerSha256}  ${packageName}\n`, { flag: 'wx' });
     await mkdir(artifacts, { recursive: true });
     await assertReleasePath(destination);
     if (await exists(destination)) throw Error('Refusing to overwrite an existing macOS release.');
     await rename(output, destination);
     return { version, runtime, source, sourceInputs, archive: path.join(destination, archiveName),
-      checksum: path.join(destination, checksumName), sha256 };
+      checksum: path.join(destination, checksumName), sha256, installer: path.join(destination, packageName),
+      installerChecksum: path.join(destination, packageName + '.sha256'), installerSha256,
+      installerIdentifier: installedPackage.identifier, installerReceiptVersion: installedPackage.packageVersion };
   } finally {
     await assertReleasePath(work);
     await rm(work, { recursive: true, force: true });

@@ -3,12 +3,14 @@
 ## macOS console preview
 
 Build the Apple silicon archive with
-`node scripts/mobile.mjs server-macos-package --version 0.11.121-macos-preview.1`.
-The archive includes the private-state server, its pinned .NET runtime, a
-loopback launcher and the Android pairing instructions. Native macOS launch,
-pairing and shared Desktop behavior require checks on a Mac. Start with
-`./start.sh run` and read the local state with `./start.sh status`.
-[Operator guide](macos-server.md)
+`node scripts/mobile.mjs server-macos-package --version 0.11.121-macos-preview.2`.
+It produces a native Installer package and a portable archive using the same
+server files. The launcher checks for the separately installed Arm64 .NET and
+ASP.NET Core 10 runtimes and prints Microsoft's download link when needed.
+Native macOS installation, launch, pairing and shared Desktop behavior require
+checks on a Mac. After installing, run
+`/usr/local/libexec/codex-mobile/start.sh run`.
+[Operator guide](macos-server.md) · [Agent installation guide](install-with-agent.md)
 
 ## Live update retry recovery, 2026-12-23
 

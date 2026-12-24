@@ -1,0 +1,21 @@
+{
+  "version": "0.8.0",
+  "win32-x64": {
+    "url": "https://github.com/deploymenttheory/go-macos-pkg/releases/download/v0.8.0/macospkg_0.8.0_windows_amd64.zip",
+    "checksum": "fff977398b7c43f9e692ac19423fc1288af3aeb783e104ec6ce5fa6b3cb33460",
+    "maxDownloadBytes": 4942688,
+    "entry": "macospkg.exe"
+  },
+  "darwin-arm64": {
+    "url": "https://github.com/deploymenttheory/go-macos-pkg/releases/download/v0.8.0/macospkg_0.8.0_darwin_arm64.tar.gz",
+    "checksum": "35b4be208ebb17546f8ff7b3508e3b192f1894e73335dfb9a125e04af17f6312",
+    "maxDownloadBytes": 4492817,
+    "entry": "macospkg"
+  },
+  "linux-x64": {
+    "url": "https://github.com/deploymenttheory/go-macos-pkg/releases/download/v0.8.0/macospkg_0.8.0_linux_amd64.tar.gz",
+    "checksum": "5910a317829235e3bf960fd1d0b48f56f489047d8e558b9aceef501da180d6ad",
+    "maxDownloadBytes": 4794041,
+    "entry": "macospkg"
+  }
+}

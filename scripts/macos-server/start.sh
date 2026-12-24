@@ -8,7 +8,7 @@ usage() {
 }
 
 fail() {
-    printf '%s\n' "$1" >&2
+    printf '%s\n' "$@" >&2
     exit 1
 }
 
@@ -28,7 +28,40 @@ port=${CODEX_MOBILE_PORT:-8790}
     fail 'Choose a CODEX_MOBILE_PORT from 1024 through 65535, excluding 8787 and 8789.'
 
 if [[ "$command" == run ]]; then
+    (( EUID != 0 )) || fail 'Run Codex Mobile from your user Terminal without sudo.'
     package=$(CDPATH= cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    # Keep host configuration from the calling shell out of this loopback listener.
+    dotnet_host=(
+        /usr/bin/env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}"
+        DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 /usr/bin/arch -arm64
+    )
+    candidates=(
+        /usr/local/share/dotnet/dotnet "$HOME/.dotnet/dotnet"
+        /opt/homebrew/bin/dotnet "$(command -v dotnet || :)"
+    )
+    if [[ -n "${CODEX_MOBILE_DOTNET:-}" ]]; then
+        candidates=("$CODEX_MOBILE_DOTNET")
+    fi
+    dotnet=''
+    for candidate in "${candidates[@]}"; do
+        [[ "$candidate" == /* && -f "$candidate" && -x "$candidate" ]] || continue
+        runtimes=$("${dotnet_host[@]}" "$candidate" --list-runtimes 2>/dev/null) || continue
+        if /usr/bin/awk '
+            $2 ~ /^10\.0\.[0-9]+$/ {
+                if ($1 == "Microsoft.NETCore.App") core = 1
+                if ($1 == "Microsoft.AspNetCore.App") aspnet = 1
+            }
+            END { exit !(core && aspnet) }
+        ' <<< "$runtimes"; then
+            dotnet=$candidate
+            break
+        fi
+    done
+    [[ -n "$dotnet" ]] || fail \
+        'Install ASP.NET Core Runtime 10.0 Arm64 for macOS and .NET Runtime 10.0 Arm64 into the same directory.' \
+        'Microsoft downloads: https://dotnet.microsoft.com/download/dotnet/10.0' \
+        'For a custom installation, set CODEX_MOBILE_DOTNET to the absolute path to its dotnet executable.'
+
     codex_home=${CODEX_HOME:-"$HOME/.codex"}
     codex=${CODEX_MOBILE_CODEX:-}
     if [[ -z "$codex" ]]; then
@@ -40,11 +73,9 @@ if [[ "$command" == run ]]; then
     [[ "$codex_home" == /* && -d "$codex_home" ]] || fail 'Choose an existing, absolute CODEX_HOME.'
     [[ "$codex" == /* && -f "$codex" && -x "$codex" ]] || fail 'CODEX_MOBILE_CODEX must name an absolute executable file.'
     cd -- "$package/runtime"
-    [[ -x ./CodexMobile.Server ]] || fail 'The packaged CodexMobile.Server executable is missing.'
+    [[ -f ./CodexMobile.Server.dll ]] || fail 'The packaged CodexMobile.Server.dll is missing.'
     printf 'Starting Codex Mobile on http://127.0.0.1:%s. Press Control-C to stop.\n' "$port"
-    # Keep host configuration from the calling shell out of this loopback listener.
-    exec /usr/bin/env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" \
-        ./CodexMobile.Server \
+    exec "${dotnet_host[@]}" "$dotnet" ./CodexMobile.Server.dll \
         --Bff:DeploymentMode=Preview \
         "--Bff:Port=$port" \
         "--Bff:StateDirectory=$state" \

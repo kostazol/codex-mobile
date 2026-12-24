@@ -124,6 +124,7 @@ commands.
 | Local APK or JVM/lint diagnostic | `apk` or `android-test` |
 | C# compile and tests | `server-build`, `server-test`, `server-preview-check` |
 | Isolated C# console host | `server-run` or `bff` |
+| macOS installer and portable preview | `server-macos-package --version <version>`. Uses the pinned `macospkg` in `scripts/macos-installer.lock.json` for the native Installer package. [macOS guide](macos-server.md) |
 | Windows Bridge preview | `desktop-build`, `desktop-test`, `desktop-prepare` |
 | Preview Bridge status or exact installed settings | `desktop-cli status`, or the installed descriptor's CLI with `--settings`. [Windows Bridge](windows-tray.md) |
 | PC state and offline backup | `storage-status`, `bff-readiness`, `server-backup` or `storage-backup`. [Operations](operations.md) |

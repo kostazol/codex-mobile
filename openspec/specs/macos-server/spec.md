@@ -7,11 +7,24 @@ pair it as an additional server through the existing HTTPS API.
 
 ## Requirements
 
-### Requirement: Self-contained Apple silicon package
+### Requirement: Native installer and portable archive for Apple silicon
 
-The preview archive SHALL include the current C# server, pinned .NET runtime,
-executable launcher, operator guide and an adjacent SHA-256 checksum. The
-launcher SHALL use private state outside the extracted package.
+The macOS preview SHALL ship a native `.pkg` and a portable archive with the
+same C# server, executable launcher and operator guide. Each file SHALL have
+an adjacent SHA-256 checksum. The Installer SHALL target Apple silicon and
+macOS 15 or later. Private state SHALL reside outside the installed files.
+The installer SHALL install program files without starting the server or
+changing the Codex daemon's ownership or startup settings.
+
+#### Scenario: The host lacks a compatible runtime
+
+- **WHEN** the owner runs the launcher without both Arm64 .NET and ASP.NET Core 10 in one installation
+- **THEN** the launcher stops before starting the server and prints Microsoft's runtime download URL.
+
+#### Scenario: The required runtime is installed separately
+
+- **WHEN** the launcher finds both supported frameworks in one Arm64 installation
+- **THEN** it starts the packaged server using that installation.
 
 #### Scenario: An existing Mac connection receives a new preview
 
