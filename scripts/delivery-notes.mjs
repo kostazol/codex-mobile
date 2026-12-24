@@ -39,7 +39,8 @@ function normalizeReleaseNotes(bytes) {
 
 function visibleMarkdown(text) {
   let fence = null;
-  return text.replace(/<!--[\s\S]*?(?:-->|$)/g, '').split('\n').filter(line => {
+  const comments = new RegExp('<!--[\\s\\S]*?(?:-->|$)', 'g');
+  return text.replace(comments, '').split('\n').filter(line => {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (!fence && marker) { fence = marker[1]; return false; }
     if (fence && marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
