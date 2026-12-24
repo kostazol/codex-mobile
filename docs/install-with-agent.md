@@ -37,7 +37,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
 
 Check for **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**.
 Install any missing prerequisites, then validate the verified package in the
-same PowerShell session. [Windows prerequisites](windows-installer.md#install-prerequisites-separately)
+same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#install-prerequisites-separately)
 
 ```powershell
 $validation = Start-Process -FilePath $setup -ArgumentList '-ValidateOnly' -Wait -PassThru
@@ -53,14 +53,14 @@ uses the guarded **Update Bridge** flow or `-Update -NonInteractive` for an
 authorized compatible update. Use the existing installation's version and
 ownership checks before updating. Keep its saved state, pairing and startup
 settings. Let active Desktop work finish before any required shared-mode
-restart. [Windows setup](windows-installer.md) ·
-[Update and recovery](pc-server-lifecycle.md#windows-setup-update)
+restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md) ·
+[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/pc-server-lifecycle.md#windows-setup-update)
 
 Read status through the installed Bridge CLI and its recorded settings.
 Check the shared Desktop connection, if requested, and use **Phones → Add**
 in Bridge to open the local enrollment UI for a new Android pairing.
-[Bridge status CLI](windows-tray.md#cli-for-operational-checks) ·
-[Windows HTTPS setup](windows-installer.md#https-for-the-phone)
+[Bridge status CLI](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-tray.md#cli-for-operational-checks) ·
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#https-for-the-phone)
 
 ## macOS Apple silicon
 
@@ -79,10 +79,14 @@ pkgutil --check-signature "$pkg"
 ```
 
 Confirm that the same Arm64 `dotnet` installation has stable 10.0 versions
-of both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App`. Use the
-[macOS runtime instructions](macos-server.md#install-the-runtime) if they
-are missing. With authorization for installation on this Mac, open the
-`.pkg` in Installer or run this command from the download directory.
+of both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App`. For a
+per-user installation, download the **macOS Arm64** binary archives from
+both the .NET Runtime and ASP.NET Core Runtime sections. Verify their
+published checksums and extract both into the same `~/.dotnet` directory.
+The launcher discovers that directory automatically. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+With authorization for installation on this Mac, open the `.pkg` in
+Installer or run this command from the download directory.
 
 ```bash
 sudo /usr/sbin/installer -pkg "$pkg" -target /
@@ -90,11 +94,13 @@ pkgutil --pkg-info dev.codex.mobile.server
 ```
 
 Run the installed launcher as the ordinary user who owns the signed-in
-Codex profile. Confirm the selected Codex daemon is running. Keep the same
+Codex profile. Confirm the selected daemon with `codex app-server daemon version`.
+If the owner wants a separate profile, use an explicit `CODEX_HOME` and follow
+the Codex daemon setup in that profile. Keep the same
 state directory and port when replacing the preview. Stop only the old
 Codex Mobile listener gracefully before replacing it. The default private
 state is `~/Library/Application Support/Codex Mobile/server-state`.
-[Codex profile and launcher setup](macos-server.md#start-the-server)
+[Codex App Server daemon](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-daemon/README.md)
 
 ```bash
 /usr/local/libexec/codex-mobile/start.sh run
@@ -105,9 +111,13 @@ state is `~/Library/Application Support/Codex Mobile/server-state`.
 Wait for `source` and `storage` to report `ready`. Record Installer receipt
 and service readiness separately. Installation, launch and Android pairing
 still need verification on a Mac. Shared use with ordinary Codex Desktop
-remains unverified on macOS. Connect through the approved HTTPS origin and run
+remains unverified on macOS. The launcher binds to `127.0.0.1:8790` by default.
+Configure the approved HTTPS proxy to forward `/healthz` and `/v1/` unchanged,
+remove any client `X-PC-Admin` header, and keep `/internal/` private. Connect
+through that HTTPS origin and run
 `/usr/local/libexec/codex-mobile/start.sh pair https://mac.example.com`
-locally for a new connection. [macOS HTTPS and Android pairing](macos-server.md#connect-android)
+locally for a new connection. The installed `/usr/local/libexec/codex-mobile/README.md`
+also includes a reverse proxy example.
 
 ## Read back the Android connection
 
