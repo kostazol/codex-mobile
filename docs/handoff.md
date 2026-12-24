@@ -9,6 +9,10 @@ form alongside `cua_repl`, preserving the native session choice and request iden
 Focused HTTP route tests cover all offered choices and the connector identity guard.
 Run `node scripts/mobile.mjs validation status` for candidate evidence. The private
 reproduction records are under `.local/approval-recovery-20261224`.
+During impact validation the project-creation instrumentation twice failed its
+vertical model/effort check after reopening a draft. The keyboard can move the
+composer between separate semantics reads. The test samples both labels on the
+same UI frame while retaining its visibility, size and ordering assertions.
 
 ## Shared agent instructions
 

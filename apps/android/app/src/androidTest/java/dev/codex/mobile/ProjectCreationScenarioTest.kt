@@ -196,12 +196,17 @@ class ProjectCreationScenarioTest {
             .assertTextContains(model.label).assertTextContains(effort, substring = true)
             .assertContentDescriptionEquals(accessibleLabel)
         val pickerChild = hasAnyAncestor(hasTestTag("model-picker"))
-        val modelBounds = compose.onNode(hasText(model.label) and pickerChild, useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val effortBounds = compose.onNode(hasText(effort) and pickerChild, useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val modelText = hasText(model.label) and pickerChild
+        val effortText = hasText(effort) and pickerChild
+        compose.onNode(modelText, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(effortText, useUnmergedTree = true).assertIsDisplayed()
+        val labels = compose.onAllNodes(modelText or effortText, useUnmergedTree = true).fetchSemanticsNodes()
+        // The resumed draft opens the keyboard. Compare both bounds in one UI frame.
+        val (modelBounds, effortBounds) = compose.runOnIdle {
+            labels.single(modelText::matches).boundsInRoot to labels.single(effortText::matches).boundsInRoot
+        }
         assertTrue("Model and effort must each have space in the picker", modelBounds.width > 0f && effortBounds.width > 0f)
-        assertTrue("The effort must be below the model", modelBounds.bottom <= effortBounds.top)
+        assertTrue("The effort must be below the model ($modelBounds, $effortBounds)", modelBounds.bottom <= effortBounds.top)
     }
 
     private fun send() {
