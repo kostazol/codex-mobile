@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -90,7 +91,8 @@ private fun NotificationManager.blockedPushChannelId(category: PushChannel, sele
     val receiptHandoffs: List<PushReceiptWork> = emptyList(),
     val firebase: PushFirebaseConfig? = null,
     val firebaseConfigurationChecked: Boolean = false,
-    val firebaseConfigurationReadFailed: Boolean = false) {
+    val firebaseConfigurationReadFailed: Boolean = false,
+    val lifecycle: PushLifecycleState = PushLifecycleState()) {
     val profileId get() = pushProfileId(serverUrl, serverId, deviceId)
 
     fun enableFor(binding: PushUiBinding, nextIntent: String, now: Long = System.currentTimeMillis(), newKey: () -> String): PushRecord {
@@ -101,7 +103,8 @@ private fun NotificationManager.blockedPushChannelId(category: PushChannel, sele
         return PushRecord(enabled = true, serverUrl = binding.serverUrl, serverId = binding.serverId,
             deviceId = binding.deviceId, key = newKey(), seen = if (same) seen else emptyList(), intentId = nextIntent,
             verificationExpiresAt = now + PUSH_VERIFICATION_WINDOW_MS, registrationPending = true,
-            firebase = firebase?.takeIf { same }, firebaseConfigurationChecked = same && firebaseConfigurationChecked)
+            firebase = firebase?.takeIf { same }, firebaseConfigurationChecked = same && firebaseConfigurationChecked,
+            lifecycle = if (same) lifecycle else PushLifecycleState())
     }
 
     fun withFirebase(binding: PushUiBinding, configuration: PushFirebaseConfig?, nextIntent: String, now: Long): PushRecord {
@@ -251,15 +254,25 @@ internal object PushRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val intentLock = Mutex()
     internal val workLock = Mutex()
+    // Main-scope, per-profile event-triggered rechecks. Android's notification
+    // manager can expose a newly posted/canceled notification asynchronously.
+    private val noticeSweeps = mutableMapOf<String, Boolean>()
     fun start(context: Context) = connectionsChanged(context)
 
     fun connectionsChanged(context: Context, tokenChanged: Boolean = false) = scope.launch {
         var enabled = emptySet<String>()
         updateIntent {
-            val profiles = EncryptedStore(context).load().pushUiBindings()
+            val saved = EncryptedStore(context).load()
+            val profiles = saved.pushUiBindings()
             val records = savedRecords(context, profiles)
             enabled = records.filter { it.enabled }.mapTo(mutableSetOf()) { it.profileId }
             refreshFirebaseAndNotices(context, records)
+            (listOf(saved) + saved.inactiveServers).forEach { profile ->
+                val binding = profile.pushUiBinding() ?: return@forEach
+                val record = records.firstOrNull { it.matchesBinding(binding) && it.enabled } ?: return@forEach
+                clearResolvedNotices(context, record, profile.session?.accountEpoch)
+                scheduleResolvedNoticeSweep(context, record.profileId)
+            }
             for (profile in profiles) {
                 val record = records.firstOrNull { it.matchesBinding(profile) }
                 if (record?.enabled == true || record?.disablePending == true) {
@@ -285,6 +298,94 @@ internal object PushRuntime {
             if (PushChannel.entries.none { it.owns(notice.notification.channelId) }) return@forEach
             val owner = notice.notification.extras.getString(PUSH_PROFILE_EXTRA)
             if (owner == null || owner !in enabled) manager.cancel(notice.tag, notice.id)
+        }
+    }
+
+    private fun clearResolvedNotices(context: Context, record: PushRecord, accountEpoch: String?) {
+        if (accountEpoch == null) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val resolved = manager.activeNotifications.mapNotNull { notice ->
+            if (notice.tag != record.profileId || PushChannel.entries.none { it.owns(notice.notification.channelId) }) return@mapNotNull null
+            val extras = notice.notification.extras
+            if (extras.getString(PUSH_PROFILE_EXTRA) != record.profileId) return@mapNotNull null
+            val identity = PushNoticeIdentity.readFrom(extras)
+            val retired = if (identity != null) {
+                identity.accountEpoch != accountEpoch || record.lifecycle.isRetired(identity)
+            } else {
+                // Pre-upgrade completion notices lack the full extras. A
+                // uniquely matched previously posted completion hash suffices.
+                record.lifecycle.accountEpoch == accountEpoch && PushChannel.Completed.owns(notice.notification.channelId) &&
+                    record.seen.singleOrNull { it.hashCode() == notice.id }?.let { event ->
+                        record.lifecycle.viewedCompletions.any { it.eventId == event }
+                    } == true
+            }
+            if (retired) notice to identity else null
+        }
+        val exact = resolved.mapNotNull { (_, identity) -> identity?.takeIf { it.accountEpoch == accountEpoch } }
+        if (exact.isNotEmpty()) {
+            // Retain exact event tombstones as well as read evidence before
+            // canceling active notices. Later question snapshots cannot undo
+            // the already established retirement of this actual event.
+            val latest = PushStore.update(context, record.profileId) { value ->
+                if (!value.matchesIntent(record) || value.bindingId != record.bindingId) value
+                else value.copy(lifecycle = exact.fold(value.lifecycle.forAccount(accountEpoch)) { lifecycle, identity ->
+                    lifecycle.dismiss(identity.threadId, identity.eventId)
+                })
+            }
+            if (!latest.matchesIntent(record) || latest.bindingId != record.bindingId) return
+        }
+        resolved.forEach { (notice, _) -> manager.cancel(notice.tag, notice.id) }
+    }
+
+    private fun scheduleResolvedNoticeSweep(context: Context, profileId: String) = scope.launch {
+        if (profileId in noticeSweeps) { noticeSweeps[profileId] = true; return@launch }
+        val app = context.applicationContext
+        try {
+            do {
+                noticeSweeps[profileId] = false
+                for (wait in listOf(250L, 1750L)) {
+                    delay(wait)
+                    updateIntent {
+                        val saved = EncryptedStore(app).load()
+                        val profile = (listOf(saved) + saved.inactiveServers).singleOrNull { it.pushUiBinding()?.profileId == profileId }
+                            ?: return@updateIntent
+                        val binding = requireNotNull(profile.pushUiBinding())
+                        val latest = PushStore.read(app, profileId)
+                        if (latest.enabled && latest.matchesBinding(binding)) clearResolvedNotices(app, latest, profile.session?.accountEpoch)
+                    }
+                }
+            } while (noticeSweeps[profileId] == true)
+        } finally { noticeSweeps.remove(profileId) }
+    }
+
+    fun historyViewed(context: Context, binding: PushUiBinding, accountEpoch: String?, page: HistoryPage) =
+        updateLifecycle(context, binding, accountEpoch) { it.historyViewed(page) }
+
+    fun messageAccepted(context: Context, binding: PushUiBinding, accountEpoch: String?, threadId: String, completedTurnIds: List<String>) =
+        updateLifecycle(context, binding, accountEpoch) { it.messageAccepted(threadId, completedTurnIds) }
+
+    fun questionsObserved(context: Context, binding: PushUiBinding, accountEpoch: String?, page: QuestionPage) =
+        updateLifecycle(context, binding, accountEpoch) { it.questionsObserved(page) }
+
+    fun questionAnswered(context: Context, binding: PushUiBinding, accountEpoch: String?, threadId: String, questionId: String, turnId: String) =
+        updateLifecycle(context, binding, accountEpoch) { it.questionAnswered(threadId, questionId, turnId) }
+
+    private fun updateLifecycle(context: Context, binding: PushUiBinding, accountEpoch: String?, change: (PushLifecycleState) -> PushLifecycleState) = scope.launch {
+        if (accountEpoch == null) return@launch
+        val app = context.applicationContext
+        updateIntent {
+            val saved = EncryptedStore(app).load()
+            if ((listOf(saved) + saved.inactiveServers).none { it.pushUiBinding()?.profileId == binding.profileId &&
+                    it.session?.accountEpoch == accountEpoch }) return@updateIntent
+            var changed = false
+            val record = PushStore.update(app, binding.profileId) { latest ->
+                if (!latest.enabled || !latest.matchesBinding(binding)) latest
+                else latest.copy(lifecycle = change(latest.lifecycle.forAccount(accountEpoch))).also { changed = it != latest }
+            }
+            if (record.enabled) {
+                clearResolvedNotices(app, record, accountEpoch)
+                if (changed) scheduleResolvedNoticeSweep(app, record.profileId)
+            }
         }
     }
 
@@ -625,6 +726,8 @@ internal object PushRuntime {
         }
         val current = readRecord(context, profileId, read, record.intentId)
         if (!current.matchesIntent(record) || current.bindingId != record.bindingId) return null
+        val accountEpoch = saved.session?.accountEpoch ?: return null
+        if (payload.accountEpoch != null && payload.accountEpoch != accountEpoch) return null
         val received = PushReceiptWork(record.intentId, record.bindingId, payload.eventId,
             pushSealedDigest(data.getValue("sealed")), payload.expiresAt, PushReceiptStage.Received).takeIf { it.valid() }
         if (received != null) {
@@ -632,8 +735,31 @@ internal object PushRuntime {
             try { PushStore.update(context, profileId) { it.withReceiptHandoffs(receipts) } }
             catch (_: Exception) { android.util.Log.w("PushRuntime", "Could not retain notification receipt handoff") }
         }
-        if (payload.eventId in current.seen || !canPost(context)) return null
+        suspend fun accountCurrent(): Boolean {
+            val currentSaved = readSaved(context)
+            return (listOf(currentSaved) + currentSaved.inactiveServers).any { profile ->
+                profile.pushUiBinding()?.let(record::matchesBinding) == true && profile.session?.accountEpoch == accountEpoch
+            }
+        }
+        val identity = payload.noticeIdentity(accountEpoch)
         try {
+            if (payload.kind == "dismiss" || identity?.let(current.lifecycle::isRetired) == true) {
+                // A control must settle even if the notification channel or
+                // global posting permission is currently disabled. Persist
+                // first so a delayed original or a crash cannot undo it.
+                if (!accountCurrent() || now() >= payload.expiresAt) return null
+                val target = payload.targetEventId ?: payload.eventId
+                val latest = PushStore.update(context, profileId) { value ->
+                    if (!value.matchesIntent(record) || value.bindingId != record.bindingId) value
+                    else value.copy(lifecycle = value.lifecycle.forAccount(accountEpoch).dismiss(requireNotNull(payload.threadId), target))
+                }
+                if (latest.matchesIntent(record) && latest.bindingId == record.bindingId) {
+                    clearResolvedNotices(context, latest, accountEpoch)
+                    scheduleResolvedNoticeSweep(context, profileId)
+                }
+                return null
+            }
+            if (payload.eventId in current.seen || !canPost(context)) return null
             val category = if (payload.kind == "input") PushChannel.Input else PushChannel.Completed
             val vibration = vibration(context)
             val channelId = category.channelId(vibration)
@@ -642,13 +768,10 @@ internal object PushRuntime {
             channels(context, vibration)
             if (!canPost(context) || manager.getNotificationChannel(channelId) == null ||
                 manager.blockedPushChannelId(category, channelId) != null) return null
-            val currentSaved = readSaved(context)
-            if ((listOf(currentSaved) + currentSaved.inactiveServers).none { profile ->
-                    profile.pushUiBinding()?.let(record::matchesBinding) == true &&
-                        profile.session?.accountEpoch == saved.session?.accountEpoch
-                }) return null
+            if (!accountCurrent()) return null
             val latest = readRecord(context, profileId, read, record.intentId)
-            if (!latest.matchesIntent(record) || latest.bindingId != record.bindingId || payload.eventId in latest.seen) return null
+            if (!latest.matchesIntent(record) || latest.bindingId != record.bindingId || payload.eventId in latest.seen ||
+                identity?.let(latest.lifecycle::isRetired) == true) return null
             val postingTime = now()
             if (postingTime >= payload.expiresAt) return null
             val localTime = Instant.ofEpochMilli(postingTime).atZone(ZoneId.systemDefault()).toLocalTime()
@@ -690,8 +813,11 @@ internal object PushRuntime {
             .setContentText(if (payload.threadId == null) context.getString(R.string.push_open_chat) else reason)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(if (payload.threadId == null) context.getString(R.string.push_open_chat) else reason))
             .setWhen(payload.occurredAt ?: payload.expiresAt - 3_600_000).setShowWhen(true)
-            .addExtras(android.os.Bundle().apply { putString(PUSH_PROFILE_EXTRA, record.profileId) })
-            .setContentIntent(pending).setAutoCancel(true).setOnlyAlertOnce(true).setSilent(silent)
+            .addExtras(android.os.Bundle().apply {
+                putString(PUSH_PROFILE_EXTRA, record.profileId)
+                payload.noticeIdentity(saved.session?.accountEpoch)?.writeTo(this)
+            })
+            .setContentIntent(pending).setAutoCancel(payload.kind == "test").setOnlyAlertOnce(true).setSilent(silent)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
     }
 

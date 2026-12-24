@@ -7,7 +7,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @Serializable data class PushStatus(val configured: Boolean, val hostId: String, val bindingId: String, val active: Boolean, val registeredAt: Long? = null, val lastError: String? = null)
-@Serializable data class PushPayload(val v: Int, val kind: String, val threadId: String?, val eventId: String, val serverId: String, val expiresAt: Long, val threadTitle: String? = null, val occurredAt: Long? = null)
+@Serializable data class PushPayload(val v: Int, val kind: String, val threadId: String?, val eventId: String, val serverId: String, val expiresAt: Long,
+    val threadTitle: String? = null, val occurredAt: Long? = null, val turnId: String? = null,
+    val questionId: String? = null, val targetEventId: String? = null, val accountEpoch: String? = null)
 
 @Serializable internal data class PushFirebaseConfig(
     val applicationId: String,
@@ -32,8 +34,11 @@ internal fun completionPushEventForTap(profileId: String?, pathSegments: List<St
     return pathSegments.last().takeIf { completionEventId.matches(it) && it in seen }
 }
 
+internal fun completionPushEventId(threadId: String, turnId: String): String =
+    sha256("completed:$threadId:$turnId".encodeToByteArray())
+
 internal fun isCompletionPushEvent(eventId: String, threadId: String, turnId: String): Boolean =
-    eventId == sha256("completed:$threadId:$turnId".encodeToByteArray())
+    eventId == completionPushEventId(threadId, turnId)
 
 internal sealed interface PushNavigation {
     data object Defer : PushNavigation
@@ -65,15 +70,25 @@ internal fun decodePush(key: String, bindingId: String, eventId: String, sealed:
     cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(Base64.getUrlDecoder().decode(key), "AES"), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
     cipher.updateAAD("codex-mobile-push-v1:$bindingId:$eventId".toByteArray())
     val payload = WireJson.decodeFromString<PushPayload>(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8))
-    require(payload.v == 1 && payload.serverId == serverId && payload.eventId == eventId && payload.kind in setOf("completed", "input", "test"))
+    require(payload.v == 1 && payload.serverId == serverId && payload.eventId == eventId && payload.kind in setOf("completed", "input", "test", "dismiss"))
     // A fresh server-issued one-hour TTL can appear slightly longer on a phone
     // whose clock is behind. Permit bounded skew, never an already expired event.
     require(payload.expiresAt > now && payload.expiresAt <= now + 3_600_000 + 120_000)
     require(payload.threadId?.matches(Regex("[A-Za-z0-9_-]{1,128}")) == true || payload.kind == "test" && payload.threadId == null)
     require(payload.threadTitle == null || payload.threadTitle.toByteArray(Charsets.UTF_8).size <= 240)
     require(payload.occurredAt == null || payload.occurredAt > 0 && payload.occurredAt <= now + 120_000 && payload.expiresAt - payload.occurredAt in 1..3_600_000)
+    require(payload.accountEpoch == null || payload.accountEpoch.length in 1..512 && payload.accountEpoch.none(Char::isISOControl))
+    require(payload.turnId == null || payload.turnId.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+    require(payload.questionId == null || payload.kind == "input" && payload.turnId != null &&
+        payload.questionId.length in 1..512 && payload.questionId.none(Char::isISOControl))
+    if (payload.kind == "dismiss") {
+        val target = requireNotNull(payload.targetEventId)
+        require(target.matches(Regex("[A-Za-z0-9_-]{1,128}")) && payload.eventId == pushDismissEventId(target))
+    } else require(payload.targetEventId == null)
     return payload
 }
+
+internal fun pushDismissEventId(targetEventId: String): String = sha256("dismiss:$targetEventId".encodeToByteArray())
 
 /** Source metadata first; old outbox events can still identify a cached chat. */
 internal fun pushChatTitle(payload: PushPayload, saved: SavedState): String? {

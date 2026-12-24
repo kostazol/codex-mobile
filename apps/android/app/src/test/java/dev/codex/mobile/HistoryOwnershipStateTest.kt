@@ -3,6 +3,7 @@ package dev.codex.mobile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -30,6 +31,41 @@ internal open class OwnedHistoryApi : MobileApi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryOwnershipStateTest {
+    @Test fun onlyAVisibleCurrentLatestResultCanAcknowledgeACompletion() = runTest {
+        val session = ownedHistorySession.copy(capabilities = ownedHistoryCapabilities.copy(push = true))
+        val api = object : OwnedHistoryApi() {
+            override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+        }
+        val cached = requireNotNull(api.history("access", "old", null, null).body)
+        val disk = OwnedHistoryStore(SavedState(serverUrl = "https://history.example.invalid", session = session,
+            selectedId = "old", snapshots = mapOf("old" to Snapshot(cached, 1000, HISTORY_PROJECTION_VERSION))))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val viewed = mutableListOf<Triple<PushUiBinding, String, HistoryPage>>()
+        val owner = MobileSessionOwner({ api }, disk, { 1000 }, dispatcher)
+        val c = MobileController(backgroundScope, dispatcher, { error("No audio requested") }, { 1000 }, owner,
+            conversationNotifications = ConversationNotificationActions(historyViewed = { binding, epoch, page -> viewed += Triple(binding, epoch, page) }))
+        try {
+            runCurrent()
+            val savedView = c.state.value
+            c.historyViewed(savedView.historyThreadOwner(), requireNotNull(savedView.history), "old-turn")
+            assertTrue(viewed.isEmpty())
+            c.foreground(); runCurrent()
+            val current = c.state.value
+            val page = requireNotNull(current.history)
+            assertTrue("Reading from the source alone does not mean a result was displayed.", viewed.isEmpty())
+            c.historyViewed(current.historyThreadOwner(), page, "not-rendered")
+            assertTrue(viewed.isEmpty())
+            c.historyViewed(current.historyThreadOwner(), page, "old-turn")
+            assertEquals(listOf(Triple(requireNotNull(current.pushUiBinding()), session.accountEpoch, cached)), viewed)
+            c.background(); runCurrent()
+            c.historyViewed(current.historyThreadOwner(), page, "old-turn")
+            c.foreground(); runCurrent()
+            c.select("new"); runCurrent()
+            c.historyViewed(current.historyThreadOwner(), page, "old-turn")
+            assertEquals(1, viewed.size)
+        } finally { c.background(); runCurrent() }
+    }
+
     @Test fun revocationInsideATimelineReadClearsTheCurrentScreenAndDurablePairing() = runTest {
         var revoked = false
         val api = object : OwnedHistoryApi() {

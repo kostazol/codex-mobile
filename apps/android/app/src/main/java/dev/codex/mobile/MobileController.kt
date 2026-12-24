@@ -33,12 +33,20 @@ private const val LOCAL_STATE_SAVE_ERROR = "Could not save local state."
 private const val LOCAL_CLEAR_ERROR = "Could not clear local data. Retry signing out."
 private const val DESKTOP_COMPOSER_RECHECK_MS = 10_000L
 
+internal class ConversationNotificationActions(
+    val historyViewed: (PushUiBinding, String, HistoryPage) -> Unit = { _, _, _ -> },
+    val questionsObserved: (PushUiBinding, String, QuestionPage) -> Unit = { _, _, _ -> },
+    val questionAnswered: (PushUiBinding, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    val messageAccepted: (PushUiBinding, String, String, List<String>) -> Unit = { _, _, _, _ -> },
+)
+
 class MobileController internal constructor(private val scope: CoroutineScope, private val computationDispatcher: CoroutineDispatcher,
     private val captureFactory: () -> PcmCapture, private val now: () -> Long, private val sessionOwner: MobileSessionOwner,
     startRecordingService: suspend (() -> Unit) -> AutoCloseable? = { null },
     private val dictationProviderStore: DictationProviderStore? = null,
     private val dictationProviderClient: DictationProviderClient? = null,
-    private val newChatFiles: NewChatFiles? = null) {
+    private val newChatFiles: NewChatFiles? = null,
+    private val conversationNotifications: ConversationNotificationActions = ConversationNotificationActions()) {
     constructor(factory: (String) -> MobileApi, store: PrivateStore, scope: CoroutineScope,
         computationDispatcher: CoroutineDispatcher = scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher ?: Dispatchers.Default,
         captureFactory: () -> PcmCapture = { throw IllegalStateException("Audio capture is unavailable.") },
@@ -68,6 +76,29 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         get() = persistence.value
         set(value) { persistence.value = value }
     internal fun notificationProfiles(): List<PushUiBinding> = saved.pushUiBindings()
+
+    private fun notificationTarget(): Pair<PushUiBinding, String>? {
+        val epoch = saved.session?.accountEpoch ?: return null
+        val binding = saved.pushUiBinding()?.takeIf { it.available } ?: return null
+        return binding to epoch
+    }
+
+    /** A merged browsing window can include older cached turns. Use the actual latest verified source page. */
+    private fun freshNotificationHistory(reading: ScreenState): HistoryPage? {
+        if (!visible || reading.isSubagent || reading.retainedHistory || reading.freshness != "Up to date") return null
+        val shown = reading.history?.takeIf { it.threadId == reading.selectedId } ?: return null
+        val snapshot = saved.snapshots[shown.threadId]?.takeIf { it.projectionVersion == HISTORY_PROJECTION_VERSION } ?: return null
+        return snapshot.page.takeIf { it.revision == shown.revision && it.observedAt == shown.observedAt }
+    }
+
+    /** Called only when the latest result has a visible row in the foreground conversation. */
+    internal fun historyViewed(owner: HistoryThreadOwner, shown: HistoryPage, renderedTurnId: String) {
+        val reading = state.value
+        if (reading.historyThreadOwner() != owner || reading.history != shown) return
+        val page = freshNotificationHistory(reading) ?: return
+        if (page.turns.lastOrNull()?.let { it.id == renderedTurnId && it.status == "completed" } != true) return
+        notificationTarget()?.let { (binding, epoch) -> conversationNotifications.historyViewed(binding, epoch, page) }
+    }
 
     private val sessions = sessionOwner.sessions
     internal val newChatCoordinator = NewChatDraftCoordinator(sessions, persistence, scope, now, newChatFiles,
@@ -138,14 +169,18 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         context = {
             val reading = state.value
             CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn || reading.messageEdit?.saving == true, reading.queueEdit != null,
-                reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId))
+                reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId),
+                completedTurns = freshNotificationHistory(reading)?.turns.orEmpty().filter { it.status == "completed" }.map { it.id })
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         refreshDraft = { id -> if (state.value.selectedId == id) mutable.value = mutable.value.copy(draft = saved.drafts[id].orEmpty(), attachments = visibleAttachments(id)) },
         refresh = { foreground() }, revoked = ::clearPrivate,
         storageFailed = { mutable.value = mutable.value.copy(historyError = LOCAL_STATE_SAVE_ERROR) }, reportError = ::composerError,
         changed = { next -> mutable.value = mutable.value.copy(sending = next.running, pendingSend = next.pendingSend, pendingStop = next.pendingStop,
             commandUncertain = next.uncertain, commandCompatibilityIssue = next.compatibilityIssue, pendingCommand = next.pending) },
-        acceptedSend = ::rememberMobileSendDestination)
+        acceptedSend = { id, completed ->
+            notificationTarget()?.let { (binding, epoch) -> conversationNotifications.messageAccepted(binding, epoch, id, completed) }
+            rememberMobileSendDestination(id)
+        })
     private val queueState = QueueCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
@@ -396,7 +431,13 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Questions, next.questionsError.takeIf { next.backgroundRetry }),
             answering = next.answering, pendingAnswer = next.pendingAnswer, pendingAnswerQuestionId = next.pendingAnswerQuestionId,
             answerUncertain = next.answerUncertain, answerError = next.answerError, skippedQuestionIds = next.skippedQuestionIds,
-            requestedQuestionId = next.requestedQuestionId, questionAnswerReceipts = next.questionAnswerReceipts) })
+            requestedQuestionId = next.requestedQuestionId, questionAnswerReceipts = next.questionAnswerReceipts) },
+        questionsObserved = { page ->
+            notificationTarget()?.let { (binding, epoch) -> conversationNotifications.questionsObserved(binding, epoch, page) }
+        },
+        answerAccepted = { id, question, turn ->
+            notificationTarget()?.let { (binding, epoch) -> conversationNotifications.questionAnswered(binding, epoch, id, question, turn) }
+        })
     private val projectState: ProjectCoordinator = ProjectCoordinator(sessions, persistence, scope, now,
         context = {
             val session = saved.session

@@ -163,7 +163,8 @@ public sealed class NativePushSubscriptions(Func<string, NativePushReadScope> ca
         if (PushTransitions.Transition(entry.Thread.Id, false, observation.Previous, observation.Current) is not null) return null;
         PushObservation Guarded(JsonObject? previous, long version, string eventId) => new(observation.Thread, previous, observation.Current,
             () => observation.IsCurrentSource && FusedCurrent(owner, entry, observation, version, eventId),
-            () => observation.IsCurrentIdle && FusedCurrent(owner, entry, observation, version, eventId));
+            () => observation.IsCurrentIdle && FusedCurrent(owner, entry, observation, version, eventId),
+            snapshotCurrent: () => observation.IsCurrentSnapshot && FusedCurrent(owner, entry, observation, version, eventId));
         var reused = entry.FusedProgressVersion == entry.ProgressVersion;
         if (entry.Progress is { } progress && (!reused || entry.FusedFrame is not null && !ReferenceEquals(entry.FusedFrame, observation)))
         {

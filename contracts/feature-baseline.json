@@ -3396,6 +3396,47 @@
       ]
     },
     {
+      "id": "push.chat-notification-lifecycle",
+      "behavior": "Viewed completed results and accepted sends retire earlier completion notifications. Exact resolved questions and authenticated silent dismissal events retire matching notices, including delayed alerts. Pending questions, other chats and PC accounts retain independent state.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushPayloadTest",
+          "test": "authenticatesSilentDismissAndRejectsMismatchedTarget"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushPayloadTest",
+          "test": "viewedCompletionAndExplicitDismissRetireOnlyMatchingIdentities"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.PushPayloadTest",
+          "test": "aQuestionStaysPendingUntilAnAnswerOrANewerCompleteObservation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "acceptanceUsesOnlyTheCompletedTurnsCapturedBeforeSendingEvenForARecoveredReceipt"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "questionNotificationsFollowSourceSnapshotsAndAcceptedAnswersNotOpeningTheQuestion"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryOwnershipStateTest",
+          "test": "onlyAVisibleCurrentLatestResultCanAcknowledgeACompletion"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.PushNotificationScenarioTest",
+          "test": "resolvedChatNotificationsCancelExactlyAndStayRetiredWhenDeliveryIsLate"
+        }
+      ]
+    },
+    {
       "id": "push.android-vibration",
       "behavior": "One Android preference chooses System default, Short, Double pulse, Long or Silent for completion, input and test notices from all saved PCs. One row in the phone section shows the current preset and opens a single-choice bottom sheet on demand. The selection persists and sets the native notification channel and vibration pattern for new notices. Android settings continue to govern alerts, and pre-upgrade category blocks remain in effect.",
       "checks": [

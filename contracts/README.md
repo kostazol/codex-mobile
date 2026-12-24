@@ -600,6 +600,18 @@ the notification heading, kind as its reason and observation time as its time.
 Old events remain accepted; matching local metadata or a chat ID supplies a title.
 The relay only sees existing ciphertext/routing fields; its wire API is unchanged.
 
+Chat notification lifecycle extends the encrypted v1 payload with optional
+`turnId`, `questionId`, `accountEpoch` and `targetEventId`. Completion and
+exact-input alerts identify the relevant turn or question. A `dismiss` event
+identifies an earlier alert through `targetEventId` and uses its own stable
+event ID, the SHA-256 digest of `dismiss:<targetEventId>`. It is handled silently
+and has a received receipt only. The phone matches the originating profile,
+account and chat, persists bounded invalidation evidence, and removes only the
+covered alerts. Fresh locally viewed results and resolved questions also
+settle their notifications, including delayed alerts. Legacy v1 alerts without
+the additional fields remain decodable. The opaque relay send envelope and
+existing pairing credentials are unchanged.
+
 Completion events describe a drained session queue, not each finished turn. The
 PC waits one observation interval (at least five seconds), verifies the current
 native queue including Desktop handoff rows, and checks that no subsequent turn

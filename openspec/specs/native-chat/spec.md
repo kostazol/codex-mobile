@@ -581,6 +581,39 @@ and source. Receipts record no claim of physical display.
 - **WHEN** an authorized local administrator reads the receipt diagnostics
 - **THEN** the readback contains only hashed identities and acknowledgement times.
 
+### Requirement: Chat notification lifecycle
+
+Android SHALL scope chat notifications to their originating PC, account, chat
+and event. It SHALL retire completion notices for viewed results and earlier
+observed results superseded by accepted work. Input notices SHALL remain
+relevant until authoritative evidence establishes that the question is resolved.
+
+#### Scenario: The owner opens a chat independently of its notification
+- **WHEN** the current completed result is viewed in that chat
+- **THEN** its completion notification disappears from the Android shade.
+- **AND** notifications from other chats, accounts and saved PCs retain their
+  own lifecycle.
+
+#### Scenario: The owner answers a question from the phone or Desktop
+- **WHEN** an accepted answer or fresh authoritative observation establishes
+  that the question is resolved or no longer pending
+- **THEN** the phone retires that question's notification, including while the
+  app is in the background when a Bridge invalidation is delivered.
+- **AND** simply opening a still-pending question does not retire it.
+
+#### Scenario: A dismissal precedes its original notification
+- **WHEN** a validated silent invalidation arrives before the original event,
+  or a previously consumed result is received through delayed delivery or retry
+- **THEN** bounded durable lifecycle evidence prevents the obsolete event from
+  being posted, including after app process recreation.
+- **AND** the invalidation produces no notification, sound or posted receipt.
+
+#### Scenario: A question or completion cannot be observed authoritatively
+- **WHEN** the current source, exact question state or result is unavailable
+  or ambiguous
+- **THEN** resolution waits for sufficient evidence. Failed or incomplete reads
+  do not imply that pending questions have been resolved.
+
 ### Requirement: Visible Android notification channel blocks
 Android SHALL distinguish global notification permission from the system settings
 of its completion and input channels. Settings SHALL identify a blocked channel
@@ -647,10 +680,11 @@ can cross midnight. The quiet period includes its start and excludes its end.
   and posts the notice if its delivery checks succeed.
 
 ### Requirement: Recoverable local notification posting
-Android SHALL save an event's seen receipt only after the system notification
-post succeeds. A failed local post SHALL use a bounded unique local retry of
-the existing encrypted event, preserving its stable per-connection notification
-identifier and current pairing, intent, permission and expiry validation. It SHALL NOT request
+Android SHALL save an eligible alert's seen receipt only after the system
+notification post succeeds. A failed local post SHALL use a bounded unique local
+retry of the existing encrypted event, preserving its stable per-connection
+notification identifier and current pairing, intent, permission and expiry
+validation. It SHALL NOT request
 another relay send or retry invalid ciphertext and foreign or expired events.
 
 #### Scenario: A validated notification cannot be posted temporarily

@@ -52,7 +52,9 @@ internal class QuestionCoordinator(
     private val questionsChanged: () -> Unit,
     private val cancelQuestionDictation: (String) -> Unit,
     private val cancelRecordedDictation: () -> Unit,
-    private val changed: (QuestionView) -> Unit
+    private val changed: (QuestionView) -> Unit,
+    private val questionsObserved: (QuestionPage) -> Unit = {},
+    private val answerAccepted: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
     private var account = 0
     private var questionsGeneration = 0
@@ -167,6 +169,7 @@ internal class QuestionCoordinator(
             if (!sameSelection() || !context().visible || context().isSubagent || !context().enabled)
                 throw CancellationException("Question observation changed.")
         }
+        var fetched: QuestionPage? = null
         suspend fun read(retained: QuestionPage?): QuestionPage {
             val response = sessions.authorized {
                 requireCurrent()
@@ -175,6 +178,7 @@ internal class QuestionCoordinator(
             requireCurrent()
             val result = response.body ?: retained ?: throw ApiFailure(502, "Server returned no question snapshot.")
             require(result.threadId == id && result.schemaVersion == 1)
+            fetched = response.body
             return result
         }
         questionsJob = scope.launch {
@@ -213,6 +217,9 @@ internal class QuestionCoordinator(
                     }
                 }
                 questionsRetry.reset()
+                // A retained view may include locally acknowledged answers.
+                // Notify only from the actual successful source page.
+                fetched?.let(questionsObserved)
                 val acknowledged = storage.acknowledgedAnswers(id)
                 val displayed = next.copy(questions = next.questions.map { question ->
                     val answer = acknowledged.lastOrNull { it.questionId == question.id && it.turnId == question.turnId }
@@ -309,6 +316,7 @@ internal class QuestionCoordinator(
                     val drafts = storage.questionDrafts(id).let { if (it[request.questionId] == request.answer) it - request.questionId else it }
                     val acknowledged = (storage.acknowledgedAnswers(id).filterNot { it.questionId == request.questionId && it.turnId == request.turnId } + AcknowledgedAnswer(request.questionId, request.turnId, request.answer)).takeLast(12)
                     storage.acceptAnswer(id, drafts, acknowledged)
+                    answerAccepted(id, request.questionId, request.turnId)
                     if (context().threadId == id) {
                         view = view.copy(answerError = null, questionDrafts = drafts, questionAnswerReceipts = acknowledged,
                             questions = view.questions?.let { page -> page.copy(questions = page.questions.map { if (it.id == request.questionId && it.turnId == request.turnId) it.copy(answer = request.answer) else it }) })

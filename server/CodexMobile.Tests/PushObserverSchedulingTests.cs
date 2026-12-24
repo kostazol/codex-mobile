@@ -166,7 +166,8 @@ public sealed partial class PushObserverTests
 
             Assert.False(held.Release.Task.IsCompleted);
             var completion = Assert.Single(box.Events);
-            Assert.Equal(new PushEvent("completed", "chat", PushProtocol.Digest("completed:chat:one"), source.Thread.Title), completion);
+            Assert.Equal(new PushEvent("completed", "chat", PushProtocol.Digest("completed:chat:one"), source.Thread.Title, "one"),
+                new PushEvent(completion.Kind, completion.ThreadId, completion.EventId, completion.ThreadTitle, completion.TurnId));
             Assert.Equal(completion, Assert.Single(box.Delivered));
             Assert.True(source.Reads > 0);
             Assert.Equal(1, held.Reads);

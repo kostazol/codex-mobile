@@ -378,7 +378,8 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
                 key(state.serverUrl, state.session.serverId, state.session.deviceId, state.session.accountEpoch, serverGeneration, state.selectedId) {
                     key(state.historyResetGeneration) {
-                        HistoryScreen(state, controller, padding.calculateTopPadding(), predictionsVisible = predictionOwner != null)
+                        HistoryScreen(state, controller, padding.calculateTopPadding(), predictionsVisible = predictionOwner != null,
+                            conversationVisible = questionThread != null)
                     }
                 }
             }
@@ -537,7 +538,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp,
-    predictionsVisible: Boolean = true) {
+    predictionsVisible: Boolean = true, conversationVisible: Boolean = true) {
     val chatId = state.selectedId
     val serverGeneration = state.serverSelectionGeneration
     // A retired server can have the same chat ID as the current one.
@@ -647,6 +648,27 @@ class MainActivity : ComponentActivity() {
             .distinctUntilChanged().filter { it }.collect { loadFromGesture() }
     }
     val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val historyOwner = state.historyThreadOwner()
+    val latestRow = rows.firstOrNull()
+    val canAcknowledgeResult = conversationVisible && !state.isSubagent && !state.retainedHistory &&
+        state.freshness == "Up to date" && !newerHidden && latestRow != null && latestRow.turn.status == "completed" &&
+        latestRow.turn.id == history?.turns?.lastOrNull()?.id && !latestRow.cachedSnapshot
+    LaunchedEffect(lifecycle, controller, historyOwner, history, latestRow?.key, canAcknowledgeResult) {
+        if (canAcknowledgeResult && history != null && latestRow != null) {
+            // The chat stays mounted under the drawer/settings. Only a resumed
+            // conversation with its newest result laid out may acknowledge it.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                snapshotFlow {
+                    val layout = list.layoutInfo
+                    atLatest && layout.visibleItemsInfo.any { item ->
+                        item.key == latestRow.key && item.size > 0 &&
+                            item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset
+                    }
+                }.filter { it }.collect { controller.historyViewed(historyOwner, history, latestRow.turn.id) }
+            }
+        }
+    }
     val showPrediction = followLatest && atLatest && !newerHidden
     val awayFromLatest by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 250 } }
     val historyDescription = listOf(semanticCount(R.plurals.semantic_turns, history?.turns?.size ?: 0), historyFreshnessDescription(state.freshness)).joinToString("; ")

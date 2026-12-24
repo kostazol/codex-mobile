@@ -31,6 +31,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
@@ -40,6 +41,97 @@ import org.junit.Test
 /** Native receiving/rendering/tap test; it does not pretend to verify FCM transport. */
 class PushNotificationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun resolvedChatNotificationsCancelExactlyAndStayRetiredWhenDeliveryIsLate() = runBlocking {
+        val context = compose.activity
+        val controller = compose.runOnIdle { ViewModelProvider(context)[MobileViewModel::class.java].controller }
+        compose.waitUntil(15000) { controller.state.value.ready && controller.state.value.session != null }
+        val saved = EncryptedStore(context).load()
+        val session = requireNotNull(saved.session)
+        val profile = requireNotNull(saved.pushUiBinding())
+        val prior = PushStore.read(context, profile.profileId)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val binding = "d".repeat(64)
+        val key = ByteArray(32) { 19 }
+        val now = System.currentTimeMillis()
+        val original = PushPayload(1, "input", "push-lifecycle-chat", UUID.randomUUID().toString(), session.serverId,
+            now + 180_000, "Lifecycle fixture", now, "turn-first", "question-first", accountEpoch = session.accountEpoch)
+        val second = original.copy(eventId = UUID.randomUUID().toString(), questionId = "question-second")
+        val late = original.copy(eventId = UUID.randomUUID().toString(), questionId = "question-late", occurredAt = now + 2)
+        val racing = original.copy(eventId = UUID.randomUUID().toString(), questionId = "question-racing", occurredAt = now + 2)
+        val other = original.copy(threadId = "push-lifecycle-other", eventId = UUID.randomUUID().toString())
+        val completed = original.copy(kind = "completed", questionId = null, turnId = "turn-completed",
+            eventId = completionPushEventId(requireNotNull(original.threadId), "turn-completed"))
+        val newerCompletion = completed.copy(turnId = "turn-later", eventId = completionPushEventId(requireNotNull(original.threadId), "turn-later"))
+        val test = original.copy(kind = "test", threadId = null, questionId = null, turnId = null, eventId = UUID.randomUUID().toString())
+        fun dismiss(value: PushPayload) = value.copy(kind = "dismiss", questionId = null, turnId = null,
+            eventId = pushDismissEventId(value.eventId), targetEventId = value.eventId)
+        fun envelope(value: PushPayload): Map<String, String> {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
+                updateAAD("codex-mobile-push-v1:$binding:${value.eventId}".encodeToByteArray())
+            }
+            val sealed = Base64.getUrlEncoder().withoutPadding().encodeToString(cipher.iv + cipher.doFinal(WireJson.encodeToString(value).encodeToByteArray()))
+            return mapOf("kind" to "event", "bindingId" to binding, "eventId" to value.eventId, "sealed" to sealed)
+        }
+        suspend fun deliver(value: PushPayload, allowed: Boolean = true): List<PushReceiptWork> {
+            val receipts = mutableListOf<PushReceiptWork>()
+            PushRuntime.received(context, envelope(value), canPost = { allowed && PushRuntime.permitted(it) },
+                defer = { fail("Lifecycle event was unexpectedly deferred") }, handoff = { receipts += it; true })
+            return receipts
+        }
+        fun visible(value: PushPayload) = manager.activeNotifications.any { it.tag == profile.profileId && it.id == value.eventId.hashCode() }
+        try {
+            assertTrue(PushRuntime.permitted(context))
+            PushStore.update(context, profile.profileId) { PushRecord(true, saved.serverUrl, session.serverId, session.deviceId,
+                Base64.getUrlEncoder().withoutPadding().encodeToString(key), "host", binding, active = true, intentId = "lifecycle-test") }
+            listOf(original, second, other, completed, newerCompletion, test).forEach { deliver(it) }
+            compose.waitUntil(5000) { listOf(original, second, other, completed, newerCompletion, test).all(::visible) }
+            val initial = manager.activeNotifications.single { it.tag == profile.profileId && it.id == original.eventId.hashCode() }
+            assertEquals(0, initial.notification.flags and Notification.FLAG_AUTO_CANCEL)
+            val pending = QuestionPage(1, requireNotNull(original.threadId), listOf(
+                Question("question-first", "turn-first", "First?", listOf("Yes")),
+                Question("question-second", "turn-first", "Second?", listOf("Yes"))),
+                revision = "pending", observedAt = now + 1, canAnswer = true)
+            PushRuntime.questionsObserved(context, profile, session.accountEpoch, pending).join()
+            assertTrue(visible(original)); assertTrue(visible(second))
+            PushRuntime.questionAnswered(context, profile, session.accountEpoch, requireNotNull(original.threadId), "question-first", "turn-first").join()
+            compose.waitUntil(5000) { !visible(original) }
+            assertTrue(visible(second)); assertTrue(visible(other))
+            PushRuntime.messageAccepted(context, profile, session.accountEpoch, requireNotNull(completed.threadId), listOf("turn-completed")).join()
+            compose.waitUntil(5000) { !visible(completed) }
+            assertTrue(visible(newerCompletion)); assertTrue(visible(test))
+
+            assertEquals(listOf(PushReceiptStage.Received), deliver(dismiss(late), allowed = false).map { it.stage })
+            assertEquals(listOf(PushReceiptStage.Received), deliver(late).map { it.stage })
+            assertFalse(visible(late))
+            assertFalse(late.eventId in PushStore.read(context, profile.profileId).seen)
+
+            // A foreign-account control cannot retire the still pending input.
+            assertTrue(deliver(dismiss(second).copy(accountEpoch = "foreign-account"), allowed = false).isEmpty())
+            assertTrue(visible(second))
+            assertEquals(listOf(PushReceiptStage.Received), deliver(dismiss(second), allowed = false).map { it.stage })
+            compose.waitUntil(5000) { !visible(second) }
+            assertTrue(visible(other)); assertTrue(visible(test))
+            assertFalse(visible(dismiss(second)))
+            assertEquals(listOf(PushReceiptStage.Received), deliver(second).map { it.stage })
+            assertFalse(visible(second))
+
+            // Deliberately do not wait for Android to expose the accepted post
+            // before receiving the control. The bounded recheck must remove it.
+            // It is newer than the previous observation and still pending.
+            PushRuntime.questionsObserved(context, profile, session.accountEpoch, pending.copy(
+                questions = pending.questions + Question("question-racing", "turn-first", "Racing?", listOf("Yes")),
+                revision = "racing", observedAt = now + 2)).join()
+            assertEquals(listOf(PushReceiptStage.Received, PushReceiptStage.Posted), deliver(racing).map { it.stage })
+            assertEquals(listOf(PushReceiptStage.Received), deliver(dismiss(racing), allowed = false).map { it.stage })
+            delay(2500)
+            assertFalse(visible(racing))
+        } finally {
+            listOf(original, second, other, late, racing, completed, newerCompletion, test).forEach { manager.cancel(profile.profileId, it.eventId.hashCode()) }
+            PushStore.update(context, profile.profileId) { prior }
+        }
+    }
 
     @Test fun aTemporaryInitialStateReadFailureStagesOnlyTheBoundedEncryptedEnvelope() = runBlocking {
         val context = compose.activity

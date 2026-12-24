@@ -82,6 +82,7 @@
     "push-runtime": {
       "owns": [
         "apps/android/**/PushNotifications.kt",
+        "apps/android/**/PushLifecycle*.kt",
         "apps/android/**/PushPayload*.kt",
         "apps/android/**/PushQuietHours.kt",
         "apps/android/**/PushQuietHoursTest.kt",

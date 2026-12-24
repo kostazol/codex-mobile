@@ -61,7 +61,8 @@ public sealed class DesktopPushSubscriptions(NativeSourceContext context, Func<D
             selected.Latest[change.Thread.Id] = change;
         }
         Changed?.Invoke(new(change.Thread, change.Previous, change.Current,
-            () => SourceCurrent(selected, change), () => SourceCurrent(selected, change) && change.IsCurrentPushState));
+            () => SourceCurrent(selected, change), () => SourceCurrent(selected, change) && change.IsCurrentPushState,
+            snapshotCurrent: () => SourceCurrent(selected, change) && change.IsCurrentSnapshot));
     }
     public void Track(ThreadSummary thread, string epoch)
     {

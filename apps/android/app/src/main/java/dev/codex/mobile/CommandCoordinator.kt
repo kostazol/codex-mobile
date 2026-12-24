@@ -40,7 +40,8 @@ internal interface CommandStorage {
 }
 internal data class CommandContext(val threadId: String?, val visible: Boolean, val isSubagent: Boolean,
     val capabilities: Capabilities?, val composer: ComposerOptions?, val settingsBusy: Boolean,
-    val editingQueue: Boolean, val draft: String, val selection: ComposerSelection, val attachments: List<DraftAttachment>)
+    val editingQueue: Boolean, val draft: String, val selection: ComposerSelection, val attachments: List<DraftAttachment>,
+    val completedTurns: List<String> = emptyList())
 internal data class CommandObservation(val running: Boolean = false, val pendingSend: Boolean = false,
     val pendingStop: Boolean = false, val uncertain: Boolean = false, val error: String? = null,
     val compatibilityIssue: DesktopCompatibilityIssue? = null, val pending: PendingCommand? = null)
@@ -60,7 +61,7 @@ internal class CommandCoordinator(
     private val storageFailed: () -> Unit,
     private val reportError: (String?) -> Unit,
     private val changed: (CommandObservation) -> Unit,
-    private val acceptedSend: (String) -> Unit = {},
+    private val acceptedSend: (String, List<String>) -> Unit = { _, _ -> },
 ) {
     private class Owner {
         val jobs = mutableMapOf<String, Job>()
@@ -153,7 +154,7 @@ internal class CommandCoordinator(
                     if (requestOwner === owner && context().threadId == id) storageFailed()
                     return@launch
                 }
-                if (requestOwner === owner) publishAcceptance(id, pending)
+                if (requestOwner === owner) publishAcceptance(id, pending, result)
             } finally {
                 if (receiptJob == currentCoroutineContext()[Job]) {
                     settlingReceiptThreadId = null
@@ -165,8 +166,9 @@ internal class CommandCoordinator(
         job.start()
     }
 
-    private fun publishAcceptance(id: String, pending: PendingCommand) {
-        if (pending.action == "send") acceptedSend(id)
+    private fun publishAcceptance(id: String, pending: PendingCommand, result: CommandResult) {
+        if (pending.action == "send") acceptedSend(id,
+            pending.completedBeforeSend.takeIf { pending.message?.let { result.isAcceptedSend(it) } == true }.orEmpty())
         if (context().threadId != id) return
         refreshDraft(id)
         val recovered = compatibilityCommand == (pending.action to pending.message?.delivery)
@@ -231,7 +233,8 @@ internal class CommandCoordinator(
         val operation = pending?.operationId ?: explicitMessage?.operationId ?: UUID.randomUUID().toString()
         val next = pending ?: PendingCommand(operation, action, if (action == "send") explicitMessage ?: MessageRequest(operation, text,
             selection.model, selection.effort, pluginIds = selection.pluginIds, attachmentIds = attachments.map { it.id },
-            delivery = delivery, permission = selection.permission) else null)
+            delivery = delivery, permission = selection.permission) else null,
+            completedBeforeSend = if (action == "send") reading.completedTurns.distinct().takeLast(64) else emptyList())
         val requestOwner = owner
         storage.reserveCommand(id, next)
         view = view.copy(running = true, pendingSend = action == "send", pendingStop = action == "stop", pending = next)
@@ -258,7 +261,7 @@ internal class CommandCoordinator(
                     }
                 } else {
                     storage.acceptCommand(id, next)
-                    publishAcceptance(id, next)
+                    publishAcceptance(id, next, result)
                 }
                 persistLatest()
                 if (context().threadId == id && context().visible) refresh()

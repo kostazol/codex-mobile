@@ -13,9 +13,10 @@ public interface IPushRelayClient
 }
 
 /// <summary>Permanent PC signing identity, phone proof and source-scoped encrypted outbox.</summary>
-public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<string> serverId, Func<string, bool> authorized,
+public sealed partial class PushBridge(IPrivateDocuments documents, string? relay, Func<string> serverId, Func<string, bool> authorized,
     IPushRelayClient? client, TimeProvider clock, Action? failure = null, PushDiagnostics? diagnostics = null, DiagnosticChats? diagnosticChats = null,
-    Func<string>? sourceEpoch = null, Func<CancellationToken, Task<(string Origin, IPushRelayClient Client)?>>? resolveOptionalRelay = null) : IPushOutbox, IAsyncDisposable
+    Func<string>? sourceEpoch = null, Func<CancellationToken, Task<(string Origin, IPushRelayClient Client)?>>? resolveOptionalRelay = null,
+    Func<string>? accountEpoch = null) : IPushOutbox, IAsyncDisposable
 {
     private static readonly TimeSpan ReceiptStorageBudget = TimeSpan.FromSeconds(2);
     private readonly PushReceiptBook receiptBook = new(documents, clock);
@@ -259,7 +260,11 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
                 || Outbox.OfType<JsonObject>().Any(row => Text(row["deviceId"]) == id));
             Devices[id] = new JsonObject { ["token"] = token, ["key"] = cipherKey, ["bindingId"] = binding, ["active"] = false, ["registeredAt"] = Now };
             if (renewing) Device(Devices, id)!["renewing"] = true;
-            if (prior is not null && Text(prior["key"]) != cipherKey) RemoveOutbox(row => Text(row["deviceId"]) == id);
+            if (prior is not null && Text(prior["key"]) != cipherKey)
+            {
+                RemoveOutbox(row => Text(row["deviceId"]) == id);
+                RemoveNotices(row => Text(row["deviceId"]) == id);
+            }
             await Save().ConfigureAwait(false); await Call("register", new() { ["deviceId"] = id, ["token"] = token }).ConfigureAwait(false);
             Device(Devices, id)!["pendingUntil"] = Now + 600000; await Save().ConfigureAwait(false); return Status(id);
         }), ct);
@@ -290,7 +295,8 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
         RequireConfigured(); return Own(() => Serialized(async () =>
         {
             if (admit is not null) await admit().ConfigureAwait(false);
-            var prior = Device(Devices, id); Devices.Remove(id); RemoveOutbox(row => Text(row["deviceId"]) == id); await Save().ConfigureAwait(false);
+            var prior = Device(Devices, id); Devices.Remove(id); RemoveOutbox(row => Text(row["deviceId"]) == id);
+            RemoveNotices(row => Text(row["deviceId"]) == id); await Save().ConfigureAwait(false);
             if (prior is not null) try { await Call("revoke", new() { ["bindingId"] = Text(prior["bindingId"]) }).ConfigureAwait(false); } catch { lastError = "relay_revoke_pending"; failure?.Invoke(); }
             return true;
         }), ct);
@@ -306,6 +312,9 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
             if (admit is not null && !await admit().ConfigureAwait(false)) return true;
             if (diagnosticChats?.Suppresses(value.ThreadId) == true) return true;
             foreach (var id in Seen.Where(row => Number(row.Value) < Now).Select(row => row.Key).ToArray()) Seen.Remove(id);
+            var notice = (value.TurnId is not null || value.SourceEpoch is not null) && value.ThreadId is not null && value.Kind is ("completed" or "input");
+            FlushDismissals();
+            var payload = notice ? value with { AccountEpoch = accountEpoch?.Invoke() ?? value.AccountEpoch } : value;
             var full = false; var added = 0;
             foreach (var (id, item) in Devices)
             {
@@ -313,9 +322,10 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
                 var hash = PushProtocol.Digest(id + ":" + value.EventId); if (Number(Seen[hash]) != 0) continue;
                 if (Outbox.Count >= 256 || Seen.Count >= 10000) { full = true; lastError = "push_outbox_full"; diagnostics?.Record(PushDiagnosticStage.Admission, PushDiagnosticReason.Capacity, value.EventId); break; }
                 var binding = Text(device["bindingId"])!; Seen[hash] = Now + 2L * 86400000;
-                var row = new JsonObject { ["deviceId"] = id, ["bindingId"] = binding, ["eventId"] = value.EventId, ["sealed"] = PushSealing.Seal(Text(device["key"])!, binding, value, serverId(), Now), ["expiresAt"] = Now + 3600000, ["retryAt"] = 0, ["attempts"] = 0 };
+                var row = NewDelivery(id, binding, device, payload);
                 if (diagnosticChats is not null && value.ThreadId is not null) row["threadKey"] = DiagnosticChats.ThreadKey(value.ThreadId);
                 Outbox.Add(row);
+                if (notice) TrackNotice(id, device, payload);
                 added++;
             }
             await Save().ConfigureAwait(false);
@@ -345,6 +355,7 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
             // encrypted rows until expiry/disable/revoke, but dispatch only to
             // a confirmed target and skip blocked rows for other phones.
             RemoveOutbox(row => Suppressed(row) || Number(row["expiresAt"]) <= Now || Text(row["deviceId"]) is not { } id || !authorized(id) || Device(Devices, id) is not { } device || Text(device["bindingId"]) != Text(row["bindingId"]));
+            FlushDismissals();
             var row = Outbox.OfType<JsonObject>().FirstOrDefault(item => Number(item["retryAt"]) <= Now && Text(item["deviceId"]) is { } id && Active(Device(Devices, id)));
             if (row is not null) { var attempts = Number(row["attempts"]) + 1; row["attempts"] = attempts; row["retryAt"] = Now + (long)Math.Min(300000, 5000 * Math.Pow(2, Math.Min(attempts, 6))); }
             var device = row is null ? null : Device(Devices, Text(row["deviceId"])!);
@@ -389,7 +400,15 @@ public sealed class PushBridge(IPrivateDocuments documents, string? relay, Func<
             return true;
         }).ConfigureAwait(false);
     }
-    public Task ClearSourceAsync() => !Configured ? Task.CompletedTask : Own(() => Serialized(async () => { Outbox.Clear(); await Save().ConfigureAwait(false); return true; }));
+    public Task ClearSourceAsync() => !Configured ? Task.CompletedTask : Own(() => Serialized(async () =>
+    {
+        // A source change invalidates every owned old alert, including alerts
+        // already delivered by the relay. Keep pending exact dismissals.
+        RemoveOutbox(row => Text(row["kind"]) != "dismiss");
+        foreach (var notice in Notices()) notice["retired"] = true;
+        FlushDismissals();
+        await Save().ConfigureAwait(false); return true;
+    }));
     public async Task<PushTestResult> TestAsync(string id, Func<Task>? admit = null, CancellationToken ct = default)
     {
         RequireConfigured();

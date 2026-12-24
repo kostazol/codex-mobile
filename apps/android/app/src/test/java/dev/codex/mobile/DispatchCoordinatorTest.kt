@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,6 +25,8 @@ private class DispatchHarness(api: MobileApi, scope: CoroutineScope, disk: Priva
     var saves = 0
     var storageErrors = 0
     var onRevoke: suspend () -> Unit = {}
+    var completedTurns = emptyList<String>()
+    val acceptedNotifications = mutableListOf<Pair<String, List<String>>>()
     private val initial = SavedState(serverUrl = "https://synthetic.example.invalid", session = writeSession("test"), selectedId = selected,
         drafts = mapOf(selected to "Original request"), attachments = mapOf(selected to listOf(Attachment("submitted", "first.txt", "text/plain", 10, Long.MAX_VALUE))))
     val storage = PrivateStateRepository(disk ?: WriteBoundaryStore(initial), { 1000 }).also { it.value = initial }
@@ -33,8 +36,9 @@ private class DispatchHarness(api: MobileApi, scope: CoroutineScope, disk: Priva
     private val options = ComposerOptions(models = listOf(ComposerModel("model-a", "A"), ComposerModel("model-b", "B")), canSend = true, canStop = true)
     val commands = CommandCoordinator(access, storage, scope, { 1000 }, {
         CommandContext(selected, true, false, storage.value.session?.capabilities, options, false, false, storage.value.drafts[selected].orEmpty(), ComposerSelection(model),
-            storage.value.attachments[selected].orEmpty().map { DraftAttachment(it.id, it.name, it.mimeType, it.size, expiresAt = it.expiresAt) })
-    }, { storage.persist() }, { saves++ }, {}, {}, { onRevoke() }, { storageErrors++ }, {}, {})
+            storage.value.attachments[selected].orEmpty().map { DraftAttachment(it.id, it.name, it.mimeType, it.size, expiresAt = it.expiresAt) }, completedTurns)
+    }, { storage.persist() }, { saves++ }, {}, {}, { onRevoke() }, { storageErrors++ }, {}, {},
+        acceptedSend = { id, turns -> acceptedNotifications += id to turns })
     val queue = QueueCoordinator(access, storage, scope, { 1000 }, {
         QueueContext(selected, true, false, storage.value.session?.capabilities, commands.isPending(selected), commands.isRunning(selected), commands.state.value.pendingSend, commands.state.value.pendingStop, null)
     }, { storage.persist() }, { saves++ }, {}, {}, { onRevoke() }, { storageErrors++ }, {})
@@ -43,6 +47,74 @@ private class DispatchHarness(api: MobileApi, scope: CoroutineScope, disk: Priva
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DispatchCoordinatorTest {
+    @Test fun questionNotificationsFollowSourceSnapshotsAndAcceptedAnswersNotOpeningTheQuestion() = runTest {
+        val source = writeSession("question-notices").let { it.copy(capabilities = it.capabilities.copy(push = true, questions = true)) }
+        val question = Question("question-one", "waiting-turn", "Choose", listOf("Yes", "No"))
+        var page = QuestionPage(1, "shared-chat", listOf(question), revision = "pending", observedAt = 1000, canAnswer = true)
+        var unchanged = false
+        val api = object : WriteBoundaryApi(source) {
+            override suspend fun questions(token: String, id: String, revision: String?): Reply<QuestionPage> =
+                if (unchanged) Reply(notModified = true) else Reply(page)
+            override suspend fun answer(token: String, id: String, body: AnswerRequest): CommandResult {
+                unchanged = true
+                return CommandResult(body.operationId, "accepted", "answer")
+            }
+        }
+        val storage = WriteBoundaryStore(SavedState(serverUrl = "https://notices.invalid", session = source, selectedId = page.threadId))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val owner = MobileSessionOwner({ api }, storage, { 1000 }, dispatcher)
+        val observed = mutableListOf<QuestionPage>()
+        val answered = mutableListOf<Triple<String, String, String>>()
+        val c = MobileController(backgroundScope, dispatcher, { error("No audio requested") }, { 1000 }, owner,
+            conversationNotifications = ConversationNotificationActions(
+                questionsObserved = { _, _, value -> observed += value },
+                questionAnswered = { _, _, id, q, turn -> answered += Triple(id, q, turn) }))
+        try {
+            runCurrent(); c.foreground(); runCurrent()
+            assertEquals(page, observed.last())
+            c.openHistoryQuestion(question.id, question.turnId); runCurrent()
+            assertTrue(answered.isEmpty())
+            val beforeAnswer = observed.size
+            c.answerQuestion(question.id, "Yes")
+            runCurrent()
+            assertEquals(listOf(Triple(page.threadId, question.id, question.turnId)), answered)
+            assertEquals("A 304 must not report the locally overlaid answer as a new source page.", beforeAnswer, observed.size)
+            page = page.copy(questions = emptyList(), revision = "resolved", observedAt = 1100)
+            unchanged = false
+            c.refreshQuestions(); runCurrent()
+            assertEquals(page, observed.last())
+        } finally { c.background(); runCurrent() }
+    }
+
+    @Test fun acceptanceUsesOnlyTheCompletedTurnsCapturedBeforeSendingEvenForARecoveredReceipt() = runTest {
+        val api = object : WriteBoundaryApi(writeSession("test")) {
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                sends += body
+                return CommandResult(body.operationId, "uncertain", "send")
+            }
+            override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult =
+                CommandResult(body.operationId, "accepted", "queue")
+        }
+        val h = DispatchHarness(api, backgroundScope)
+        try {
+            h.completedTurns = listOf("earlier-completion")
+            h.commands.submit("send", "queue")
+            runCurrent()
+            val saved = requireNotNull(h.storage.pendingCommand(h.selected))
+            assertEquals(listOf("earlier-completion"), saved.completedBeforeSend)
+            assertTrue(h.acceptedNotifications.isEmpty())
+            val restored = WireJson.decodeFromString<PendingCommand>(WireJson.encodeToString(saved))
+            assertEquals(saved.completedBeforeSend, restored.completedBeforeSend)
+            h.storage.value = h.storage.value.copy(pendingCommands = mapOf(h.selected to restored))
+            h.completedTurns = listOf("earlier-completion", "new-completion")
+            h.commands.reconcileMessageReceipt(h.selected)
+            runCurrent()
+            assertEquals(listOf(h.selected to listOf("earlier-completion")), h.acceptedNotifications)
+            assertNull(h.storage.pendingCommand(h.selected))
+            assertEquals(1, api.sends.size)
+        } finally { h.clear(); runCurrent() }
+    }
+
     @Test fun reservationFailureNeverDispatchesAndRetryRetainsPayloadWhileConsumingOnlyItsFiles() = runTest {
         var refusing = true; var committed = SavedState()
         val disk = object : PrivateStore {

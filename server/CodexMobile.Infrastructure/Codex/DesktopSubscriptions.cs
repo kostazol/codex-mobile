@@ -248,7 +248,8 @@ public sealed partial class DesktopSubscriptions : IAsyncDisposable
                 var capturedSummary = entry.Summary;
                 var capturedOwnership = entry.OwnershipVersion;
                 changeEvent = new(Copy(entry.Thread), Clone(previous), Clone(entry.Summary), () => Current(captured, capturedOwner, connection.Generation, capturedVersion, true),
-                    () => CurrentPushState(captured, capturedOwner, connection.Generation, capturedSummary), () => Current(captured, capturedOwner, connection.Generation, ownershipVersion: capturedOwnership));
+                    () => CurrentPushState(captured, capturedOwner, connection.Generation, capturedSummary), () => Current(captured, capturedOwner, connection.Generation, ownershipVersion: capturedOwnership),
+                    () => Current(captured, capturedOwner, connection.Generation, capturedVersion, ownershipVersion: capturedOwnership));
             }
         }
         if (retry is not null) _ = Follow(retry);

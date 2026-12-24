@@ -266,6 +266,65 @@ public sealed partial class PushObserverTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResolvedQuestionIsRetiredWhileItsChatIsIdle(bool native)
+    {
+        var clock = new TestClock(); var source = new Source(clock); var relay = new InputRelay();
+        await using var bridge = new PushBridge(new MemoryDocuments(), "https://synthetic-relay.invalid", () => "server", _ => true, relay, clock);
+        await bridge.InitializeAsync(Ct);
+        var registered = await bridge.RegisterAsync("phone", new string('a', 100), PushProtocol.Encode(new byte[32]), ct: Ct);
+        await bridge.ConfirmAsync("phone", registered.BindingId, new string('a', 43), ct: Ct);
+        var awaiting = native ? NativeQuestion() : DesktopQuestion();
+        var eventId = native ? PushProtocol.Digest("stable pending input") : PushProtocol.Digest("question:chat:question");
+        source.NativeQuestionEventId = _ => eventId;
+        var page = awaiting;
+        source.QuestionRead = () => Task.FromResult(page with { ObservedAt = clock.Now.ToUnixTimeMilliseconds() });
+        await using var observer = new PushObserver(source, bridge, () => new Monitor(source), clock);
+        await observer.TickAsync(); Assert.Equal(new[] { eventId }, relay.Sent);
+
+        source.Thread = source.Thread with { Phase = "idle" };
+        clock.Now += TimeSpan.FromSeconds(5);
+        page = awaiting with { Truncated = true, Questions = [] };
+        await observer.TickAsync(); Assert.Equal(new[] { eventId }, relay.Sent);
+        page = awaiting with { PendingNativeTurnId = "turn", Questions = [] };
+        clock.Now += TimeSpan.FromSeconds(5);
+        await observer.TickAsync(); Assert.Equal(new[] { eventId }, relay.Sent);
+
+        // A complete read proves the exact input has disappeared (native) or
+        // has an answer in Desktop history. Even an idle chat is reconciled.
+        page = awaiting with { Questions = native ? [] : [awaiting.Questions.Single() with { Answer = "Yes" }] };
+        clock.Now += TimeSpan.FromSeconds(5);
+        await observer.TickAsync(); Assert.Equal(new[] { eventId, PushProtocol.Digest("dismiss:" + eventId) }, relay.Sent);
+        await observer.TickAsync(); Assert.Equal(2, relay.Sent.Count);
+        Assert.Equal(0, source.Writes);
+    }
+
+    [Fact]
+    public async Task ANewTurnRetiresOnlyThePreviouslyDeliveredCompletion()
+    {
+        var clock = new TestClock(); var source = new Source(clock); var relay = new InputRelay(); var monitor = new Monitor(source);
+        await using var bridge = new PushBridge(new MemoryDocuments(), "https://synthetic-relay.invalid", () => "server", _ => true, relay, clock);
+        await bridge.InitializeAsync(Ct);
+        var registered = await bridge.RegisterAsync("phone", new string('a', 100), PushProtocol.Encode(new byte[32]), ct: Ct);
+        await bridge.ConfirmAsync("phone", registered.BindingId, new string('a', 43), ct: Ct);
+        var old = PushProtocol.Digest("completed:chat:one");
+        var observer = new PushObserver(source, bridge, () => monitor, clock);
+        await observer.TickAsync(); monitor.Emit(State("one", true)); monitor.Emit(State("one", false));
+        clock.Now += TimeSpan.FromSeconds(6); await observer.TickAsync(); Assert.Equal(new[] { old }, relay.Sent);
+        clock.Now += TimeSpan.FromSeconds(1); monitor.Emit(State("two", true));
+        // Wait for retirement admission before closing its source authority.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (relay.Sent.Count < 2 && !deadline.IsCancellationRequested)
+        {
+            await observer.TickAsync();
+            await Task.Delay(10, Ct);
+        }
+        await observer.DisposeAsync();
+        Assert.Equal(new[] { old, PushProtocol.Digest("dismiss:" + old) }, relay.Sent);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task NativeBlockingQuestionFirstObservationUsesDurableDedupeAndExactQuietRegistration(bool quiet)

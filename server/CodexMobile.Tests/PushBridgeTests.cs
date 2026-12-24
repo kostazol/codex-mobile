@@ -53,6 +53,81 @@ public sealed class PushBridgeTests
         foreach (var row in ((JsonArray)root["outbox"]!).OfType<JsonObject>()) row["sealed"] = Decrypt(corpus, row);
         using var normalized = JsonDocument.Parse(LegacyJson.Stringify(root), new JsonDocumentOptions { MaxDepth = 128 }); return normalized.RootElement.Clone();
     }
+
+    [Fact]
+    public void OversizedOptionalQuestionIdentityKeepsTheEncryptedAlertWithinRelayBound()
+    {
+        var key = PushProtocol.Encode(new byte[32]); var binding = PushProtocol.Digest("binding");
+        var eventId = PushProtocol.Digest("long question");
+        var value = new PushEvent("input", new string('t', 128), eventId, new string('x', 240),
+            new string('r', 128), new string('界', 512), AccountEpoch: new string('a', 128));
+        var ciphertext = PushSealing.Seal(key, binding, value, new string('s', 128), 1000);
+        Assert.InRange(ciphertext.Length, 40, 3000);
+        var plain = Decrypt(key, binding, eventId, ciphertext)!;
+        Assert.Null(plain["questionId"]);
+        Assert.Equal(value.EventId, plain["eventId"]!.GetValue<string>());
+        Assert.Equal(value.TurnId, plain["turnId"]!.GetValue<string>());
+        Assert.Equal(value.AccountEpoch, plain["accountEpoch"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task PushNoticeRetirementPersistsAcrossRestartAndSuppressesExactQueuedEvents()
+    {
+        var documents = new MemoryDocuments(); var clock = new TestClock(); var sent = new List<JsonNode>();
+        var key = PushProtocol.Encode(new byte[32]);
+        var relay = new Client(envelope =>
+        {
+            if (envelope["action"]!.GetValue<string>() == "send")
+            {
+                var row = envelope["payload"]!;
+                sent.Add(Decrypt(key, row["bindingId"]!.GetValue<string>(), row["eventId"]!.GetValue<string>(), row["sealed"]!.GetValue<string>())!);
+            }
+            return Task.FromResult(Json(new { delivery = "accepted" }));
+        });
+        PushBridge Start() => new(documents, Relay, () => "server", _ => true, relay, clock,
+            sourceEpoch: () => "source", accountEpoch: () => "account");
+        var complete = PushProtocol.Digest("completed:chat:old"); var first = PushProtocol.Digest("first question");
+        var second = PushProtocol.Digest("second question"); var unrelated = PushProtocol.Digest("unrelated");
+        long observedAt;
+        await using (var bridge = Start())
+        {
+            await bridge.InitializeAsync(Ct);
+            var registered = await bridge.RegisterAsync("phone", new string('a', 100), key, ct: Ct);
+            await bridge.ConfirmAsync("phone", registered.BindingId, new string('a', 43), ct: Ct);
+            await bridge.EnqueueAsync(new("completed", "chat", complete, TurnId: "old"), ct: Ct);
+            await bridge.TickAsync();
+            Assert.Equal("old", Assert.Single(sent)["turnId"]!.GetValue<string>());
+            Assert.Equal("account", sent[0]["accountEpoch"]!.GetValue<string>());
+            await bridge.EnqueueAsync(new("input", "chat", first, TurnId: "new", QuestionId: "first"), ct: Ct);
+            observedAt = clock.Now.ToUnixTimeMilliseconds(); clock.Now += TimeSpan.FromSeconds(1);
+            await bridge.EnqueueAsync(new("input", "chat", second, TurnId: "new", QuestionId: "second"), ct: Ct);
+            await bridge.EnqueueAsync(new("completed", "other", unrelated, TurnId: "other-turn"), ct: Ct);
+        }
+
+        await using var reopened = Start(); await reopened.InitializeAsync(Ct);
+        Assert.Equal(new[] { first, second }, (await reopened.QuestionNoticesAsync("source")).Select(value => value.EventId));
+        await reopened.RetireAsync("chat", "another-source", long.MaxValue, _ => true, () => Task.FromResult(true));
+        await reopened.RetireAsync("chat", "source", long.MaxValue, _ => true, () => Task.FromResult(false));
+        Assert.Equal(2, (await reopened.QuestionNoticesAsync("source")).Length);
+        // Old observation must not clear a subsequently admitted question or
+        // any event in the other chat. Never dispatch the obsolete queued alert.
+        await reopened.RetireAsync("chat", "source", observedAt, _ => true, () => Task.FromResult(true));
+        Assert.Equal(second, Assert.Single(await reopened.QuestionNoticesAsync("source")).EventId);
+        for (var index = 0; index < 5; index++) await reopened.TickAsync();
+        Assert.DoesNotContain(sent, row => row["eventId"]!.GetValue<string>() == first);
+        Assert.Contains(sent, row => row["eventId"]!.GetValue<string>() == unrelated);
+        Assert.Contains(sent, row => row["eventId"]!.GetValue<string>() == second && row["questionId"]!.GetValue<string>() == "second");
+        var dismissals = sent.Where(row => row["kind"]!.GetValue<string>() == "dismiss").ToArray();
+        Assert.Equal(new[] { complete, first }, dismissals.Select(row => row["targetEventId"]!.GetValue<string>()));
+        Assert.All(dismissals, row =>
+        {
+            Assert.Equal("account", row["accountEpoch"]!.GetValue<string>());
+            Assert.Equal(PushProtocol.Digest("dismiss:" + row["targetEventId"]!.GetValue<string>()), row["eventId"]!.GetValue<string>());
+        });
+        await reopened.RetireAsync("chat", "source", observedAt, _ => true, () => Task.FromResult(true));
+        await reopened.TickAsync();
+        Assert.Equal(5, sent.Count);
+    }
     [Fact(Timeout = 30000)]
     public async Task PushDeviceReceiptsRequireExactDeliveryAndStayPrivate()
     {

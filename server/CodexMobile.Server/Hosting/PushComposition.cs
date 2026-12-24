@@ -29,7 +29,7 @@ public static class PushComposition
             return new PushBridge(provider.GetRequiredService<IPrivateDocuments>(), settings.PushRelay, () => auth.Identity.ServerId,
                 id => auth.Devices().Any(device => device.Id == id), client, clock,
                 () => provider.GetRequiredService<BackgroundFailures>().Record("push"), provider.GetRequiredService<PushDiagnostics>(),
-                provider.GetRequiredService<DiagnosticChats>(), () => auth.SourceEpoch, ResolveRelayAsync);
+                provider.GetRequiredService<DiagnosticChats>(), () => auth.SourceEpoch, ResolveRelayAsync, () => auth.Identity.AccountEpoch);
         });
         services.AddSingleton<PushWorker>(); services.AddHostedService(provider => provider.GetRequiredService<PushWorker>());
     }

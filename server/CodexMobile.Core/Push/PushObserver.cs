@@ -20,6 +20,7 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
     private IPushSubscriptions? following;
     private string? epoch = initialEpoch;
     private bool closed;
+    private int questionReconcileOffset;
     private Task? active, dispatching, disposal;
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     private sealed class Completion(PushEvent value, JsonObject previous, PushObservation observation, long at, string epoch)
@@ -51,25 +52,27 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
         {
             if (closed || epoch is null || !ReferenceEquals(following, owner)) return;
             var id = observation.Thread.Id; var expected = epoch;
+            if (PushTransitions.LatestTurnId(observation.Current) is not null || observation.Current?["requests"] is JsonArray)
+            {
+                var observedAt = Now;
+                OwnEnqueue(async () => await bridge.RetireAsync(id, expected, observedAt,
+                    notice => PushTransitions.Retired(notice, observation.Previous, observation.Current),
+                    () => SourceCurrent(expected, () => observation.IsCurrentSource && observation.IsCurrentSnapshot)).ConfigureAwait(false));
+            }
             // Catalog queued hints are deliberately ignored. The authoritative
             // native + Desktop handoff/recovery queue is checked after settling.
             var value = PushTransitions.Transition(id, false, observation.Previous, observation.Current, observation.ConfirmedCompletionTurnId);
             if (value?.Kind == "input")
             {
-                ForgetCompletion(id, PushDiagnosticReason.AuthorityChanged); var notification = value with { ThreadTitle = observation.Thread.Title };
-                var work = Task.Run(async () =>
-                {
-                    try { await bridge.EnqueueAsync(notification, admit: () => SourceCurrent(expected, () => observation.IsCurrentSource)).ConfigureAwait(false); }
-                    catch { if (Open) failure?.Invoke(); }
-                });
-                enqueues.Add(work); _ = work.ContinueWith(done => { _ = done.Exception; lock (gate) enqueues.Remove(done); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                ForgetCompletion(id, PushDiagnosticReason.AuthorityChanged); var notification = value with { ThreadTitle = observation.Thread.Title, SourceEpoch = expected };
+                OwnEnqueue(async () => await bridge.EnqueueAsync(notification, admit: () => SourceCurrent(expected, () => observation.IsCurrentSource && observation.IsCurrentSnapshot)).ConfigureAwait(false));
             }
             else if (value?.Kind == "completed")
             {
                 if (completions.TryGetValue(id, out var pending) && pending.Event.EventId == value.EventId)
                 { pending.Observation = observation; diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.CandidateRefreshed, value.EventId); }
                 else if (completions.Count < 32 || completions.ContainsKey(id))
-                { ForgetCompletion(id, PushDiagnosticReason.AuthorityChanged); completions[id] = new(value with { ThreadTitle = observation.Thread.Title }, observation.Previous!, observation, Now, expected); diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.CandidateObserved, value.EventId); }
+                { ForgetCompletion(id, PushDiagnosticReason.AuthorityChanged); completions[id] = new(value with { ThreadTitle = observation.Thread.Title, SourceEpoch = expected }, observation.Previous!, observation, Now, expected); diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.CandidateObserved, value.EventId); }
                 else diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.Capacity, value.EventId);
             }
             else if (completions.TryGetValue(id, out var previous) && observation.Previous is not null && observation.Current is not null
@@ -77,6 +80,17 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
             { previous.Observation = observation; diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.CandidateRefreshed, previous.Event.EventId); }
             else ForgetCompletion(id, PushDiagnosticReason.AuthorityChanged);
         }
+    }
+    // Called with gate held. Both alert admission and retirement participate in
+    // shutdown draining and own their source authority through storage commit.
+    private void OwnEnqueue(Func<Task> action)
+    {
+        var work = Task.Run(async () =>
+        {
+            try { await action().ConfigureAwait(false); }
+            catch { if (Open) failure?.Invoke(); }
+        });
+        enqueues.Add(work); _ = work.ContinueWith(done => { _ = done.Exception; lock (gate) enqueues.Remove(done); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
     private IPushSubscriptions Following()
     {
@@ -92,7 +106,7 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
         IPushSubscriptions? old;
         lock (gate)
         {
-            old = following; following = null; questions.Clear(); settledExactQuestions.Clear();
+            old = following; following = null; questions.Clear(); settledExactQuestions.Clear(); questionReconcileOffset = 0;
             foreach (var id in completions.Keys.ToArray()) ForgetCompletion(id, reason);
         }
         if (old is not null) await old.DisposeAsync().ConfigureAwait(false);
@@ -200,7 +214,9 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
                 if (old is not null) foreach (var id in latest.Where(id => !old.Contains(id)))
                 {
                     if (!Open) return;
-                    await bridge.EnqueueAsync(new("input", thread.Id, PushProtocol.Digest($"question:{thread.Id}:{id}"), thread.Title), admit: () => SourceCurrent(current)).ConfigureAwait(false);
+                    var question = questionPage.Questions.First(value => value.Id == id && string.IsNullOrEmpty(value.Answer));
+                    await bridge.EnqueueAsync(new("input", thread.Id, PushProtocol.Digest($"question:{thread.Id}:{id}"), thread.Title, question.TurnId, id)
+                    { SourceEpoch = current }, admit: () => SourceCurrent(current)).ConfigureAwait(false);
                 }
                 lock (gate)
                 {
@@ -208,8 +224,44 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
                     if (questions.Count > 64) questions.Remove(questions.Keys.First());
                 }
             }
+            await ReconcileQuestionNotices(current).ConfigureAwait(false);
         }
         catch { if (Open) { diagnostics?.Record(PushDiagnosticStage.Observation, failureReason); failure?.Invoke(); } }
+    }
+    private async Task ReconcileQuestionNotices(string expected)
+    {
+        var notices = await bridge.QuestionNoticesAsync(expected).ConfigureAwait(false);
+        if (notices.Length == 0 || source is not IPushQuestionVerifier verifier) return;
+        var groups = notices.GroupBy(value => value.ThreadId!).ToArray();
+        // A pending alert is independent of the catalog's active/recent limits.
+        // Rotate a bounded batch so older idle chats also receive retirement.
+        var start = questionReconcileOffset % groups.Length;
+        var count = Math.Min(8, groups.Length);
+        questionReconcileOffset = (start + count) % groups.Length;
+        for (var index = 0; index < count; index++)
+        {
+            if (!Open) return;
+            var group = groups[(start + index) % groups.Length];
+            var targets = group.Select(value => value.EventId).ToHashSet(StringComparer.Ordinal);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            try
+            {
+                var proof = await verifier.ReadFreshPushQuestionsAsync(group.Key, expected, deadline.Token).ConfigureAwait(false);
+                if (proof.Page.ThreadId != group.Key || proof.Page.SchemaVersion != 1 || proof.Page.Truncated) continue;
+                await bridge.RetireAsync(group.Key, expected, proof.Page.ObservedAt,
+                    notice => targets.Contains(notice.EventId) && PushTransitions.Retired(notice, proof.Page) &&
+                        !proof.Page.Questions.Any(question => question.Answer is null && IsNativeQuestion(question) &&
+                            proof.CurrentNativeEventId?.Invoke(question) == notice.EventId), async () =>
+                    {
+                        if (deadline.IsCancellationRequested || !await SourceCurrent(expected).ConfigureAwait(false)) return false;
+                        try { proof.Authority.RequireCurrent(); return !deadline.IsCancellationRequested; }
+                        catch (ApiFault error) when (error.Code == "source_changed") { return false; }
+                    }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            catch (ApiFault error) when (error.Code is "desktop_incompatible" or "source_changed") { }
+            catch { if (Open) failure?.Invoke(); }
+        }
     }
     // The separate-owner question reader returns nonempty pages only after checking their exact turn in Desktop.
     private static bool CompleteDesktopQuestions(QuestionPage page, string threadId) =>
@@ -256,7 +308,8 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
             if (native) lock (gate) ForgetCompletion(thread.Id, PushDiagnosticReason.AuthorityChanged);
             diagnostics?.Record(PushDiagnosticStage.Observation, PushDiagnosticReason.CandidateObserved, eventId);
             var settled = true;
-            await bridge.EnqueueAsync(new("input", thread.Id, eventId, thread.Title), admit: () => Task.FromResult(settled = ProofCurrent()
+            await bridge.EnqueueAsync(new("input", thread.Id, eventId, thread.Title, question.TurnId, question.Id)
+            { SourceEpoch = expected }, admit: () => Task.FromResult(settled = ProofCurrent()
                 && (!native || currentNativeEventId?.Invoke(question) == eventId))).ConfigureAwait(false);
             // The outbox also settles quiet chats locally and deduplicates against persisted delivery history.
             if (!settled) continue;

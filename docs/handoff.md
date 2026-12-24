@@ -1,5 +1,27 @@
 # Local operation
 
+## Chat notification lifecycle, 2026-12-24
+
+Android 0.11.122 (versionCode 136) associates completion and input notices
+with the paired PC, account and specific result or question. Viewing the
+latest current completed result, accepting a send or answer, and observing
+resolved questions retire the corresponding notices. The Bridge tracks admitted
+chat notices in bounded private state and sends authenticated silent dismissals
+when the source confirms that the notice has become obsolete. Android retains
+bounded lifecycle evidence across process restarts and checks it before posting
+or retrying a delayed alert. The Cloudflare Worker and Firebase configuration
+use the existing opaque encrypted transport.
+
+Use `node scripts/mobile.mjs validation status` for the exact candidate's
+validation receipt. Background retirement depends on delivery of the silent
+event. Existing pre-upgrade input notifications without an event identity in
+their Android extras cannot be mapped reliably to an individual question.
+The Bridge fences retirement against the native source epoch and encrypts the
+paired account epoch recognized by the Android session. An offline phone whose
+silent dismissal expires reconciles covered alerts when fresh chat evidence is
+available; the retained lifecycle evidence is bounded.
+Physical-phone acceptance is separate from the isolated notification tests.
+
 ## Publication authority clarification, 2026-12-24
 
 The owner's explicit request to publish the current fix covers the admitted

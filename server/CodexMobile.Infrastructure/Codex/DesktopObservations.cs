@@ -32,7 +32,8 @@ public sealed class DesktopPendingObservation(string owner, double? revision, Js
     [JsonIgnore] public bool IsCurrent => isCurrent();
     public override string ToString() => nameof(DesktopPendingObservation);
 }
-public sealed class DesktopStatusChange(ThreadSummary thread, JsonObject? previous, JsonObject? current, Func<bool> isCurrentIdle, Func<bool>? isCurrentPushState = null, Func<bool>? isCurrentPushSource = null)
+public sealed class DesktopStatusChange(ThreadSummary thread, JsonObject? previous, JsonObject? current, Func<bool> isCurrentIdle, Func<bool>? isCurrentPushState = null, Func<bool>? isCurrentPushSource = null,
+    Func<bool>? isCurrentSnapshot = null)
 {
     [JsonIgnore] public ThreadSummary Thread { get; } = thread;
     [JsonIgnore] public JsonObject? Previous { get; } = previous;
@@ -40,5 +41,6 @@ public sealed class DesktopStatusChange(ThreadSummary thread, JsonObject? previo
     [JsonIgnore] public bool IsCurrentIdle => isCurrentIdle();
     [JsonIgnore] public bool IsCurrentPushState => (isCurrentPushState ?? isCurrentIdle)();
     [JsonIgnore] public bool IsCurrentPushSource => (isCurrentPushSource ?? isCurrentIdle)();
+    [JsonIgnore] public bool IsCurrentSnapshot => (isCurrentSnapshot ?? isCurrentPushState ?? isCurrentIdle)();
     public override string ToString() => nameof(DesktopStatusChange);
 }

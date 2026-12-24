@@ -244,6 +244,16 @@ The one-hour future-lifetime bound allows two minutes of PC/phone clock skew.
 Already expired events are still rejected; the allowance does not extend their
 signed expiry or change pairing, ciphertext or replay validation.
 
+Chat notifications follow the underlying result or question. Viewing the
+current completed result retires the corresponding completion notice, and
+answering or authoritatively resolving a question retires its input notice.
+The Bridge can deliver an encrypted silent `dismiss` event when Desktop or
+another client resolves the original event while Android is in the background.
+The phone retains bounded private evidence so a delayed original alert or local
+retry cannot restore a retired notification. Other saved PCs and chats keep
+their own notices. Delivery of background invalidations uses the existing
+relay and Firebase path and depends on their delivery and Android availability.
+
 In Settings → Notifications, the vibration preference applies to all saved PCs
 on that Android device. Choose System default, Short, Double pulse, Long, or
 Silent. The default enables the phone's standard vibration for newly configured
