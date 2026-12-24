@@ -1,9 +1,9 @@
 # Install Codex Mobile with an agent
 
-Give an agent working on the target computer this file and the matching
-installer. For the macOS preview, send the `.pkg` and its matching `.sha256`
-file from the same build. The Windows Setup download includes its own checksum
-file. Install and run Codex in the account that owns the desired Codex profile.
+You can ask a coding agent working on the target computer to install Codex
+Mobile and help connect Android. Give it this guide, the installer and its
+matching `.sha256` file. The Windows links below provide both files. Use the
+Codex profile owned by the account that will run the server.
 
 ## Prompt to give the agent
 
@@ -18,12 +18,49 @@ file. Install and run Codex in the account that owns the desired Codex profile.
 > this computer's chats. If a necessary approval or prerequisite is missing,
 > give me the exact blocker.
 
+## Before installing
+
+Identify the target OS and architecture, signed-in Codex user, existing
+installation and active work. Verify the selected installer against the
+checksum for that exact release or owner-provided preview. Check runtime
+prerequisites and use the fresh install or update flow for the target OS.
+Keep the current server state and the owner's HTTPS and startup settings
+through a routine update.
+
+### If you have a repository checkout
+
+For a release installation, start with the installer, its checksum and this
+guide. Use the checkout for the following checks when it is already available
+or the owner asks for a build from source.
+
+- Confirm the repository and checkout with `git remote -v`,
+  `git status --short --branch` and `git rev-parse HEAD`. Resolve the selected
+  release tag to its commit or use the preview's recorded source. Read the
+  instructions from that revision and check the publisher, release and asset
+  checksum against the installer you have.
+- For Windows, read `docs/windows-installer.md` for prerequisites and command
+  dispatch. Use `config/app-server-compatibility.json` for the tested managed
+  App Server pin and `compatibility/windows-shared.json` for the tested shared
+  Desktop combinations. Compare them with the versions observed on the target
+  computer. For an update, read the Windows Setup procedure in
+  `docs/pc-server-lifecycle.md` and check who owns any active work.
+- For macOS, read `docs/macos-server.md` and `openspec/specs/macos-server/spec.md`.
+  Compare the installed receipt `dev.codex.mobile.server` and the installed
+  `build.json` with the selected preview. That manifest records the build
+  version, source commit, target architecture and required frameworks.
+- For a build from source, follow `AGENTS.md` and `docs/test-validation.md`.
+  Run `node scripts/mobile.mjs validation plan --base <baseline-commit>` with
+  the confirmed baseline. Review the selected checks and verify the resulting
+  installer and checksum before handing them over or installing them.
+
 ## Windows x64
 
-Use **Codex Mobile Setup 0.11.121-preview.1**. The public EXE was read back
-against its published checksum. Its Authenticode status is unsigned.
+The verified example below uses **Codex Mobile Setup 0.11.121-preview.1**.
+Its Authenticode status is unsigned. For another version, use its own release
+checksum and setup instructions.
 [Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/CodexMobileSetup.exe) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/CodexMobileSetup.exe.sha256)
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/CodexMobileSetup.exe.sha256) ·
+[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/bridge-release.json)
 
 In the download directory, verify the SHA-256 in standard-user PowerShell.
 
@@ -56,11 +93,22 @@ settings. Let active Desktop work finish before any required shared-mode
 restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md) ·
 [Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/pc-server-lifecycle.md#windows-setup-update)
 
-Read status through the installed Bridge CLI and its recorded settings.
-Check the shared Desktop connection, if requested, and use **Phones → Add**
-in Bridge to open the local enrollment UI for a new Android pairing.
-[Bridge status CLI](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-tray.md#cli-for-operational-checks) ·
-[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#https-for-the-phone)
+For a standard installation, read status through the installed Bridge CLI
+and its recorded settings. Use the status result for local diagnostics and
+report the outcome without copying the launch descriptor or settings file.
+
+```powershell
+$installRoot = Join-Path $env:LOCALAPPDATA 'CodexMobile\Windows'
+$launch = Get-Content -LiteralPath (Join-Path $installRoot 'launch.json') -Raw | ConvertFrom-Json
+& $launch.cli --settings $launch.settings status
+if ($LASTEXITCODE -ne 0) { throw 'Installed Bridge status check failed.' }
+Get-Content -LiteralPath (Join-Path $installRoot 'app\bridge-release.version')
+```
+
+Check the shared Desktop connection if requested. Use **Phones → Add** in
+Bridge to open the local enrollment UI for a new pairing.
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#https-for-the-phone) ·
+[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
 
 ## macOS Apple silicon
 
@@ -92,6 +140,9 @@ Installer or run this command from the download directory.
 sudo /usr/sbin/installer -pkg "$pkg" -target /
 pkgutil --pkg-info dev.codex.mobile.server
 ```
+
+For this preview, expect receipt version `0.11.121.2`. Check
+`/usr/local/libexec/codex-mobile/build.json` for the installed build identity.
 
 Run the installed launcher as the ordinary user who owns the signed-in
 Codex profile. Confirm the selected daemon with `codex app-server daemon version`.

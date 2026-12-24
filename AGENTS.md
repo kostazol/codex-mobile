@@ -26,6 +26,7 @@ behavior. Write repository prose in English. Keep detailed topic rules in
 
 | Task | Start with |
 | --- | --- |
+| Install an existing release or owner-provided preview | [Agent installation guide](docs/install-with-agent.md) |
 | Build, verify or release | [Validation and delivery](docs/test-validation.md), [tool registry](docs/tooling.md) |
 | Scratch space, generated artifacts and finished worktrees | [Workspace cleanup](docs/tooling.md#workspace-cleanup) |
 | Runtime status, activation, recovery | [Restart/update algorithm](docs/pc-server-lifecycle.md), [current handoff](docs/handoff.md), [hosting inventory](docs/hosting-inventory.md) |

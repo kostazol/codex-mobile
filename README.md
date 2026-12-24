@@ -19,6 +19,8 @@ On your local network or VPN, use the PC's trusted HTTPS address. To connect ove
 
 ## Get started
 
+You can ask a coding agent on your computer to install Codex Mobile and help connect your Android phone. Give it the installer and the [installation guide for agents](docs/install-with-agent.md).
+
 You need a Windows x64 PC with Codex Desktop and the .NET 10 runtimes. [Check the requirements](docs/windows-installer.md#install-prerequisites-separately)
 
 1. **On Windows**, run `CodexMobileSetup.exe`. It installs Bridge and adds it to the Start menu. Open **Codex Mobile Bridge** and choose **Start in shared mode**. If Codex Desktop is already open in ordinary mode, save your work before using **Restart in shared mode**. [Requirements and Windows setup](docs/windows-installer.md)
@@ -48,7 +50,6 @@ Get an Android notification when Codex finishes or needs your input, even with t
 - [Operations](docs/operations.md) covers pairing, networking, updates and recovery.
 - [Windows compatibility](docs/desktop-compatibility.md) lists tested Desktop and App Server combinations.
 - [macOS console preview](docs/macos-server.md) covers starting the Apple silicon server and pairing Android over HTTPS.
-- [Install with an agent](docs/install-with-agent.md) gives Windows and macOS instructions for a local coding agent.
 - [Capabilities](openspec/specs/) and the [API contract](contracts/README.md) describe what the Android app and Bridge support.
 
 ## Develop locally
