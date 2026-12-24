@@ -90,10 +90,14 @@ class PushPayloadTest {
         assertFalse(observed.questionsObserved(empty.copy(pendingNativeTurnId = "turn")).isRetired(first))
         assertFalse(observed.questionsObserved(empty.copy(observedAt = now - 1)).isRetired(first))
         assertFalse(initial.questionsObserved(empty.copy(observedAt = now - 1)).isRetired(first))
-        val answered = observed.questionAnswered("chat", "q1", "turn")
+        // The direct answer proves this question/turn only. Test it separately
+        // from the complete current-question snapshot, whose absence evidence
+        // can also retire requests from older, different turns.
+        val answered = initial.questionAnswered("chat", "q1", "turn")
         assertTrue(answered.isRetired(first))
         assertFalse(answered.isRetired(second))
         assertFalse(answered.isRetired(first.copy(turnId = "another-turn")))
+        assertTrue(observed.isRetired(first.copy(turnId = "another-turn")))
         val resolved = observed.questionsObserved(empty)
         assertTrue(resolved.isRetired(first))
         assertTrue(resolved.isRetired(second))
