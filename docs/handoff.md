@@ -1,5 +1,15 @@
 # Local operation
 
+## Publication authority clarification, 2026-12-24
+
+The owner's explicit request to publish the current fix covers the admitted
+source push, tag and requested release assets in the established public GitHub
+repository. The agent instructions and validation guide now state this scope
+and the repository/diff/security evidence to include in publication approval
+requests. This instruction-only change follows Bridge `v0.11.121-preview.2`.
+Strict OpenSpec validation passed all 41 items. The impact plan selects only
+documentation. Run `node scripts/mobile.mjs validation plan` to inspect the scope.
+
 ## Computer Use approval through node_repl, 2026-12-24
 
 The recorded App Server 0.180.0 Computer Use confirmation from `node_repl`

@@ -88,7 +88,10 @@ select `GoalTests` even when the test file itself is unchanged.
    build, functional suite or benchmark. Expired security requires a separate check.
    An explicit request for `bridge` or `bridge,server` publishes the Windows
    installer assets. An APK selected by validation remains in the admission
-   record. Include the `apk` target to publish both.
+   record. Include the `apk` target to publish both. Asset publication also
+   pushes the exact admitted source commit to the configured repository's
+   `main` and creates the matching tag. The owner's request to publish the
+   current fix or release covers all of those standard delivery steps.
 5. Completed compatible PC server changes also require automatic activation of
    the admitted server under the owner's standing authorization. Follow the
    [restart/update algorithm](pc-server-lifecycle.md), establish the affected
@@ -112,6 +115,16 @@ completed, validated server work; it does not authorize APK/source publication,
 cloud/network changes, startup-policy changes or destructive/incompatible migrations.
 The 2026-11-08 approval covered that APK and state-preserving C# PC update.
 [Original record](reference/complete-history-messages-20261108.md)
+
+For a publication request, verify the existing configured GitHub repository's
+live identity and visibility, current remote `main`, the unpublished committed
+diff, and the admitted security evidence. The open-source repository
+`kostazol/codex-mobile` already publishes its source. Use the same owner
+publication authorization for the source push and the requested assets, and
+give these facts to the tool approval reviewer before dispatch. Private state,
+credentials, transcripts and diagnostic artifacts belong outside the published
+source and package.
+
 Finish the source commit before the final security check so its reachable-history
 identity is already frozen. The normal final `validation run` includes security for source-only plans too.
 The first public release covers the public source tree. The tracked legacy APK

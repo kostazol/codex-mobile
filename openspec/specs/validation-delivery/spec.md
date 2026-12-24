@@ -136,9 +136,21 @@ explicitly requested controlled benchmark checks pending for local completion.
 - **WHEN** applicable owner publication authorization exists for the admitted
   candidate
 - **THEN** delivery checks the exact admitted source, APK, fresh security,
-  signing identity and private channel, and verifies draft asset readback before
-  publishing the frozen bytes. Build, functional and performance work belongs to
-  validation.
+  signing identity and configured repository visibility, and verifies draft
+  asset readback before publishing the frozen bytes. Build, functional and
+  performance work belongs to validation.
+
+#### Scenario: An owner asks to publish a fix to the established GitHub repository
+
+- **WHEN** the owner directs publication of the current committed fix or release
+  through the existing configured GitHub channel
+- **THEN** that task's publication authorization covers the exact admitted source
+  push to `main`, the release tag when required, and the requested release assets.
+- **AND** the agent checks the live repository identity and visibility, current
+  remote source, unpublished committed diff and current security admission before
+  dispatch. Private runtime data and diagnostic artifacts remain outside the
+  publication scope, and an unrelated destination or release requires its own
+  applicable authorization.
 
 #### Scenario: Publish a Windows Bridge installer
 
@@ -149,7 +161,7 @@ explicitly requested controlled benchmark checks pending for local completion.
   `bridge-release.json`. The manifest identifies the source commit, version, tag,
   platform and exact Setup bytes.
 - **AND** publication verifies those assets by downloading the draft from the
-  private GitHub repository. A joint release also verifies the signed APK and
+  configured GitHub repository. A joint release also verifies the signed APK and
   checksum. The `bridge` delivery target records verified GitHub publication and
   the `server` target requires its own installed activation readback.
 

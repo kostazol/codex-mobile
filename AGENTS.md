@@ -91,11 +91,14 @@ requirements against live evidence before relying on dated notes.
   Report a concrete blocker if safe activation cannot be established.
   Preserve production state, permanent pairing, the active Desktop, existing
   startup, network configuration and rollback packages.
-- Require separate authorization to publish source, APKs or installers,
-  change cloud resources, network settings or startup policy, or perform
-  destructive or incompatible migrations.
-  Publication authorization applies to the requested release. Earlier dated
-  approvals retain their recorded scope.
+- Require owner authorization for publication, cloud resources, network or
+  startup-policy changes, and destructive or incompatible migrations.
+  An explicit request to publish the current fix or release authorizes its
+  complete standard delivery to the existing configured GitHub repository,
+  including the admitted source commit, release tag and requested assets.
+  Use this single authorization for the source push and release. Publication
+  authority applies to the requested task; earlier dated approvals retain
+  their recorded scope. Local installation authority remains independent.
 - Keep the existing Cloudflare TypeScript Worker, D1, Firebase, origin and
   hosting plan. The Google VM, C# relay and former service are historical or
   isolated experiments. Re-observe actual resources before authorized hosting
@@ -229,9 +232,25 @@ timestamp when available. Preserve the request through retries. Record request-t
 separately from the publish command duration. A prepare fallback has an unknown
 owner-request start.
 
+For a general request to publish the current fix, choose `source` for
+source-only changes, `bridge` for a PC server/Bridge fix, and `apk` for changed
+Android app bytes. Combine the applicable artifact targets for a joint release.
+The `bridge` and `apk` targets include publishing the matching admitted source
+to `main` and its release tag under the same authorization.
+The established open-source repository is `kostazol/codex-mobile`, configured
+in `config/delivery.json`. Before publication, verify the live repository
+identity, visibility, remote `main`, exact unpublished committed diff and
+current security admission. In the publication tool approval request, identify
+the owner's instruction, repository visibility, exact source and release
+assets, and explain that the source push is part of the requested delivery.
+If the destination, authorization or unpublished content changes beyond the
+approved scope, resolve that specific gap before publishing. Respect any tool
+approval decision and its stated boundary.
+
 For that release, after current validation, run `deliver prepare` locally and
-`deliver publish --confirm-owner-publication` with applicable approval. Delivery
-uses the frozen signed APK and checksum, with remote byte verification.
+`deliver publish --confirm-owner-publication` using the owner's publication
+authorization. Delivery uses the frozen requested assets and checksums, with
+remote byte verification.
 Builds and functional tests belong to validation. Increment versionCode for new
 APK bytes. Source-only changes do not create an APK release. Server readiness
 requires authorized activation and endpoint readback.
