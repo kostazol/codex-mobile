@@ -42,6 +42,28 @@ import org.junit.Test
 class PushNotificationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun tapIndividualNotification(device: UiDevice, title: String) {
+        val childTitle = By.res("android:id/title").text(title)
+        assertTrue("Notification title must be visible", device.wait(Until.hasObject(By.text(title)), 8000))
+        if (!device.wait(Until.hasObject(childTitle), 1000)) {
+            // Android can group retained notifications asynchronously. Its
+            // summary uses its own title view and opens the app launcher.
+            // Expand that group before touching the actual notification row.
+            val summary = requireNotNull(device.findObject(By.res("com.android.systemui:id/notification_title").text(title)))
+            val expand = generateSequence(summary) { it.parent }.mapNotNull { ancestor ->
+                ancestor.findObject(By.res("android:id/expand_button"))
+                    ?: ancestor.findObject(By.res("com.android.systemui:id/expand_button"))
+            }.firstOrNull { it.isEnabled && !it.visibleBounds.isEmpty }
+            assertNotNull("Grouped notification must expose its expansion control", expand)
+            requireNotNull(expand).click()
+        }
+        assertTrue("Individual notification must be visible after expansion", device.wait(Until.hasObject(childTitle), 8000))
+        val label = requireNotNull(device.findObject(childTitle))
+        val action = generateSequence(label) { it.parent }.firstOrNull { it.isClickable && it.isEnabled && !it.visibleBounds.isEmpty }
+        assertNotNull("Individual notification must expose an enabled row action", action)
+        requireNotNull(action).click()
+    }
+
     @Test fun resolvedChatNotificationsCancelExactlyAndStayRetiredWhenDeliveryIsLate() = runBlocking {
         val context = compose.activity
         val controller = compose.runOnIdle { ViewModelProvider(context)[MobileViewModel::class.java].controller }
@@ -523,7 +545,7 @@ class PushNotificationScenarioTest {
             assertTrue("Named input notification must be visible in the system shade", device.wait(Until.hasObject(By.text(requireNotNull(payload.threadTitle))), 8000))
             assertTrue("Accumulated notifications must identify different chats", device.hasObject(By.text(requireNotNull(completed.threadTitle))))
             assertTrue(device.takeScreenshot(File(context.getExternalFilesDir(null), "native-push-notification.png")))
-            device.findObject(By.text(requireNotNull(payload.threadTitle))).click()
+            tapIndividualNotification(device, requireNotNull(payload.threadTitle))
             compose.waitUntil(15000) {
                 controller.state.value.selectedId == "chat-02" && controller.newChatDrafts.value.activeId == null
             }
@@ -541,7 +563,7 @@ class PushNotificationScenarioTest {
                 assertTrue(device.openNotification())
                 val completionTitle = requireNotNull(completed.threadTitle)
                 assertTrue(device.wait(Until.hasObject(By.text(completionTitle)), 8000))
-                device.findObject(By.text(completionTitle)).click()
+                tapIndividualNotification(device, completionTitle)
                 try {
                     compose.waitUntil(15000) {
                         controller.state.value.selectedId == completed.threadId &&
