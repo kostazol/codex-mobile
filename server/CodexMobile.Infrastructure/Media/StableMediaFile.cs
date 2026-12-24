@@ -27,7 +27,7 @@ internal sealed class StableMediaFile : IDisposable
     internal static void Remove(string root, string file) { using var parent = new StableMediaFile(root, file); parent.Walk(remove: true); }
     private void Walk(bool remove = false)
     {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         var anchor = Path.GetPathRoot(file) ?? throw new IOException("Media path is unavailable.");
         var components = file[anchor.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
         var current = anchor;

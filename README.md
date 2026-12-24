@@ -47,6 +47,7 @@ Get an Android notification when Codex finishes or needs your input, even with t
 - [Wiki sources](docs/wiki/Home.md) contain the quick start, benefits, architecture, troubleshooting, and related projects.
 - [Operations](docs/operations.md) covers pairing, networking, updates and recovery.
 - [Windows compatibility](docs/desktop-compatibility.md) lists tested Desktop and App Server combinations.
+- [macOS console preview](docs/macos-server.md) covers starting the Apple silicon server and pairing Android over HTTPS.
 - [Capabilities](openspec/specs/) and the [API contract](contracts/README.md) describe what the Android app and Bridge support.
 
 ## Develop locally

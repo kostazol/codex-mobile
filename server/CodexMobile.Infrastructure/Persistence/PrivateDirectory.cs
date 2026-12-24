@@ -1,5 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 
 namespace CodexMobile.Infrastructure.Persistence;
 
@@ -34,15 +35,21 @@ public static class PrivateDirectory
             Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        else throw new PlatformNotSupportedException("Server private-state policy supports Windows and Linux.");
+        else if (OperatingSystem.IsMacOS())
+        {
+            Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            DarwinFileSystem.SecureDirectory(root);
+        }
+        else throw new PlatformNotSupportedException("Server private-state policy supports Windows, Linux and macOS.");
         return root;
     }
     public static bool Overlaps(string first, string second)
     {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         static string Boundary(string path)
         {
             var full = Normalize(path);
+            if (OperatingSystem.IsMacOS()) full = full.Normalize(NormalizationForm.FormD);
             return Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
         }
         var a = Boundary(first); var b = Boundary(second);

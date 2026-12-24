@@ -4,6 +4,7 @@ import path from 'node:path';
 
 export const dotnetServicingSource = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json';
 const components = ['Microsoft.NETCore.App', 'Microsoft.AspNetCore.App'];
+export const bundledDotnetTargets = Object.freeze(['win-x64', 'linux-x64', 'osx-arm64']);
 const stable = value => typeof value === 'string' && /^10\.0\.\d+$/.test(value);
 const failure = () => Error('Security .NET servicing or bundled runtime evidence is incomplete or outdated.');
 const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -59,7 +60,7 @@ export async function auditDotnetServicing(tree, { request = fetch, now = Date.n
 export function reviewBundledDotnetRuntime(config, deps, lock, runtime) {
   const frameworks = config?.runtimeOptions?.includedFrameworks;
   const libraries = deps?.libraries;
-  if (!['linux-x64', 'win-x64'].includes(runtime) || !stable(lock?.version) || !stable(lock.runtimeVersion)
+  if (!bundledDotnetTargets.includes(runtime) || !stable(lock?.version) || !stable(lock.runtimeVersion)
       || config?.runtimeOptions?.framework !== undefined || config?.runtimeOptions?.frameworks !== undefined
       || !Array.isArray(frameworks) || frameworks.length !== components.length
       || !libraries || Array.isArray(libraries) || typeof deps.runtimeTarget?.name !== 'string'

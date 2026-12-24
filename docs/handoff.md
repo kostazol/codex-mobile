@@ -1,5 +1,15 @@
 # Local operation
 
+## macOS console preview
+
+Build the Apple silicon archive with
+`node scripts/mobile.mjs server-macos-package --version 0.11.121-macos-preview.1`.
+The archive includes the private-state server, its pinned .NET runtime, a
+loopback launcher and the Android pairing instructions. Native macOS launch,
+pairing and shared Desktop behavior require checks on a Mac. Start with
+`./start.sh run` and read the local state with `./start.sh status`.
+[Operator guide](macos-server.md)
+
 ## Live update retry recovery, 2026-12-23
 
 Bridge coalesces bursts in live-event revision checks and uses a five-second

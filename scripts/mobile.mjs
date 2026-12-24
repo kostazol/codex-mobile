@@ -110,6 +110,10 @@ try {
       const { buildWindowsInstaller, windowsInstallerArguments } = await import('./windows-installer/build.mjs');
       await buildWindowsInstaller(windowsInstallerArguments(args)); break;
     }
+    case 'server-macos-package': {
+      const { packageMacServer } = await import('./server-macos-package.mjs');
+      console.log(JSON.stringify(await packageMacServer(args), null, 2)); break;
+    }
     case 'server-scaffold':
     case 'server-lock':
     case 'server-build':

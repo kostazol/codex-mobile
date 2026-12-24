@@ -14,11 +14,13 @@ internal static partial class NativeFileSystem
 
     public static void CreateExclusiveDirectory(string path)
     {
-        var success = OperatingSystem.IsWindows() ? CreateWindowsDirectory(path, 0) : OperatingSystem.IsLinux() && CreateLinuxDirectory(path, 448) == 0;
+        var success = OperatingSystem.IsWindows() ? CreateWindowsDirectory(path, 0)
+            : OperatingSystem.IsMacOS() ? DarwinFileSystem.CreateExclusiveDirectory(path) : OperatingSystem.IsLinux() && CreateLinuxDirectory(path, 448) == 0;
         if (!success) throw new IOException("Private state ownership is already held or unavailable.", new Win32Exception(Marshal.GetLastPInvokeError()));
     }
     public static void FlushDirectory(string path)
     {
+        if (OperatingSystem.IsMacOS()) { DarwinFileSystem.FlushDirectory(path); return; }
         if (!OperatingSystem.IsLinux()) return;
         var descriptor = OpenLinux(path, 0x10000 | 0x80000);
         if (descriptor < 0) throw new IOException("Cannot open private directory for durable publication.", new Win32Exception(Marshal.GetLastPInvokeError()));

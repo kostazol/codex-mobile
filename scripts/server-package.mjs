@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { root, run, exists, win } from './bootstrap.mjs';
 import { pinnedDotnet, dotnetEnvironment } from './dotnet-sdk.mjs';
 import { assertReleasePath } from './release-paths.mjs';
-import { inspectBundledDotnetRuntime } from './security-dotnet-runtime.mjs';
+import { bundledDotnetTargets, inspectBundledDotnetRuntime } from './security-dotnet-runtime.mjs';
 
 /** The same C# server used by console and platform hosts. Explicit RID packages include .NET. */
 export async function stageServerRuntime(directory, { runtime = null } = {}) {
-  if (runtime !== null && !['win-x64', 'linux-x64'].includes(runtime)) throw Error('Unsupported server runtime.');
+  if (runtime !== null && !bundledDotnetTargets.includes(runtime)) throw Error('Unsupported server runtime.');
   if (!path.isAbsolute(directory)) throw Error('Server release directory must be absolute.');
   await assertReleasePath(directory);
   await mkdir(directory, { recursive: true });
@@ -18,6 +18,7 @@ export async function stageServerRuntime(directory, { runtime = null } = {}) {
     const dotnet = await pinnedDotnet();
     run(dotnet, ['publish', 'server/CodexMobile.Server/CodexMobile.Server.csproj', '-c', 'Release',
       ...(runtime ? ['--runtime', runtime] : []), '--self-contained', runtime ? 'true' : 'false',
+      ...(runtime === 'osx-arm64' ? ['-p:DebugType=None', '-p:DebugSymbols=false'] : []),
       '--artifacts-path', build, '--output', directory], { cwd: root, env: dotnetEnvironment(dotnet) });
   } finally { await rm(build, { recursive: true, force: true }); }
   const executable = path.join(directory, (runtime ? runtime === 'win-x64' : win) ? 'CodexMobile.Server.exe' : 'CodexMobile.Server');
