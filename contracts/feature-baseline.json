@@ -501,6 +501,47 @@
       ]
     },
     {
+      "id": "tooling.release-notes",
+      "behavior": "APK and Bridge publication requires substantive bilingual release notes frozen by digest with the candidate. Missing, generic or modified notes prevent publication, draft and published descriptions are verified, and independently edited published descriptions survive retries. Source-only delivery creates no release description.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "release preparation requires substantive bilingual notes and freezes the exact body"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "missing or modified frozen notes prevent source push and release operations"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "changing only release notes retains server and source readiness and requires matching asset readback"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "draft release notes must match the frozen body before publishing"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "release description changed during draft asset readback prevents publication"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "a draft retry repairs generic notes before publishing while a published description is preserved"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "source-only delivery does not require or generate release notes"
+        }
+      ]
+    },
+    {
       "id": "tooling.performance-delivery",
       "behavior": "Delivery requires both current controlled native modes, independently reread raw samples and traces, retained original app/tool APKs and compiler evidence, unchanged preparation and explicit emulator scope alongside all native and security gates. Completed phases are reusable only with unchanged scoped inputs and artifacts; producer provenance, security freshness and complete final admission remain mandatory.",
       "checks": [

@@ -81,10 +81,12 @@ select `GoalTests` even when the test file itself is unchanged.
    `verify` and `release-validate` use this same default.
 3. Inspect `validation status`. Fix a failure before resuming the same command.
    Successful stages reuse immutable raw results only when relevant inputs match.
-4. Delivery uses `deliver prepare`, then `deliver publish --confirm-owner-publication`
+4. Delivery uses `deliver prepare --notes-file <workspace-md>` for artifact
+   releases (`deliver prepare` for source-only), then `deliver publish --confirm-owner-publication`
    only with applicable owner authorization. Prepare is local. Publish checks the
    admitted source, exact frozen APK/checksum, configured channel and signing identity;
-   downloads and verifies draft assets before publishing. Neither step starts a
+   downloads and verifies draft assets and checks the prepared description before
+   publishing. Neither step starts a
    build, functional suite or benchmark. Expired security requires a separate check.
    An explicit request for `bridge` or `bridge,server` publishes the Windows
    installer assets. An APK selected by validation remains in the admission
@@ -124,6 +126,65 @@ publication authorization for the source push and the requested assets, and
 give these facts to the tool approval reviewer before dispatch. Private state,
 credentials, transcripts and diagnostic artifacts belong outside the published
 source and package.
+
+## Release notes
+
+Every published preview and release needs a user-facing description. Review
+the last published release carrying each requested artifact, its exact tag,
+the new source diff and the current validation receipt. For a joint APK and
+Windows Bridge release, account for the differences from each artifact's
+previous release independently. Cover the shipped changes, even when some
+source changes were distributed earlier for another platform. Keep existing
+substantive descriptions when auditing historical releases.
+
+Write one Markdown document in the workspace with the following sections.
+Supply the same information in Russian and English, using the product's
+localized labels where known.
+
+```markdown
+# Русский
+## Изменения
+## Проверки
+
+# English
+## Changes
+## Validation
+```
+
+Fill each changes section with concrete, user-facing changes and fixes,
+identify the version and platform of each included artifact, and give relevant
+installation or upgrade instructions. In each validation section summarize the
+checks actually passed and explicitly identify significant unverified runtime
+or device boundaries. Include links to the matching release or installation
+guide when they help the reader. A short fix can have short release notes when
+the description still explains the actual change and evidence. Avoid repeating
+test stage names in place of product changes, placeholders, private paths or
+transcripts, and unsupported compatibility claims.
+
+For example, after preparing the content in a task-owned file, use
+
+```powershell
+node scripts/mobile.mjs deliver prepare --tag $tag --notes-file $notesFile --bridge-setup $setupReceipt
+node scripts/mobile.mjs deliver publish --confirm-owner-publication
+```
+
+Set the variables to the requested release tag, completed Markdown file and
+matching Setup build receipt. Omit the Setup receipt for an APK-only release.
+The preparation
+step validates the bilingual structure and freezes the description by digest
+with the exact approved assets. The publisher checks the draft body and the
+published body against those notes. On an existing published release with an
+edited description, reconcile the difference before retrying. Do not silently
+replace a substantive published description with a generated summary.
+
+For another owner-authorized platform release such as a macOS installer,
+follow the same content and remote-description verification requirements even
+when its packaging and publication use another maintained entry point.
+
+For source-only publication, `deliver prepare` creates no release tag or
+description.
+
+## Freeze the candidate
 
 Finish the source commit before the final security check so its reachable-history
 identity is already frozen. The normal final `validation run` includes security for source-only plans too.

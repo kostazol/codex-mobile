@@ -165,6 +165,19 @@ explicitly requested controlled benchmark checks pending for local completion.
   checksum. The `bridge` delivery target records verified GitHub publication and
   the `server` target requires its own installed activation readback.
 
+#### Scenario: An artifact release needs a complete description
+
+- **WHEN** an agent prepares a new APK or Bridge artifact release
+- **THEN** preparation requires substantive Russian and English release notes
+  describing the shipped versions, actual changes and verified validation
+  scope, with relevant limitations. The notes account for the last release
+  of each requested artifact and are frozen by digest alongside the assets.
+- **AND** missing, placeholder or generic validation-only notes prevent
+  preparation. Publication verifies the exact description before making the
+  draft public and confirms it in the published readback.
+- **AND** a retry preserves an independently edited published description
+  pending reconciliation. Source-only delivery creates no release notes.
+
 #### Scenario: Retain an APK used only for Bridge validation
 
 - **WHEN** an explicit delivery request includes `bridge` and omits `apk`

@@ -1,5 +1,20 @@
 # Local operation
 
+## Release descriptions, 2026-12-24
+
+Audited all 37 GitHub releases through `v0.11.122-preview.1`. Replaced the
+six validation-only descriptions for 0.11.117-preview.5, 0.11.118-preview.1,
+0.11.120-preview.1, 0.11.121-preview.1, 0.11.121-preview.2 and
+0.11.122-preview.1 with bilingual notes grounded in the corresponding tagged
+changes and validation evidence. Final inventory readback confirmed the other
+31 descriptions, release metadata and existing assets were preserved.
+
+Artifact delivery now requires `deliver prepare --notes-file <workspace-md>`.
+See [release notes](test-validation.md#release-notes) for the required content
+and sections. The publisher verifies the frozen description before publishing
+and confirms the exact body afterward. Source-only delivery is unchanged.
+Use `node scripts/mobile.mjs validation status` for the tooling check receipt.
+
 ## Chat notification lifecycle, 2026-12-24
 
 Android 0.11.122 (versionCode 136) associates completion and input notices

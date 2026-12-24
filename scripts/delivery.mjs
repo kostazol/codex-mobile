@@ -11,6 +11,7 @@ import {requireCurrentSecurityReceipt} from './security.mjs';
 import {assertReleasePath} from './release-paths.mjs';
 import {freezeBridgeSetup,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
 import {readDeliveryConfig} from './delivery-config.mjs';
+import {freezeReleaseNotes,readFrozenReleaseNotes} from './delivery-notes.mjs';
 const ensure=(ok,message)=>{if(!ok)throw Error(message);};
 function requirePublicApk(config,distribution) {
  if(!config.private&&distribution)ensure(distribution.ownerPushConfigured===false,
@@ -45,7 +46,7 @@ export async function validateDeliveryCandidate(root,admission,{inspect=inspectD
   await security(acceptedSecurity);return actual;
  }await security(acceptedSecurity);return null;
 }
-export async function prepareDelivery(root,{tag,bridgeSetup}={},
+export async function prepareDelivery(root,{tag,bridgeSetup,notesFile}={},
  {admit=admitImpactValidation,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
  const admission=await admit(root),admittedDistribution=await validate(root,admission);
  const config=await readDeliveryConfig(root,{requireRepository:true});
@@ -56,16 +57,17 @@ export async function prepareDelivery(root,{tag,bridgeSetup}={},
  ensure(!pending?.targets.includes('bridge')||bridgeSetup,'Provide the Windows installer build receipt with --bridge-setup');
  if(distribution)tag??='v'+distribution.versionName+'-preview.1';
  if(distribution||bridgeSetup)ensure(/^v[0-9A-Za-z.-]+$/.test(tag??''),'Invalid or missing release tag');
- else ensure(!tag,'Source-only delivery does not create a release tag');
+ else ensure(!tag&&!notesFile,'Source-only delivery does not create a release tag or release notes');
  const directory=await safeImpactDirectory(root),admissionBytes=stable(admission),admissionSha256=hash(admissionBytes);
+ const notes=distribution||bridgeSetup?await freezeReleaseNotes(root,notesFile,admission.proofs.map(item=>item.stage)):null;
  const source=repositoryGit(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
  const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,{source,sourceSha256,tag,repository:config.repository,private:config.private}):null;
  const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
  await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
  let asset=null;if(distribution){const file='codex-mobile-'+distribution.versionName+'.apk',destination=path.join(directory,'delivery',distribution.sha256);await assertReleasePath(destination,[path.join(root,'.local/bff')]);await mkdir(destination,{recursive:true});await copyFile(path.join(root,distributionPaths.apk),path.join(destination,file));await writeFile(path.join(destination,file+'.sha256'),distribution.sha256+'  '+file+'\n');asset={file:path.relative(root,path.join(destination,file)).replaceAll('\\','/'),name:file,sha256:distribution.sha256};}
- const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,...(bridge?{bridgeSha256:bridge.sha256}:{})},
+ const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,...(bridge?{bridgeSha256:bridge.sha256}:{}),...(notes?{notesSha256:notes.sha256}:{})},
   {requestId:pending?.id,targets:bridge?[...(distribution?['apk']:[]),'bridge']:undefined});
- const plan={requestId:request.id,schema:1,kind:'delivery-plan',repository:config.repository,private:config.private,source,sourceSha256,admission:{file:admissionFile,sha256:admissionSha256},distribution,asset,...(bridge?{bridge}:{}),tag:tag??null};
+ const plan={requestId:request.id,schema:1,kind:'delivery-plan',repository:config.repository,private:config.private,source,sourceSha256,admission:{file:admissionFile,sha256:admissionSha256},distribution,asset,...(bridge?{bridge}:{}),...(notes?{notes}:{}),tag:tag??null};
  await writeFile(path.join(directory,'delivery-plan.json'),stable(plan));return plan;
 }
 function github(root,args) {
@@ -95,6 +97,9 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
    &&candidate.bridgeSha256===plan.bridge.sha256&&candidate.apkSha256===(distribution?.sha256??null),
    'Bridge publication differs from its frozen request');
  }
+ const notes=distribution||plan.bridge?await readFrozenReleaseNotes(root,plan.notes,admission.proofs.map(item=>item.stage)):null;
+ ensure(notes||!plan.notes,'Source-only delivery does not create release notes');
+ if(notes)ensure(request?.candidate?.notesSha256===plan.notes.sha256,'Release notes differ from the frozen delivery request; run deliver prepare');
  const repository=JSON.parse(remote(root,['repo','view',plan.repository,'--json','nameWithOwner,visibility,url']));
  ensure(repository.nameWithOwner?.toLowerCase()===plan.repository.toLowerCase()&&
   repository.visibility===(plan.private?'PRIVATE':'PUBLIC'),'GitHub repository identity or visibility differs from the delivery plan');
@@ -120,6 +125,19 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  if(assets.length){
   ensure(/^v[0-9A-Za-z.-]+$/.test(plan.tag??''),'Invalid release tag');
   const title=distribution?'Codex Mobile '+distribution.versionName:'Codex Mobile Bridge '+plan.tag.slice(1);
+  const check=()=>{
+   const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','tagName,isDraft,isPrerelease,assets,url,body']));
+   ensure(value.tagName===plan.tag&&value.isPrerelease&&value.assets.length===assets.length&&assets.every(expected=>{
+    const listed=value.assets.filter(asset=>asset.name===expected.name);
+    return listed.length===1&&listed[0].state==='uploaded'&&(!expected.requireDigest||listed[0].digest==='sha256:'+expected.sha256);
+   }),'Remote release assets differ');
+   return value;
+  };
+  const list=JSON.parse(remote(root,['release','list','--repo',plan.repository,'--limit','100','--json','tagName,isDraft']));
+  if(list.some(x=>x.tagName===plan.tag)){
+   release=check();
+   ensure(release.isDraft||release.body===notes.text,'Published release description differs from prepared notes; preserve the published description');
+  }
   const tagRef='refs/tags/'+plan.tag;
   const existing=repositoryGit(root,['ls-remote','origin',tagRef,tagRef+'^{}']);
   const push=['push','--atomic','origin',plan.source+':refs/heads/main'];
@@ -131,18 +149,15 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
    push.push(tagRef);
   }
   repositoryGit(root,push);
-  const list=JSON.parse(remote(root,['release','list','--repo',plan.repository,'--limit','100','--json','tagName,isDraft']));
-  const notes=path.join(directory,'delivery-notes.md');await writeFile(notes,'Selected impact validation passed. '+admission.proofs.map(x=>x.stage).join(', ')+'.\n'+(plan.private?'Private owner preview.':'Public preview.')+'\n');
-  if(!list.some(x=>x.tagName===plan.tag))remote(root,['release','create',plan.tag,'--repo',plan.repository,'--verify-tag','--draft','--prerelease','--title',title+' preview','--notes-file',notes,...assets.map(asset=>path.join(root,asset.file))]);
-  const check=()=>{
-   const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','tagName,isDraft,isPrerelease,assets,url']));
-   ensure(value.tagName===plan.tag&&value.isPrerelease&&value.assets.length===assets.length&&assets.every(expected=>{
-    const listed=value.assets.filter(asset=>asset.name===expected.name);
-    return listed.length===1&&listed[0].state==='uploaded'&&(!expected.requireDigest||listed[0].digest==='sha256:'+expected.sha256);
-   }),'Remote release assets differ');
-   return value;
-  };
-  release=check();
+  if(!release){
+   remote(root,['release','create',plan.tag,'--repo',plan.repository,'--verify-tag','--draft','--prerelease','--title',title+' preview','--notes-file',notes.file,...assets.map(asset=>path.join(root,asset.file))]);
+   release=check();
+  }
+  if(release.isDraft&&release.body!==notes.text){
+   remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--notes-file',notes.file]);
+   release=check();
+  }
+  ensure(release.body===notes.text,'Remote release description differs from prepared notes');
   const readback=path.join(directory,'readback',hash(stable(assets.map(asset=>[asset.name,asset.sha256]))));
   await assertReleasePath(readback,[path.join(root,'.local/bff')]);await mkdir(readback,{recursive:true});
   for(const asset of assets)await assertReleasePath(path.join(readback,asset.name),[path.join(root,'.local/bff')]);
@@ -152,10 +167,12 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
    const info=await lstat(file);
    ensure(info.isFile()&&info.size===asset.sizeBytes&&hash(await readFile(file))===asset.sha256,'Downloaded release differs from accepted bytes: '+asset.name);
   }
+  release=check();ensure(release.body===notes.text,'Remote release description changed during readback');
   if(release.isDraft)remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--draft=false']);release=check();ensure(!release.isDraft,'Release was not published');
+  ensure(release.body===notes.text,'Published release description differs from prepared notes');
  }else repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);
  ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===plan.source,'Published source readback differs');
- const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',source:plan.source,tag:plan.tag,apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:plan.bridge.assets.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}))}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
+ const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',source:plan.source,tag:plan.tag,apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:plan.bridge.assets.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}))}:{}),...(notes?{notesSha256:plan.notes.sha256}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
  const bytes=stable(result),sha256=hash(bytes),file=impactDirectory+'/deliveries/'+sha256+'.json';await mkdir(path.dirname(path.join(root,file)),{recursive:true});await writeFile(path.join(root,file),bytes,{flag:'wx'});
  await writeFile(path.join(directory,'published-baseline.json'),stable({...result,delivery:{file,sha256}}));
  if(plan.requestId){
@@ -167,14 +184,15 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  return result;
 }
 export async function deliveryCommand(root,args){
- const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup;
+ const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup,notesFile;
  const take=i=>{const value=rest[i];ensure(value&&!value.startsWith('--'),'Missing delivery argument');return value;};
- for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
+ for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--notes-file')notesFile=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
  ensure(!bridgeSetup||action==='prepare','--bridge-setup belongs to deliver prepare');
+ ensure(!notesFile||action==='prepare','--notes-file belongs to deliver prepare');
  if(action==='begin'){ensure(!ownerAuthorized&&!tag&&!evidence,'Begin only records the owner request');console.log(JSON.stringify(await beginDeliveryRequest(root,{targets,requestedAt,newRequest}),null,2));return;}
  if(action==='status'){const request=await readDeliveryRequest(root);console.log(JSON.stringify(request?deliveryTiming(request):{requestStartKnown:false},null,2));return;}
  if(action==='server-ready'){ensure(evidence&&!ownerAuthorized,'Provide server readback evidence');const request=await readDeliveryRequest(root);console.log(JSON.stringify(await recordServerDelivery(root,request?.id,evidence),null,2));return;}
  ensure(!targets&&!requestedAt&&!newRequest&&!evidence,'Request options belong to deliver begin');
- if(action==='prepare'){ensure(!ownerAuthorized,'Prepare does not publish');console.log(JSON.stringify(await prepareDelivery(root,{tag,bridgeSetup}),null,2));return;}
+ if(action==='prepare'){ensure(!ownerAuthorized,'Prepare does not publish');console.log(JSON.stringify(await prepareDelivery(root,{tag,bridgeSetup,notesFile}),null,2));return;}
  ensure(action==='publish'&&!tag,'Use deliver begin, prepare, then publish --confirm-owner-publication');const plan=await readJson(path.join(root,impactDirectory,'delivery-plan.json'));console.log(JSON.stringify(await publishDelivery(root,plan,{ownerAuthorized}),null,2));
 }

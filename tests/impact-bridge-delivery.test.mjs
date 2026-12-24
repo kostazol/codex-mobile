@@ -8,8 +8,9 @@ import {
   bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
 } from '../scripts/delivery-bridge.mjs';
 import { prepareDelivery, publishDelivery } from '../scripts/delivery.mjs';
+import { freezeReleaseNotes } from '../scripts/delivery-notes.mjs';
 import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
-import { beginDeliveryRequest, bindDeliveryCandidate, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
+import { beginDeliveryRequest, bindDeliveryCandidate, completeDeliveryTarget, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
 import { distributionPaths } from '../scripts/distribution.mjs';
 import { impactDirectory, safeImpactDirectory } from '../scripts/impact-proof.mjs';
 import { hash, stable } from '../scripts/impact-util.mjs';
@@ -19,6 +20,13 @@ const sourceSha256 = 'c'.repeat(64);
 const tag = 'v0.11.99-preview.1';
 const repository = 'owner/preview';
 const executableBytes = Buffer.from('synthetic Bridge executable');
+const notesText = '# Русский\n\n## Изменения\n- В Bridge восстановлено уведомление о завершении работы.\n\n## Проверки\n- Проверена доставка в синтетическом сценарии.\n\n# English\n\n## Changes\n- Restored Bridge completion notifications.\n\n## Validation\n- Verified delivery in the synthetic scenario.\n';
+
+async function writeNotes(root, body = notesText) {
+  const file = path.join(root, 'release-notes.md');
+  await writeFile(file, body);
+  return file;
+}
 
 async function setupFixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-bridge-delivery-'));
@@ -127,9 +135,12 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   await writeFile(path.join(root, admissionPath), admissionBytes);
   const targets = includeApk ? (bridge ? ['apk', 'bridge', 'server'] : ['apk']) : ['bridge'];
   const request = await beginDeliveryRequest(root, { targets });
-  await bindDeliveryCandidate(root, { source, sourceSha256, apkSha256: includeApk ? distribution.sha256 : null, ...(bridge ? { bridgeSha256: bridge.sha256 } : {}) });
+  const notes = await freezeReleaseNotes(root, await writeNotes(root));
+  await bindDeliveryCandidate(root, { source, sourceSha256, apkSha256: includeApk ? distribution.sha256 : null,
+    ...(bridge ? { bridgeSha256: bridge.sha256 } : {}), notesSha256: notes.sha256 });
   const plan = { requestId: request.id, source, tag, repository, private: privateChannel, admission: { file: admissionPath, sha256: hash(admissionBytes) },
-    distribution: includeApk ? distribution : null, asset: includeApk ? { name, file, sha256: distribution.sha256 } : null, ...(bridge ? { bridge } : {}) };
+    distribution: includeApk ? distribution : null, asset: includeApk ? { name, file, sha256: distribution.sha256 } : null,
+    notes, ...(bridge ? { bridge } : {}) };
   const validate = async () => includeApk ? distribution : null;
   return { root, plan, validate };
 }
@@ -150,30 +161,38 @@ function syntheticGit({ alreadyTagged = false } = {}) {
   return { invoke, pushes };
 }
 
-function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository } = {}) {
+function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false } = {}) {
   const assets = new Map();
   const calls = [];
   let draft = true;
+  let body = '';
+  const readNotes = args => { if (!ignoresNotes) body = readFileSync(args[args.indexOf('--notes-file') + 1], 'utf8'); };
   const invoke = (_, args) => {
     calls.push(args[1]);
     if (args[0] === 'repo') return JSON.stringify({ nameWithOwner, visibility });
     switch (args[1]) {
       case 'list': return JSON.stringify(assets.size ? [{ tagName: tag, isDraft: draft }] : []);
       case 'create':
+        readNotes(args);
         for (const file of args.slice(args.indexOf('--notes-file') + 2)) assets.set(path.basename(file), readFileSync(file));
         return '';
       case 'view':
-        return JSON.stringify({ tagName: tag, isDraft: draft, isPrerelease: true, url: 'https://github.com/' + repository + '/releases/tag/' + tag,
+        return JSON.stringify({ tagName: tag, isDraft: draft, isPrerelease: true, body, url: 'https://github.com/' + repository + '/releases/tag/' + tag,
           assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
       case 'download':
         for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
           corrupt && name === bridgeSetupName ? Buffer.alloc(bytes.length) : bytes);
+        if (changesBodyOnDownload) body = 'changed concurrently';
         return '';
-      case 'edit': draft = false; return '';
+      case 'edit':
+        if (args.includes('--notes-file')) readNotes(args);
+        if (args.includes('--draft=false')) draft = false;
+        return '';
       default: assert.fail(args.join(' '));
     }
   };
-  return { invoke, assets, calls };
+  return { invoke, assets, calls, body: () => body, draft: () => draft,
+    replaceBody: value => { body = value; }, stopCorrupting: () => { corrupt = false; } };
 }
 
 test('joint publication checks every draft asset and keeps installed-server readiness independent', async t => {
@@ -182,7 +201,9 @@ test('joint publication checks every draft asset and keeps installed-server read
   const git = syntheticGit();
   const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
   assert.equal(remote.assets.size, 5);
-  assert.deepEqual(remote.calls, ['view', 'list', 'create', 'view', 'download', 'edit', 'view']);
+  assert.deepEqual(remote.calls, ['view', 'list', 'create', 'view', 'download', 'view', 'edit', 'view']);
+  assert.equal(remote.body(), notesText);
+  assert.equal(result.notesSha256, plan.notes.sha256);
   assert.deepEqual(result.timing.pendingTargets, ['server']);
   assert.equal(result.bridgeSha256, plan.bridge.sha256);
   const request = await readDeliveryRequest(root, plan.requestId);
@@ -209,6 +230,136 @@ test('APK-only publication still uploads exactly its two existing assets', async
   assert.deepEqual([...remote.assets.keys()], [plan.asset.name, plan.asset.name + '.sha256']);
   assert.deepEqual(result.timing.pendingTargets, []);
   assert.ok(!git.pushes[0].includes('refs/tags/' + tag));
+});
+
+test('release preparation requires substantive bilingual notes and freezes the exact body', async t => {
+  const { root, receiptPath } = await setupFixture(t);
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: true }));
+  const admission = { sourceSha256, proofs: ['specs', 'node', 'security'].map(stage => ({ stage })) };
+  const git = syntheticGit();
+  const options = { admit: async () => admission, validate: async () => null, repositoryGit: git.invoke };
+  const prepare = notesFile => prepareDelivery(root, { tag, bridgeSetup: receiptPath, notesFile }, options);
+  await assert.rejects(() => prepare(), /--notes-file/);
+  const generic = await writeNotes(root, 'Selected impact validation passed. specs, node, security.\nPublic preview.\n');
+  await assert.rejects(() => prepare(generic), /# Русский/);
+  const placeholder = await writeNotes(root, notesText.replace('Restored Bridge completion notifications.', 'TODO'));
+  await assert.rejects(() => prepare(placeholder), /concrete content in ## Changes under # English/);
+  const versionOnly = await writeNotes(root, notesText.replace('Restored Bridge completion notifications.', 'Codex Mobile 0.11.99 preview (build 99)'));
+  await assert.rejects(() => prepare(versionOnly), /concrete content in ## Changes under # English/);
+  const stageOnly = await writeNotes(root, notesText.replace('Verified delivery in the synthetic scenario.', 'specs, node, security'));
+  await assert.rejects(() => prepare(stageOnly), /concrete content in ## Validation under # English/);
+  const snippetOnly = await writeNotes(root, notesText.replace('- Restored Bridge completion notifications.', '```md\n- Restored Bridge completion notifications.\n```'));
+  await assert.rejects(() => prepare(snippetOnly), /concrete content in ## Changes under # English/);
+  const hidden = await writeNotes(root, notesText.replace('# English', '<!-- # English'));
+  await assert.rejects(() => prepare(hidden), /# English/);
+  const partial = await writeNotes(root, notesText.replace('## Проверки', '## Другое'));
+  await assert.rejects(() => prepare(partial), /## Проверки/);
+  const original = await writeNotes(root, notesText.replace(/\n/g, '\r\n'));
+  const plan = await prepare(original);
+  await writeFile(original, 'changed after preparation');
+  assert.equal(await readFile(path.join(root, plan.notes.file), 'utf8'), notesText);
+  assert.equal(plan.notes.sha256, hash(notesText));
+  assert.equal((await readDeliveryRequest(root, plan.requestId)).candidate.notesSha256, plan.notes.sha256);
+});
+
+test('missing or modified frozen notes prevent source push and release operations', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease();
+  const git = syntheticGit();
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  await assert.rejects(() => publishDelivery(root, { ...plan, notes: undefined }, options), /frozen release notes/);
+  const replacement = await freezeReleaseNotes(root, await writeNotes(root, notesText.replace('Restored', 'Replaced')));
+  await assert.rejects(() => publishDelivery(root, { ...plan, notes: replacement }, options), /frozen delivery request/);
+  const frozen = path.join(root, plan.notes.file);
+  await writeFile(frozen, notesText.replace('Restored', 'Replaced'));
+  await assert.rejects(() => publishDelivery(root, plan, options), /Frozen release notes changed/);
+  assert.deepEqual(remote.calls, []);
+  assert.deepEqual(git.pushes, []);
+});
+
+test('changing only release notes retains server and source readiness and requires matching asset readback', async t => {
+  const { root } = await setupFixture(t);
+  const request = await beginDeliveryRequest(root, { targets: ['apk', 'bridge', 'server', 'source'] });
+  const candidate = { source, sourceSha256, apkSha256: hash('apk'), bridgeSha256: hash('bridge'), notesSha256: hash('first notes') };
+  await bindDeliveryCandidate(root, candidate);
+  const result = { passed: true, source, finishedAt: new Date().toISOString(), apkSha256: candidate.apkSha256, bridgeSha256: candidate.bridgeSha256,
+    notesSha256: candidate.notesSha256 };
+  for (const target of ['apk', 'bridge', 'server']) await completeDeliveryTarget(root, request.id, target, result);
+  const previous = await readDeliveryRequest(root, request.id);
+  const revised = { ...candidate, notesSha256: hash('revised notes') };
+  await bindDeliveryCandidate(root, revised, { requestId: request.id });
+  let current = await readDeliveryRequest(root, request.id);
+  assert.deepEqual(current.completions, { server: previous.completions.server });
+  await completeDeliveryTarget(root, request.id, 'source', result);
+  await bindDeliveryCandidate(root, candidate, { requestId: request.id });
+  current = await readDeliveryRequest(root, request.id);
+  assert.deepEqual(Object.keys(current.completions).sort(), ['server', 'source']);
+  await assert.rejects(() => completeDeliveryTarget(root, request.id, 'apk', { ...result, notesSha256: revised.notesSha256 }), /description readback differs/);
+  await assert.rejects(() => completeDeliveryTarget(root, request.id, 'bridge', { ...result, notesSha256: revised.notesSha256 }), /description readback differs/);
+  await completeDeliveryTarget(root, request.id, 'apk', result);
+  await bindDeliveryCandidate(root, { ...candidate, sourceSha256: hash('changed source') }, { requestId: request.id });
+  assert.deepEqual((await readDeliveryRequest(root, request.id)).completions, {});
+});
+
+test('draft release notes must match the frozen body before publishing', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease({ ignoresNotes: true });
+  const git = syntheticGit();
+  await assert.rejects(() => publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke }), /Remote release description differs/);
+  assert.ok(remote.draft());
+  assert.ok(!remote.calls.includes('download'));
+  assert.deepEqual((await readDeliveryRequest(root, plan.requestId)).completions, {});
+});
+
+test('release description changed during draft asset readback prevents publication', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease({ changesBodyOnDownload: true });
+  const git = syntheticGit();
+  await assert.rejects(() => publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke }), /description changed during readback/);
+  assert.ok(remote.draft());
+  assert.ok(!remote.calls.includes('edit'));
+  assert.deepEqual((await readDeliveryRequest(root, plan.requestId)).completions, {});
+});
+
+test('a draft retry repairs generic notes before publishing while a published description is preserved', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+  const remote = syntheticRelease({ corrupt: true });
+  const git = syntheticGit();
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  await assert.rejects(() => publishDelivery(root, plan, options), /Downloaded release differs/);
+  assert.ok(remote.draft());
+  remote.replaceBody('Selected impact validation passed. Public preview.');
+  remote.stopCorrupting();
+  const retryGit = syntheticGit({ alreadyTagged: true });
+  await publishDelivery(root, plan, { ...options, repositoryGit: retryGit.invoke });
+  assert.equal(remote.body(), notesText);
+  assert.equal(remote.draft(), false);
+
+  remote.replaceBody('Owner-edited published notes');
+  const publishedGit = syntheticGit({ alreadyTagged: true });
+  const previousCalls = remote.calls.length;
+  await assert.rejects(() => publishDelivery(root, plan, { ...options, repositoryGit: publishedGit.invoke }), /Published release description differs/);
+  assert.equal(remote.body(), 'Owner-edited published notes');
+  assert.deepEqual(remote.calls.slice(previousCalls), ['view', 'list', 'view']);
+  assert.deepEqual(publishedGit.pushes, []);
+});
+
+test('source-only delivery does not require or generate release notes', async t => {
+  const { root, directory } = await setupFixture(t);
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: true }));
+  await writeFile(path.join(directory, 'published-baseline.json'), JSON.stringify({ apkSha256: '0'.repeat(64), versionCode: 98 }));
+  await beginDeliveryRequest(root, { targets: ['source'] });
+  const git = syntheticGit();
+  const validate = async () => null;
+  const plan = await prepareDelivery(root, {}, { admit: async () => ({ sourceSha256, proofs: [] }), validate, repositoryGit: git.invoke });
+  assert.equal(plan.notes, undefined);
+  const remote = syntheticRelease();
+  const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  assert.equal(result.notesSha256, undefined);
+  assert.deepEqual(remote.calls, ['view']);
+  assert.deepEqual(git.pushes, [['push', 'origin', source + ':refs/heads/main']]);
 });
 
 test('Bridge-only publication completes the release target and retains the prior APK identity', async t => {
@@ -244,7 +395,7 @@ test('a Bridge request retains an admitted APK as validation evidence without pu
       };
       const request = await beginDeliveryRequest(root, { targets });
       const git = syntheticGit();
-      const plan = await prepareDelivery(root, { tag, bridgeSetup: receiptPath }, {
+      const plan = await prepareDelivery(root, { tag, bridgeSetup: receiptPath, notesFile: await writeNotes(root) }, {
         admit: async () => admission, validate, repositoryGit: git.invoke
       });
       assert.equal(plan.requestId, request.id);
