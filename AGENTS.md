@@ -1,22 +1,46 @@
+---
+description: "Read this file before work on Codex Mobile. It covers checkout ownership, validation, Bridge updates and publication limits."
+---
 # Codex Mobile agent instructions
 
 ## Start here
 
-Start new chats in the primary working directory of this repository. Read the
-affected OpenSpec capability, API contract, code and tests before changing
-behavior. Write repository prose in English. Keep detailed topic rules in
-[domain workflows](docs/agent-workflows.md).
+Codex and Antigravity share this root file. Apply it on every task without
+waiting for a reminder. Start in the primary checkout. Answer in the user's
+language and write repository prose in English. Keep shared rules here and
+topic details in [domain workflows](docs/agent-workflows.md).
+
+| User request | Default action |
+| --- | --- |
+| Explain, investigate, review or plan | Inspect the relevant evidence and report findings. Keep files and running services unchanged unless the user also requests a change. |
+| Fix or implement | Reproduce the problem or establish expected behavior, make the scoped change, run the selected checks and complete the applicable delivery steps below. |
+| Update instructions or docs | Check the changed guidance, links and validation plan. Leave the installed app and server alone. |
+| Continue work started in another session | Check the diff and relevant [handoff](docs/handoff.md). Verify what actually ran and resume from the first unfinished step. |
+| Publish a release | Start [delivery](#deliver) immediately for the requested targets. A build or local install request alone gives no publication approval. |
+
+Use the current request, repository and observed state to resolve routine
+choices. Proceed with authorized local setup, edits and checks without asking
+the user to pick tools, repeat instructions or approve each step. Prefer
+repository commands that work in either client. Respect tool permission
+checks and explicit limits such as read-only scope.
+
+Ask only when missing access, authority or a decision that affects the result
+blocks progress. Explain the consequence, group related questions and keep
+working on independent steps. Leave unrequested actions out of scope.
 
 ## Checkout and branch ownership
 
-- At the start of a task, check the working directory, branch, Git status and
-  upstream repository. Confirm the source commit against the target branch or
-  release when the task depends on one. A branch name such as `main` is local
+- At the start of a task and after a handoff, check `git rev-parse --show-toplevel`,
+  `git status --short --branch`, `git rev-parse HEAD` and `git remote -v`.
+  After a branch switch, reread this file from the new revision. Confirm
+  the source commit against the target branch or release when the task
+  depends on one. A branch name such as `main` is local
   to its repository and does not identify a published release.
 - Use a task branch in the primary working directory for code changes. Switch
   only when the checkout is available and the switch preserves existing work.
   Coordinate with the owner of any active task or unrelated edits before
-  switching or editing overlapping files. Stage only changes owned by the task.
+  switching or editing overlapping files. Preserve other work, including
+  untracked files. Stage only changes owned by the task.
 - Keep one regular development checkout. Get the owner's approval before
   creating another clone or Git worktree. A dirty checkout calls for ownership
   and scope checks in the primary directory.
@@ -24,12 +48,20 @@ behavior. Write repository prose in English. Keep detailed topic rules in
   closeout, retain required evidence and unpublished commits and remove
   finished task copies under the workspace cleanup rules.
 
+## Choose the relevant guide
+
+Open the applicable guides yourself. Before changing behavior, read the
+affected OpenSpec capability, API contract, code and tests. Check current
+requirements against live evidence before relying on dated notes.
+
 | Task | Start with |
 | --- | --- |
 | Install an existing release or owner-provided preview | [Agent installation guide](docs/install-with-agent.md) |
 | Build, verify or release | [Validation and delivery](docs/test-validation.md), [tool registry](docs/tooling.md) |
 | Scratch space, generated artifacts and finished worktrees | [Workspace cleanup](docs/tooling.md#workspace-cleanup) |
 | Runtime status, activation, recovery | [Restart/update algorithm](docs/pc-server-lifecycle.md), [current handoff](docs/handoff.md), [hosting inventory](docs/hosting-inventory.md) |
+| Desktop integration and real test chats | [Compatibility](docs/desktop-compatibility.md), [diagnostic chats](docs/diagnostic-chats.md) |
+| macOS server preview | [Operator guide](docs/macos-server.md), [macOS capability](openspec/specs/macos-server/spec.md) |
 | Feature behavior or API | [OpenSpec capabilities](openspec/specs/), [API contracts](contracts/README.md), [decisions](docs/decisions.md) |
 | Existing regression coverage | [Feature baseline](contracts/feature-baseline.json), [test impact matrix](contracts/test-impact.json) |
 | Android Settings structure, new controls or notifications UI | [Android Settings design](docs/agent-workflows.md#android-settings-design) |
@@ -48,19 +80,20 @@ behavior. Write repository prose in English. Keep detailed topic rules in
   `.local/csharp-production-launch.json` descriptor identifies the current
   executable and settings. Use isolated previews for development. Observe the
   actual owner before any production action.
-- The owner grants standing authorization to update the existing PC server
-  automatically after completed, validated server changes when compatibility
-  and a state-preserving activation/rollback plan are verified. Do not ask again
+- Standing authorization is specific to the project owner's installation.
+  After completing and validating server changes, update that PC server
+  automatically once you verify compatibility and a state-preserving
+  activation and rollback plan. Do not ask again
   for a routine compatible update or recovery restart of the installed package.
   Independent Desktop/native activity alone does not block a Bridge restart.
   Drain Bridge-owned mutations; wait only for affected work whose continuity
   cannot be established. Never interrupt a live turn to finish an update.
   Report a concrete blocker if safe activation cannot be established.
-  Preserve production state, permanent
-  pairing, the active Desktop, existing startup, network configuration and
-  rollback packages.
-- This standing authorization does not cover APK/source publication, cloud or
-  network changes, startup-policy changes or destructive/incompatible migrations.
+  Preserve production state, permanent pairing, the active Desktop, existing
+  startup, network configuration and rollback packages.
+- Require separate authorization to publish source, APKs or installers,
+  change cloud resources, network settings or startup policy, or perform
+  destructive or incompatible migrations.
   Publication authorization applies to the requested release. Earlier dated
   approvals retain their recorded scope.
 - Keep the existing Cloudflare TypeScript Worker, D1, Firebase, origin and
@@ -97,13 +130,15 @@ another mutation. Never replay a consumed activation plan or delete its lock.
 
 ## Work and verify
 
-- Delegate independent investigations and edits with explicit file ownership.
-  Share known assumptions, touched paths and evidence with the coordinating
-  agent. Coordinate any overlap before editing. Use one Gradle/UI or shared
-  validation pipeline at a time.
-- Run `node scripts/mobile.mjs validation plan` and inspect the changed paths,
-  selected checks and reasons. Reproduce regressions before fixing them. Update
-  the implementation, affected contracts, evidence and documentation together.
+- Delegate independent investigations and edits with explicit file ownership
+  when supported. Otherwise do the same work sequentially. Share assumptions,
+  touched paths and evidence with the coordinating agent. Coordinate overlap
+  before editing. Run only one Gradle/UI or shared validation pipeline at a time.
+- Run `node scripts/mobile.mjs validation plan` before and after changes.
+  Inspect the changed paths, selected checks and reasons. Compare them with
+  the task diff because the default baseline can include earlier work.
+  Reproduce regressions before fixing them. Update the implementation,
+  affected contracts, evidence and documentation together.
   Keep accepted test assertions and stable names. Record the reason for an
   intentional behavior change against the previous baseline.
 - For Windows Setup changes, exercise the affected entry point through its
@@ -129,10 +164,12 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   chats: dated TEST names, exact-ID quiet registration before the first turn,
   and verified archive in `finally`. Push tests target only an isolated test
   client/emulator; never the owner's phone incidentally. Report deferred cleanup.
-- Explicitly select GPT-6 Luna (`gpt-6-luna`) with `low` effort for routine
-  live diagnostic turns, including queue and Desktop entry points. If that
-  selection is unavailable, the owner also allows GPT-6.1 Terra (`gpt-6.1-terra`) with `low` effort. Confirm the exact model and effort before
-  dispatch. If the entry point cannot guarantee them, skip that live turn
+- These model choices apply only to live Codex Mobile test turns. Keep the
+  development agent's own model unchanged. For routine diagnostic turns,
+  including queue and Desktop entry points, explicitly select GPT-6 Luna
+  (`gpt-6-luna`) with `low` effort. If unavailable, the owner allows GPT-6.1
+  Terra (`gpt-6.1-terra`) with `low` effort. Confirm the exact model and effort
+  before dispatch. If the entry point cannot guarantee them, skip that turn
   and continue independent checks. Use short prompts and bounded outputs.
   See [diagnostic model selection](docs/diagnostic-chats.md#model-selection).
 - Archive through the [server-native API](docs/chat-archive.md), with native
@@ -140,15 +177,22 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   the documented `set_thread_archived` app-tools operation. Preserve active work
   and report concrete missing support or unknown authority. Discover current
   documented operations before ruling out an owner-side command.
-- Use `scripts/mobile.ps1` or `scripts/mobile.sh` for setup and operations.
+- Use `scripts/mobile.ps1` on Windows or `bash scripts/mobile.sh` on Linux for
+  setup and operations. Use [the tool registry](docs/tooling.md#set-up-the-selected-work)
+  to choose matching `doctor` and `bootstrap` flags for missing prerequisites.
   Use the pinned local OpenSpec CLI. Update bootstrap, the lock and the tool
   registry when a new dependency is required. Keep drivers, virtualization,
   global configuration and other services untouched. Keep PATH edits scoped
   to the process or invoke tools by absolute path. Persistent User or Machine
-  PATH maintenance requires a specific owner request. Use `dotnetEnvironment`
-  for .NET launches. Every manual probe, first-use command and helper with a
-  custom `DOTNET_CLI_HOME` must pass `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` to
-  the child, including helpers that filter or replace the environment.
+  PATH maintenance requires a specific owner request. Snapshot the raw value
+  and type first, preserve scope and entry order, verify the minimal edit and
+  never use `setx PATH` or persist an inherited process PATH.
+- Use `dotnetEnvironment` for .NET launches. Pass
+  `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` to every SDK child, including probes
+  and first use with a fresh `DOTNET_CLI_HOME`. Set it after any environment
+  filtering or replacement.
+  Keep SDK homes, tools and caches project-local. Verify a new automation's
+  first SDK run preserves the raw Windows User PATH.
 - Use one managed Android 35 Google Play AVD, `codex-play-api35`, for routine
   UI, upgrade, performance and live FCM checks. On a new machine use
   `bootstrap --ui` with the project's wrapper. The first UI run creates the
@@ -162,8 +206,10 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   [workspace cleanup rules](docs/tooling.md#workspace-cleanup) to the resources
   the task created, including temporary Android device profiles. Verify removal
   and record each deferred item with its path, reason and condition for removal.
-- Leave a short current handoff with results, known limits and the next concrete
-  command. Keep dated records separate and link them where useful.
+- For changes, leave a short [handoff](docs/handoff.md) with scope, results,
+  known limits and the next concrete command. Keep dated records separate.
+  Report what changed, what passed, what remains unverified and any actual
+  installation or publication. Keep private details out of the report.
 
 ## Deliver
 
@@ -175,14 +221,15 @@ leaves the delivered bytes available. Use a workspace download link when
 delivering in Codex Mobile. Publish through the established release channel when
 the owner requests publication.
 
-At an owner publication request, immediately run
-`node scripts/mobile.mjs deliver begin --targets apk` or the requested
-`apk,server` targets. Use `--requested-at` with the owner message timestamp when
-available. Preserve the request through retries. Record request-to-ready time
+On an owner publication request, immediately run
+`node scripts/mobile.mjs deliver begin --targets apk` for an APK. Use exactly
+the requested targets, e.g. `apk,server` for APK and server activation or
+`bridge` for the Windows installer. Use `--requested-at` with the owner message
+timestamp when available. Preserve the request through retries. Record request-to-ready time
 separately from the publish command duration. A prepare fallback has an unknown
 owner-request start.
 
-After current validation, run `deliver prepare` locally and
+For that release, after current validation, run `deliver prepare` locally and
 `deliver publish --confirm-owner-publication` with applicable approval. Delivery
 uses the frozen signed APK and checksum, with remote byte verification.
 Builds and functional tests belong to validation. Increment versionCode for new

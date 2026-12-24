@@ -1,5 +1,14 @@
 # Local operation
 
+## Shared agent instructions
+
+Codex and Antigravity use the root [AGENTS.md](../AGENTS.md). Codex CLI
+loaded the full file once from the root, Android and server directories.
+Antigravity CLI accepted a byte-identical rule in an isolated validation
+fixture. That check covers parsing and size. Live model behavior remains
+unverified. When resuming a change, check `git status --short --branch`
+and run `node scripts/mobile.mjs validation plan` against the current tree.
+
 ## macOS console preview
 
 Build the Apple silicon archive with

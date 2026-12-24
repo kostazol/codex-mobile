@@ -62,7 +62,9 @@ Android uses Kotlin and Compose. Windows Bridge runs the C#/.NET server. The fro
 .\scripts\mobile.ps1 validation run --functional-only
 ```
 
-On Linux, use `bash scripts/mobile.sh` with the same commands. An agent can read `AGENTS.md`, install the pinned tools with the project wrapper, and run the checks for its change. [Agent development guide](docs/wiki/Development.md)
+On Linux, use `bash scripts/mobile.sh` with the same commands.
+
+With Codex or Antigravity, open the repository root and describe the task. Both load [AGENTS.md](AGENTS.md) automatically. It tells the agent how to set up tools, select checks and handle delivery. [Agent development guide](docs/wiki/Development.md)
 
 ## About and contributions
 
