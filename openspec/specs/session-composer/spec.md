@@ -560,7 +560,8 @@ SHALL target the exact outstanding question and retain durable replay protection
 
 #### Scenario: Computer Use asks to open an application window
 - **WHEN** the current shared approval turn supplies a described empty Computer
-  Use confirmation with an application scope and omits the tool name
+  Use confirmation with an application scope and omits the tool name, from
+  `cua_repl` or `node_repl` with the exact `computer-use` connector identity
 - **THEN** Mobile shows the source and requested application and offers one-time
   approval and refusal. The selected response targets the original request ID.
 - **AND** the same live-request, response and replay rules apply.

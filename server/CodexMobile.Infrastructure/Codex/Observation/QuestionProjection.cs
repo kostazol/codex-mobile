@@ -78,8 +78,9 @@ public static class QuestionProjection
 
         var toolName = Field(meta, "tool_name");
         var tool = Text(toolName);
-        // Computer Use identifies the application in the approval description and can omit the tool name.
-        var computerUse = server == "cua_repl" && Text(Field(meta, "connector_name")) == "Computer Use";
+        // Computer Use identifies the application in the approval description, including when invoked via node_repl.
+        var computerUse = Text(Field(meta, "connector_name")) == "Computer Use" &&
+            (server == "cua_repl" || server == "node_repl" && Text(Field(meta, "connector_id")) == "computer-use");
         if (!Name(tool) && !(computerUse && toolName.ValueKind == JsonValueKind.Undefined)) return null;
 
         var description = ConfirmationDescription(input);

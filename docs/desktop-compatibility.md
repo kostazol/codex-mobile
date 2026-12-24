@@ -155,8 +155,9 @@ When qualifying a Desktop or Computer Use update, select an owned test browser
 window with Computer Use from a quiet Desktop diagnostic chat. Verify that Bridge
 observation surfaces the application scope and its advertised choices, then
 decline through the paired test client and verify that the exact native request
-closes. `SharedNativeQuestionRouteTests` keeps the recorded empty-form shape
-with an omitted tool name in the normal `server-source` validation gate. The
+closes. `SharedNativeQuestionRouteTests` keeps the recorded empty-form shapes
+from both `cua_repl` and `node_repl` with an omitted tool name in the normal
+`server-source` validation gate. The
 route tests verify that session approval sends only the native session scope
 and that missing or malformed capability metadata leaves the short choice list.
 

@@ -115,6 +115,15 @@ public sealed class SharedNativeQuestionRouteTests
             TestContext.Current.CancellationToken);
 
     [Theory(Timeout = 30000)]
+    [InlineData("Allow once", "accept")]
+    [InlineData(AllowForSession, "accept")]
+    [InlineData("Decline", "decline")]
+    public Task SharedNodeReplComputerUseApprovalShowsItsScopeAndAcceptsOnlyAnExplicitChoice(string choice, string action) =>
+        SharedMcpChoiceRepliesToExactRequest(ComputerUseApprovalRequest(server: "node_repl", connectorId: "computer-use"),
+            "MCP: node_repl\nAllow access to Example Browser?\nComputer Use\nRisk: low\nApp: Example Browser",
+            choice, action, true, TestContext.Current.CancellationToken);
+
+    [Theory(Timeout = 30000)]
     [InlineData("\"session\"", true)]
     [InlineData("""["session"]""", true)]
     [InlineData(null, false)]
@@ -156,6 +165,7 @@ public sealed class SharedNativeQuestionRouteTests
         Assert.True(question.GetProperty("choicesOnly").GetBoolean());
         Assert.Contains(expectedPrompt, question.GetProperty("question").GetString());
         Assert.DoesNotContain(ApprovalRequestId.ToString(System.Globalization.CultureInfo.InvariantCulture), question.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_APP_IDENTIFIER", question.GetRawText(), StringComparison.Ordinal);
         string[] choices = offersSession ? ["Allow once", AllowForSession, "Decline"] : ["Allow once", "Decline"];
         Assert.Equal(choices, question.GetProperty("options").EnumerateArray().Select(row => row.GetString()));
         var answer = new AnswerRequest(Guid.NewGuid().ToString(), question.GetProperty("id").GetString()!, ActiveTurn, choice);
@@ -218,6 +228,16 @@ public sealed class SharedNativeQuestionRouteTests
     [InlineData("cua_repl", "Computer Use", true)]
     public Task SharedNamelessMcpFormStaysWithTheNativeOwnerOutsideComputerUseApproval(string server, string connector, bool sensitive) =>
         SharedApprovalStaysWithTheNativeOwner(ComputerUseApprovalRequest(server, connector, sensitive), TestContext.Current.CancellationToken);
+
+    [Theory(Timeout = 30000)]
+    [InlineData("node_repl", "Computer Use", null, false)]
+    [InlineData("node_repl", "Computer Use", "other-connector", false)]
+    [InlineData("node_repl", "Other Connector", "computer-use", false)]
+    [InlineData("node_repl", "Computer Use", "computer-use", true)]
+    [InlineData("other_server", "Computer Use", "computer-use", false)]
+    public Task SharedNamelessNodeReplFormRequiresAnExactComputerUseConnector(string server, string connector, string? connectorId, bool sensitive) =>
+        SharedApprovalStaysWithTheNativeOwner(ComputerUseApprovalRequest(server, connector, sensitive, connectorId: connectorId),
+            TestContext.Current.CancellationToken);
 
     private static async Task SharedApprovalStaysWithTheNativeOwner(string frame, CancellationToken ct)
     {
@@ -510,7 +530,7 @@ public sealed class SharedNativeQuestionRouteTests
 
     // The local computer-use consent has no tool_name. Replace its app identity with a synthetic one.
     private static string ComputerUseApprovalRequest(string server = "cua_repl", string connector = "Computer Use", bool sensitive = false,
-        string? persistence = SessionAndAlways)
+        string? persistence = SessionAndAlways, string? connectorId = null)
     {
         var metadata = new Dictionary<string, object>
         {
@@ -519,6 +539,11 @@ public sealed class SharedNativeQuestionRouteTests
             ["tool_params_display"] = new[] { new { name = "App", value = "Example Browser" } },
             ["riskLevel"] = "low"
         };
+        if (connectorId is not null)
+        {
+            metadata["connector_id"] = connectorId;
+            metadata["tool_params"] = new { app = "PRIVATE_APP_IDENTIFIER" };
+        }
         if (persistence is not null) metadata["persist"] = JsonSerializer.Deserialize<JsonElement>(persistence);
         if (sensitive) metadata["codex_sensitive_action"] = true;
         return JsonSerializer.Serialize(new

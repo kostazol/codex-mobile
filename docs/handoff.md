@@ -1,5 +1,15 @@
 # Local operation
 
+## Computer Use approval through node_repl, 2026-12-24
+
+The recorded App Server 0.180.0 Computer Use confirmation from `node_repl`
+omits `tool_name` and identifies `computer-use` in its native connector metadata.
+The shared approval projection now admits that exact connector's described empty
+form alongside `cua_repl`, preserving the native session choice and request identity.
+Focused HTTP route tests cover all offered choices and the connector identity guard.
+Run `node scripts/mobile.mjs validation status` for candidate evidence. The private
+reproduction records are under `.local/approval-recovery-20261224`.
+
 ## Shared agent instructions
 
 Codex and Antigravity use the root [AGENTS.md](../AGENTS.md). Codex CLI

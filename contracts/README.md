@@ -1381,9 +1381,11 @@ URL, verification and field-bearing forms remain with their native owner.
 The shared server's closure notification
 does not identify the winning selection, so a dispatched choice remains
 `uncertain` in the answer journal and an exact retry returns that record.
-Computer Use (`cua_repl`) can omit `_meta.tool_name` from its described empty
-form. The Bridge displays the server and the original permission description,
-including the requested application, and offers the same one-time choices.
+Computer Use (`cua_repl` or `node_repl`) can omit `_meta.tool_name` from its described
+empty form. Both identify the `Computer Use` connector by name. For `node_repl`,
+the native metadata must also identify the `computer-use` connector ID. The
+Bridge displays the server and the original permission description, including
+the requested application, and offers the same choices.
 
 In the same shared mode, `item/permissions/requestApproval` can project a
 filesystem grant when its entire scope consists of concrete absolute paths.
