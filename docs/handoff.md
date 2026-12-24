@@ -8,6 +8,8 @@ Antigravity CLI accepted a byte-identical rule in an isolated validation
 fixture. That check covers parsing and size. Live model behavior remains
 unverified. When resuming a change, check `git status --short --branch`
 and run `node scripts/mobile.mjs validation plan` against the current tree.
+The [tool registry](tooling.md#set-up-the-selected-work) covers the verified
+process-only SDK selection when `doctor --desktop` finds an older installation.
 
 ## macOS console preview
 

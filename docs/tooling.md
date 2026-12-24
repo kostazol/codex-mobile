@@ -63,6 +63,17 @@ shell profiles, drivers and existing services untouched.
 | Controlled Android performance | `bootstrap --ui --performance` when selected |
 | Original-app runtime research | `reference-bootstrap` or `reference-bootstrap --google-play` on its separate AVD |
 
+Run `doctor --desktop` before a final `validation run`, even for documentation.
+The security stage checks NuGet dependencies. If the wrapper reports a missing
+SDK, read the version from [global.json](../global.json) and check for a
+project-managed copy in `.tools/sdk-<version>/dotnet`. Compare the platform
+checksum in its `.codex-mobile-integrity.json` with the
+[SDK lock](../scripts/desktop-tools.lock.json). If it matches,
+prepend that directory to PATH for the wrapper process only, rerun
+`doctor --desktop` and use the same environment for validation. Preserve
+any older `.tools/dotnet` installation. On a fresh checkout use
+`bootstrap --desktop` as listed above.
+
 Use `bootstrap --ui` in place of the base bootstrap if emulator work is already
 known. Base bootstrap includes the scanners and locked npm installation. SDK
 licenses are accepted by the wrapper. Android Studio, global Gradle, Docker and
