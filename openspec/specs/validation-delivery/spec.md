@@ -178,6 +178,17 @@ explicitly requested controlled benchmark checks pending for local completion.
 - **AND** a retry preserves an independently edited published description
   pending reconciliation. Source-only delivery creates no release notes.
 
+#### Scenario: Publish an ordinary stable release or an explicit preview
+
+- **WHEN** an owner requests an ordinary Android or Windows Bridge release
+- **THEN** delivery defaults to the plain `v<version>` tag and full GitHub
+  release status, with the matching plain Setup version when applicable. It
+  verifies the stable release metadata and the exact admitted asset bytes.
+- **AND** an explicitly authorized preview uses its `-preview.N` tag and
+  prerelease status. Both version forms remain valid for existing update
+  clients. The same signed APK may be promoted with its existing versionCode
+  only when its digest equals the previously published APK digest.
+
 #### Scenario: Retain an APK used only for Bridge validation
 
 - **WHEN** an explicit delivery request includes `bridge` and omits `apk`

@@ -1,5 +1,16 @@
 # Local operation
 
+## Stable release channel, 2026-12-24
+
+Regular Android and Windows releases use stable tags beginning with
+`v0.11.122`. The Android product version is already 0.11.122 (versionCode
+136); promotion requires the exact previously published APK digest. Windows
+Setup uses the matching plain product version. Delivery defaults to the normal
+GitHub release status, retains explicit preview support and enforces the
+prepared bilingual description and asset readback. The internal signed APK
+build profile retains its established identity. Use
+`node scripts/mobile.mjs validation status` for the promotion's current evidence.
+
 ## Release descriptions, 2026-12-24
 
 Audited all 37 GitHub releases through `v0.11.122-preview.1`. Replaced the

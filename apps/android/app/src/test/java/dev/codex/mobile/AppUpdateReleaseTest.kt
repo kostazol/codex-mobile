@@ -49,6 +49,41 @@ class AppUpdateReleaseTest {
         assertNull(client.latest(token, "0.11.100"))
     }
 
+    @Test(timeout = 10_000) fun promotesStableTagsWithoutOfferingTheInstalledApkAgain() = runBlocking {
+        val stableVersion = "0.11.122"
+        val stableAsset = "/$repositoryName/releases/download/v$stableVersion/codex-mobile-$stableVersion.apk"
+        val stableChecksum = "$digest  codex-mobile-$stableVersion.apk\n".toByteArray()
+        var catalog = "[${release(stableVersion, 2)}, ${release(stableVersion)}, ${release("0.11.121", 1)}]"
+        val public = client(privateChannel = false) { request ->
+            assertNull(request.header("Authorization"))
+            when (request.url.host) {
+                "api.github.com" -> when (request.url.encodedPath) {
+                    repo -> response(request, repository(isPrivate = false).toByteArray())
+                    "$repo/releases" -> response(request, catalog.toByteArray())
+                    else -> error("Unexpected public metadata path")
+                }
+                "github.com" -> when (request.url.encodedPath) {
+                    "$stableAsset.sha256" -> response(request, stableChecksum)
+                    stableAsset -> response(request, apk)
+                    else -> error("Unexpected stable release asset path")
+                }
+                else -> error("Unexpected host")
+            }
+        }
+        val stable = requireNotNull(public.latest(token, "0.11.121"))
+        assertEquals("v$stableVersion", stable.tag)
+        assertEquals(stableVersion, stable.version)
+        assertTrue(stable.validFor("0.11.121"))
+        assertFalse(stable.validFor(stableVersion))
+        val file = folder.newFile()
+        public.download(token, stable, file)
+        assertArrayEquals(apk, file.readBytes())
+        assertNull(public.latest(token, stableVersion))
+
+        catalog = "[${release("0.11.123", 1)}, ${release("0.11.123")}, ${release(stableVersion)}]"
+        assertEquals("v0.11.123", public.latest(token, stableVersion)?.tag)
+    }
+
     @Test(timeout = 10_000) fun checksBothPublishedDigestsAndKeepsGitHubTokenOffTheAssetHost() = runBlocking {
         val client = client { request ->
             when (request.url.host) {
@@ -415,11 +450,15 @@ class AppUpdateReleaseTest {
 
     private fun repository(name: String = repositoryName, isPrivate: Boolean = true) = """{"full_name":"$name","private":$isPrivate}"""
 
-    private fun release(version: String, preview: Int) = """{
-        "tag_name":"v$version-preview.$preview","draft":false,"prerelease":true,"assets":[
+    private fun release(version: String, preview: Int? = null): String {
+        val tag = if (preview == null) "v$version" else "v$version-preview.$preview"
+        val releaseChecksum = "$digest  codex-mobile-$version.apk\n".toByteArray()
+        return """{
+        "tag_name":"$tag","draft":false,"prerelease":${preview != null},"assets":[
           {"name":"codex-mobile-$version.apk","state":"uploaded","size":${apk.size},"id":100,"digest":"sha256:$digest"},
-          {"name":"codex-mobile-$version.apk.sha256","state":"uploaded","size":${checksum.size},"id":101,"digest":"sha256:${sha256(checksum)}"}
+          {"name":"codex-mobile-$version.apk.sha256","state":"uploaded","size":${releaseChecksum.size},"id":101,"digest":"sha256:${sha256(releaseChecksum)}"}
         ]}"""
+    }
 
     private fun client(repository: String = repositoryName, privateChannel: Boolean = true, answer: (Request) -> Response) = GitHubAppUpdateReleases(
         OkHttpClient.Builder().followRedirects(false).addInterceptor { answer(it.request()) }.build(),

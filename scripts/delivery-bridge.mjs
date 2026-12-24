@@ -76,16 +76,27 @@ async function writeFrozen(root, file, bytes) {
   }
 }
 
-/** Freeze the existing installer build and the exact records distributed beside it. */
-export async function freezeBridgeSetup(root, directory, receiptFile, plan) {
-  const { source, sourceSha256, tag } = plan;
-  ensure(isBridgeReleaseTag(tag) && sourceCommit.test(source) && sha256.test(sourceSha256), 'Invalid Bridge release identity');
+async function readBridgeSetupReceipt(root, receiptFile) {
   const receiptPath = path.resolve(root, receiptFile);
   const relative = path.relative(root, receiptPath).split(path.sep).join('/');
   ensure(/^artifacts\/windows-installer\/setup-[A-Za-z0-9-]+\/bridge-setup-build\.json$/.test(relative), 'Provide a Windows installer build receipt from this checkout');
   await releasePath(root, receiptPath);
   ensure((await lstat(receiptPath)).size <= 4096, 'Bridge Setup build receipt is too large');
   const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
+  return { receiptPath, receipt };
+}
+
+export async function defaultBridgeReleaseTag(root, receiptFile) {
+  const { receipt } = await readBridgeSetupReceipt(root, receiptFile);
+  ensure(isBridgeReleaseTag(`v${receipt.version}`), 'Invalid Bridge release version');
+  return 'v' + receipt.version.split('-preview.')[0];
+}
+
+/** Freeze the existing installer build and the exact records distributed beside it. */
+export async function freezeBridgeSetup(root, directory, receiptFile, plan) {
+  const { source, sourceSha256, tag } = plan;
+  ensure(isBridgeReleaseTag(tag) && sourceCommit.test(source) && sha256.test(sourceSha256), 'Invalid Bridge release identity');
+  const { receiptPath, receipt } = await readBridgeSetupReceipt(root, receiptFile);
   ensure(receipt.schema === 1 && receipt.kind === 'codex-mobile-bridge-setup-build' && receipt.platform === 'win-x64'
     && receipt.sourceClean === true && receipt.source === source && receipt.sourceSha256 === sourceSha256
     && receipt.name === bridgeSetupName && sha256.test(receipt.sha256), 'Bridge Setup was not built from the admitted clean source');

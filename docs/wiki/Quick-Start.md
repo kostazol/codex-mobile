@@ -6,7 +6,7 @@
 
 Понадобятся компьютер с Windows x64, Codex Desktop, среды .NET 10 и телефон с Android. [Требования к Windows](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#install-prerequisites-separately)
 
-1. Скачайте [Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) и [APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk). Установите Bridge, откройте его из меню «Пуск» и выберите **Запустить в общем режиме**. Если Desktop уже работает, сохраните активную работу перед перезапуском. Установщик предложит настроить App Server, если его нет.
+1. Скачайте [Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe) и [APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/codex-mobile-0.11.122.apk) из стабильного выпуска 0.11.122. Установите Bridge, откройте его из меню «Пуск» и выберите **Запустить в общем режиме**. Если Desktop уже работает, сохраните активную работу перед перезапуском. Установщик предложит настроить App Server, если его нет.
 2. Укажите HTTPS-адрес, доступный телефону. В Bridge откройте **Телефоны → Добавить**, проверьте адрес и создайте одноразовую ссылку. Она действует пять минут.
 3. Установите APK. В Codex Mobile нажмите **Вставить ссылку**, подтвердите подключение и откройте чат с ПК.
 
@@ -22,7 +22,7 @@
 
 You will need a Windows x64 PC, Codex Desktop, the .NET 10 runtimes, and an Android phone. [Windows requirements](https://github.com/kostazol/codex-mobile/blob/main/docs/windows-installer.md#install-prerequisites-separately)
 
-1. Download [Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe) and the [Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.1/codex-mobile-0.11.117.apk). Install Bridge, open it from Start, and choose **Start in shared mode**. Save active Desktop work before restarting it. Setup offers to provision App Server if it is missing.
+1. Download [Windows Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe) and the [Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/codex-mobile-0.11.122.apk) from stable release 0.11.122. Install Bridge, open it from Start, and choose **Start in shared mode**. Save active Desktop work before restarting it. Setup offers to provision App Server if it is missing.
 2. Set an HTTPS address your phone can reach. Open **Phones → Add** in Bridge, confirm the address, and create a one-time link. The link expires after five minutes.
 3. Install the APK, tap **Paste link** in Codex Mobile, confirm, and open a chat from your PC.
 

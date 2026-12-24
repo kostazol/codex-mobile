@@ -181,6 +181,71 @@ internal static partial class Program
         {
             Directory.Delete(folder, recursive: true);
         }
+
+        await StableReleasePromotionProtocol();
+    }
+
+    private static async Task StableReleasePromotionProtocol()
+    {
+        const string repository = "sample-owner/bridge-preview";
+        const string repositoryPath = "/repos/" + repository;
+        const string stableTag = "v0.11.122";
+        const string previewTag = "v0.11.122-preview.1";
+        var source = new string('b', 40);
+        var setup = "Synthetic stable Windows updater"u8.ToArray();
+        var setupHash = Convert.ToHexStringLower(SHA256.HashData(setup));
+        byte[] Manifest(string tag) => JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schema = 1, kind = "codex-mobile-bridge-release", platform = "win-x64", version = tag[1..], tag, source,
+            asset = new { name = BridgeReleaseClient.SetupFileName, sha256 = setupHash, sizeBytes = setup.Length }
+        });
+        var stableManifest = Manifest(stableTag);
+        var previewManifest = Manifest(previewTag);
+        object Asset(long id, string name, byte[] bytes) => new
+        {
+            id, name, size = bytes.Length, state = "uploaded", digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes))
+        };
+        object Release(string tag, bool prerelease, long manifestId, long setupId, byte[] manifest) => new
+        {
+            tag_name = tag, draft = false, prerelease,
+            assets = new[] { Asset(manifestId, "bridge-release.json", manifest), Asset(setupId, BridgeReleaseClient.SetupFileName, setup) }
+        };
+        var releases = new[] { Release(previewTag, true, 11, 12, previewManifest), Release(stableTag, false, 21, 22, stableManifest) };
+        using var client = new BridgeReleaseClient(new ReleaseResponse(request =>
+        {
+            var uri = request.RequestUri!;
+            Check(uri.Host == "api.github.com" && request.Headers.Authorization is null,
+                "Stable public updates must use the configured anonymous GitHub channel.");
+            return uri.AbsolutePath switch
+            {
+                repositoryPath => Json(new { full_name = repository, @private = false }),
+                repositoryPath + "/releases" => Json(releases),
+                repositoryPath + "/releases/assets/21" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(stableManifest) },
+                repositoryPath + "/releases/assets/22" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(setup) },
+                _ => throw new InvalidOperationException("The updater did not select the stable release assets.")
+            };
+        }), _ => throw new InvalidOperationException("Public updates must not request credentials."), new(repository, false));
+
+        var stable = await client.FindLatestAsync();
+        Check(stable is { Tag: stableTag, Version: "0.11.122", AssetId: 22 } &&
+              stable.SourceCommit == source && stable.Sha256 == setupHash && stable.Length == setup.Length,
+            "The stable release must supersede its preview and supply the matching manifest and Setup.");
+        Check(BridgeReleaseClient.TryCompareVersions(previewTag[1..], stableTag[1..], out var compared) && compared < 0 &&
+              BridgeReleaseClient.TryCompareVersions(stableTag[1..], "0.11.122-preview.99", out compared) && compared > 0 &&
+              BridgeReleaseClient.TryCompareVersions(stableTag[1..], stableTag[1..], out compared) && compared == 0,
+            "A stable installation was not ordered after its previews, or was offered its installed version again.");
+
+        var folder = Directory.CreateTempSubdirectory("codex-bridge-stable-release-fixture-").FullName;
+        try
+        {
+            var destination = Path.Combine(folder, BridgeReleaseClient.SetupFileName);
+            await client.DownloadAsync(stable!, destination);
+            Check((await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(setup), "Stable Setup bytes differed from the verified release.");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private sealed class ReleaseResponse(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

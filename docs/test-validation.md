@@ -94,6 +94,8 @@ select `GoalTests` even when the test file itself is unchanged.
    pushes the exact admitted source commit to the configured repository's
    `main` and creates the matching tag. The owner's request to publish the
    current fix or release covers all of those standard delivery steps.
+   Ordinary Android and Windows releases use `v<version>` and GitHub's full
+   release status. Specify a `-preview.N` tag only for an authorized preview.
 5. Completed compatible PC server changes also require automatic activation of
    the admitted server under the owner's standing authorization. Follow the
    [restart/update algorithm](pc-server-lifecycle.md), establish the affected
@@ -129,7 +131,7 @@ source and package.
 
 ## Release notes
 
-Every published preview and release needs a user-facing description. Review
+Every published stable release and preview needs a user-facing description. Review
 the last published release carrying each requested artifact, its exact tag,
 the new source diff and the current validation receipt. For a joint APK and
 Windows Bridge release, account for the differences from each artifact's
@@ -183,6 +185,26 @@ when its packaging and publication use another maintained entry point.
 
 For source-only publication, `deliver prepare` creates no release tag or
 description.
+
+## Stable releases
+
+The regular Android and Windows Bridge release channel is stable from
+`v0.11.122`. Use a plain version such as `0.11.122` when building Windows Setup
+and publish it at `v0.11.122`. The delivery command defaults to the plain APK
+version tag and verifies the intended GitHub prerelease status. A stable release
+becomes the latest full release. An explicitly authorized experimental release
+can still use `v<version>-preview.N` and remains a GitHub prerelease.
+
+An existing tested preview APK can be promoted to the stable channel with
+its original versionCode when its signed bytes have exactly the published
+digest and the current source has a matching admission. A new APK digest
+requires an increased versionCode. Build Setup for the exact stable tag,
+verify its receipt and checksums, and preserve the existing update-channel
+identity. Android and Bridge must recognize normal version tags alongside
+historical preview tags. Verify the advertised version, release type, the
+public download links and the matching asset bytes.
+For standalone artifact releases, choose an unused stable version. Publish
+matching APK and Setup versions jointly when both are ready for release.
 
 ## Freeze the candidate
 

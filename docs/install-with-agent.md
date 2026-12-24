@@ -55,18 +55,21 @@ or the owner asks for a build from source.
 
 ## Windows x64
 
-The verified example below uses **Codex Mobile Setup 0.11.121-preview.1**.
-Its Authenticode status is unsigned. For another version, use its own release
-checksum and setup instructions.
-[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/CodexMobileSetup.exe) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/CodexMobileSetup.exe.sha256) ·
-[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.121-preview.1/bridge-release.json)
+The example below uses stable release **Codex Mobile Setup 0.11.122**.
+Setup is unsigned. For another version, download its matching release assets
+and use its setup instructions.
+[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe.sha256) ·
+[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/bridge-release.json)
 
 In the download directory, verify the SHA-256 in standard-user PowerShell.
 
 ```powershell
 $setup = (Resolve-Path .\CodexMobileSetup.exe).Path
-$expected = 'e9a21357b89fa568ef3874bf23ec56796877f63fdf2950f535971b458519cd23'
+$checksum = (Get-Content -LiteralPath .\CodexMobileSetup.exe.sha256 -Raw).Trim()
+$match = [regex]::Match($checksum, '\A([a-fA-F0-9]{64})[ \t]+CodexMobileSetup\.exe\z')
+if (-not $match.Success) { throw 'Invalid Windows Setup SHA-256 file.' }
+$expected = $match.Groups[1].Value
 if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
     throw 'Windows Setup SHA-256 mismatch.'
 }
@@ -74,7 +77,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
 
 Check for **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**.
 Install any missing prerequisites, then validate the verified package in the
-same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#install-prerequisites-separately)
+same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.122/docs/windows-installer.md#install-prerequisites-separately)
 
 ```powershell
 $validation = Start-Process -FilePath $setup -ArgumentList '-ValidateOnly' -Wait -PassThru
@@ -90,8 +93,8 @@ uses the guarded **Update Bridge** flow or `-Update -NonInteractive` for an
 authorized compatible update. Use the existing installation's version and
 ownership checks before updating. Keep its saved state, pairing and startup
 settings. Let active Desktop work finish before any required shared-mode
-restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md) ·
-[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/pc-server-lifecycle.md#windows-setup-update)
+restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.122/docs/windows-installer.md) ·
+[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.122/docs/pc-server-lifecycle.md#windows-setup-update)
 
 For a standard installation, read status through the installed Bridge CLI
 and its recorded settings. Use the status result for local diagnostics and
@@ -107,8 +110,8 @@ Get-Content -LiteralPath (Join-Path $installRoot 'app\bridge-release.version')
 
 Check the shared Desktop connection if requested. Use **Phones → Add** in
 Bridge to open the local enrollment UI for a new pairing.
-[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/windows-installer.md#https-for-the-phone) ·
-[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.121-preview.1/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.122/docs/windows-installer.md#https-for-the-phone) ·
+[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.122/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
 
 ## macOS Apple silicon
 

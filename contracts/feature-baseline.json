@@ -501,6 +501,22 @@
       ]
     },
     {
+      "id": "tooling.stable-releases",
+      "behavior": "Android and Windows Bridge artifact delivery defaults to a plain version tag and normal latest GitHub release. An explicitly tagged experimental release retains prerelease status. The exact previously published APK may be promoted with its existing versionCode, while new APK bytes still require an increment and Setup must match its tag.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "joint delivery defaults to a stable latest release and promotes the unchanged admitted APK"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-bridge-delivery.test.mjs",
+          "test": "Bridge-only delivery defaults to the stable Setup version and requires an explicit experimental tag"
+        }
+      ]
+    },
+    {
       "id": "tooling.release-notes",
       "behavior": "APK and Bridge publication requires substantive bilingual release notes frozen by digest with the candidate. Missing, generic or modified notes prevent publication, draft and published descriptions are verified, and independently edited published descriptions survive retries. Source-only delivery creates no release description.",
       "checks": [
@@ -4287,6 +4303,11 @@
       "id": "settings.app-updates",
       "behavior": "Android checks the configured public or private GitHub APK channel. Installation-wide automatic checks and background preload default to on. Only a verified APK offers installation, which always requires a user action and Android confirmation. The user can defer, check manually or disable preload without disabling discovery.",
       "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.AppUpdateReleaseTest",
+          "test": "promotesStableTagsWithoutOfferingTheInstalledApkAgain"
+        },
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.AppUpdateReleaseTest",

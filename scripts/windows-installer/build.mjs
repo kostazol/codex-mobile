@@ -35,7 +35,7 @@ export async function buildWindowsInstaller({ version } = {}) {
     const gradle = await readFile(path.join(root, 'apps/android/app/build.gradle.kts'), 'utf8');
     const productVersion = /^\s*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"\s*$/m.exec(gradle)?.[1];
     if (!productVersion) throw Error('Provide the Bridge release version.');
-    version = `${productVersion}-preview.1`;
+    version = productVersion;
   }
   if (typeof version !== 'string' || !isBridgeReleaseTag(`v${version}`))
     throw Error('Invalid Bridge release version.');

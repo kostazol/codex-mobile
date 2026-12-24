@@ -237,6 +237,23 @@ source-only changes, `bridge` for a PC server/Bridge fix, and `apk` for changed
 Android app bytes. Combine the applicable artifact targets for a joint release.
 The `bridge` and `apk` targets include publishing the matching admitted source
 to `main` and its release tag under the same authorization.
+
+Ordinary Android and Windows Bridge releases are stable from `v0.11.122`.
+Use the plain `v<version>` tag, publish the GitHub release as a full release
+and mark it as latest. Windows Setup embeds the matching plain version. Use
+an explicitly requested `-preview.N` tag only for an experimental artifact or
+an authorized preview. The distribution APK's internal Gradle build type and
+established signing identity continue to support the existing tests and upgrades.
+When promoting a tested preview, identical Android APK bytes may retain their
+published versionCode. Any changed APK bytes require a new versionCode.
+Choose an unused stable version for a standalone artifact release, or deliver
+both artifacts together under one matching version. Preserve published tags.
+Review current public download links for the artifacts being released and
+refresh the shared installation guide with the matching release and checksum.
+When a download link in `docs/wiki/` changes, reconcile the matching public
+GitHub Wiki page after artifact publication and verify that it links to the
+correct asset. Preserve unrelated Wiki edits and release histories.
+
 The established open-source repository is `kostazol/codex-mobile`, configured
 in `config/delivery.json`. Before publication, verify the live repository
 identity, visibility, remote `main`, exact unpublished committed diff and

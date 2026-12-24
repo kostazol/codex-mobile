@@ -28,7 +28,7 @@ async function writeNotes(root, body = notesText) {
   return file;
 }
 
-async function setupFixture(t) {
+async function setupFixture(t, releaseTag = tag) {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-bridge-delivery-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const buildDirectory = path.join(root, 'artifacts/windows-installer/setup-fixture');
@@ -39,7 +39,7 @@ async function setupFixture(t) {
   await writeFile(executable + '.sha256', sha256 + '  ' + bridgeSetupName + '\n');
   const receiptPath = path.join(buildDirectory, bridgeSetupBuildReceipt);
   const receipt = { schema: 1, kind: 'codex-mobile-bridge-setup-build', platform: 'win-x64', source, sourceSha256,
-    sourceClean: true, setupValidated: true, name: bridgeSetupName, version: tag.slice(1), sha256, sizeBytes: executableBytes.length };
+    sourceClean: true, setupValidated: true, name: bridgeSetupName, version: releaseTag.slice(1), sha256, sizeBytes: executableBytes.length };
   await writeFile(receiptPath, JSON.stringify(receipt));
   const directory = await safeImpactDirectory(root);
   return { root, directory, executable, receiptPath, receipt };
@@ -145,14 +145,14 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   return { root, plan, validate };
 }
 
-function syntheticGit({ alreadyTagged = false } = {}) {
+function syntheticGit({ alreadyTagged = false, releaseTag = tag } = {}) {
   const pushes = [];
   const invoke = (_, args) => {
     if (args[0] === 'rev-parse') return source;
     if (args[0] === 'remote') return 'https://github.com/' + repository + '.git';
     if (args[0] === 'ls-remote') {
       if (args.includes('refs/heads/main')) return source + '\trefs/heads/main\n';
-      return alreadyTagged ? source + '\trefs/tags/' + tag + '^{}\n' : '';
+      return alreadyTagged ? source + '\trefs/tags/' + releaseTag + '^{}\n' : '';
     }
     if (args[0] === 'push') pushes.push(args);
     else assert.ok(['status', 'merge-base', 'tag'].includes(args[0]), args.join(' '));
@@ -161,23 +161,29 @@ function syntheticGit({ alreadyTagged = false } = {}) {
   return { invoke, pushes };
 }
 
-function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false } = {}) {
+function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag } = {}) {
   const assets = new Map();
   const calls = [];
   let draft = true;
   let body = '';
+  let prerelease = false;
+  let latest = false;
+  let title = '';
   const readNotes = args => { if (!ignoresNotes) body = readFileSync(args[args.indexOf('--notes-file') + 1], 'utf8'); };
   const invoke = (_, args) => {
     calls.push(args[1]);
     if (args[0] === 'repo') return JSON.stringify({ nameWithOwner, visibility });
     switch (args[1]) {
-      case 'list': return JSON.stringify(assets.size ? [{ tagName: tag, isDraft: draft }] : []);
+      case 'list': return JSON.stringify(assets.size ? [{ tagName: releaseTag, isDraft: draft }] : []);
       case 'create':
         readNotes(args);
+        prerelease = args.includes('--prerelease');
+        title = args[args.indexOf('--title') + 1];
         for (const file of args.slice(args.indexOf('--notes-file') + 2)) assets.set(path.basename(file), readFileSync(file));
         return '';
       case 'view':
-        return JSON.stringify({ tagName: tag, isDraft: draft, isPrerelease: true, body, url: 'https://github.com/' + repository + '/releases/tag/' + tag,
+        if (args[2] === '--repo') assert.ok(latest && !draft && !prerelease, 'A stable release must become latest');
+        return JSON.stringify({ tagName: releaseTag, isDraft: draft, isPrerelease: prerelease, name: title, body, url: 'https://github.com/' + repository + '/releases/tag/' + releaseTag,
           assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
       case 'download':
         for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
@@ -187,11 +193,13 @@ function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwn
       case 'edit':
         if (args.includes('--notes-file')) readNotes(args);
         if (args.includes('--draft=false')) draft = false;
+        if (args.includes('--latest')) latest = true;
         return '';
       default: assert.fail(args.join(' '));
     }
   };
   return { invoke, assets, calls, body: () => body, draft: () => draft,
+    channel: () => ({ prerelease, latest, title }),
     replaceBody: value => { body = value; }, stopCorrupting: () => { corrupt = false; } };
 }
 
@@ -201,6 +209,8 @@ test('joint publication checks every draft asset and keeps installed-server read
   const git = syntheticGit();
   const result = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
   assert.equal(remote.assets.size, 5);
+  assert.deepEqual(remote.channel(), { prerelease: true, latest: false, title: 'Codex Mobile 0.11.99 preview' });
+  assert.equal(result.isPrerelease, true);
   assert.deepEqual(remote.calls, ['view', 'list', 'create', 'view', 'download', 'view', 'edit', 'view']);
   assert.equal(remote.body(), notesText);
   assert.equal(result.notesSha256, plan.notes.sha256);
@@ -211,6 +221,73 @@ test('joint publication checks every draft asset and keeps installed-server read
   assert.equal(request.completions.apk.apkSha256, result.apkSha256);
   assert.equal(request.readyAt, null);
   assert.ok(git.pushes[0].includes('refs/tags/' + tag));
+});
+
+test('joint delivery defaults to a stable latest release and promotes the unchanged admitted APK', async t => {
+  const releaseTag = 'v0.11.99';
+  const { root, directory, receiptPath, receipt } = await setupFixture(t, releaseTag);
+  const apk = Buffer.from('synthetic APK previously published as preview');
+  const distribution = { versionName: '0.11.99', versionCode: 99, sha256: hash(apk), ownerPushConfigured: false };
+  const apkPath = path.join(root, distributionPaths.apk);
+  await mkdir(path.dirname(apkPath), { recursive: true });
+  await writeFile(apkPath, apk);
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, updateChannel: { schema: 1, repository, private: false },
+    ownerPushConfigured: false, sourcePathsNormalized: true }));
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: false }));
+  const baseline = path.join(directory, 'published-baseline.json');
+  const publishedPreview = { tag, apkSha256: distribution.sha256, versionCode: distribution.versionCode };
+  await writeFile(baseline, JSON.stringify(publishedPreview));
+  await beginDeliveryRequest(root, { targets: ['apk', 'bridge'] });
+  const git = syntheticGit({ releaseTag });
+  const admission = { sourceSha256, distribution, proofs: [{ stage: 'synthetic' }] };
+  const validate = async () => distribution;
+  const input = { bridgeSetup: receiptPath, notesFile: await writeNotes(root) };
+  const preparation = { admit: async () => admission, validate, repositoryGit: git.invoke };
+  await assert.rejects(() => prepareDelivery(root, { ...input, tag: 'v0.11.100' }, preparation), /differs from APK versionName/);
+  await assert.rejects(() => prepareDelivery(root, { ...input, tag }, preparation), /Setup version differs/);
+  const plan = await prepareDelivery(root, input, preparation);
+  assert.equal(plan.tag, releaseTag);
+  const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC' });
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  await assert.rejects(() => publishDelivery(root, { ...plan, tag: 'v0.11.100' }, options), /differs from APK versionName/);
+  await writeFile(baseline, JSON.stringify({ ...publishedPreview, apkSha256: hash('other APK') }));
+  await assert.rejects(() => publishDelivery(root, plan, options), /greater versionCode/);
+  await writeFile(baseline, JSON.stringify({ ...publishedPreview, versionCode: 100 }));
+  await assert.rejects(() => publishDelivery(root, plan, options), /versionCode differs/);
+  assert.deepEqual(git.pushes, []);
+  await writeFile(baseline, JSON.stringify(publishedPreview));
+  const result = await publishDelivery(root, plan, options);
+  assert.equal(result.tag, releaseTag);
+  assert.equal(result.isPrerelease, false);
+  assert.equal(result.apkSha256, distribution.sha256);
+  assert.equal(result.versionCode, distribution.versionCode);
+  assert.deepEqual(remote.channel(), { prerelease: false, latest: true, title: 'Codex Mobile 0.11.99' });
+  assert.equal(remote.assets.size, 5);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.ok(git.pushes[0].includes('refs/tags/' + releaseTag));
+  const retryGit = syntheticGit({ releaseTag, alreadyTagged: true });
+  const retry = await publishDelivery(root, plan, { ...options, repositoryGit: retryGit.invoke });
+  assert.equal(retry.isPrerelease, false);
+  assert.equal(remote.calls.filter(call => call === 'create').length, 1);
+  assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
+});
+
+test('Bridge-only delivery defaults to the stable Setup version and requires an explicit experimental tag', async t => {
+  const releaseTag = 'v0.11.99';
+  const { root, receiptPath, receipt } = await setupFixture(t, releaseTag);
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify({ schema: 1, repository, private: true }));
+  await beginDeliveryRequest(root, { targets: ['bridge'] });
+  const git = syntheticGit({ releaseTag });
+  const input = { bridgeSetup: receiptPath, notesFile: await writeNotes(root) };
+  const preparation = { admit: async () => ({ sourceSha256, proofs: [] }), validate: async () => null, repositoryGit: git.invoke };
+  const stablePlan = await prepareDelivery(root, input, preparation);
+  assert.equal(stablePlan.tag, releaseTag);
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, version: tag.slice(1) }));
+  await assert.rejects(() => prepareDelivery(root, input, preparation), /Setup version differs/);
+  const previewPlan = await prepareDelivery(root, { ...input, tag }, preparation);
+  assert.equal(previewPlan.tag, tag);
 });
 
 test('Bridge download mismatch leaves the private release draft with no completed targets', async t => {
