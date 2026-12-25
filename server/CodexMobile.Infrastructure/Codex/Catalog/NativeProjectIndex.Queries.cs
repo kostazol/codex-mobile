@@ -109,7 +109,7 @@ public sealed partial class NativeProjectIndex
             }
         }
         else if (includeDesktopAssignments && rows.Any(row => NeedsDesktopAssignment(source, row.Id, nativeProjectIds.GetValueOrDefault(row.Id))))
-            assignments = (await DesktopHistoryAsync(scope, DesktopSeeds(native), cancellationToken).ConfigureAwait(false))?.Assignments ?? NoDesktopAssignments;
+            assignments = await RecentDesktopAssignmentsAsync(scope, source, rows, nativeProjectIds, native, cancellationToken).ConfigureAwait(false);
 
         context.Check(scope);
         lock (gate) if (!Current(key)) throw ApiFault.SourceChanged();
@@ -122,6 +122,38 @@ public sealed partial class NativeProjectIndex
             var name = id is null ? null : desktop is null ? source.Names[id] : desktop.Projects.First(project => project.Id == id).Name;
             return CatalogCodec.Copy(row) with { ProjectId = id, Project = name };
         }).ToArray();
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>> RecentDesktopAssignmentsAsync(NativeReadScope scope, CatalogMembership source,
+        ThreadSummary[] rows, Dictionary<string, string?> nativeProjectIds, JsonElement[]? native, CancellationToken ct)
+    {
+        if (projectAssignments is null) return NoDesktopAssignments;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            var history = await DesktopHistoryAsync(scope, DesktopSeeds(native), deadline.Token).ConfigureAwait(false);
+            if (history is not null) return history.Assignments;
+
+            // A whole-history scan can fail even when the visible chat and its
+            // assignment are readable. Verify the newest unresolved interactive
+            // chats individually, within the same acquisition budget.
+            var interactiveIds = (native ?? []).Where(NativeCatalog.Interactive)
+                .Select(entry => CatalogCodec.Text(CatalogCodec.Field(entry, "id"))).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var candidates = rows.Where(row => interactiveIds.Contains(row.Id) &&
+                    NeedsDesktopAssignment(source, row.Id, nativeProjectIds.GetValueOrDefault(row.Id)))
+                .OrderByDescending(row => row.UpdatedAt).DistinctBy(row => row.Id).Take(3).ToArray();
+            var assignments = await Task.WhenAll(candidates.Select(async row =>
+            {
+                try { return (row.Id, Assignment: await DesktopAssignmentAsync(scope, row.Id, deadline.Token).ConfigureAwait(false)); }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested)
+                { return (row.Id, Assignment: (DesktopProjectAssignment?)null); }
+            })).ConfigureAwait(false);
+            return assignments.Where(row => row.Assignment?.ProjectId is not null)
+                .ToDictionary(row => row.Id, row => row.Assignment!.ProjectId!, StringComparer.Ordinal);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested)
+        { return NoDesktopAssignments; }
     }
 
     private static string[] DesktopSeeds(JsonElement[]? native) => (native ?? []).Where(NativeCatalog.Interactive)

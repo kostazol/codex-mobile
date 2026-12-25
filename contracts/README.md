@@ -1176,8 +1176,12 @@ Desktop history. The exact Codex thread ID must match a native chat and its
 Desktop project ID must resolve to a current native project. Explicit
 source membership and projectless assignments remain authoritative. This
 augmentation reads up to 1,000 Desktop history rows with an eight-second budget.
-It falls back to native membership when Desktop history is unavailable or
-incomplete. An exact match can also validate the selected source chat when
+An incomplete scan can retry through another verified caller within that budget.
+If the complete history is still unavailable, recent and priority decoration
+can verify the exact Desktop assignment of up to three newest unresolved
+interactive chats within the same budget. The fallback uses current native
+project IDs and explicit mappings, and cannot supply a complete filtered
+snapshot or authorize a write. An exact match can also validate the selected source chat when
 creating another chat in its current project. When the saved assignment table
 is absent, named-project creation requires a current local Desktop project and
 a unique explicit link to the App Server project. The Bridge verifies the

@@ -1,5 +1,20 @@
 # Local operation
 
+## Intermittent project labels, 2026-12-25
+
+Bridge now tries another verified Desktop caller after an incomplete project
+history read. When the complete read still fails, recent and priority rows can
+recover an exact assignment for up to three unresolved interactive chats within
+the existing eight-second budget. Explicit saved and native membership retains
+precedence. A single-chat lookup cannot establish a complete folder or write
+authority. The focused regression reproduced a lost project after cache expiry.
+Read-only checks on the live source reproduced missing membership in seven of
+nine installed API responses. The corrected catalog returned the independently
+verified project in nine of nine direct adapter reads, including across cache
+expiry, and returned the chat in its named folder. This is candidate evidence.
+See `.local/project-membership-stability-20261225` for the private diagnostics
+and `node scripts/mobile.mjs validation status` for admission and current checks.
+
 ## Question answer visibility, 2026-12-25
 
 Android 0.11.129 (versionCode 143) brings the focused free-text question

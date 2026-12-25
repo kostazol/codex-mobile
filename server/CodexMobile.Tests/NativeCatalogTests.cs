@@ -124,6 +124,8 @@ public sealed partial class NativeCatalogTests
         public ConcurrentQueue<(string Thread, string Turn)> Callers { get; } = new();
         public ConcurrentQueue<(string Thread, string Turn)> AssignmentCallers { get; } = new();
         public bool Unavailable { get; init; }
+        public bool IncompleteHistory { get; set; }
+        public string? IncompleteCaller { get; init; }
         public DesktopProject[] Projects { get; init; } = [];
         public string[] Projectless { get; init; } = [];
         public Task<string?> PhaseAsync(string threadId, string turnId, CancellationToken ct) => throw new NotSupportedException();
@@ -138,8 +140,78 @@ public sealed partial class NativeCatalogTests
         {
             Callers.Enqueue((threadId, turnId));
             if (Unavailable) throw new ApiFault(503, "desktop_projects_unavailable", "Synthetic Desktop project history failure.");
+            if (IncompleteHistory || threadId == IncompleteCaller) throw new ApiFault(503, "desktop_project_history_incomplete", "Synthetic incomplete Desktop project history.");
             return Task.FromResult(new DesktopProjectSnapshot(Projects, assignments));
         }
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task RecentProjectMembershipUsesExactDesktopReadWhenHistoryScanFails()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        var state = new CatalogState(directory.Root)
+        {
+            Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            {
+                ["local-projects"] = new { },
+                ["thread-project-assignments"] = new { saved = new { projectKind = "local", projectId = "p2" } },
+                ["projectless-thread-ids"] = new[] { "explicit-none" },
+                ["app-server-project-id-by-legacy-project-id-by-host"] = new Dictionary<string, object>
+                {
+                    ["local:" + directory.Root] = new { legacy = "p1" }
+                }
+            })
+        };
+        var history = new DesktopProjectHistory(new Dictionary<string, string>
+            { ["target"] = "legacy", ["saved"] = "legacy", ["explicit-none"] = "legacy" });
+        await using var peer = new CatalogPeer(state, projectAssignments: history)
+        {
+            Threads = [Row("target", null), Row("native", "p1"), Row("unassigned", null), Row("saved", null), Row("explicit-none", null)],
+            CatalogCallerTurn = id => id + "-turn"
+        };
+        peer.Projects = [.. peer.Projects, JsonSerializer.SerializeToElement(new { id = "p2", name = "Saved" })];
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var first = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Equal("p1", first.Recent.Single(row => row.Id == "target").ProjectId);
+
+        history.IncompleteHistory = true;
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(16);
+        var refreshed = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        var target = refreshed.Recent.Single(row => row.Id == "target");
+        Assert.Equal("p1", target.ProjectId);
+        Assert.Equal("Project Ω🙂", target.Project);
+        Assert.Equal("p1", refreshed.Recent.Single(row => row.Id == "native").ProjectId);
+        Assert.Equal("p2", refreshed.Recent.Single(row => row.Id == "saved").ProjectId);
+        Assert.Null(refreshed.Recent.Single(row => row.Id == "explicit-none").ProjectId);
+        Assert.Null(refreshed.Recent.Single(row => row.Id == "unassigned").ProjectId);
+        Assert.Contains(("target", "target-turn"), history.AssignmentCallers);
+        Assert.DoesNotContain(history.AssignmentCallers, caller => caller.Thread is "native" or "saved" or "explicit-none");
+
+        static JsonElement Row(string id, string? projectId) => JsonSerializer.SerializeToElement(new
+        { id, name = id, updatedAt = 100, source = "appServer", projectId });
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task IncompleteDesktopHistoryTriesAnotherVerifiedCaller()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        var history = new DesktopProjectHistory(new Dictionary<string, string> { ["target"] = "p1" }) { IncompleteCaller = "target" };
+        await using var peer = new CatalogPeer(new CatalogState(directory.Root), projectAssignments: history)
+        {
+            Threads = [Row("target"), Row("other")], CatalogCallerTurn = id => id + "-turn"
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var recents = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Equal("p1", recents.Recent.Single(row => row.Id == "target").ProjectId);
+        Assert.Equal(new[] { ("target", "target-turn"), ("other", "other-turn") }, history.Callers);
+        Assert.Empty(history.AssignmentCallers);
+        var folder = await peer.Source.ThreadsAsync(epoch, null, new("p1"), ct);
+        Assert.Equal("target", Assert.Single(folder.Recent).Id);
+
+        static JsonElement Row(string id) => JsonSerializer.SerializeToElement(new
+        { id, name = id, updatedAt = 100, source = "appServer", projectId = (string?)null });
     }
 
     [Theory(Timeout = 30000)]
@@ -216,7 +288,8 @@ public sealed partial class NativeCatalogTests
 
         var folder = await peer.Source.ThreadsAsync(epoch, null, new("p1"), ct);
         Assert.Equal("recent-native", Assert.Single(folder.Recent).Id);
-        Assert.Equal(3, peer.Calls("thread/turns/list"));
+        Assert.Equal(3, projectHistory.AssignmentCallers.Count);
+        Assert.Equal(6, peer.Calls("thread/turns/list"));
 
         static JsonElement Row(string id, string phase, string? projectId = null) => JsonSerializer.SerializeToElement(new
         { id, name = id, updatedAt = 100, source = "appServer", projectId, status = new { type = phase, activeFlags = System.Array.Empty<string>() } });

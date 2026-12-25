@@ -274,15 +274,15 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     {
         foreach (var id in seeds)
         {
-            var turn = await NativeThreadReads.LatestCatalogTurnAsync(context, scope, id, ct).ConfigureAwait(false);
-            if (turn is null) continue;
             try
             {
+                var turn = await NativeThreadReads.LatestCatalogTurnAsync(context, scope, id, ct).ConfigureAwait(false);
+                if (turn is null) continue;
                 var history = await projectAssignments!.ProjectHistoryAsync(id, turn, ct).ConfigureAwait(false);
                 context.Check(scope);
                 return history;
             }
-            catch (ApiFault error) when (error.Code == "desktop_projects_unavailable") { context.Check(scope); }
+            catch (ApiFault error) when (DesktopMembershipUnavailable(error)) { context.Check(scope); }
         }
         context.Check(scope);
         return null;

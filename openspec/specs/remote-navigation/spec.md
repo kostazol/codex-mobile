@@ -322,6 +322,16 @@ chats separately from its compact recent-chat switcher.
 - **AND** a shared App Server configuration retains this read-only metadata
   source while selecting native turn observations and commands.
 
+#### Scenario: An incomplete Desktop history scan obscures a visible chat's project
+- **WHEN** a whole-history read fails to complete through one verified caller
+- **THEN** the Bridge tries the next verified caller within the existing deadline.
+- **AND** if the complete history is unavailable, the recent and priority lists
+  can recover a project from a fresh exact Desktop assignment for one of the
+  three newest unresolved interactive chats within that same deadline.
+- **AND** persisted assignments, explicit projectless membership and native
+  project IDs retain precedence. An exact fallback cannot supply a complete
+  folder snapshot or authorize a membership write.
+
 #### Scenario: An ordinary Desktop is open alongside the shared Desktop
 - **WHEN** more than one local Desktop exposes an app-tools endpoint and the
   Bridge can verify the shared launcher's current Desktop owner
