@@ -104,8 +104,12 @@ class HistorySelectionScenarioTest {
             val endHandle = handles.fetchSemanticsNodes().maxBy { it.positionOnScreen.x }
             val inset = Offset(endHandle.size.width / 2f, endHandle.size.height / 2f)
             val grabPoint = endHandle.positionOnScreen + inset
-            val endPoint = lastItem.fetchSemanticsNode().positionOnScreen +
-                Offset(lastCharacter.right + inset.x, lastCharacter.center.y) + inset
+            // The drag tracks the text anchor, which is at the bottom of the
+            // selected word and offset from the center of the popup handle.
+            val firstWordEnd = firstItem.characterBounds(firstWord, firstWord.lastIndex)
+            val initialAnchor = firstItem.fetchSemanticsNode().positionOnScreen + Offset(firstWordEnd.right, firstWordEnd.bottom)
+            val targetAnchor = lastItem.fetchSemanticsNode().positionOnScreen + Offset(lastCharacter.right + 2f, lastCharacter.bottom)
+            val endPoint = grabPoint + targetAnchor - initialAnchor
             assertTrue("Drag the selection handle into the final target", device.swipe(
                 grabPoint.x.roundToInt(), grabPoint.y.roundToInt(), endPoint.x.roundToInt(), endPoint.y.roundToInt(), 60
             ))
