@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable internal fun DraftAttachmentPreview(attachments: List<DraftAttachment>, initialId: String,
@@ -25,22 +26,30 @@ import kotlinx.coroutines.launch
     val pager = rememberPagerState(initialPage = initialPage) { attachments.size }
     val zoomed = remember { mutableStateMapOf<String, Boolean>() }
     val currentId = attachments.getOrNull(pager.currentPage)?.id
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    var openingId by remember { mutableStateOf<String?>(null) }
+    val closeWhenIdle = { if (openingId == null) close() }
+    Dialog(onDismissRequest = closeWhenIdle, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("message-media-preview"), color = MaterialTheme.colorScheme.background) {
             HorizontalPager(state = pager, key = { attachments[it].id },
-                userScrollEnabled = attachments.size > 1 && currentId?.let { zoomed[it] } != true,
+                userScrollEnabled = attachments.size > 1 && openingId == null && currentId?.let { zoomed[it] } != true,
                 modifier = Modifier.fillMaxSize().testTag("draft-attachment-gallery")) { page ->
                 val attachment = attachments[page]
+                fun isSelected() = stillOpen() && !pager.isScrollInProgress && attachments.getOrNull(pager.currentPage)?.id == attachment.id
                 DraftAttachmentPage(attachment, page, attachments.size, load = { load(attachment.id) },
-                    stillSelected = { stillOpen() && !pager.isScrollInProgress && attachments.getOrNull(pager.currentPage)?.id == attachment.id },
-                    onZoomChanged = { zoomed[attachment.id] = it }, close = close)
+                    stillSelected = ::isSelected, onZoomChanged = { zoomed[attachment.id] = it },
+                    opening = openingId == attachment.id, canOpen = openingId == null && currentId == attachment.id && !pager.isScrollInProgress,
+                    beginOpen = {
+                        if (openingId != null || !isSelected()) false else { openingId = attachment.id; true }
+                    }, finishOpen = { if (openingId == attachment.id) openingId = null },
+                    canClose = openingId == null, close = closeWhenIdle)
             }
         }
     }
 }
 
 @Composable private fun DraftAttachmentPage(attachment: DraftAttachment, page: Int, pageCount: Int,
-    load: suspend () -> DraftPreviewContent?, stillSelected: () -> Boolean, onZoomChanged: (Boolean) -> Unit, close: () -> Unit) {
+    load: suspend () -> DraftPreviewContent?, stillSelected: () -> Boolean, onZoomChanged: (Boolean) -> Unit,
+    opening: Boolean, canOpen: Boolean, beginOpen: () -> Boolean, finishOpen: () -> Unit, canClose: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val openLabel = stringResource(R.string.ui_open_attachment)
     val execution = LocalMobileExecution.current
@@ -60,12 +69,11 @@ import kotlinx.coroutines.launch
     val image by decodedImage(previewImageBody(descriptor, body))
     var transform by remember(body) { mutableStateOf(ImagePreviewTransform()) }
     LaunchedEffect(body) { onZoomChanged(false) }
-    var opening by remember { mutableStateOf(false) }
     var openFailed by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).testTag("draft-attachment-page-${attachment.id}"),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = close, modifier = Modifier.size(48.dp).testTag("message-media-close")) {
+            IconButton(onClick = close, enabled = canClose, modifier = Modifier.size(48.dp).testTag("message-media-close")) {
                 ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_close_attachment))
             }
             Column(Modifier.weight(1f)) {
@@ -103,8 +111,9 @@ import kotlinx.coroutines.launch
             style = MaterialTheme.typography.bodySmall)
         if (body != null) Button(onClick = {
             val content = media?.takeIf { it.isCurrent() } ?: return@Button
-            opening = true; openFailed = false
-            scope.launch {
+            if (!currentSelection() || !beginOpen()) return@Button
+            openFailed = false
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     val intent = MessageFileExport.intent(context, attachment.name, body, execution.io)
                     if (!currentSelection() || !content.isCurrent()) { MessageFileExport.clear(context); return@launch }
@@ -112,9 +121,9 @@ import kotlinx.coroutines.launch
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     MessageFileExport.clear(context); openFailed = true
-                } finally { opening = false }
+                } finally { finishOpen() }
             }
-        }, enabled = !opening, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-open")) {
+        }, enabled = canOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-open")) {
             Text(stringResource(if (opening) R.string.ui_opening else R.string.ui_open_app))
         }
     }
