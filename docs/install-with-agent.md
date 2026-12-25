@@ -175,9 +175,9 @@ also includes a reverse proxy example.
 
 ## Read back the Android connection
 
-The current stable Android release is **0.11.128** (versionCode 142).
-[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.128/codex-mobile-0.11.128.apk) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.128/codex-mobile-0.11.128.apk.sha256).
+The current stable Android release is **0.11.129** (versionCode 143).
+[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.129/codex-mobile-0.11.129.apk) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.129/codex-mobile-0.11.129.apk.sha256).
 Verify the APK against its matching SHA-256 file before installing. Android
 requires user confirmation when installing a signed update over an existing
 app. Update to Windows Bridge 0.11.128 to enable system downloads of private
