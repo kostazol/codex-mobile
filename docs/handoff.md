@@ -1,5 +1,14 @@
 # Local operation
 
+## Concise release descriptions, 2026-12-25
+
+Release descriptions retain bilingual product changes, installation details and
+compatibility limits. Validation reports and test counts belong in the existing
+validation receipts and handoff, outside published release descriptions.
+`deliver prepare --notes-file` requires substantive Changes sections in both
+languages and rejects dedicated validation report headings. The full validation
+and security requirements before publication remain in force.
+
 ## Markdown response selection, 2026-12-25
 
 Android 0.11.124 (versionCode 138) groups the rendered blocks of one message in

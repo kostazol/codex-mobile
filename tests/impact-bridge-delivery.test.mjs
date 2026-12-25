@@ -20,7 +20,7 @@ const sourceSha256 = 'c'.repeat(64);
 const tag = 'v0.11.99-preview.1';
 const repository = 'owner/preview';
 const executableBytes = Buffer.from('synthetic Bridge executable');
-const notesText = '# Русский\n\n## Изменения\n- В Bridge восстановлено уведомление о завершении работы.\n\n## Проверки\n- Проверена доставка в синтетическом сценарии.\n\n# English\n\n## Changes\n- Restored Bridge completion notifications.\n\n## Validation\n- Verified delivery in the synthetic scenario.\n';
+const notesText = '# Русский\n\n## Изменения\n- В Bridge восстановлено уведомление о завершении работы.\n\n# English\n\n## Changes\n- Restored Bridge completion notifications.\n';
 
 async function writeNotes(root, body = notesText) {
   const file = path.join(root, 'release-notes.md');
@@ -324,14 +324,18 @@ test('release preparation requires substantive bilingual notes and freezes the e
   await assert.rejects(() => prepare(placeholder), /concrete content in ## Changes under # English/);
   const versionOnly = await writeNotes(root, notesText.replace('Restored Bridge completion notifications.', 'Codex Mobile 0.11.99 preview (build 99)'));
   await assert.rejects(() => prepare(versionOnly), /concrete content in ## Changes under # English/);
-  const stageOnly = await writeNotes(root, notesText.replace('Verified delivery in the synthetic scenario.', 'specs, node, security'));
-  await assert.rejects(() => prepare(stageOnly), /concrete content in ## Validation under # English/);
+  const stageOnly = await writeNotes(root, notesText.replace('Restored Bridge completion notifications.', 'specs, node, security'));
+  await assert.rejects(() => prepare(stageOnly), /concrete content in ## Changes under # English/);
+  for (const heading of ['## Проверки', '## Validation', '### Test results']) {
+    const report = await writeNotes(root, notesText + `\n${heading}\n- All tests passed.\n`);
+    await assert.rejects(() => prepare(report), /omit validation reports/);
+  }
   const snippetOnly = await writeNotes(root, notesText.replace('- Restored Bridge completion notifications.', '```md\n- Restored Bridge completion notifications.\n```'));
   await assert.rejects(() => prepare(snippetOnly), /concrete content in ## Changes under # English/);
   const hidden = await writeNotes(root, notesText.replace('# English', '<!-- # English'));
   await assert.rejects(() => prepare(hidden), /# English/);
-  const partial = await writeNotes(root, notesText.replace('## Проверки', '## Другое'));
-  await assert.rejects(() => prepare(partial), /## Проверки/);
+  const partial = await writeNotes(root, notesText.replace('## Изменения', '## Другое'));
+  await assert.rejects(() => prepare(partial), /## Изменения/);
   const original = await writeNotes(root, notesText.replace(/\n/g, '\r\n'));
   const plan = await prepare(original);
   await writeFile(original, 'changed after preparation');

@@ -7,9 +7,10 @@ import { assertReleasePath } from './release-paths.mjs';
 const notesLimit = 64 * 1024;
 const sha256 = /^[a-f0-9]{64}$/;
 const requiredSections = [
-  { language: 'Русский', sections: ['Изменения', 'Проверки'] },
-  { language: 'English', sections: ['Changes', 'Validation'] }
+  { language: 'Русский', sections: ['Изменения'] },
+  { language: 'English', sections: ['Changes'] }
 ];
+const validationReportHeadings = /^(?:validation|verification|testing|checks|test results|validation results|проверки|валидация|тестирование|результаты проверок|результаты тестирования)$/iu;
 const ensure = (ok, message) => { if (!ok) throw Error(message); };
 
 function meaningfulSection(content, stageNames) {
@@ -26,8 +27,8 @@ function meaningfulSection(content, stageNames) {
 }
 
 // Freeze the body as UTF-8 with LF line endings and a single final newline.
-// A structural check rejects the old generic template, while the author must
-// still verify the actual changes, test evidence and known limitations.
+// A structural check rejects generic templates and dedicated validation reports.
+// The author verifies the changes and product limitations against the evidence.
 function normalizeReleaseNotes(bytes) {
   ensure(bytes.length > 0 && bytes.length <= notesLimit, 'Release notes must be a nonempty Markdown file of at most 64 KiB');
   let text;
@@ -53,7 +54,10 @@ function visibleMarkdown(text) {
 function validateReleaseNotes(text, stages) {
   const visible = visibleMarkdown(text);
   const stageNames = stages.map(stage => stage.toLowerCase());
-  const headings = [...visible.matchAll(/^(#{1,2}) +([^\n]+?)[ \t]*$/gm)];
+  const allHeadings = [...visible.matchAll(/^(#{1,6}) +([^\n]+?)[ \t]*$/gm)];
+  ensure(!allHeadings.some(heading => validationReportHeadings.test(heading[2])),
+    'Release notes omit validation reports; retain them in validation evidence');
+  const headings = allHeadings.filter(heading => heading[1].length <= 2);
   for (const { language, sections } of requiredSections) {
     const languageMatches = headings.filter(heading => heading[1] === '#' && heading[2] === language);
     ensure(languageMatches.length === 1, `Release notes require one # ${language} heading`);

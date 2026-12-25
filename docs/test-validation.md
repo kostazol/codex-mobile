@@ -146,22 +146,19 @@ localized labels where known.
 ```markdown
 # Русский
 ## Изменения
-## Проверки
 
 # English
 ## Changes
-## Validation
 ```
 
 Fill each changes section with concrete, user-facing changes and fixes,
 identify the version and platform of each included artifact, and give relevant
-installation or upgrade instructions. In each validation section summarize the
-checks actually passed and explicitly identify significant unverified runtime
-or device boundaries. Include links to the matching release or installation
-guide when they help the reader. A short fix can have short release notes when
-the description still explains the actual change and evidence. Avoid repeating
-test stage names in place of product changes, placeholders, private paths or
-transcripts, and unsupported compatibility claims.
+installation or upgrade instructions and known product limitations. Include
+links to the matching release or installation guide when they help the reader.
+A short fix can have short release notes. Omit validation sections, test counts,
+and descriptions of completed or pending checks. The current validation receipt
+and handoff retain that evidence. Avoid placeholders, private paths, transcripts
+and unsupported compatibility claims.
 
 For example, after preparing the content in a task-owned file, use
 
