@@ -2,7 +2,7 @@
 <resources>
     <string name="file_download_default">Скачать</string>
     <string name="file_download_save">Сохранить как…</string>
-    <string name="file_download_queued">Загрузка началась. Ход загрузки виден в уведомлениях Android.</string>
+    <string name="file_download_queued">Загрузка поставлена в очередь. Ход загрузки виден в уведомлениях Android.</string>
     <string name="file_download_saving">Сохраняем файл…</string>
     <string name="file_download_channel">Загрузки файлов</string>
     <string name="file_download_progress">Сохраняем файл… %1$d%%</string>

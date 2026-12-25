@@ -2,7 +2,7 @@
 <resources>
     <string name="file_download_default">Download</string>
     <string name="file_download_save">Save as…</string>
-    <string name="file_download_queued">Download started. Check Android notifications for progress.</string>
+    <string name="file_download_queued">Download queued. Check Android notifications for progress.</string>
     <string name="file_download_saving">Saving file…</string>
     <string name="file_download_channel">File downloads</string>
     <string name="file_download_progress">Saving file… %1$d%%</string>

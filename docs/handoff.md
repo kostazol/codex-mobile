@@ -8,6 +8,7 @@ in Downloads with system progress/completion, leaving document-picker Save as
 available. Oversized previews still require consent. The matching PC server
 issues a 30-minute attachment-specific download ticket bound to its device,
 account, source, name and size. The ordinary access token stays in the app.
+Android can retry when the PC's concurrent transfer slots are occupied.
 An interrupted transfer may require a new tap, and older PC servers or Android
 versions use the picker. Check `node scripts/mobile.mjs validation status` for
 candidate evidence and the installed Bridge readback for activation status.

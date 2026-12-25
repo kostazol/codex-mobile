@@ -1208,8 +1208,9 @@ be presented as the request when their matching attachment structure is verified
   to save it to Downloads. Android owns progress, completion and the download
   after the user leaves the conversation or backgrounds the app.
 - **AND** the ticket binds the authorized device, source, name and size.
-  A changed file or revoked device cannot use the ticket. An expired ticket
-  or a server restart may require a new download.
+  The PC rejects a ticket if its device is revoked or the file name or size changes.
+  Concurrent transfer saturation returns a retryable response to Android.
+  An expired ticket or a server restart may require a new download.
 - **AND** an older PC server or Android version offers the document picker
   flow, and public web links use the system browser as before.
 

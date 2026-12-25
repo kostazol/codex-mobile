@@ -85,31 +85,46 @@ public static class HistoricalMediaEndpoints
         }
 
         // SourceFence must complete before the result can commit response headers.
-        return new DownloadResult(ct => query.UseDownloadAsync(target.Thread, target.Turn, target.Item, target.Attachment, epoch, Verify, VerifyTransfer, async (download, token) =>
+        if (mode == DownloadMode.IssueTicket)
+            return new DownloadResult(ct => query.InspectDownloadAsync(target.Thread, target.Turn, target.Item, target.Attachment, epoch, Verify, VerifyTransfer, async (details, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                var metadata = Normalize(details);
+                var ticket = tickets.Issue(target, metadata, device, auth.Identity.AccountEpoch, epoch, snapshot);
+                await http.Response.WriteAsJsonAsync(new { metadata.Name, metadata.SizeBytes, Ticket = ticket }, ApiJson.Wire, token);
+            }, ct));
+
+        async Task Transfer(AttachmentDownload download, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            // Use the same UTF-8 filename in metadata and the download header.
-            var name = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(download.Metadata.Name));
-            var metadata = download.Metadata with { Name = name };
+            var metadata = Normalize(download.Metadata);
             if (mode == DownloadMode.Metadata)
             {
                 await http.Response.WriteAsJsonAsync(metadata, ApiJson.Wire, token);
-                return;
-            }
-            if (mode == DownloadMode.IssueTicket)
-            {
-                var ticket = tickets.Issue(target, metadata, device, auth.Identity.AccountEpoch, epoch, snapshot);
-                await http.Response.WriteAsJsonAsync(new { metadata.Name, metadata.SizeBytes, Ticket = ticket }, ApiJson.Wire, token);
                 return;
             }
             if (grant is not null && metadata != grant.Metadata)
                 throw new ApiFault(409, "attachment_download_changed", "The attachment changed before the download started. Confirm it again.");
             http.Response.ContentType = "application/octet-stream";
             http.Response.ContentLength = download.Metadata.SizeBytes;
-            http.Response.Headers.ContentDisposition = "attachment; filename*=UTF-8''" + Filename(name, download: true);
+            http.Response.Headers.ContentDisposition = "attachment; filename*=UTF-8''" + Filename(metadata.Name, download: true);
             await download.CopyToAsync(http.Response.Body);
-        }, ct));
+        }
+
+        return new DownloadResult(async ct =>
+        {
+            try { await query.UseDownloadAsync(target.Thread, target.Turn, target.Item, target.Attachment, epoch, Verify, VerifyTransfer, Transfer, ct); }
+            catch (ApiFault error) when (mode == DownloadMode.SystemTransfer && error.Code == "attachment_busy" && !http.Response.HasStarted)
+            {
+                // DownloadManager treats 429 as terminal and 503 as retryable.
+                throw new ApiFault(503, error.Code, error.Message, true, error);
+            }
+        });
     }
+
+    // Use the same UTF-8 filename in metadata and the download header.
+    private static AttachmentDownloadMetadata Normalize(AttachmentDownloadMetadata metadata) =>
+        metadata with { Name = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(metadata.Name)) };
 
     private sealed record Target(string Thread, string Turn, string Item, string Attachment)
     {

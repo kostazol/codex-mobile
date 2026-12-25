@@ -19,6 +19,7 @@ public sealed class HistoricalAttachmentQuery(IHistoricalAttachmentSource source
     public const int MaximumBytes = 8 * 1024 * 1024;
     private readonly SemaphoreSlim slots = new(2, 2);
     private readonly SemaphoreSlim downloadSlots = new(2, 2);
+    private readonly SemaphoreSlim ticketInspectionSlots = new(2, 2);
     public static void Validate(string id, string turn, string item, string attachment)
     {
         ActivityDetailQuery.Validate(id, turn, item);
@@ -37,16 +38,26 @@ public sealed class HistoricalAttachmentQuery(IHistoricalAttachmentSource source
         }
         finally { slots.Release(); }
     }
-    public async Task UseDownloadAsync(string id, string turn, string item, string attachment, string epoch, Func<Task> verify, Func<CancellationToken, Task> verifyTransfer,
+    public Task UseDownloadAsync(string id, string turn, string item, string attachment, string epoch, Func<Task> verify, Func<CancellationToken, Task> verifyTransfer,
+        Func<AttachmentDownload, CancellationToken, Task> use, CancellationToken ct)
+        => UseDownloadSlotAsync(downloadSlots, id, turn, item, attachment, epoch, verify, verifyTransfer, use, ct);
+
+    // Ticket issuance inspects metadata even when both transfer slots are occupied.
+    // Its separate bounded lane never exposes the body-copy callback.
+    public Task InspectDownloadAsync(string id, string turn, string item, string attachment, string epoch, Func<Task> verify, Func<CancellationToken, Task> verifyTransfer,
+        Func<AttachmentDownloadMetadata, CancellationToken, Task> use, CancellationToken ct)
+        => UseDownloadSlotAsync(ticketInspectionSlots, id, turn, item, attachment, epoch, verify, verifyTransfer, (download, token) => use(download.Metadata, token), ct);
+
+    private async Task UseDownloadSlotAsync(SemaphoreSlim lane, string id, string turn, string item, string attachment, string epoch, Func<Task> verify, Func<CancellationToken, Task> verifyTransfer,
         Func<AttachmentDownload, CancellationToken, Task> use, CancellationToken ct)
     {
         Validate(id, turn, item, attachment);
-        if (!downloadSlots.Wait(0)) throw new ApiFault(429, "attachment_busy", "Two attachments are already loading. Try again shortly.", true);
+        if (!lane.Wait(0)) throw new ApiFault(429, "attachment_busy", "Two attachments are already loading. Try again shortly.", true);
         try
         {
             await verify().ConfigureAwait(false);
             await source.UseDownloadAsync(id, turn, item, attachment, epoch, verify, verifyTransfer, use, ct).ConfigureAwait(false);
         }
-        finally { downloadSlots.Release(); }
+        finally { lane.Release(); }
     }
 }

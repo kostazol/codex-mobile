@@ -11,7 +11,7 @@ import java.io.File
 internal object MessageDownloadSystem {
     val available: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    fun enqueue(context: Context, download: SystemMessageDownloadRequest, mimeType: String?): Long {
+    fun enqueue(context: Context, download: SystemMessageDownloadRequest, mimeType: String?) {
         check(available)
         val name = downloadFileName(context, download.metadata.name)
         val manager = context.getSystemService(DownloadManager::class.java)
@@ -23,7 +23,7 @@ internal object MessageDownloadSystem {
             .setMimeType(downloadMimeType(destination, mimeType))
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, destination)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        return manager.enqueue(request)
+        check(manager.enqueue(request) != -1L) { "Android did not queue the download." }
     }
 
     private fun availableName(manager: DownloadManager, name: String): String {

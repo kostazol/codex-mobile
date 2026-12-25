@@ -50,16 +50,20 @@ internal sealed class MediaPeer : IAsyncDisposable
 
 public sealed class HistoricalAttachmentApiTests
 {
-    private sealed class FirstDownloadWrite : IStartupFilter
+    private sealed class FirstDownloadWrite(int expected = 1) : IStartupFilter
     {
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly int expectedStreams = expected;
+        private int streams;
 
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Use(async (http, continuation) =>
             {
-                if (http.Request.Path.Value?.EndsWith("/download", StringComparison.Ordinal) != true) { await continuation(http); return; }
+                var path = http.Request.Path.Value;
+                if (path?.EndsWith("/download", StringComparison.Ordinal) != true && path?.EndsWith("/system-download", StringComparison.Ordinal) != true)
+                { await continuation(http); return; }
                 var original = http.Response.Body;
                 http.Response.Body = new HeldResponse(original, this);
                 try { await continuation(http); } finally { http.Response.Body = original; }
@@ -69,6 +73,7 @@ public sealed class HistoricalAttachmentApiTests
 
         private sealed class HeldResponse(Stream inner, FirstDownloadWrite gate) : Stream
         {
+            private bool entered;
             public override bool CanRead => false;
             public override bool CanSeek => false;
             public override bool CanWrite => true;
@@ -82,7 +87,13 @@ public sealed class HistoricalAttachmentApiTests
             public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
             {
                 await inner.WriteAsync(buffer, ct);
-                if (gate.Entered.TrySetResult()) await gate.Release.Task.WaitAsync(ct);
+                if (!entered)
+                {
+                    entered = true;
+                    var count = Interlocked.Increment(ref gate.streams);
+                    if (count == gate.expectedStreams) gate.Entered.TrySetResult();
+                    if (count <= gate.expectedStreams) await gate.Release.Task.WaitAsync(ct);
+                }
             }
         }
     }
@@ -357,6 +368,53 @@ public sealed class HistoricalAttachmentApiTests
         system.DefaultRequestHeaders.Authorization = new("Download", replacement!.RootElement.GetProperty("ticket").GetString());
         await auth.RevokeAsync(session.DeviceId, ct);
         Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url + "/system-download", ct)).StatusCode);
+    }
+    [Fact(Timeout = 30000)]
+    public async Task BusySystemDownloadCanRetryAndTicketInspectionRemainsAvailable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var gate = new FirstDownloadWrite(expected: 2);
+        await using var peer = new MediaPeer();
+        await using var server = new ServerFixture { SourceFactory = peer.Compose, ConfigureServices = services => services.AddSingleton<IStartupFilter>(gate) };
+        server.UseRealHttp();
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        using var system = server.CreateClient();
+        var cwd = server.Services.GetRequiredService<ServerSettings>().StateDirectory;
+        var file = Path.Combine(cwd, "parallel-download.bin");
+        var bytes = new byte[1024 * 1024];
+        new Random(87).NextBytes(bytes);
+        await File.WriteAllBytesAsync(file, bytes, ct);
+        peer.Item = JsonSerializer.SerializeToElement(new { id = "parallel-file", type = "agentMessage", text = $"[File](<{file.Replace('\\', '/')}>)" });
+        var attachment = Assert.Single(MessageMedia.SourceAttachments(peer.Item, new AttachmentContext(Cwd: cwd)));
+        var url = $"/v1/threads/chat/turns/turn/items/parallel-file/attachments/{attachment.Descriptor.Id}";
+
+        var first = client.GetAsync(url + "/download", HttpCompletionOption.ResponseHeadersRead, ct);
+        var second = client.GetAsync(url + "/download", HttpCompletionOption.ResponseHeadersRead, ct);
+        try
+        {
+            await gate.Entered.Task.WaitAsync(ct);
+            using var firstResponse = await first;
+            using var secondResponse = await second;
+            firstResponse.EnsureSuccessStatusCode();
+            secondResponse.EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(url + "/metadata", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(url + "/download", ct)).StatusCode);
+
+            using var ticket = await client.GetFromJsonAsync<JsonDocument>(url + "/download-ticket", ApiJson.Wire, ct);
+            system.DefaultRequestHeaders.Authorization = new("Download", ticket!.RootElement.GetProperty("ticket").GetString());
+            using var busy = await system.GetAsync(url + "/system-download", ct);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
+            var error = await busy.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct);
+            Assert.Equal("attachment_busy", error?.Error);
+            Assert.True(error?.Retryable);
+
+            gate.Release.TrySetResult();
+            Assert.Equal(bytes, await firstResponse.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal(bytes, await secondResponse.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal(bytes, await system.GetByteArrayAsync(url + "/system-download", ct));
+        }
+        finally { gate.Release.TrySetResult(); }
     }
     [Theory(Timeout = 30000)]
     [InlineData(false)] [InlineData(true)]
