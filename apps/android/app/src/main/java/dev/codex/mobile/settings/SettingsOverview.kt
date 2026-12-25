@@ -99,7 +99,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         }
                         OverviewSection(ChatGlyph.Download, R.string.settings_updates, summary, "updates",
                             expanded == SettingsPage.Updates, { toggle(SettingsPage.Updates) }) {
-                            AppUpdateShortcuts(update, model::setPreload, model::check)
+                            AppUpdateShortcuts(update, model)
                             SettingsLink(R.string.settings_all_updates, "settings-app-updates") {
                                 openPage(SettingsPage.Updates)
                             }

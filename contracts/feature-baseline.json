@@ -4301,7 +4301,7 @@
     },
     {
       "id": "settings.app-updates",
-      "behavior": "Android checks the configured public or private GitHub APK channel. Installation-wide automatic checks and background preload default to on. Only a verified APK offers installation, which always requires a user action and Android confirmation. The user can defer, check manually or disable preload without disabling discovery.",
+      "behavior": "Android checks the configured public or private GitHub APK channel. Installation-wide automatic checks and background preload default to on. Only a verified APK can be installed, which always requires a user action and Android confirmation. The user can defer, check manually or disable preload without disabling discovery. The expanded Updates section of the Settings overview offers the same installation action and recovery as the full update page.",
       "checks": [
         {
           "layer": "jvm",
@@ -4317,6 +4317,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.AppUpdateScenarioTest",
           "test": "discoversOnForegroundAndHandsOffInstallationOnlyAfterUserAction"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AppUpdateScenarioTest",
+          "test": "manualCheckOffersInstallationInExpandedSettings"
         },
         {
           "layer": "jvm",

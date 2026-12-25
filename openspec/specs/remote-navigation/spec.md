@@ -565,6 +565,14 @@ private release access, an automatic check preference and a manual check.
 Configured automatic checks SHALL run during foreground use with a bounded
 cadence. This preference applies to the installation across saved PCs.
 
+#### Scenario: Check for an update from the Settings overview
+
+- **WHEN** a check from the expanded Updates section finds a newer APK
+- **THEN** the section offers Download and install, or Install once the APK is
+  verified and ready, without leaving the Settings overview.
+- **AND** the action uses the same verification, permission recovery and Android
+  confirmation flow as the full update page, and is disabled during update work.
+
 #### Scenario: The private preview has a newer APK
 
 - **WHEN** the configured GitHub credential can read the existing private

@@ -324,6 +324,62 @@ class AppUpdateScenarioTest {
         }
     }
 
+    @Test fun manualCheckOffersInstallationInExpandedSettings() {
+        val updates = Updates(compose.activity.application, folder.newFolder())
+        updates.published = false
+        val model = updates.newModel()
+        val chat = ComposerReferenceFixture()
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(base.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru-RU")) }
+        val resources = base.createConfigurationContext(config).resources
+        try {
+            compose.waitUntil(5_000) { chat.controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by chat.controller.state.collectAsState()
+                CompositionLocalProvider(LocalAppUpdater provides model, LocalResources provides resources,
+                    LocalConfiguration provides config, LocalDensity provides Density(LocalDensity.current.density, 1.1f)) {
+                    ChatTheme("dark") {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            SettingsScreen(SettingsPage.Overview, null, state, chat.controller, emptyList(), null,
+                                openPage = { error("Installation must stay in the Settings overview") },
+                                inspectComputer = {}, inspectNotificationProfile = {})
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { model.foreground() }
+            compose.waitUntil(5_000) { model.state.value.let { it.checked && it.work == null } }
+            compose.onNodeWithTag("settings-section-updates").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("settings-quick-install").assertDoesNotExist()
+            updates.published = true
+            compose.onNodeWithTag("settings-quick-check").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(5_000) { updates.verifications.get() > 0 }
+            compose.onNodeWithTag("settings-quick-install").assertIsNotEnabled()
+            updates.assertNoHandoff()
+            updates.allowVerification.complete(Unit)
+            compose.waitUntil(5_000) { model.state.value.let { it.ready && it.work == null } }
+            assertEquals(1, updates.downloads.get())
+            updates.assertNoHandoff()
+            compose.onNodeWithTag("settings-quick-install").performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assertTextEquals(resources.getString(R.string.app_update_install_ready))
+            click("settings-quick-install")
+            compose.waitUntil(5_000) { model.confirmation.value == updates.confirmation }
+            compose.onNodeWithTag("settings-quick-install").assertIsNotEnabled()
+            assertEquals(1, updates.installations.get())
+            assertEquals(1, updates.downloads.get())
+            compose.runOnIdle {
+                assertTrue(model.takeConfirmation(updates.confirmation))
+                updates.cancel.complete(Unit)
+            }
+            compose.waitUntil(5_000) { model.state.value.let { it.installCancelled && it.work == null } }
+            compose.onNodeWithTag("settings-quick-install").performScrollTo().assertIsEnabled()
+        } finally {
+            updates.allowVerification.complete(Unit)
+            updates.cancel.complete(Unit)
+            compose.runOnIdle { model.viewModelScope.cancel(); chat.close() }
+        }
+    }
+
     @Test fun optingOutKeepsAutomaticDiscoveryWithoutDownloading() {
         val directory = folder.newFolder()
         val updates = Updates(compose.activity.application, directory)

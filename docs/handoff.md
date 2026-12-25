@@ -1,5 +1,15 @@
 # Local operation
 
+## Install an app update from the Settings overview, 2026-12-25
+
+Android 0.11.123 (versionCode 137) offers installation directly in the expanded
+Updates section using the full update page's button and installation flow.
+The focused instrumentation scenario reproduced the missing button on 0.11.122
+after a manual check completed verification. It now covers the ready action,
+disabled states during verification and confirmation, cancellation and reuse of
+the verified download. Use `node scripts/mobile.mjs validation status` for the
+candidate's exact validation evidence.
+
 ## Stable release channel, 2026-12-24
 
 Regular Android and Windows releases use stable tags beginning with

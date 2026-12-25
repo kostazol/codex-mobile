@@ -70,22 +70,23 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
 
 @Composable internal fun AppUpdateShortcuts(
     state: AppUpdateUiState,
-    setPreload: (Boolean) -> Unit,
-    check: () -> Unit
+    model: AppUpdateViewModel
 ) {
+    val context = LocalContext.current
     if (state.repository == null) {
         Text(stringResource(R.string.app_update_channel_unavailable), style = MaterialTheme.typography.bodyMedium)
         return
     }
     if (state.loaded) {
         SettingsToggle(stringResource(R.string.settings_preload), "settings-quick-preload",
-            state.preload, setPreload, enabled = state.work == null && state.automatic,
+            state.preload, model::setPreload, enabled = state.work == null && state.automatic,
             subtitle = stringResource(if (state.automatic) R.string.app_update_preload_hint else R.string.settings_enable_checks))
     }
     AppUpdateStatus(state)
+    AppUpdateInstallButton(state, "settings-quick-install") { model.installFrom(context) }
     if (state.loaded || state.problem != null) {
         SettingsLink(R.string.app_update_check, "settings-quick-check", enabled = state.work == null,
-            glyph = ChatGlyph.Retry, click = check)
+            glyph = ChatGlyph.Retry, click = model::check)
     }
 }
 
@@ -99,7 +100,6 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
 ) {
     var editingToken by remember { mutableStateOf(false) }
     val idle = state.loaded && state.work == null
-    val release = state.available
     val repository = state.repository
     SettingsColumn {
         Text(stringResource(R.string.settings_app_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
@@ -118,15 +118,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         Text(stringResource(R.string.app_update_preload_hint), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         AppUpdateStatus(state)
-        if (release != null) {
-            Button(onClick = install, enabled = idle, modifier = Modifier.fillMaxWidth().testTag("app-update-install")) {
-                Text(stringResource(when {
-                    state.installPermissionNeeded -> R.string.app_update_install_again
-                    state.ready -> R.string.app_update_install_ready
-                    else -> R.string.app_update_install
-                }))
-            }
-        }
+        AppUpdateInstallButton(state, "app-update-install", install)
         if (state.loaded || state.problem != null) {
             OutlinedButton(onClick = check, enabled = state.work == null, modifier = Modifier.fillMaxWidth().testTag("app-update-check")) {
                 Text(stringResource(R.string.app_update_check))
@@ -141,6 +133,17 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     }
     if (editingToken && repository != null && state.privateChannel) {
         AppUpdateTokenDialog(repository, state.configured, setToken) { editingToken = false }
+    }
+}
+
+@Composable private fun AppUpdateInstallButton(state: AppUpdateUiState, tag: String, install: () -> Unit) {
+    if (state.available == null) return
+    Button(onClick = install, enabled = state.loaded && state.work == null, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        Text(stringResource(when {
+            state.installPermissionNeeded -> R.string.app_update_install_again
+            state.ready -> R.string.app_update_install_ready
+            else -> R.string.app_update_install
+        }))
     }
 }
 
