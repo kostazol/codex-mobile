@@ -105,10 +105,11 @@ internal class DraftAttachmentPreviews(private val directory: File? = null,
         directory?.listFiles()?.filter { it.isFile && it.name.startsWith(prefix) }?.forEach { it.delete() }
     }
 
-    private suspend fun <T> bestEffort(action: () -> T): T? = withContext(io) {
-        gate.withLock {
+    private suspend fun <T> bestEffort(action: () -> T): T? {
+        suspend fun guarded() = gate.withLock {
             try { action() } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
         }
+        return if (directory == null) guarded() else withContext(io) { guarded() }
     }
 }
 
