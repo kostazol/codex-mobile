@@ -1,5 +1,17 @@
 # Local operation
 
+## Draft attachment gallery, 2026-12-25
+
+Android 0.11.127 (versionCode 141) opens the selected ready attachment in a
+fullscreen horizontal pager, with the current position visible for multiple
+files. Swiping switches between the original draft attachments, including locally
+staged files for a new chat. A fitted image lets the pager handle a one-finger
+swipe; pinching and dragging a zoomed image preserve the image's own gestures.
+Closing the gallery keeps the draft, exact file identities and independent
+removal controls. The original-app version page remained unavailable on
+2026-12-25; this implements the owner's requested gallery behavior. Use
+`node scripts/mobile.mjs validation status` for the exact candidate evidence.
+
 ## Draft attachment review, 2026-12-25
 
 Android 0.11.126 (versionCode 140) opens ready composer attachments by tapping

@@ -112,12 +112,13 @@ import androidx.core.view.WindowInsetsCompat
     val layoutDescription = editorLayoutDescription(expanded)
     val target = "${state.connection.origin}|${state.connection.accountEpoch}|${state.selectedId}|${queueEdit?.contextId}|${goalEditor?.contextId}"
     var previewId by remember(state.connection, target) { mutableStateOf<String?>(null) }
-    val preview = state.attachments.find { it.id == previewId && !it.uploading }
+    val previewAttachments = state.attachments.filter { !it.uploading && it.error == null }
+    val preview = previewAttachments.find { it.id == previewId }
     val threadId = state.selectedId
     if (preview != null && threadId != null && queueEdit == null && goalEditor == null) {
         key(state.connection, threadId, preview.id) {
-            DraftAttachmentPreview(preview, load = { controller.previewAttachment(threadId, preview.id) },
-                stillSelected = { previewId == preview.id }, close = { previewId = null })
+            DraftAttachmentPreview(previewAttachments, preview.id, load = { controller.previewAttachment(threadId, it) },
+                stillOpen = { previewId == preview.id }, close = { previewId = null })
         }
     } else if (previewId != null) {
         LaunchedEffect(previewId) { previewId = null }

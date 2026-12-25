@@ -243,6 +243,14 @@ local preview SHALL be explained without preventing ordinary delivery.
 - **THEN** the app reads that local staged file without creating a thread or
   contacting the PC to upload it.
 
+#### Scenario: Swipe between several ready draft attachments
+- **WHEN** the user opens any of several ready or locally staged attachments
+- **THEN** the viewer starts at the selected file and permits horizontal paging
+  in the original attachment order, with the current position visible.
+- **AND** a fitted image allows horizontal paging while pinching or dragging a
+  zoomed image keeps zoom and pan gestures on that image. Closing the gallery
+  preserves all attachment identities, their order and the independent draft.
+
 #### Scenario: The exact local preview is missing or oversized
 - **WHEN** the cached bytes are unavailable or the attachment exceeds the preview limit
 - **THEN** the viewer explains the condition while the original attachment remains

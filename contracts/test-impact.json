@@ -235,6 +235,8 @@
       "owns": [
         "apps/android/**/Attachment*.kt",
         "apps/android/**/DraftAttachment*.kt",
+        "apps/android/**/ZoomableMessageImage.kt",
+        "apps/android/**/res/**/image-preview.xml",
         "apps/android/**/ImagePreview*.kt",
         "apps/android/**/ViewedImage*.kt",
         "apps/android/**/MessageMedia*.kt",

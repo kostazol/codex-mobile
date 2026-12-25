@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -178,7 +179,67 @@ class AttachmentOwnershipScenarioTest {
             compose.runOnIdle { c.attach(AttachmentSource("preview.txt", "text/plain", text.size.toLong()) { text.inputStream() }) }
             compose.waitUntil(5000) { c.state.value.attachments.let { it.size == 2 && it.all { file -> file.expiresAt != null } } }
             val secondId = c.state.value.attachments.single { it.id != id }.id
-            compose.onNodeWithTag("remove-attachment-$id").assertIsEnabled().performTouchInput { click(center) }
+            fun assertPage(attachmentId: String, position: Int) {
+                compose.waitForIdle()
+                compose.onNodeWithTag("draft-attachment-gallery").assertIsDisplayed()
+                compose.onNodeWithTag("draft-attachment-page-$attachmentId", useUnmergedTree = true).assertIsDisplayed()
+                compose.onNode(hasTestTag("draft-attachment-position") and hasText("$position / 2"), useUnmergedTree = true).assertIsDisplayed()
+            }
+            fun awaitImage() {
+                compose.waitUntil(5000) { compose.onAllNodesWithTag("message-media-image").fetchSemanticsNodes().isNotEmpty() }
+            }
+            fun assertSecondText() {
+                compose.waitUntil(5000) { compose.onAllNodesWithTag("message-file-text").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithTag("message-file-text").assertTextEquals("Second attachment remains.")
+            }
+            compose.onNodeWithTag("preview-attachment-$id", useUnmergedTree = true).assertIsDisplayed().assertIsEnabled().performTouchInput { click(center) }
+            awaitImage()
+            assertPage(id, 1)
+            image.performTouchInput {
+                pinch(Offset(centerX - width * .1f, centerY), Offset(centerX + width * .1f, centerY),
+                    Offset(centerX - width * .25f, centerY), Offset(centerX + width * .25f, centerY))
+            }
+            assertNotEquals(fitted, image.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+            val beforePan = image.captureToImage().toPixelMap()
+            image.performTouchInput { swipe(Offset(width * .8f, centerY), Offset(width * .2f, centerY), 400) }
+            assertPage(id, 1)
+            val afterPan = image.captureToImage().toPixelMap()
+            assertTrue("Dragging a zoomed image must pan its content without paging", (1..9).any { x -> (1..9).any { y ->
+                val px = beforePan.width * x / 10; val py = beforePan.height * y / 10
+                beforePan[px, py] != afterPan[px, py]
+            } })
+            image.performTouchInput { doubleClick(center) }
+            assertEquals(fitted, image.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+            image.performTouchInput { swipe(Offset(width * .85f, centerY), Offset(width * .15f, centerY), 400) }
+            assertPage(secondId, 2)
+            assertSecondText()
+            compose.onNodeWithTag("draft-attachment-page-$secondId", useUnmergedTree = true).performTouchInput {
+                swipe(Offset(width * .15f, centerY), Offset(width * .85f, centerY), 400)
+            }
+            assertPage(id, 1)
+            awaitImage()
+            val returned = image.captureToImage().toPixelMap()
+            val returnedDistance = minOf(returned.width, returned.height) / 8
+            assertEquals(Color.Red, returned[returned.width / 2 - returnedDistance, returned.height / 2 - returnedDistance])
+            assertEquals(Color.Yellow, returned[returned.width / 2 + returnedDistance, returned.height / 2 + returnedDistance])
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("preview-attachment-$secondId", useUnmergedTree = true).performScrollTo().assertIsEnabled().performTouchInput { click(center) }
+            assertPage(secondId, 2)
+            assertSecondText()
+            compose.onNodeWithTag("draft-attachment-page-$secondId", useUnmergedTree = true).performTouchInput {
+                swipe(Offset(width * .15f, centerY), Offset(width * .85f, centerY), 400)
+            }
+            assertPage(id, 1)
+            awaitImage()
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent draft")
+            compose.onNodeWithTag("send-message").assertIsEnabled()
+            assertEquals(listOf(id, secondId), disk.load().attachments["shared-chat"].orEmpty().map { it.id })
+            assertTrue(disk.load().pendingCommands.isEmpty())
+            assertEquals(listOf(id, secondId), api.uploads)
+            compose.onNodeWithTag("remove-attachment-$id").performScrollTo().assertIsEnabled().performTouchInput { click(center) }
             compose.waitUntil(5000) { c.state.value.attachments.singleOrNull()?.id == secondId }
             compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
             compose.onNodeWithTag("preview-attachment-$secondId", useUnmergedTree = true).assertIsEnabled().performTouchInput { click(center) }
@@ -227,10 +288,58 @@ class AttachmentOwnershipScenarioTest {
             assertNull(original.thread)
             assertNull(original.creation)
             assertTrue(api.uploads.isEmpty())
+            val secondText = "Another staged attachment.".toByteArray()
+            compose.runOnIdle {
+                c.newChatCoordinator.stage(listOf(AttachmentSource("another.txt", "text/plain", secondText.size.toLong()) { secondText.inputStream() }))
+            }
+            compose.waitUntil(5000) { c.newChatDrafts.value.let { !it.busy && it.active?.files?.size == 2 } }
+            val both = requireNotNull(c.newChatDrafts.value.active)
+            val secondId = both.files.single { it.id != id }.id
+            assertEquals(original.id, both.id)
+            assertEquals(original.files.single(), both.files.first())
+            assertArrayEquals(text, File(directory, id).readBytes())
+            assertArrayEquals(secondText, File(directory, secondId).readBytes())
+            fun assertTextPage(attachmentId: String, position: Int, expected: String) {
+                compose.waitForIdle()
+                val pageTag = hasTestTag("draft-attachment-page-$attachmentId")
+                val pageText = hasTestTag("message-file-text") and hasAnyAncestor(pageTag)
+                compose.onNodeWithTag("draft-attachment-gallery").assertIsDisplayed()
+                compose.onNode(pageTag, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNode(hasTestTag("draft-attachment-position") and hasText("$position / 2"), useUnmergedTree = true).assertIsDisplayed()
+                compose.waitUntil(5000) { compose.onAllNodes(pageText, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(pageText, useUnmergedTree = true).assertIsDisplayed().assertTextEquals(expected)
+            }
+            compose.onNodeWithTag("preview-attachment-$id", useUnmergedTree = true).assertIsEnabled().performTouchInput { click(center) }
+            assertTextPage(id, 1, "Staged attachment before the first send.")
+            compose.onNodeWithTag("draft-attachment-page-$id", useUnmergedTree = true).performTouchInput {
+                swipe(Offset(width * .85f, centerY), Offset(width * .15f, centerY), 400)
+            }
+            assertTextPage(secondId, 2, "Another staged attachment.")
+            compose.onNodeWithTag("draft-attachment-page-$secondId", useUnmergedTree = true).performTouchInput {
+                swipe(Offset(width * .15f, centerY), Offset(width * .85f, centerY), 400)
+            }
+            assertTextPage(id, 1, "Staged attachment before the first send.")
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent new chat draft")
+            assertEquals(both, requireNotNull(c.newChatDrafts.value.active))
+            assertEquals(both, disk.load().newChatDrafts[original.id])
+            assertNull(both.thread)
+            assertNull(both.creation)
+            assertTrue(api.uploads.isEmpty())
             compose.onNodeWithTag("remove-attachment-$id").assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { c.newChatDrafts.value.let { !it.busy && it.active?.files?.singleOrNull()?.id == secondId } }
+            assertTrue(!File(directory, id).exists())
+            assertArrayEquals(secondText, File(directory, secondId).readBytes())
+            assertEquals(requireNotNull(c.newChatDrafts.value.active), disk.load().newChatDrafts[original.id])
+            compose.onNodeWithTag("remove-attachment-$secondId").assertIsEnabled().performTouchInput { click(center) }
             compose.waitUntil(5000) { c.newChatDrafts.value.let { !it.busy && it.active?.files?.isEmpty() == true } }
             compose.onNodeWithTag("draft-input").assertTextEquals("Independent new chat draft")
             assertTrue(directory.listFiles().orEmpty().isEmpty())
+            assertEquals(original.id, c.newChatDrafts.value.active?.id)
+            assertNull(c.newChatDrafts.value.active?.thread)
+            assertNull(c.newChatDrafts.value.active?.creation)
+            assertTrue(api.uploads.isEmpty())
         } catch (failure: Throwable) { runCatching { capture("new-preview", c) }; throw failure }
         finally {
             compose.runOnIdle { c.background() }

@@ -55,7 +55,7 @@ change the visual inventory or accept a new original baseline.
 | Q08 | PC-to-Mobile and Mobile-to-PC mutation | Same source IDs/order/content; no Desktop screen switch, cache patch or owner takeover. |
 | Q09 | Lost ACK, repeated tap, restart, stale update | Pending/uncertain state survives; no silent replay or deletion; source reconciliation. |
 | Q10 | Idle submission versus waiting | Pending requests say Sending, and accepted direct delivery becomes history. If an idle-only attempt races with busy work, the session-owner queue can continue with one waiting row after a confirmed refusal. Ordinary Desktop returns the refusal before queue mutation. Unknown delivery remains unresolved without enqueue or replay. |
-| I01 | One/multiple files and plugins | Selection/removal, previews, failed upload, rich queued payload and retained draft. |
+| I01 | One/multiple files and plugins | Selection/removal, preview gallery with horizontal paging from the selected file, zoom and pan without paging, failed upload, rich queued payload and retained draft. |
 | I02 | Voice recording/Stop/Send/Cancel/error/Retry | Stop inserts text; only explicit arrow requests send/queue; unrelated draft/target preservation and usable recovery controls. |
 | I05 | Long recording and silence stop | Speech beyond sixty seconds, short pause reset, a full minute of measured silence, visible completion, complete multipart transcript/retry and temporary-audio cleanup. User-requested exception; original timeout UNKNOWN. |
 | I03 | Question answer and microphone | Keyboard/dictation target, dismissal/skip, answered-question lifecycle; compare only where part of the observed flow. |
