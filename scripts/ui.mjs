@@ -261,7 +261,7 @@ async function instrumentation(className, extra = [], evidenceName = className, 
       }
     }
     if (className === 'AttachmentOwnershipScenarioTest') {
-      for (const scenario of ['cancel', 'slots', 'save']) for (const extension of ['txt', 'png']) {
+      for (const scenario of ['cancel', 'slots', 'save', 'preview', 'new-preview']) for (const extension of ['txt', 'png']) {
         const name = `attachment-owner-${scenario}-failure.${extension}`;
         try { adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]); } catch { /* Preserve the actual assertion. */ }
       }
@@ -309,7 +309,7 @@ async function questionAnswerJourney(selection = 'QuestionAnswerScenarioTest', e
 }
 const rateWindowBoundaries = [];
 async function attachmentOwnershipJourney() {
-  const elapsed = await instrumentation('AttachmentOwnershipScenarioTest', [], 'AttachmentOwnershipScenarioTest', 3);
+  const elapsed = await instrumentation('AttachmentOwnershipScenarioTest', [], 'AttachmentOwnershipScenarioTest', 5);
   for (const name of ['attachment-owner-save-error.png', 'attachment-owner-save-ready.png', 'attachment-owner-save-error-frame.txt', 'attachment-owner-save-ready-frame.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   return elapsed;
