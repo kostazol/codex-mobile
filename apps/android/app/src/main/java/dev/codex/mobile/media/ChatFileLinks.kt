@@ -65,10 +65,15 @@ import kotlinx.coroutines.launch
                 TextButton(onClick = { selected = null; controller.previewMessageAttachment(turnId, message.id, attachment.id) }, enabled = attachment.canOpen,
                     modifier = Modifier.fillMaxWidth().testTag("file-link-preview")) { Text(stringResource(R.string.file_link_preview)) }
                 if (download != null) {
+                    TextButton(onClick = { if (download.startSystem(turnId, message.id, attachment)) selected = null },
+                        enabled = attachment.canOpen && !download.busy,
+                        modifier = Modifier.fillMaxWidth().testTag("file-link-download")) {
+                        Text(stringResource(if (download.busy) R.string.file_download_saving else R.string.file_download_default))
+                    }
                     TextButton(onClick = { if (download.start(turnId, message.id, attachment)) selected = null },
                         enabled = attachment.canOpen && !download.busy,
                         modifier = Modifier.fillMaxWidth().testTag("file-link-save")) {
-                        Text(stringResource(if (download.busy) R.string.file_download_saving else R.string.file_download_save))
+                        Text(stringResource(R.string.file_download_save))
                     }
                 }
                 TextButton(onClick = { clipboard.setText(AnnotatedString(attachment.linkTarget.orEmpty())); selected = null },

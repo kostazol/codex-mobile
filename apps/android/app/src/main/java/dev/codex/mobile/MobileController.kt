@@ -1377,6 +1377,13 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         requireDownloadOwner(expected, target)
         return media.downloadMetadata(target)
     }
+    internal suspend fun enqueueMessageDownload(expected: MessageMediaUiOwner, target: MessageMediaTarget, sourceItemId: String,
+        metadata: AttachmentDownloadMetadata?, enqueue: (SystemMessageDownloadRequest) -> Unit) {
+        requireDownloadOwner(expected, target)
+        val request = media.systemDownload(target, sourceItemId, metadata)
+        requireDownloadOwner(expected, target)
+        enqueue(request)
+    }
     internal suspend fun saveMessageDownload(expected: MessageMediaUiOwner, target: MessageMediaTarget,
         metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) {
         requireDownloadOwner(expected, target)

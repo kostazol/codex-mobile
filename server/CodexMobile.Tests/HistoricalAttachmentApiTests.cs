@@ -294,6 +294,70 @@ public sealed class HistoricalAttachmentApiTests
         await using var body = await download.Content.ReadAsStreamAsync(ct);
         Assert.Equal(SHA256.HashData(bytes), await SHA256.HashDataAsync(body, ct));
     }
+    [Fact(Timeout = 30000)]
+    public async Task SystemDownloadTicketIsScopedToTheConfirmedFileAndSurvivesAccessRefresh()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new TestClock();
+        await using var peer = new MediaPeer();
+        await using var server = new ServerFixture { SourceFactory = peer.Compose, ConfigureServices = services => services.AddSingleton<TimeProvider>(clock) };
+        server.UseRealHttp();
+        var (phone, session) = await server.Phone();
+        using var client = phone;
+        using var system = server.CreateClient();
+        var cwd = server.Services.GetRequiredService<ServerSettings>().StateDirectory;
+        var file = Path.Combine(cwd, "download Ω.bin");
+        byte[] bytes = [1, 2, 3, 4];
+        await File.WriteAllBytesAsync(file, bytes, ct);
+        peer.Item = JsonSerializer.SerializeToElement(new { id = "system-file", type = "agentMessage", text = $"[File](<{file.Replace('\\', '/')}>)" });
+        var attachment = Assert.Single(MessageMedia.SourceAttachments(peer.Item, new AttachmentContext(Cwd: cwd)));
+        var url = $"/v1/threads/chat/turns/turn/items/system-file/attachments/{attachment.Descriptor.Id}";
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url + "/download-ticket", ct)).StatusCode);
+        using var issued = await client.GetAsync(url + "/download-ticket", ct);
+        issued.EnsureSuccessStatusCode();
+        Assert.Contains("no-store", issued.Headers.CacheControl!.ToString());
+        using var document = JsonDocument.Parse(await issued.Content.ReadAsStringAsync(ct));
+        var grant = document.RootElement;
+        Assert.Equal("download Ω.bin", grant.GetProperty("name").GetString());
+        Assert.Equal(bytes.LongLength, grant.GetProperty("sizeBytes").GetInt64());
+        var ticket = grant.GetProperty("ticket").GetString()!;
+        system.DefaultRequestHeaders.Authorization = new("Download", ticket);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(url + "/system-download", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync("/v1/session", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url + "/download", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url.Replace("system-file", "other-file") + "/system-download", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await system.GetAsync(url + "/system-download?path=private", ct)).StatusCode);
+
+        var auth = server.Services.GetRequiredService<DeviceAuthorization>();
+        var identity = server.Services.GetRequiredService<SourceBoundary>().Identity;
+        var refreshed = await auth.RefreshAsync(new(session.RefreshToken, Guid.NewGuid().ToString()), identity, ct);
+        Assert.NotEqual(session.AccessToken, refreshed.AccessToken);
+        using (var download = await system.GetAsync(url + "/system-download", ct))
+        {
+            download.EnsureSuccessStatusCode();
+            Assert.Equal(bytes.LongLength, download.Content.Headers.ContentLength);
+            Assert.Equal(bytes, await download.Content.ReadAsByteArrayAsync(ct));
+        }
+
+        await File.WriteAllBytesAsync(file, [1, 2, 3, 4, 5], ct);
+        using (var changed = await system.GetAsync(url + "/system-download", ct))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+            Assert.Contains("attachment_download_changed", await changed.Content.ReadAsStringAsync(ct));
+        }
+        clock.Now += TimeSpan.FromMinutes(31);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url + "/system-download", ct)).StatusCode);
+
+        // A newly issued ticket is invalidated by explicit device revocation.
+        refreshed = await auth.RefreshAsync(new(session.RefreshToken, Guid.NewGuid().ToString()), identity, ct);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", refreshed.AccessToken);
+        using var replacement = await client.GetFromJsonAsync<JsonDocument>(url + "/download-ticket", ApiJson.Wire, ct);
+        system.DefaultRequestHeaders.Authorization = new("Download", replacement!.RootElement.GetProperty("ticket").GetString());
+        await auth.RevokeAsync(session.DeviceId, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await system.GetAsync(url + "/system-download", ct)).StatusCode);
+    }
     [Theory(Timeout = 30000)]
     [InlineData(false)] [InlineData(true)]
     public async Task ActiveDownloadSurvivesBearerRefreshButAbortsAfterDeviceRevocation(bool revoke)

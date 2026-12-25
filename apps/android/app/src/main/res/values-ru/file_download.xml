@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="file_download_save">Сохранить на телефон</string>
+    <string name="file_download_default">Скачать</string>
+    <string name="file_download_save">Сохранить как…</string>
+    <string name="file_download_queued">Загрузка началась. Ход загрузки виден в уведомлениях Android.</string>
     <string name="file_download_saving">Сохраняем файл…</string>
     <string name="file_download_channel">Загрузки файлов</string>
     <string name="file_download_progress">Сохраняем файл… %1$d%%</string>
@@ -12,5 +14,5 @@
     <string name="file_download_size_bytes">%1$s Б</string>
     <string name="file_download_size">%1$s (%2$s Б)</string>
     <string name="file_download_choose_folder">Выбрать папку</string>
-    <string name="file_download_changed">Файл изменился. Нажмите «Сохранить на телефон» ещё раз, чтобы проверить размер.</string>
+    <string name="file_download_changed">Файл изменился. Откройте загрузку снова, чтобы проверить текущий размер.</string>
 </resources>

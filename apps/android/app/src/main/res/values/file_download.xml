@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="file_download_save">Save to phone</string>
+    <string name="file_download_default">Download</string>
+    <string name="file_download_save">Save as…</string>
+    <string name="file_download_queued">Download started. Check Android notifications for progress.</string>
     <string name="file_download_saving">Saving file…</string>
     <string name="file_download_channel">File downloads</string>
     <string name="file_download_progress">Saving file… %1$d%%</string>
@@ -12,5 +14,5 @@
     <string name="file_download_size_bytes">%1$s B</string>
     <string name="file_download_size">%1$s (%2$s B)</string>
     <string name="file_download_choose_folder">Choose folder</string>
-    <string name="file_download_changed">The file changed. Choose Save to phone again to check its current size.</string>
+    <string name="file_download_changed">The file changed. Open the download again to check its current size.</string>
 </resources>

@@ -512,6 +512,24 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
         }
     }
 
+    override suspend fun systemMessageDownload(token: String, id: String, turnId: String, itemId: String,
+        attachmentId: String): SystemMessageDownloadRequest {
+        val request = mediaRequest(token, id, turnId, itemId, attachmentId, "download-ticket").build()
+        return downloadResponse(readClient.newCall(request)) { response ->
+            if (response.code != 200) throw downloadResponseFailure(response)
+            val reply = runCatching { WireJson.decodeFromString<SystemDownloadTicket>(downloadResponseText(response, 4096)) }.getOrNull()
+            if (reply == null || !validDownloadName(reply.name) || reply.sizeBytes < 0 ||
+                !reply.ticket.matches(Regex("[a-zA-Z0-9_-]{32,128}"))) {
+                throw ApiFailure(502, "The PC returned an invalid download ticket.")
+            }
+            val url = mediaRequest(token, id, turnId, itemId, attachmentId, "system-download").build().url.toString()
+            SystemMessageDownloadRequest(url, reply.ticket, AttachmentDownloadMetadata(reply.name, reply.sizeBytes))
+        }
+    }
+
+    @kotlinx.serialization.Serializable
+    private class SystemDownloadTicket(val name: String, val sizeBytes: Long, val ticket: String)
+
     override suspend fun saveMessageDownload(token: String, id: String, turnId: String, itemId: String, attachmentId: String,
         metadata: AttachmentDownloadMetadata, requireActive: () -> Unit, openOutput: () -> OutputStream) =
         transferMessageDownload(downloadClient, token, id, turnId, itemId, attachmentId, metadata, requireActive, openOutput)

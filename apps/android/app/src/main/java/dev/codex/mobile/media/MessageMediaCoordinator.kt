@@ -54,6 +54,18 @@ internal class MessageMediaCoordinator(
             metadata.copy(sourceItemId = source.itemId, target = target)
         }
 
+    suspend fun systemDownload(target: MessageMediaTarget, sourceItemId: String,
+        metadata: AttachmentDownloadMetadata?): SystemMessageDownloadRequest = download(target) { requireActive, token ->
+        if (metadata != null && (metadata.target != target || metadata.sourceItemId != sourceItemId)) throw downloadChanged()
+        requireDownloadSource(target, sourceItemId)
+        val request = systemMessageDownload(token, target.threadId, target.turnId, sourceItemId, target.attachmentId)
+        requireActive()
+        requireDownloadSource(target, sourceItemId)
+        if (metadata != null && (metadata.name != request.metadata.name || metadata.sizeBytes != request.metadata.sizeBytes))
+            throw downloadChanged()
+        request
+    }
+
     suspend fun saveDownload(target: MessageMediaTarget, metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) {
         val sourceItemId = metadata.sourceItemId?.takeIf { metadata.target == target } ?: throw downloadChanged()
         val opened = AtomicBoolean(false)

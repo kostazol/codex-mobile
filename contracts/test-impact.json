@@ -1097,6 +1097,7 @@
         "server/**/History/**",
         "server/**/HistoryEndpoints.cs",
         "server/**/HistoricalMediaEndpoints.cs",
+        "server/**/HistoricalAttachmentApiTests.cs",
         "server/**/*History*Tests.cs",
         "server/**/*Timeline*Tests.cs",
         "server/**/LazyGroupProjectionTests.cs",

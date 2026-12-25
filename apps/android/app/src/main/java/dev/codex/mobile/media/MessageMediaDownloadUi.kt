@@ -41,18 +41,27 @@ import java.text.NumberFormat
 internal class MessageMediaDownloadUi(
     val busy: Boolean,
     private val begin: (String, String, MessageAttachment, AttachmentDownloadMetadata?) -> Boolean,
+    private val beginSystem: (String, String, MessageAttachment) -> Boolean,
 ) {
     fun start(turnId: String, messageId: String, attachment: MessageAttachment, metadata: AttachmentDownloadMetadata? = null): Boolean =
         begin(turnId, messageId, attachment, metadata)
+    fun startSystem(turnId: String, messageId: String, attachment: MessageAttachment): Boolean =
+        beginSystem(turnId, messageId, attachment)
 }
 internal val LocalMessageMediaDownload = staticCompositionLocalOf<MessageMediaDownloadUi?> { null }
 
-private fun downloadMimeType(name: String, declared: String?): String {
+internal fun downloadMimeType(name: String, declared: String?): String {
     val extension = name.substringAfterLast('.', "").lowercase()
     if (extension == "apk") return "application/vnd.android.package-archive"
     return declared?.takeUnless { it == "application/octet-stream" }
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
         ?: "application/octet-stream"
+}
+
+internal fun downloadFileName(context: android.content.Context, name: String): String {
+    val cleaned = name.substringAfterLast('/').substringAfterLast('\\')
+        .filterNot { it.isISOControl() || it == ':' }.trim().trim('.')
+    return cleaned.take(160).ifBlank { context.getString(R.string.ui_file) }
 }
 
 private fun downloadError(error: Exception): Int =
@@ -70,12 +79,40 @@ private fun downloadError(error: Exception): Int =
     var metadataError by remember(preparing) { mutableStateOf<Int?>(null) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
+    var enqueuing by remember { mutableStateOf(false) }
+    var offerSystem by remember { mutableStateOf(false) }
+    var sourceItemId by remember { mutableStateOf<String?>(null) }
 
     fun current(request: MessageDownloadRequest) = request.matches(currentController.currentMessageMediaOwner())
 
     fun announce(message: Int) {
         context.mainExecutor.execute {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun queueSystem(request: MessageDownloadRequest, itemId: String, confirmed: AttachmentDownloadMetadata?) {
+        enqueuing = true
+        scope.launch {
+            try {
+                currentController.enqueueMessageDownload(request.owner, request.target, itemId, confirmed) { grant ->
+                    if (!current(request)) throw CancellationException("The selected conversation changed.")
+                    MessageDownloadSystem.enqueue(context, grant, request.mimeType)
+                }
+                announce(R.string.file_download_queued)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (current(request)) {
+                    if ((error as? ApiFailure)?.status in listOf(404, 501)) {
+                        // Older PC servers still support the system document picker.
+                        offerSystem = false
+                        metadata = confirmed
+                        preparing = request
+                    } else announce(downloadError(error))
+                }
+            } finally {
+                enqueuing = false
+            }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -151,29 +188,44 @@ private fun downloadError(error: Exception): Int =
             if (current(request)) metadataError = downloadError(error) else preparing = null
         }
     }
-    val busy = preparing != null || pending != null || writing
-    CompositionLocalProvider(LocalMessageMediaDownload provides MessageMediaDownloadUi(busy) { turnId, messageId, attachment, inspected ->
+    val busy = preparing != null || pending != null || writing || enqueuing
+    fun begin(turnId: String, messageId: String, attachment: MessageAttachment, inspected: AttachmentDownloadMetadata?, system: Boolean): Boolean {
         val owner = controller.currentMessageMediaOwner()
         val threadId = owner.selectedId
-        if (preparing != null || pending != null || writing || threadId == null || !attachment.canOpen) false
-        else {
-            val target = MessageMediaTarget(threadId, turnId, messageId, attachment.id)
-            val request = MessageDownloadRequest(owner, target, attachment.name, attachment.mimeType)
-            metadata = inspected?.takeIf { it.target == target && it.sourceItemId == attachment.itemId && it.sizeBytes >= 0 }
+        if (preparing != null || pending != null || writing || enqueuing || threadId == null || !attachment.canOpen) return false
+        val target = MessageMediaTarget(threadId, turnId, messageId, attachment.id)
+        val request = MessageDownloadRequest(owner, target, attachment.name, attachment.mimeType)
+        val verified = inspected?.takeIf { it.target == target && it.sourceItemId == attachment.itemId && it.sizeBytes >= 0 }
+        sourceItemId = attachment.itemId
+        if (system && MessageDownloadSystem.available) {
+            queueSystem(request, attachment.itemId, verified)
+        } else {
+            metadata = verified
+            offerSystem = verified != null && MessageDownloadSystem.available
             preparing = request
-            true
         }
-    }, content = content)
+        return true
+    }
+    CompositionLocalProvider(LocalMessageMediaDownload provides MessageMediaDownloadUi(busy,
+        begin = { turnId, messageId, attachment, inspected -> begin(turnId, messageId, attachment, inspected, false) },
+        beginSystem = { turnId, messageId, attachment -> begin(turnId, messageId, attachment, null, true) },
+    ), content = content)
     preparing?.let { request ->
         val details = metadata
-        MessageDownloadConfirmation(request.name, details, metadataError, cancel = { preparing = null; metadata = null }) { selected ->
+        MessageDownloadConfirmation(request.name, details, metadataError, cancel = { preparing = null; metadata = null },
+            system = if (offerSystem && sourceItemId != null) { selected ->
+                val itemId = sourceItemId
+                if (preparing === request && itemId != null && current(request)) {
+                    preparing = null
+                    metadata = null
+                    queueSystem(request, itemId, selected)
+                }
+            } else null) { selected ->
             if (preparing !== request || pending != null || writing) return@MessageDownloadConfirmation
             preparing = null
             metadata = null
             if (!current(request)) return@MessageDownloadConfirmation
-            val name = selected.name.substringAfterLast('/').substringAfterLast('\\')
-                .filterNot { it.isISOControl() || it == ':' }.trim().trim('.').take(160)
-                .ifBlank { context.getString(R.string.ui_file) }
+            val name = downloadFileName(context, selected.name)
             try {
                 pending = ConfirmedMessageDownload(request, selected).savedState()
                 picker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -193,6 +245,7 @@ private fun downloadError(error: Exception): Int =
     metadata: AttachmentDownloadMetadata?,
     error: Int?,
     cancel: () -> Unit,
+    system: ((AttachmentDownloadMetadata) -> Unit)?,
     confirm: (AttachmentDownloadMetadata) -> Unit,
 ) {
     val context = LocalContext.current
@@ -210,8 +263,13 @@ private fun downloadError(error: Exception): Int =
             }
         },
         confirmButton = {
-            if (metadata != null) TextButton(onClick = { confirm(metadata) }, modifier = Modifier.testTag("file-download-confirm")) {
-                Text(stringResource(R.string.file_download_choose_folder))
+            if (metadata != null) {
+                if (system != null) TextButton(onClick = { system(metadata) }, modifier = Modifier.testTag("file-download-system")) {
+                    Text(stringResource(R.string.file_download_default))
+                }
+                TextButton(onClick = { confirm(metadata) }, modifier = Modifier.testTag("file-download-confirm")) {
+                    Text(stringResource(R.string.file_download_choose_folder))
+                }
             }
         },
         dismissButton = {

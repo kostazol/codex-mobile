@@ -251,12 +251,18 @@ private data class PlainAttachmentContent(val rows: AttachmentTextRows?, val tru
                     Text(if (opening) stringResource(R.string.ui_opening) else stringResource(R.string.ui_open_app))
                 }
                 if (!showingHtml && download != null && attachment.canOpen) {
+                    Button(onClick = {
+                        if (download.startSystem(target.turnId, target.messageId, attachment)) startedDownload = true
+                    }, enabled = !download.busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-download")) {
+                        Text(stringResource(if (download.busy) R.string.file_download_saving else R.string.file_download_default))
+                    }
                     OutlinedButton(onClick = {
                         if (download.start(target.turnId, target.messageId, attachment, downloadRequired)) startedDownload = true
                     },
                         enabled = !download.busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-save")) {
-                        Text(stringResource(if (download.busy) R.string.file_download_saving else R.string.file_download_save))
+                        Text(stringResource(R.string.file_download_save))
                     }
                 }
             }

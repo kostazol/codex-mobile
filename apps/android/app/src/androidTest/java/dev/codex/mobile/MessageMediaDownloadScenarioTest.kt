@@ -1,6 +1,7 @@
 package dev.codex.mobile
 
 import android.Manifest
+import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
@@ -34,10 +35,15 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.text.NumberFormat
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,6 +56,254 @@ import org.junit.Test
 class MessageMediaDownloadScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Test fun workspaceLinkDefaultDownloadUsesAndroidDownloadManager() = nativeDownload(DownloadEntry.Link)
+
+    @Test fun previewDefaultDownloadUsesAndroidDownloadManager() = nativeDownload(DownloadEntry.Preview)
+
+    @Test fun oversizedPreviewDefaultsToSystemDownloadAfterConfirmation() = nativeDownload(DownloadEntry.OversizedPreview)
+
+    @Test fun olderBridgeDefaultDownloadOffersTheExistingSaveAsFlow() {
+        val name = "older-bridge-fixture.txt"
+        val target = MessageMediaTarget("download-chat", "turn", "displayed-answer", "legacy-file")
+        val attachment = MessageAttachment(target.attachmentId, "native-answer", name, "file", canOpen = true,
+            linkTarget = "C:/workspace/$name")
+        val message = Message(target.messageId, "assistant", "[Legacy download](<${attachment.linkTarget}>)", attachments = listOf(attachment))
+        val metadata = AttachmentDownloadMetadata(name, 37, sourceItemId = attachment.itemId, target = target)
+        val owner = ScreenState(selectedId = target.threadId, serverUrl = "https://download-fixture.invalid",
+            session = Session(1, "fixture-server", "fixture-account", Capabilities(historicalAttachments = true),
+                "fixture-device", "fixture-access", "fixture-refresh", Long.MAX_VALUE, Long.MAX_VALUE), mediaActive = true).messageMediaUiOwner()
+        val grants = AtomicInteger()
+        val metadataReads = AtomicInteger()
+        val actions = object : MessageMediaUiActions {
+            override fun currentMessageMediaOwner() = owner
+            override suspend fun enqueueMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget, sourceItemId: String,
+                metadata: AttachmentDownloadMetadata?, enqueue: (SystemMessageDownloadRequest) -> Unit) {
+                assertEquals(attachment.id, target.attachmentId)
+                assertEquals(attachment.itemId, sourceItemId)
+                assertEquals(null, metadata)
+                grants.incrementAndGet()
+                throw ApiFailure(501, "Synthetic older Bridge")
+            }
+            override suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata {
+                assertEquals(attachment.id, target.attachmentId)
+                metadataReads.incrementAndGet()
+                return metadata
+            }
+            override suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
+                metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) = error("Cancelled download must not stream")
+            override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) = Unit
+            override fun closeMessagePreview() = Unit
+        }
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                Surface(Modifier.fillMaxSize()) {
+                    ProvideMessageMediaDownload(actions) { Box(Modifier.safeDrawingPadding()) { MessageMarkdown(message, target.turnId, actions) } }
+                }
+            }
+        }
+        compose.onNodeWithText("Legacy download").performTouchInput { click(center) }
+        compose.onNodeWithTag("file-link-download").assertIsEnabled().performTouchInput { click(center) }
+        compose.waitUntil(5000) { metadataReads.get() == 1 }
+        assertConfirmation(metadata)
+        compose.onNodeWithTag("file-download-system").assertDoesNotExist()
+        compose.onNodeWithTag("file-download-confirm").assertIsEnabled()
+        assertFalse(device.hasObject(By.res("android:id/button1")))
+        compose.onNodeWithTag("file-download-cancel").performClick()
+        compose.onNodeWithTag("file-download-confirm").assertDoesNotExist()
+        assertEquals(1, grants.get())
+        assertEquals(1, metadataReads.get())
+    }
+
+    private enum class DownloadEntry { Link, Preview, OversizedPreview }
+
+    private fun nativeDownload(entry: DownloadEntry) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.getSystemService(DownloadManager::class.java)
+        val name = "codex-system-fixture-${UUID.randomUUID()}.bin"
+        val path = "/sdcard/Download/$name"
+        val target = MessageMediaTarget("download-chat", "turn", "displayed-answer", "system-file")
+        val expectedTarget = target
+        val oversized = entry == DownloadEntry.OversizedPreview
+        val size = if (oversized) MAX_MESSAGE_FILE_PREVIEW_BYTES + 17L else 2L * 64 * 1024 + 23
+        val attachment = MessageAttachment(target.attachmentId, "native-answer", name, "file", canOpen = true,
+            size = if (oversized) 19L * 1024 * 1024 else size, linkTarget = "C:/workspace/$name")
+        val metadata = AttachmentDownloadMetadata(name, size, sourceItemId = attachment.itemId, target = target)
+        val message = Message(target.messageId, "assistant", "[Download fixture](<${attachment.linkTarget}>)", attachments = listOf(attachment))
+        val history = HistoryPage(1, target.threadId, listOf(Turn(target.turnId, "completed", messages = listOf(message))),
+            revision = "system-download", observedAt = 1)
+        val state = mutableStateOf(ScreenState(
+            selectedId = target.threadId,
+            serverUrl = "https://download-fixture.invalid",
+            session = Session(1, "fixture-server", "fixture-account", Capabilities(historicalAttachments = true),
+                "fixture-device", "fixture-access", "fixture-refresh", Long.MAX_VALUE, Long.MAX_VALUE),
+            history = history, mediaActive = true, mediaPreview = target.takeUnless { entry == DownloadEntry.Link },
+            messageMedia = if (oversized) mapOf(target to MessageMediaState(downloadRequired = metadata))
+                else mapOf(target to MessageMediaState(body = MessageMediaBody(byteArrayOf(1, 2, 3), "application/octet-stream"))),
+        ))
+        val metadataReads = AtomicInteger()
+        val saveAsStreams = AtomicInteger()
+        val enqueueCalls = AtomicInteger()
+        SystemDownloadFixture(size).use { fixture ->
+            val actions = object : MessageMediaUiActions {
+                override fun currentMessageMediaOwner() = state.value.messageMediaUiOwner()
+                override suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata {
+                    metadataReads.incrementAndGet()
+                    return metadata
+                }
+                override suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
+                    metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) { saveAsStreams.incrementAndGet() }
+                override suspend fun enqueueMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget, sourceItemId: String,
+                    metadata: AttachmentDownloadMetadata?, enqueue: (SystemMessageDownloadRequest) -> Unit) {
+                    assertTrue("System download must retain the selected owner", currentMessageMediaOwner().matchesDownload(owner, target))
+                    assertEquals(expectedTarget, target)
+                    assertEquals(attachment.itemId, sourceItemId)
+                    assertEquals(if (oversized) size else null, metadata?.sizeBytes)
+                    if (oversized) {
+                        assertEquals(target, metadata?.target)
+                        assertEquals(attachment.itemId, metadata?.sourceItemId)
+                    }
+                    enqueueCalls.incrementAndGet()
+                    enqueue(SystemMessageDownloadRequest(fixture.url, fixture.ticket,
+                        AttachmentDownloadMetadata(name, size, sourceItemId = sourceItemId, target = target)))
+                }
+                override fun requestMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+                override fun releaseMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+                override fun retryMessageMedia(turnId: String, messageId: String, attachmentId: String) = Unit
+                override fun previewMessageAttachment(turnId: String, messageId: String, attachmentId: String) =
+                    error("Downloading a workspace link must not enter its preview")
+                override fun closeMessagePreview() { state.value = state.value.copy(mediaPreview = null) }
+            }
+            compose.setFixtureContent {
+                ChatTheme("dark") {
+                    Surface(Modifier.fillMaxSize()) {
+                        ProvideMessageMediaDownload(actions) {
+                            Box(Modifier.safeDrawingPadding()) {
+                                if (entry == DownloadEntry.Link) MessageMarkdown(message, target.turnId, actions)
+                                else MessageAttachmentPreview(state.value.messageMediaUi(includePreview = true), actions)
+                            }
+                        }
+                    }
+                }
+            }
+            try {
+                assertFalse("The owned destination must be absent before download", fileSize(path) != null)
+                when (entry) {
+                    DownloadEntry.Link -> {
+                        compose.onNodeWithText("Download fixture").performTouchInput { click(center) }
+                        compose.onNodeWithTag("file-link-save").assertIsEnabled()
+                        compose.onNodeWithTag("file-link-download").assertIsEnabled().performTouchInput { click(center) }
+                    }
+                    DownloadEntry.Preview -> {
+                        compose.onNodeWithTag("message-media-save").assertIsEnabled()
+                        compose.onNodeWithTag("message-media-download").assertIsEnabled().performTouchInput { click(center) }
+                    }
+                    DownloadEntry.OversizedPreview -> {
+                        assertConfirmation(metadata)
+                        compose.onNodeWithTag("file-download-confirm").assertIsEnabled()
+                        assertEquals("No download before oversized consent", 0, enqueueCalls.get())
+                        assertTrue(fixture.requests.isEmpty())
+                        compose.onNodeWithTag("file-download-system").assertIsEnabled().performTouchInput { click(center) }
+                    }
+                }
+                compose.waitUntil(15000) { enqueueCalls.get() == 1 }
+                compose.onNodeWithTag("file-download-confirm").assertDoesNotExist()
+                assertFalse("Default download must bypass DocumentsUI", device.hasObject(By.res("android:id/button1")))
+                compose.waitUntil(30000) {
+                    systemDownloadRow(manager, fixture.url)?.status in setOf(DownloadManager.STATUS_SUCCESSFUL, DownloadManager.STATUS_FAILED)
+                }
+                val result = requireNotNull(systemDownloadRow(manager, fixture.url))
+                assertEquals("Android system download failed, reason=${result.reason}", DownloadManager.STATUS_SUCCESSFUL, result.status)
+                assertEquals(size, result.totalBytes)
+                assertEquals(size, fileSize(path))
+                val sha = device.executeShellCommand("sha256sum $path").trim().substringBefore(' ')
+                assertEquals("Public Downloads must contain exact streamed bytes", fixture.sha256(), sha)
+                assertEquals("Only the requested URL may be fetched", listOf("GET /download HTTP/1.1"), fixture.requests.map { it.line })
+                assertEquals("The system service must send only its scoped secret", "Download ${fixture.ticket}", fixture.requests.single().headers["authorization"])
+                assertEquals("The content must use the exact unencoded byte range", "identity", fixture.requests.single().headers["accept-encoding"])
+                assertEquals(1, enqueueCalls.get())
+                assertEquals("Direct and admitted oversized download skip a redundant metadata read", 0, metadataReads.get())
+                assertEquals("Only Save as may write through the app picker", 0, saveAsStreams.get())
+            } finally {
+                systemDownloadRow(manager, fixture.url)?.let { manager.remove(it.id) }
+                device.executeShellCommand("rm -f -- $path")
+            }
+        }
+    }
+
+    private data class SystemDownloadRow(val id: Long, val status: Int, val reason: Int, val totalBytes: Long)
+
+    private fun systemDownloadRow(manager: DownloadManager, url: String): SystemDownloadRow? =
+        manager.query(DownloadManager.Query())?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)) == url) {
+                    return@use SystemDownloadRow(cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
+                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                        cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
+                        cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)))
+                }
+            }
+            null
+        }
+
+    private class SystemDownloadFixture(private val size: Long) : AutoCloseable {
+        data class Request(val line: String, val headers: Map<String, String>)
+        private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val url = "http://127.0.0.1:${server.localPort}/download"
+        val ticket = UUID.randomUUID().toString()
+        val requests = CopyOnWriteArrayList<Request>()
+        private val failure = AtomicReference<Throwable?>()
+        private val block = ByteArray(64 * 1024) { (it xor (it ushr 7) xor 0xa5).toByte() }
+        private val worker = thread(name = "system-download-fixture", isDaemon = true) {
+            try {
+                while (!server.isClosed) server.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val reader = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    val line = reader.readLine() ?: return@use
+                    val headers = linkedMapOf<String, String>()
+                    var complete = false
+                    for (index in 0 until 128) {
+                        val header = reader.readLine() ?: error("Incomplete HTTP request")
+                        if (header.isEmpty()) { complete = true; break }
+                        val separator = header.indexOf(':')
+                        require(separator > 0) { "Invalid HTTP header" }
+                        headers[header.substring(0, separator).lowercase()] = header.substring(separator + 1).trim()
+                    }
+                    require(complete) { "HTTP request has too many headers" }
+                    requests += Request(line, headers)
+                    val output = socket.getOutputStream()
+                    if (line != "GET /download HTTP/1.1" || headers["authorization"] != "Download $ticket") {
+                        output.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    } else {
+                        output.write("HTTP/1.1 200 OK\r\nContent-Length: $size\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n".toByteArray())
+                        blocks { count -> output.write(block, 0, count) }
+                    }
+                    output.flush()
+                }
+            } catch (error: Throwable) { if (!server.isClosed) failure.set(error) }
+        }
+
+        private fun blocks(action: (Int) -> Unit) {
+            var remaining = size
+            while (remaining > 0) {
+                val count = minOf(remaining, block.size.toLong()).toInt()
+                action(count)
+                remaining -= count
+            }
+        }
+
+        fun sha256(): String = MessageDigest.getInstance("SHA-256").apply { blocks { update(block, 0, it) } }
+            .digest().joinToString("") { "%02x".format(it) }
+
+        override fun close() {
+            server.close()
+            worker.join(5000)
+            failure.get()?.let { throw AssertionError("Synthetic system download fixture failed", it) }
+        }
+    }
 
     @Test fun workspaceApkSavesExactBytesThroughTheSystemPickerAfterCancellation() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

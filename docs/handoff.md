@@ -1,5 +1,17 @@
 # Local operation
 
+## System chat file downloads, 2026-12-25
+
+Android 0.11.128 (versionCode 142) uses Android DownloadManager for the default
+Download action on Android 10 and newer. It queues the exact chat attachment
+in Downloads with system progress/completion, leaving document-picker Save as
+available. Oversized previews still require consent. The matching PC server
+issues a 30-minute attachment-specific download ticket bound to its device,
+account, source, name and size. The ordinary access token stays in the app.
+An interrupted transfer may require a new tap, and older PC servers or Android
+versions use the picker. Check `node scripts/mobile.mjs validation status` for
+candidate evidence and the installed Bridge readback for activation status.
+
 ## Draft attachment gallery, 2026-12-25
 
 Android 0.11.127 (versionCode 141) opens the selected ready attachment in a

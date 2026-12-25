@@ -33,6 +33,10 @@ internal interface MessageMediaUiActions {
     fun closeMessagePreview()
     suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata =
         throw ApiFailure(501, "This attachment cannot be downloaded.")
+    suspend fun enqueueMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget, sourceItemId: String,
+        metadata: AttachmentDownloadMetadata?, enqueue: (SystemMessageDownloadRequest) -> Unit) {
+        throw ApiFailure(501, "System attachment downloads are unavailable.")
+    }
     suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
         metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) {
         throw ApiFailure(501, "This attachment cannot be downloaded.")
@@ -48,6 +52,9 @@ internal class ControllerMessageMediaUiActions(private val controller: MobileCon
     override fun closeMessagePreview() { controller.closeMessagePreview() }
     override suspend fun readMessageDownloadMetadata(owner: MessageMediaUiOwner, target: MessageMediaTarget): AttachmentDownloadMetadata =
         controller.readMessageDownloadMetadata(owner, target)
+    override suspend fun enqueueMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget, sourceItemId: String,
+        metadata: AttachmentDownloadMetadata?, enqueue: (SystemMessageDownloadRequest) -> Unit) =
+        controller.enqueueMessageDownload(owner, target, sourceItemId, metadata, enqueue)
     override suspend fun saveMessageDownload(owner: MessageMediaUiOwner, target: MessageMediaTarget,
         metadata: AttachmentDownloadMetadata, openOutput: () -> OutputStream) =
         controller.saveMessageDownload(owner, target, metadata, openOutput)

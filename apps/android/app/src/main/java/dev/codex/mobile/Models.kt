@@ -63,6 +63,7 @@ data class MessageMediaTarget(val threadId: String, val turnId: String, val mess
 data class MessageMediaBody(val bytes: ByteArray, val mimeType: String?)
 @Serializable data class AttachmentDownloadMetadata(val name: String, val sizeBytes: Long,
     @Transient internal val sourceItemId: String? = null, @Transient internal val target: MessageMediaTarget? = null)
+class SystemMessageDownloadRequest(val url: String, val ticket: String, val metadata: AttachmentDownloadMetadata)
 data class MessageMediaState(
     val busy: Boolean = false,
     val body: MessageMediaBody? = null,
@@ -352,6 +353,8 @@ interface MobileApi {
         requireActive: () -> Unit): MessageMediaState = throw ApiFailure(501, "Update the PC backend to open message attachments.")
     suspend fun messageDownloadMetadata(token: String, id: String, turnId: String, itemId: String, attachmentId: String): AttachmentDownloadMetadata =
         throw ApiFailure(501, "Attachment downloads are unavailable.")
+    suspend fun systemMessageDownload(token: String, id: String, turnId: String, itemId: String, attachmentId: String): SystemMessageDownloadRequest =
+        throw ApiFailure(501, "System attachment downloads are unavailable.")
     suspend fun saveMessageDownload(token: String, id: String, turnId: String, itemId: String, attachmentId: String,
         metadata: AttachmentDownloadMetadata, requireActive: () -> Unit, openOutput: () -> OutputStream) {
         throw ApiFailure(501, "Attachment downloads are unavailable.")

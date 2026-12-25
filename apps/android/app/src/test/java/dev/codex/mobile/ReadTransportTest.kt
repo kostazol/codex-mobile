@@ -134,6 +134,30 @@ class ReadTransportTest {
         } finally { server.close(); executor.shutdownNow() }
     }
 
+    @Test fun systemDownloadReturnsOnlyTheExactAttachmentUrlAndScopedTicket() = runBlocking<Unit> {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val origin = "http://127.0.0.1:${server.localPort}"
+        val path = "/v1/threads/chat/turns/turn/items/source%2Fitem/attachments/file"
+        val ticket = "s".repeat(43)
+        val fixture = executor.submit {
+            server.accept().use { socket ->
+                val request = readRequest(socket)
+                assertTrue(request.startsWith("GET $path/download-ticket "))
+                assertTrue(request.contains("Authorization: Bearer synthetic-token", ignoreCase = true))
+                respond(socket, payload = """{"name":"release.apk","sizeBytes":37,"ticket":"$ticket"}""", close = true)
+            }
+        }
+        try {
+            val request = HttpApi(origin).systemMessageDownload("synthetic-token", "chat", "turn", "source/item", "file")
+            assertEquals("$origin$path/system-download", request.url)
+            assertEquals(ticket, request.ticket)
+            assertEquals(AttachmentDownloadMetadata("release.apk", 37), request.metadata)
+            assertFalse(request.toString().contains(ticket))
+            fixture.get(5, TimeUnit.SECONDS)
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
     @Test fun attachmentMetadataAndLargeDownloadUseSeparateAuthenticatedRequests() = runBlocking<Unit> {
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
         val executor = Executors.newSingleThreadExecutor()

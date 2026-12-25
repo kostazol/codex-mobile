@@ -797,13 +797,18 @@ resources. System Back restores the file preview. Reopening the file requires
 a fresh tap to run scripts. Download still saves the original bytes.
 
 Android uses the attachment metadata and download routes for both preview and
-Save to phone. A preview downloads only when the authenticated size fits the
+Save as. A preview downloads only when the authenticated size fits the
 Android viewer budget of 20 MiB for ordinary files or 8 MiB for native image
 attachments and visualization documents. The client classifies verified preview
-bytes locally. An oversized selection opens the normal download confirmation with the
-verified name and size before any body request. Only confirmation and destination
-selection start that full transfer. The base preview route remains available to
-installed clients that use it.
+bytes locally. An oversized selection opens the download confirmation with the
+verified name and size before any body request. On Android 10 and newer,
+Download queues Android DownloadManager in the public Downloads directory using
+a short-lived, attachment-scoped credential. The Android service owns progress
+and completion. The PC validates the ticket's exact attachment, device, account,
+source and issued metadata before streaming. Tickets expire after 30 minutes and
+do not survive a PC server restart. Save as uses the document picker and the
+existing exact-size streaming flow. Older PC servers and Android versions can
+still use the picker. The base preview route remains available to installed clients.
 
 Android renders authorized UTF-8 Markdown preview bytes locally, including
 `application/octet-stream` bodies for `.md` and `.markdown` files. It prepares
@@ -850,6 +855,8 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Compatibility preview for installed clients, at most 8 MiB; no path or remote URL input |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/metadata` | Bearer access | `name` and `sizeBytes` for the exact authorized attachment |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/download` | Bearer access | Stream of the authorized attachment with `Content-Length` and `Content-Disposition` |
+| GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/download-ticket` | Bearer access | Exact name, sizeBytes and short-lived ticket for one authorized attachment |
+| GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/system-download` | `Authorization: Download <ticket>` | Stream matching the issued ticket with `Content-Length` and `Content-Disposition` |
 | GET `/v1/threads/{id}/activity?view=compact` | Bearer access | Current turn, owner phase, optional published progress, verified participants, goal, and a bounded terminal failure. The `items` array is empty. |
 | POST `/v1/threads/{id}/retry-turn` | Bearer access | Continue an exact latest turn after an interruption or a Desktop capacity error |
 | GET `/v1/threads/{id}/edit-message?turnId=…&messageId=…` | Bearer access | Read-only confirmation revision and later-turn count for a supported initiating message |

@@ -1199,10 +1199,22 @@ be presented as the request when their matching attachment structure is verified
 - **AND** closing or replacing an ordinary-file preview cancels its pending read.
 - **AND** if a user-selected file exceeds that budget, Android opens the full
   download confirmation with the verified metadata. No file body is fetched
-  until the user confirms and selects a destination.
+  until the user confirms a system download or selects a custom destination.
 
 #### Scenario: Save a file from a chat link to the phone
 - **WHEN** the user selects Download for an available source-backed file
+- **THEN** on Android 10 and newer the app obtains a short-lived PC credential
+  restricted to that exact attachment and queues Android's DownloadManager
+  to save it to Downloads. Android owns progress, completion and the download
+  after the user leaves the conversation or backgrounds the app.
+- **AND** the ticket binds the authorized device, source, name and size.
+  A changed file or revoked device cannot use the ticket. An expired ticket
+  or a server restart may require a new download.
+- **AND** an older PC server or Android version offers the document picker
+  flow, and public web links use the system browser as before.
+
+#### Scenario: Save a file to a chosen location
+- **WHEN** the user selects Save as for an available source-backed file
 - **THEN** the app shows the name and actual size for confirmation before
   opening the Android system destination picker.
 - **AND** after confirmation and destination selection it streams the exact
@@ -1211,7 +1223,7 @@ be presented as the request when their matching attachment structure is verified
   confirmed size require fresh consent, obsolete selections cannot supply bytes,
   and a failed save does not report success.
 
-#### Scenario: Track an accepted file download in Android notifications
+#### Scenario: Track a custom-destination file save in Android notifications
 - **WHEN** Android allows notifications and a chat file starts saving to the
   chosen destination
 - **THEN** a silent notification shows the filename and the progress of writing
