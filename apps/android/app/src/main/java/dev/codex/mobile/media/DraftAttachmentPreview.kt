@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 @Composable internal fun DraftAttachmentPreview(attachment: DraftAttachment,
     load: suspend () -> DraftPreviewContent?, stillSelected: () -> Boolean, close: () -> Unit) {
     val context = LocalContext.current
+    val openLabel = stringResource(R.string.ui_open_attachment)
     val execution = LocalMobileExecution.current
     val scope = rememberCoroutineScope()
     val currentSelection by rememberUpdatedState(stillSelected)
@@ -78,7 +79,7 @@ import kotlinx.coroutines.launch
                         try {
                             val intent = MessageFileExport.intent(context, attachment.name, body, execution.io)
                             if (!currentSelection() || !content.isCurrent()) { MessageFileExport.clear(context); return@launch }
-                            context.startActivity(Intent.createChooser(intent, context.getString(R.string.ui_open_attachment)))
+                            context.startActivity(Intent.createChooser(intent, openLabel))
                         } catch (error: CancellationException) { throw error }
                         catch (_: Exception) { MessageFileExport.clear(context); openFailed = true }
                         finally { opening = false }
