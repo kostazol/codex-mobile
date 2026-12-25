@@ -25,10 +25,10 @@ import kotlinx.coroutines.launch
     val currentSelection by rememberUpdatedState(stillSelected)
     var loading by remember { mutableStateOf(true) }
     val media by produceState<DraftPreviewContent?>(null, attachment.id) {
-        value = try { load() }
-        catch (error: CancellationException) { throw error }
-        catch (_: Exception) { null }
-        finally { loading = false }
+        value = try { load() } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            null
+        } finally { loading = false }
     }
     val body = media?.body
     val descriptor = remember(attachment, body) {
@@ -80,9 +80,10 @@ import kotlinx.coroutines.launch
                             val intent = MessageFileExport.intent(context, attachment.name, body, execution.io)
                             if (!currentSelection() || !content.isCurrent()) { MessageFileExport.clear(context); return@launch }
                             context.startActivity(Intent.createChooser(intent, openLabel))
-                        } catch (error: CancellationException) { throw error }
-                        catch (_: Exception) { MessageFileExport.clear(context); openFailed = true }
-                        finally { opening = false }
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            MessageFileExport.clear(context); openFailed = true
+                        } finally { opening = false }
                     }
                 }, enabled = !opening, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-open")) {
                     Text(stringResource(if (opening) R.string.ui_opening else R.string.ui_open_app))

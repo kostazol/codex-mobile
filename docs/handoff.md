@@ -2,7 +2,7 @@
 
 ## Draft attachment review, 2026-12-25
 
-Android 0.11.125 (versionCode 139) opens ready composer attachments by tapping
+Android 0.11.126 (versionCode 140) opens ready composer attachments by tapping
 their file card. Images use the native zoomable viewer, text and Markdown use
 the existing local renderers, and supported files can open in another app.
 Existing-chat previews capture only complete bounded bytes consumed by the
@@ -14,6 +14,9 @@ action still controls the exact attachment, and dismissal keeps the draft.
 This is the owner's requested composer behavior; the original-app version page
 could not be read on 2026-12-25 and upstream gesture parity remains unverified.
 Read `node scripts/mobile.mjs validation status` for the candidate checks.
+The earlier local 0.11.125 APK passed functional validation and remains retained.
+Version 0.11.126 keeps the same behavior and uses a single exception handler at
+each viewer boundary so the strict pinned Kotlin source scanner can parse it.
 
 ## Concise release descriptions, 2026-12-25
 
