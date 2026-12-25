@@ -175,6 +175,13 @@ also includes a reverse proxy example.
 
 ## Read back the Android connection
 
+The current stable Android release is **0.11.124** (versionCode 138).
+[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.124/codex-mobile-0.11.124.apk) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.124/codex-mobile-0.11.124.apk.sha256).
+Verify the APK against its matching SHA-256 file before installing. Android
+requires user confirmation when installing a signed update over an existing
+app. The installed Windows Bridge 0.11.122 supports this APK.
+
 From the phone's network, verify trusted HTTPS to the target computer.
 `GET /healthz` should return 200. Unauthenticated `GET /v1/session` should
 return 401. `GET /internal/readiness` should return 403 or 404 through the

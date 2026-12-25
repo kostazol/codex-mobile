@@ -9,7 +9,7 @@
 - **Pair the phone once.** Changing the Codex account keeps the PC connection and your saved local history.
 - **Choose how Codex reaches the model.** Use ChatGPT sign-in or a supported API provider on the PC. A paid ChatGPT subscription is optional in API mode.
 
-**Stable release 0.11.122.** [Download the Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/codex-mobile-0.11.122.apk) · [Download Windows Bridge Setup](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe) · [Release notes](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.122) · [All releases](https://github.com/kostazol/codex-mobile/releases)
+**Stable releases.** [Download Android APK 0.11.124](https://github.com/kostazol/codex-mobile/releases/download/v0.11.124/codex-mobile-0.11.124.apk) · [Download Windows Bridge Setup 0.11.122](https://github.com/kostazol/codex-mobile/releases/download/v0.11.122/CodexMobileSetup.exe) · [Android release notes](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.124) · [All releases](https://github.com/kostazol/codex-mobile/releases)
 
 ## How it works
 
