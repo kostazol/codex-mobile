@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal fun SavedState.previewOwner() = listOf(serverUrl, session?.serverId, session?.accountEpoch, session?.deviceId)
+internal data class DraftPreviewContent(val body: MessageMediaBody, val isCurrent: () -> Boolean)
 
 /** Capture only an entire bounded byte sequence consumed by the upload itself. */
 internal class DraftPreviewCapture(original: AttachmentSource) {
@@ -51,14 +52,17 @@ internal class DraftAttachmentPreviews(private val directory: File? = null,
     private val budget = 64L * 1024 * 1024
     private val maximumEntries = 128
 
-    private fun key(owner: List<String?>, threadId: String, id: String): String {
+    private fun digest(values: List<String?>): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        (owner + threadId + id).forEach { value ->
+        values.forEach { value ->
             val bytes = value.orEmpty().toByteArray()
             digest.update("${bytes.size}:".toByteArray()); digest.update(bytes)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
+
+    private fun ownerPrefix(owner: List<String?>) = "${digest(owner)}-"
+    private fun key(owner: List<String?>, threadId: String, id: String) = ownerPrefix(owner) + digest(listOf(threadId, id))
 
     suspend fun remember(owner: List<String?>, threadId: String, id: String, bytes: ByteArray) = bestEffort {
         val name = key(owner, threadId, id)
@@ -68,7 +72,7 @@ internal class DraftAttachmentPreviews(private val directory: File? = null,
             while (memory.size > maximumEntries || memory.values.sumOf { it.size.toLong() } > budget) memory.remove(memory.keys.first())
         } else {
             directory.mkdirs()
-            val temporary = File.createTempFile("draft-", ".tmp", directory)
+            val temporary = File.createTempFile(ownerPrefix(owner), ".tmp", directory)
             try {
                 temporary.writeBytes(bytes)
                 check(temporary.renameTo(File(directory, name)))
@@ -93,6 +97,12 @@ internal class DraftAttachmentPreviews(private val directory: File? = null,
         val name = key(owner, threadId, id)
         memory.remove(name)
         directory?.let { File(it, name).delete() }
+    }
+
+    suspend fun discardOwner(owner: List<String?>) = bestEffort {
+        val prefix = ownerPrefix(owner)
+        memory.keys.removeAll { it.startsWith(prefix) }
+        directory?.listFiles()?.filter { it.isFile && it.name.startsWith(prefix) }?.forEach { it.delete() }
     }
 
     private suspend fun <T> bestEffort(action: () -> T): T? = withContext(io) {

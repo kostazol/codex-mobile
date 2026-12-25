@@ -129,15 +129,18 @@ internal class AttachmentCoordinator(
         }
         transfer.job = job; job.start()
     }
-    suspend fun preview(threadId: String, attachmentId: String): MessageMediaBody? {
+    suspend fun preview(threadId: String, attachmentId: String): DraftPreviewContent? {
         val reading = context()
         if (reading.threadId != threadId || reading.isSubagent || reading.editingQueue) return null
+        val requestOwner = owner
         val attachment = storage.attachments(threadId).find { it.id == attachmentId } ?: return null
+        fun isCurrent(): Boolean {
+            val latest = context()
+            return requestOwner === owner && latest.threadId == threadId && latest.previewOwner == reading.previewOwner &&
+                !latest.isSubagent && !latest.editingQueue && attachment in storage.attachments(threadId)
+        }
         val body = previews.read(reading.previewOwner, threadId, attachment) ?: return null
-        val latest = context()
-        if (latest.threadId != threadId || latest.previewOwner != reading.previewOwner ||
-            storage.attachments(threadId).none { it == attachment }) return null
-        return body
+        return DraftPreviewContent(body, ::isCurrent).takeIf { isCurrent() }
     }
     fun remove(attachmentId: String) {
         val reading = context(); val id = reading.threadId ?: return

@@ -30,6 +30,12 @@ class AttachmentTransferTest {
         assertNull(recreated.read(owner, "other-chat", attachment))
         recreated.discard(owner, "chat", attachment.id)
         assertNull(recreated.read(owner, "chat", attachment))
+        val otherDevice = owner.dropLast(1) + "other-device"
+        recreated.remember(owner, "chat", attachment.id, exact)
+        recreated.remember(otherDevice, "chat", attachment.id, exact)
+        recreated.discardOwner(owner)
+        assertNull(recreated.read(owner, "chat", attachment))
+        assertArrayEquals(bytes, recreated.read(otherDevice, "chat", attachment)?.bytes)
     }
 
     @Test fun largeUnknownLengthDocumentUsesBoundedReadsAndHashesConfirmedBytesOnResume() = runTest {

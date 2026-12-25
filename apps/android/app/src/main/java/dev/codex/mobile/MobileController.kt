@@ -957,11 +957,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration)
         showLogoutCleanup()
         try {
+            draftAttachmentPreviews.discardOwner(removed.previewOwner())
             persist()
             newChatFiles?.remove(abandoned.flatMap { it.files })
-            removed.attachments.forEach { (thread, attachments) ->
-                attachments.forEach { draftAttachmentPreviews.discard(removed.previewOwner(), thread, it.id) }
-            }
             if (epoch == accountGeneration) {
                 sessionOwner.logoutCleanup.update { it.copy(localPending = false) }
                 sessionOwner.activeConnectionChanged(saved)

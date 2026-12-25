@@ -17,17 +17,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable internal fun DraftAttachmentPreview(attachment: DraftAttachment,
-    load: suspend () -> MessageMediaBody?, stillSelected: () -> Boolean, close: () -> Unit) {
+    load: suspend () -> DraftPreviewContent?, stillSelected: () -> Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val execution = LocalMobileExecution.current
     val scope = rememberCoroutineScope()
     val currentSelection by rememberUpdatedState(stillSelected)
-    val media by produceState(MessageMediaState(busy = true), attachment.id) {
-        value = try { MessageMediaState(body = load()) }
+    var loading by remember { mutableStateOf(true) }
+    val media by produceState<DraftPreviewContent?>(null, attachment.id) {
+        value = try { load() }
         catch (error: CancellationException) { throw error }
-        catch (_: Exception) { MessageMediaState() }
+        catch (_: Exception) { null }
+        finally { loading = false }
     }
-    val body = media.body
+    val body = media?.body
     val descriptor = remember(attachment, body) {
         MessageAttachment(attachment.id, attachment.id, attachment.name, "file", body?.mimeType, canOpen = body != null)
     }
@@ -52,7 +54,7 @@ import kotlinx.coroutines.launch
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val bitmap = image?.getOrNull()
                     when {
-                        media.busy -> CircularProgressIndicator(Modifier.size(32.dp))
+                        loading -> CircularProgressIndicator(Modifier.size(32.dp))
                         bitmap != null -> ZoomableMessageImage(bitmap, attachment.name, transform) { transform = it }
                         body != null && previewImageBody(descriptor, body) != null && image == null -> CircularProgressIndicator(Modifier.size(32.dp))
                         body != null && descriptor.isMarkdownFile(body) -> MarkdownFilePreview(body, Modifier.fillMaxSize())
@@ -70,11 +72,12 @@ import kotlinx.coroutines.launch
                 if (openFailed) Text(stringResource(R.string.ui_file_open_failed), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
                 if (body != null) Button(onClick = {
+                    val content = media?.takeIf { it.isCurrent() } ?: return@Button
                     opening = true; openFailed = false
                     scope.launch {
                         try {
                             val intent = MessageFileExport.intent(context, attachment.name, body, execution.io)
-                            if (!currentSelection()) { MessageFileExport.clear(context); return@launch }
+                            if (!currentSelection() || !content.isCurrent()) { MessageFileExport.clear(context); return@launch }
                             context.startActivity(Intent.createChooser(intent, context.getString(R.string.ui_open_attachment)))
                         } catch (error: CancellationException) { throw error }
                         catch (_: Exception) { MessageFileExport.clear(context); openFailed = true }

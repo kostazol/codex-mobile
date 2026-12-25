@@ -67,7 +67,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun dismissPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(prediction: ComposerPredictionOffer) {}
     fun attach(source: AttachmentSource)
-    suspend fun previewAttachment(threadId: String, attachmentId: String): MessageMediaBody?
+    suspend fun previewAttachment(threadId: String, attachmentId: String): DraftPreviewContent?
     fun attachAll(sources: List<AttachmentSource>) { sources.forEach(::attach) }
     fun composerError(message: String?)
     fun togglePlugin(id: String)

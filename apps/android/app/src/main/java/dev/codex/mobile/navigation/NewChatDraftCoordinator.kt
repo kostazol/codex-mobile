@@ -255,11 +255,12 @@ internal class NewChatDraftCoordinator(
         }
     }
 
-    suspend fun previewFile(draftId: String, id: String): MessageMediaBody? {
+    suspend fun previewFile(draftId: String, id: String): DraftPreviewContent? {
         val draft = view.active?.takeIf { it.id == draftId } ?: return null
         val file = draft.files.find { it.id == id } ?: return null
-        val preview = files?.preview(file)
-        return preview.takeIf { view.active?.let { it.id == draftId && it.destination == draft.destination && file in it.files } == true }
+        fun isCurrent() = view.active?.let { it.id == draftId && it.destination == draft.destination && file in it.files } == true
+        val body = files?.preview(file) ?: return null
+        return DraftPreviewContent(body, ::isCurrent).takeIf { isCurrent() }
     }
 
     fun discard() {
