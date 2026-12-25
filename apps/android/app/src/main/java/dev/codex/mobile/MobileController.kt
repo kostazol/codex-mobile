@@ -46,6 +46,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val dictationProviderStore: DictationProviderStore? = null,
     private val dictationProviderClient: DictationProviderClient? = null,
     private val newChatFiles: NewChatFiles? = null,
+    private val draftAttachmentPreviews: DraftAttachmentPreviews = DraftAttachmentPreviews(),
     private val conversationNotifications: ConversationNotificationActions = ConversationNotificationActions()) {
     constructor(factory: (String) -> MobileApi, store: PrivateStore, scope: CoroutineScope,
         computationDispatcher: CoroutineDispatcher = scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher ?: Dispatchers.Default,
@@ -180,6 +181,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         acceptedSend = { id, completed ->
             notificationTarget()?.let { (binding, epoch) -> conversationNotifications.messageAccepted(binding, epoch, id, completed) }
             rememberMobileSendDestination(id)
+        }, sentAttachments = { id, attachments ->
+            val owner = saved.previewOwner()
+            scope.launch { attachments.forEach { draftAttachmentPreviews.discard(owner, id, it) } }
         })
     private val queueState = QueueCoordinator(sessions, persistence, scope, now,
         context = {
@@ -202,10 +206,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val uploads: AttachmentCoordinator = AttachmentCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
-            AttachmentContext(reading.selectedId, reading.isSubagent, reading.queueEdit != null, commands.isPending(reading.selectedId), reading.composer, saved.session?.capabilities)
+            AttachmentContext(reading.selectedId, reading.isSubagent, reading.queueEdit != null, commands.isPending(reading.selectedId), reading.composer, saved.session?.capabilities,
+                saved.previewOwner())
         }, scheduleSave = ::scheduleSave, reportError = ::composerError, revoked = ::clearPrivate,
         changed = { next -> if (state.value.selectedId == next.threadId) mutable.value = mutable.value.copy(attachments = next.attachments) },
-        metadataCommitted = ::privateStateSaved)
+        metadataCommitted = ::privateStateSaved, previews = draftAttachmentPreviews)
     private val voice: DictationCoordinator = DictationCoordinator(sessions, scope, captureFactory,
         context = {
             val reading = state.value
@@ -954,6 +959,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         try {
             persist()
             newChatFiles?.remove(abandoned.flatMap { it.files })
+            removed.attachments.forEach { (thread, attachments) ->
+                attachments.forEach { draftAttachmentPreviews.discard(removed.previewOwner(), thread, it.id) }
+            }
             if (epoch == accountGeneration) {
                 sessionOwner.logoutCleanup.update { it.copy(localPending = false) }
                 sessionOwner.activeConnectionChanged(saved)
@@ -1762,6 +1770,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         selection(current.copy(pluginIds = if (id in current.pluginIds) current.pluginIds - id else current.pluginIds + id))
     }
     fun attach(source: AttachmentSource) = uploads.attach(source)
+    internal suspend fun previewDraftAttachment(threadId: String, attachmentId: String) = uploads.preview(threadId, attachmentId)
     fun retryAttachment(localId: String) = uploads.retry(localId)
     fun removeAttachment(attachmentId: String) = uploads.remove(attachmentId)
     fun send() { if (!state.value.pendingSend && state.value.goalEditor != null && state.value.queueEdit == null) submitGoalComposer() else commands.submit("send", "queue") }

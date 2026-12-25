@@ -244,6 +244,7 @@ private class NewChatComposerActions(private val controller: MobileController) :
     override fun refreshComposer() = drafts.refresh()
     override fun draft(value: String) = drafts.updateText(value)
     override fun attach(source: AttachmentSource) = drafts.stage(listOf(source))
+    override suspend fun previewAttachment(threadId: String, attachmentId: String) = drafts.previewFile(threadId, attachmentId)
     override fun attachAll(sources: List<AttachmentSource>) = drafts.stage(sources)
     override fun composerError(message: String?) = drafts.showError(message)
     override fun togglePlugin(id: String) = drafts.togglePlugin(id)

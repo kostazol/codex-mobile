@@ -111,6 +111,17 @@ import androidx.core.view.WindowInsetsCompat
     }
     val layoutDescription = editorLayoutDescription(expanded)
     val target = "${state.connection.origin}|${state.connection.accountEpoch}|${state.selectedId}|${queueEdit?.contextId}|${goalEditor?.contextId}"
+    var previewId by remember(state.connection, target) { mutableStateOf<String?>(null) }
+    val preview = state.attachments.find { it.id == previewId && !it.uploading }
+    val threadId = state.selectedId
+    if (preview != null && threadId != null && queueEdit == null && goalEditor == null) {
+        key(state.connection, threadId, preview.id) {
+            DraftAttachmentPreview(preview, load = { controller.previewAttachment(threadId, preview.id) },
+                stillSelected = { previewId == preview.id }, close = { previewId = null })
+        }
+    } else if (previewId != null) {
+        LaunchedEffect(previewId) { previewId = null }
+    }
     val options = state.settings.composer
     val queueOnly = options?.queueOnly == true
     val showStop = state.pendingStop || !queueOnly && options?.canStop == true
@@ -299,11 +310,18 @@ import androidx.core.view.WindowInsetsCompat
                 if (queueEdit == null && goalEditor == null && state.attachments.isNotEmpty()) LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.attachments, key = { it.id }) { attachment ->
                         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 250.dp).testTag("attachment-${attachment.id}")) {
-                            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (attachment.uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else ChatIcon(ChatGlyph.File, modifier = Modifier.size(18.dp), tint = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(Modifier.weight(1f, false).padding(vertical = 8.dp)) {
-                                    Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                    Text(if (attachment.uploading) stringResource(R.string.ui_uploading_size, attachmentSize(attachment.uploadedBytes)) else attachment.error ?: attachmentSize(attachment.size), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val previewLabel = stringResource(R.string.draft_attachment_preview_named, attachment.name)
+                                Row(Modifier.weight(1f, false).testTag("preview-attachment-${attachment.id}")
+                                    .clickable(enabled = !attachment.uploading && attachment.error == null, onClickLabel = previewLabel, role = Role.Button) {
+                                        keyboard?.hide(); previewId = attachment.id
+                                    }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (attachment.uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else ChatIcon(ChatGlyph.File, modifier = Modifier.size(18.dp), tint = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(Modifier.weight(1f, false)) {
+                                        Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                        Text(if (attachment.uploading) stringResource(R.string.ui_uploading_size, attachmentSize(attachment.uploadedBytes)) else attachment.error ?: attachmentSize(attachment.size), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 if (attachment.error != null && attachment.expiresAt == null) TextButton(onClick = { controller.retryAttachment(attachment.id) }, enabled = editable, modifier = Modifier.testTag("retry-attachment-${attachment.id}")) { Text(stringResource(R.string.ui_retry)) }
                                 IconButton(onClick = { controller.removeAttachment(attachment.id) }, enabled = editable, modifier = Modifier.testTag("remove-attachment-${attachment.id}")) { ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_remove_named, attachment.name), modifier = Modifier.size(16.dp)) }

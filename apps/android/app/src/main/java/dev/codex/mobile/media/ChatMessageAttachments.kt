@@ -29,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Composable private fun decodedImage(body: MessageMediaBody?): State<Result<Bitmap>?> {
+@Composable internal fun decodedImage(body: MessageMediaBody?): State<Result<Bitmap>?> {
     val execution = LocalMobileExecution.current
     return produceState<Result<Bitmap>?>(null, body, execution) {
         value = null
@@ -115,7 +115,7 @@ private fun MessageAttachment.supportsInteractivePreview(body: MessageMediaBody?
 
 private data class PlainAttachmentContent(val rows: AttachmentTextRows?, val truncated: Boolean)
 
-@Composable private fun PlainAttachmentPreview(body: MessageMediaBody, modifier: Modifier) {
+@Composable internal fun PlainAttachmentPreview(body: MessageMediaBody, modifier: Modifier) {
     val execution = LocalMobileExecution.current
     val content by produceState<PlainAttachmentContent?>(null, body, execution) {
         value = withContext(execution.computation) {

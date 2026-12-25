@@ -38,6 +38,7 @@ internal class MobileGraph(context: Context, val execution: MobileExecution = Mo
         startRecordingService = { finish -> DictationRecordingService.start(app, finish, finish) },
         dictationProviderStore = dictationProviderStore, dictationProviderClient = dictationProviderClient,
         newChatFiles = NewChatFiles(java.io.File(app.noBackupFilesDir, "new-chat-files"), execution.io),
+        draftAttachmentPreviews = DraftAttachmentPreviews(java.io.File(app.cacheDir, "draft-attachment-previews"), execution.io),
         conversationNotifications = ConversationNotificationActions(
             historyViewed = { binding, epoch, page -> PushRuntime.historyViewed(app, binding, epoch, page) },
             questionsObserved = { binding, epoch, page -> PushRuntime.questionsObserved(app, binding, epoch, page) },

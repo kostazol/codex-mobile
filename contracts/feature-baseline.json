@@ -2780,6 +2780,22 @@
       ]
     },
     {
+      "id": "attachments.draft-preview",
+      "behavior": "A draft attachment opens for inspection before sending; the zoomable image shows the uploaded content and dismissing it preserves independent draft text and attachment identity. New-chat drafts preview staged bytes before thread creation. The separate remove control removes only the selected attachment.",
+      "checks": [
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentOwnershipScenarioTest",
+          "test": "draftAttachmentPreviewKeepsExactFilesAndDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.AttachmentOwnershipScenarioTest",
+          "test": "newChatAttachmentPreviewUsesStagedFileWithoutCreatingAThread"
+        }
+      ]
+    },
+    {
       "id": "history.groups",
       "behavior": "Completed work and nested commands expand downward and preserve reading anchors.",
       "checks": [

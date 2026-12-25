@@ -49,5 +49,9 @@ internal class NewChatFiles(private val directory: File, private val io: Corouti
     fun source(file: NewChatLocalFile): AttachmentSource =
         AttachmentSource(file.name, file.mimeType, file.size) { file(file.id).inputStream() }
 
+    suspend fun preview(file: NewChatLocalFile): MessageMediaBody? = withContext(io) {
+        file(file.id).inputStream().use { readDraftPreview(it, file.size) }?.let { draftPreviewBody(file.name, file.mimeType, it) }
+    }
+
     suspend fun remove(files: List<NewChatLocalFile>) = withContext(io) { files.forEach { file(it.id).delete() } }
 }

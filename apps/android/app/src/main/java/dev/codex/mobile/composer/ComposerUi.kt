@@ -67,6 +67,7 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun dismissPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(prediction: ComposerPredictionOffer) {}
     fun attach(source: AttachmentSource)
+    suspend fun previewAttachment(threadId: String, attachmentId: String): MessageMediaBody?
     fun attachAll(sources: List<AttachmentSource>) { sources.forEach(::attach) }
     fun composerError(message: String?)
     fun togglePlugin(id: String)
@@ -98,6 +99,7 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun dismissPrediction(target: ComposerPredictionTarget) = controller.dismissComposerPrediction(target)
     override fun dismissPrediction(prediction: ComposerPredictionOffer) = controller.dismissComposerPrediction(prediction)
     override fun attach(source: AttachmentSource) { controller.attach(source) }
+    override suspend fun previewAttachment(threadId: String, attachmentId: String) = controller.previewDraftAttachment(threadId, attachmentId)
     override fun composerError(message: String?) { controller.composerError(message) }
     override fun togglePlugin(id: String) { controller.togglePlugin(id) }
     override fun retryAttachment(localId: String) { controller.retryAttachment(localId) }

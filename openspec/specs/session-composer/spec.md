@@ -223,6 +223,31 @@ remain supported, without a new client file-size restriction.
 - **THEN** its late result cannot restore the file in the current draft, and the
   current persisted state retains the removal and unrelated fields.
 
+### Requirement: Review an attachment before sending
+Android SHALL open a completed or locally staged attachment from its composer
+card while preserving the independent draft and its send state. The preview
+SHALL use the exact bytes consumed by the upload or the new chat's staged file,
+subject to the existing native media limits. Images SHALL support the existing
+zoom and pan gestures. Removal SHALL remain a separate action. An unavailable
+local preview SHALL be explained without preventing ordinary delivery.
+
+#### Scenario: Check an existing chat's attached image or document
+- **WHEN** the user taps a ready attachment in the composer
+- **THEN** the app opens its fullscreen viewer using the selected file's local
+  upload bytes, without another upload or message submission.
+- **AND** closing the viewer preserves the draft and attachment identity. The
+  independent removal control removes only its selected file.
+
+#### Scenario: Check a file in a new chat draft
+- **WHEN** the user taps a staged attachment before creating the chat
+- **THEN** the app reads that local staged file without creating a thread or
+  contacting the PC to upload it.
+
+#### Scenario: The exact local preview is missing or oversized
+- **WHEN** the cached bytes are unavailable or the attachment exceeds the preview limit
+- **THEN** the viewer explains the condition while the original attachment remains
+  available for ordinary send and removal according to its upload state.
+
 ### Requirement: Native explicit writes retain feature ownership
 Android SHALL give send/stop and queue observation/editor/mutation operations
 independent feature ownership through narrow context and typed storage ports.

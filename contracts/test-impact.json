@@ -234,6 +234,7 @@
     "attachments": {
       "owns": [
         "apps/android/**/Attachment*.kt",
+        "apps/android/**/DraftAttachment*.kt",
         "apps/android/**/ImagePreview*.kt",
         "apps/android/**/ViewedImage*.kt",
         "apps/android/**/MessageMedia*.kt",
@@ -264,6 +265,8 @@
       "native": [
         "MarkdownFilePreviewScenarioTest",
         "ImagePreviewScenarioTest",
+        "AttachmentOwnershipScenarioTest#draftAttachmentPreviewKeepsExactFilesAndDraft",
+        "AttachmentOwnershipScenarioTest#newChatAttachmentPreviewUsesStagedFileWithoutCreatingAThread",
         "MessageMediaDownloadScenarioTest",
         "VisualizationPreviewScenarioTest",
         "ViewedImageScenarioTest",

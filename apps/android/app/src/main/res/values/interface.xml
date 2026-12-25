@@ -224,6 +224,9 @@
     <string name="ui_image_open_app">This image cannot be previewed. You can open the original file in another app.</string>
     <string name="ui_file_open_note">Open this file with an app on your device.</string>
     <string name="ui_open_attachment">Open attachment</string>
+    <string name="draft_attachment_preview_named">Preview %1$s</string>
+    <string name="draft_attachment_preview_unavailable">The local preview is unavailable. Select the file again to review it.</string>
+    <string name="draft_attachment_preview_too_large">This file exceeds the 20 MiB preview limit.</string>
     <string name="ui_file_open_failed">No app could open this file. Install a compatible reader and try again.</string>
     <string name="ui_opening">Opening…</string>
     <string name="ui_open_app">Open in another app</string>

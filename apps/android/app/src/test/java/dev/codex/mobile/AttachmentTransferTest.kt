@@ -3,10 +3,35 @@ package dev.codex.mobile
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 
 class AttachmentTransferTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun draftPreviewCapturesConfirmedResumeBytesAndRetainsOnlyTheExactOwner() = runTest {
+        val bytes = "The original uploaded content.".toByteArray()
+        val capture = DraftPreviewCapture(AttachmentSource("preview.txt", "text/plain", bytes.size.toLong()) { bytes.inputStream() })
+        capture.source.open().use { assertEquals(bytes.first().toInt(), it.read()) }
+        assertNull(capture.verified(bytes.size.toLong()))
+        val attachment = transferAttachment(capture.source, UploadOffset(5),
+            chunk = { offset, chunk -> offset + chunk.size },
+            complete = { size, _ -> Attachment("file", "preview.txt", "text/plain", size, Long.MAX_VALUE) }, progress = {})
+        val exact = requireNotNull(capture.verified(attachment.size))
+        assertArrayEquals(bytes, exact)
+        val directory = folder.newFolder()
+        val owner = listOf("pc", "server", "account", "device")
+        DraftAttachmentPreviews(directory).remember(owner, "chat", attachment.id, exact)
+        val recreated = DraftAttachmentPreviews(directory)
+        assertArrayEquals(bytes, recreated.read(owner, "chat", attachment)?.bytes)
+        assertNull(recreated.read(owner.dropLast(1) + "other-device", "chat", attachment))
+        assertNull(recreated.read(owner, "other-chat", attachment))
+        recreated.discard(owner, "chat", attachment.id)
+        assertNull(recreated.read(owner, "chat", attachment))
+    }
+
     @Test fun largeUnknownLengthDocumentUsesBoundedReadsAndHashesConfirmedBytesOnResume() = runTest {
         val bytes = ByteArray(5 * 1024 * 1024 + 17) { (it % 251).toByte() }
         var closed = false; var reads = 0; var chunks = 0; var complete = false

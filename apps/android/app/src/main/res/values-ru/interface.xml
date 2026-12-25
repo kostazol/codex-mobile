@@ -224,6 +224,9 @@
     <string name="ui_image_open_app">Не удалось показать изображение. Исходный файл можно открыть в другом приложении.</string>
     <string name="ui_file_open_note">Откройте файл в приложении на вашем устройстве.</string>
     <string name="ui_open_attachment">Открыть вложение</string>
+    <string name="draft_attachment_preview_named">Просмотреть %1$s</string>
+    <string name="draft_attachment_preview_unavailable">Локальная копия недоступна для просмотра. Выберите файл заново, чтобы проверить его.</string>
+    <string name="draft_attachment_preview_too_large">Файл превышает лимит просмотра в 20 МиБ.</string>
     <string name="ui_file_open_failed">Нет приложения для открытия этого файла. Установите подходящее приложение и повторите попытку.</string>
     <string name="ui_opening">Открытие…</string>
     <string name="ui_open_app">Открыть в другом приложении</string>

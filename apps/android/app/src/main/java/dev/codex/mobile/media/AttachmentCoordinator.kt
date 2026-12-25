@@ -20,7 +20,8 @@ internal interface AttachmentStorage {
     fun removeAttachment(threadId: String, attachmentId: String)
 }
 internal data class AttachmentContext(val threadId: String?, val isSubagent: Boolean, val editingQueue: Boolean,
-    val commandPending: Boolean, val composer: ComposerOptions?, val capabilities: Capabilities?)
+    val commandPending: Boolean, val composer: ComposerOptions?, val capabilities: Capabilities?,
+    val previewOwner: List<String?> = emptyList())
 internal data class AttachmentObservation(val threadId: String? = null, val attachments: List<DraftAttachment> = emptyList())
 
 /** Transfer sources and completed-but-unsaved results are volatile and connection-owned. */
@@ -34,7 +35,8 @@ internal class AttachmentCoordinator(
     private val reportError: (String?) -> Unit,
     private val revoked: suspend (String?) -> Unit,
     private val changed: (AttachmentObservation) -> Unit,
-    private val metadataCommitted: () -> Unit = {}
+    private val metadataCommitted: () -> Unit = {},
+    private val previews: DraftAttachmentPreviews = DraftAttachmentPreviews()
 ) {
     private sealed interface Phase {
         data object Uploading : Phase
@@ -43,7 +45,7 @@ internal class AttachmentCoordinator(
         data class SaveFailed(val attachment: Attachment, val message: String) : Phase
     }
     private class Transfer(val id: String, val threadId: String, val source: AttachmentSource,
-        var phase: Phase = Phase.Uploading, val bytes: AtomicLong = AtomicLong(), var job: Job? = null)
+        val previewOwner: List<String?>, var phase: Phase = Phase.Uploading, val bytes: AtomicLong = AtomicLong(), var job: Job? = null)
     private class Owner {
         val slots = Semaphore(2)
         val transfers = linkedMapOf<String, Transfer>()
@@ -77,7 +79,7 @@ internal class AttachmentCoordinator(
         if (visible(id).size >= options.attachmentCount) { reportError("Attach up to ${options.attachmentCount} files per message."); return }
         val maximum = options.attachmentMaximum
         if (maximum != null && (maximum == 0L || (source.size ?: 0) > maximum)) { reportError("The PC server allows ${maximum / 1024} KiB per file."); return }
-        val transfer = Transfer(UUID.randomUUID().toString(), id, source.copy(name = source.name.take(MAX_ATTACHMENT_NAME_LENGTH).ifBlank { "Attachment" }))
+        val transfer = Transfer(UUID.randomUUID().toString(), id, source.copy(name = source.name.take(MAX_ATTACHMENT_NAME_LENGTH).ifBlank { "Attachment" }), reading.previewOwner)
         owner.transfers[transfer.id] = transfer; reportError(null); start(owner, transfer)
     }
     fun retry(transferId: String) {
@@ -100,10 +102,15 @@ internal class AttachmentCoordinator(
             try {
                 val attachment = known ?: requestOwner.slots.withPermit {
                     current()
-                    sessions.authorized { token -> uploadSource(token, transfer.source, transfer.id) { bytes ->
+                    val capture = transfer.source.takeIf { (it.size ?: 0) <= MAX_MESSAGE_FILE_PREVIEW_BYTES }?.let(::DraftPreviewCapture)
+                    val uploaded = sessions.authorized { token -> uploadSource(token, capture?.source ?: transfer.source, transfer.id) { bytes ->
                         transfer.bytes.updateAndGet { maxOf(it, bytes) }
                         scope.launch { if (requestOwner === owner && requestOwner.transfers[transfer.id] === transfer) publish() }
                     } }
+                    current()
+                    transfer.phase = Phase.Saving(uploaded)
+                    capture?.verified(uploaded.size)?.let { previews.remember(transfer.previewOwner, transfer.threadId, uploaded.id, it) }
+                    uploaded
                 }
                 current(); transfer.phase = Phase.Saving(attachment); publish()
                 storage.commitAttachment(transfer.threadId, attachment, ::current)
@@ -121,6 +128,16 @@ internal class AttachmentCoordinator(
             }
         }
         transfer.job = job; job.start()
+    }
+    suspend fun preview(threadId: String, attachmentId: String): MessageMediaBody? {
+        val reading = context()
+        if (reading.threadId != threadId || reading.isSubagent || reading.editingQueue) return null
+        val attachment = storage.attachments(threadId).find { it.id == attachmentId } ?: return null
+        val body = previews.read(reading.previewOwner, threadId, attachment) ?: return null
+        val latest = context()
+        if (latest.threadId != threadId || latest.previewOwner != reading.previewOwner ||
+            storage.attachments(threadId).none { it == attachment }) return null
+        return body
     }
     fun remove(attachmentId: String) {
         val reading = context(); val id = reading.threadId ?: return
@@ -147,5 +164,7 @@ internal class AttachmentCoordinator(
             requestOwner.removals[attachmentId] = removal; removal.start()
         }
         storage.removeAttachment(id, attachmentId); publish(); scheduleSave()
+        val previewId = transfer?.let { completed(it.phase)?.id } ?: attachmentId
+        scope.launch { previews.discard(reading.previewOwner, id, previewId) }
     }
 }

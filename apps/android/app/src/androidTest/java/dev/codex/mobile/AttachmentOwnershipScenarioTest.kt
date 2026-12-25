@@ -1,14 +1,19 @@
 package dev.codex.mobile
 
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import java.io.IOException
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -20,23 +25,26 @@ import org.junit.Test
 class AttachmentOwnershipScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val capabilities = Capabilities(commands = true, composer = true, messageQueue = true, attachments = true)
-    private inner class Peer(name: String, private val held: Boolean = false) : MobileApi by ComposerReferenceApi() {
-        val session = Session(1, "$name-server", "$name-account", capabilities, "$name-device", "synthetic-access", "synthetic-refresh", Long.MAX_VALUE, Long.MAX_VALUE)
+    private inner class Peer(name: String, private val held: Boolean = false, canCreate: Boolean = false) : MobileApi by ComposerReferenceApi() {
+        val session = Session(1, "$name-server", "$name-account", capabilities.copy(createThreads = canCreate), "$name-device", "synthetic-access", "synthetic-refresh", Long.MAX_VALUE, Long.MAX_VALUE)
         val uploads = CopyOnWriteArrayList<String>(); val cancellations = CopyOnWriteArrayList<String>(); val jobs = CopyOnWriteArrayList<Job>()
+        val uploadedContents = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
         val release = CompletableDeferred<Unit>(); var uploaded: () -> Unit = {}
         val historyJob = AtomicReference<Job?>(); var beforeHistory: suspend () -> Unit = {}
         override suspend fun pair(secret: String, operationId: String) = session
         override suspend fun refresh(token: String, operationId: String) = session
-        override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, capabilities)
+        override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
         override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("shared-chat", "Synthetic attachment work", 1, "idle")), revision = "catalog", observedAt = 1000, activityCoverage = "complete"))
         override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
             historyJob.compareAndSet(null, currentCoroutineContext().job); beforeHistory()
             return Reply(HistoryPage(1, id, emptyList(), revision = "history", observedAt = 1000))
         }
         override suspend fun composer(token: String, id: String) = ComposerOptions(models = listOf(ComposerModel("model-a", "Synthetic model", efforts = listOf("low"), defaultEffort = "low")), selectedModel = "model-a", selectedEffort = "low", canSend = true, fileUpload = FileUploadPolicy("chunks-v1", 65536))
+        override suspend fun newComposer(token: String) = composer(token, "new-chat")
         override suspend fun queue(token: String, id: String, revision: String?) = Reply(QueuePage(1, id, emptyList(), "queue", 1000, source = "codex"))
         override suspend fun uploadSource(token: String, source: AttachmentSource, operationId: String, progress: (Long) -> Unit): Attachment {
             jobs += currentCoroutineContext().job; uploads += operationId; progress(65536)
+            if (source.mimeType in setOf("image/png", "text/plain")) uploadedContents[operationId] = source.open().use { it.readBytes() }
             if (held) withContext(NonCancellable) { release.await() }
             uploaded(); return Attachment(operationId, source.name, source.mimeType, source.size!!, Long.MAX_VALUE)
         }
@@ -129,6 +137,107 @@ class AttachmentOwnershipScenarioTest {
     }
     @Test fun retiredRemovalCannotUseTheNewHostsCredentials() = runBlocking<Unit> { crossOwner(false) }
     @Test fun retiredTransfersCannotBlockOrReplaceTheNewHostsFile() = runBlocking<Unit> { crossOwner(true) }
+    @Test fun draftAttachmentPreviewKeepsExactFilesAndDraft() = runBlocking<Unit> {
+        val api = Peer("preview")
+        val disk = store("preview", api)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val c = MobileController({ api }, disk, scope)
+        val png = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).let { bitmap ->
+            try {
+                for (y in 0 until 200) for (x in 0 until 200) bitmap.setPixel(x, y,
+                    if (x < 100) { if (y < 100) android.graphics.Color.RED else android.graphics.Color.BLUE }
+                    else { if (y < 100) android.graphics.Color.GREEN else android.graphics.Color.YELLOW })
+                ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            } finally { bitmap.recycle() }
+        }
+        try {
+            show(c)
+            compose.runOnIdle { c.attach(AttachmentSource("preview.png", "image/png", png.size.toLong()) { png.inputStream() }) }
+            compose.waitUntil(5000) { c.state.value.attachments.singleOrNull()?.expiresAt != null }
+            val id = c.state.value.attachments.single().id
+            assertArrayEquals(png, api.uploadedContents[id])
+            compose.onNodeWithTag("preview-attachment-$id", useUnmergedTree = true).assertIsDisplayed().assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-media-image").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
+            val image = compose.onNodeWithTag("message-media-image")
+            val pixels = image.captureToImage().toPixelMap()
+            val distance = minOf(pixels.width, pixels.height) / 8
+            assertEquals(Color.Red, pixels[pixels.width / 2 - distance, pixels.height / 2 - distance])
+            assertEquals(Color.Yellow, pixels[pixels.width / 2 + distance, pixels.height / 2 + distance])
+            val fitted = image.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            image.performTouchInput { doubleClick(center) }
+            assertNotEquals(fitted, image.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+            compose.onNodeWithTag("message-media-close").assertIsEnabled().performTouchInput { click(center) }
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent draft")
+            compose.onNodeWithTag("send-message").assertIsEnabled()
+            assertEquals(listOf(id), disk.load().attachments["shared-chat"].orEmpty().map { it.id })
+            assertTrue(disk.load().pendingCommands.isEmpty())
+            assertEquals(listOf(id), api.uploads)
+            val text = "Second attachment remains.".toByteArray()
+            compose.runOnIdle { c.attach(AttachmentSource("preview.txt", "text/plain", text.size.toLong()) { text.inputStream() }) }
+            compose.waitUntil(5000) { c.state.value.attachments.let { it.size == 2 && it.all { file -> file.expiresAt != null } } }
+            val secondId = c.state.value.attachments.single { it.id != id }.id
+            compose.onNodeWithTag("remove-attachment-$id").assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { c.state.value.attachments.singleOrNull()?.id == secondId }
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("preview-attachment-$secondId", useUnmergedTree = true).assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-file-text").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("message-file-text").assertTextEquals("Second attachment remains.")
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent draft")
+            assertArrayEquals(text, api.uploadedContents[secondId])
+            compose.waitUntil(5000) { runBlocking { disk.load().attachments["shared-chat"].orEmpty().map { it.id } == listOf(secondId) } }
+            assertEquals(listOf(id, secondId), api.uploads)
+        } catch (failure: Throwable) { runCatching { capture("preview", c) }; throw failure }
+        finally { compose.runOnIdle { c.background() }; scope.coroutineContext.job.cancelAndJoin() }
+    }
+    @Test fun newChatAttachmentPreviewUsesStagedFileWithoutCreatingAThread() = runBlocking<Unit> {
+        val api = Peer("new-preview", canCreate = true)
+        val disk = store("new-preview", api)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val now = System::currentTimeMillis
+        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir,
+            "new-chat-preview-${java.util.UUID.randomUUID()}")
+        val local = NewChatFiles(directory, Dispatchers.IO)
+        val c = MobileController(scope, Dispatchers.Default, { error("No audio in this fixture") }, now,
+            MobileSessionOwner({ api }, disk, now, Dispatchers.Default), newChatFiles = local)
+        try {
+            show(c)
+            compose.runOnIdle { c.startNewChatDraft(projectFilter = PROJECTLESS_FILTER) }
+            compose.waitUntil(5000) { c.newChatDrafts.value.options?.fileUpload?.protocol == "chunks-v1" }
+            compose.onNodeWithTag("new-chat-draft").assertIsDisplayed()
+            val text = "Staged attachment before the first send.".toByteArray()
+            compose.runOnIdle {
+                c.newChatCoordinator.updateText("Independent new chat draft")
+                c.newChatCoordinator.stage(listOf(AttachmentSource("staged.txt", "text/plain", text.size.toLong()) { text.inputStream() }))
+            }
+            compose.waitUntil(5000) { c.newChatDrafts.value.let { !it.busy && it.active?.files?.size == 1 } }
+            val original = requireNotNull(c.newChatDrafts.value.active)
+            val id = original.files.single().id
+            compose.onNodeWithTag("preview-attachment-$id", useUnmergedTree = true).assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-file-text").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("message-file-text").assertTextEquals("Staged attachment before the first send.")
+            compose.onNodeWithTag("message-media-close").assertIsEnabled().performTouchInput { click(center) }
+            compose.onNodeWithTag("message-media-preview").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent new chat draft")
+            assertEquals(original, requireNotNull(c.newChatDrafts.value.active))
+            assertEquals(original, disk.load().newChatDrafts[original.id])
+            assertNull(original.thread)
+            assertNull(original.creation)
+            assertTrue(api.uploads.isEmpty())
+            compose.onNodeWithTag("remove-attachment-$id").assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { c.newChatDrafts.value.let { !it.busy && it.active?.files?.isEmpty() == true } }
+            compose.onNodeWithTag("draft-input").assertTextEquals("Independent new chat draft")
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        } catch (failure: Throwable) { runCatching { capture("new-preview", c) }; throw failure }
+        finally {
+            compose.runOnIdle { c.background() }
+            scope.coroutineContext.job.cancelAndJoin()
+            directory.deleteRecursively()
+        }
+    }
     @Test fun metadataSaveRetryKeepsTheFileAndIndependentDraftWithoutUploadingAgain() = runBlocking<Unit> {
         val api = Peer("old"); val disk = store("save", api); val refusing = AtomicBoolean()
         val historyRelease = CompletableDeferred<Unit>(); api.beforeHistory = { historyRelease.await() }

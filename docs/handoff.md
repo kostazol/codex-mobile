@@ -1,5 +1,20 @@
 # Local operation
 
+## Draft attachment review, 2026-12-25
+
+Android 0.11.125 (versionCode 139) opens ready composer attachments by tapping
+their file card. Images use the native zoomable viewer, text and Markdown use
+the existing local renderers, and supported files can open in another app.
+Existing-chat previews capture only complete bounded bytes consumed by the
+upload; new-chat previews read the already staged local file. The private
+preview cache is bounded and scoped to the paired account, device and chat.
+An evicted or pre-upgrade local preview and files over 20 MiB report their
+availability without changing file transfer admission. The separate remove
+action still controls the exact attachment, and dismissal keeps the draft.
+This is the owner's requested composer behavior; the original-app version page
+could not be read on 2026-12-25 and upstream gesture parity remains unverified.
+Read `node scripts/mobile.mjs validation status` for the candidate checks.
+
 ## Concise release descriptions, 2026-12-25
 
 Release descriptions retain bilingual product changes, installation details and
