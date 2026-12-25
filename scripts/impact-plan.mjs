@@ -77,6 +77,7 @@ const reviewedAndroidTestGradleStates=[
 const reviewedVersionOnlyGradleStates=new Set([
   ...reviewedAndroidTestGradleStates,
   '98ace7dc6fb1d20f58b2c1f3d6a5f9589a9bed1fcc3fdd76c6674fac715d06c4', // Compose classpath and keep inference inputs at 3b7f1a4
+  'e1eb7f043497842a9cd9ddfdc722aa8b0d7344ad084e6b0428c68c349846faa2', // Release channel and preview keep inputs validated at effc9b85
 ]);
 function normalizeAndroidGradleVersion(source) {
   const text=source.replaceAll('\r\n','\n');

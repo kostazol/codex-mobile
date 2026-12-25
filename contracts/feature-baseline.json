@@ -3021,7 +3021,7 @@
     },
     {
       "id": "history.markdown",
-      "behavior": "User links and entities remain readable and clickable. Android text selection spans adjacent Markdown list items and copies selected rendered text with its markers and line breaks. Assistant Desktop completion and created-chat directives have native rows, canonical chat links retain their labels and open exact same-PC threads, unavailable media keeps a readable label, and literal examples retain their text.",
+      "behavior": "User links and entities remain readable and clickable. Android text selection spans adjacent Markdown list items and other Markdown blocks within the same response. Select all includes off-screen response text, and copying preserves the rendered markers and line breaks without including action labels. Assistant Desktop completion and created-chat directives have native rows, canonical chat links retain their labels and open exact same-PC threads, unavailable media keeps a readable label, and literal examples retain their text.",
       "checks": [
         {
           "layer": "jvm",
@@ -3037,6 +3037,16 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.HistorySelectionScenarioTest",
           "test": "selectionHandleCopiesAcrossNumberedListItems"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistorySelectionScenarioTest",
+          "test": "selectionHandleCopiesAcrossMarkdownBlocks"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistorySelectionScenarioTest",
+          "test": "selectAllCopiesTheWholeLongResponseWithoutCodeControls"
         },
         {
           "layer": "jvm",

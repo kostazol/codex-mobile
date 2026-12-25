@@ -1,5 +1,18 @@
 # Local operation
 
+## Markdown response selection, 2026-12-25
+
+Android 0.11.124 (versionCode 138) groups the rendered blocks of one message in
+a shared selection container, keeping action labels outside the selection.
+The new drag scenario reproduced the clipboard truncation to the first
+paragraph on 0.11.123. The current scenarios cover selection across paragraph,
+heading and list boundaries, Select all on long content, and the original
+list-item behavior. Formatted file preview retains a selectable container for
+each lazily mounted block. Use `node scripts/mobile.mjs validation status` to
+read the exact candidate validation. The reviewed Gradle shape from the
+fully validated 0.11.123 candidate allows ordinary version-only increments
+to follow the release-metadata impact rule.
+
 ## Install an app update from the Settings overview, 2026-12-25
 
 Android 0.11.123 (versionCode 137) offers installation directly in the expanded

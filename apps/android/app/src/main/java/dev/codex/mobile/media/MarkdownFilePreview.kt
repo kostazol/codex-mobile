@@ -214,7 +214,9 @@ private data class MarkdownFileSearchResult(
                     val tableScroll = (block as? MarkdownBlock.Table)?.scrollGroup?.let { group ->
                         tablePositions.getOrPut(group) { ScrollState(0) }
                     }
-                    MarkdownBlockContent(block, { inlineMarkdown(it, codeBackground, linkColor) }, search = selection, tableScroll = tableScroll)
+                    SelectionContainer {
+                        MarkdownBlockContent(block, { inlineMarkdown(it, codeBackground, linkColor) }, search = selection, tableScroll = tableScroll)
+                    }
                 }
             }
         }

@@ -927,6 +927,14 @@ readable assistant Markdown/code, compact navigation and a persistent composer.
 - **THEN** the selection extends into that item. Copying the range preserves
   the selected rendered text, including selected list markers and line breaks.
 
+#### Scenario: Select across the Markdown blocks of one response
+- **WHEN** the reader extends a selection from a paragraph into headings, lists
+  or other rendered text in the same response, or chooses Select all
+- **THEN** the selection includes the requested text across block boundaries,
+  including content beyond the visible viewport for Select all.
+- **AND** copying the selection preserves rendered markers and line breaks.
+  Action labels and other message controls stay outside the selected text.
+
 ### Requirement: Persistent appearance and safe upgrade
 Android SHALL offer dark, light and system themes without discarding pairing,
 selected chat or drafts, including after an update signed with the existing key.

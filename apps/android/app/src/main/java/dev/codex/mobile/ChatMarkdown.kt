@@ -10,6 +10,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -294,10 +295,12 @@ internal fun inlineMarkdown(
     val renderInline: (String) -> AnnotatedString = {
         inlineMarkdown(it, colors.surfaceContainerHigh, linkColor, fileLinks, openThread, localImageAltText = renderDesktopMarkup)
     }
-    Column(modifier) {
-        blocks.forEachIndexed { index, block ->
-            if (index > 0) Spacer(Modifier.height(20.dp))
-            MarkdownBlockContent(block, renderInline, fileLinks, openThread)
+    SelectionContainer {
+        Column(modifier) {
+            blocks.forEachIndexed { index, block ->
+                if (index > 0) Spacer(Modifier.height(20.dp))
+                MarkdownBlockContent(block, renderInline, fileLinks, openThread)
+            }
         }
     }
 }
@@ -321,24 +324,24 @@ internal fun inlineMarkdown(
         is MarkdownBlock.Visualization -> {
             val open = fileLinks[block.target]
             if (open != null) {
-                FilledTonalButton(
-                    onClick = open,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
-                ) {
-                    Text(stringResource(R.string.ui_visualization_open))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
+                DisableSelection {
+                    FilledTonalButton(
+                        onClick = open,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("message-visualization-open"),
+                    ) {
+                        Text(stringResource(R.string.ui_visualization_open))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        ChatIcon(ChatGlyph.ChevronRight, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    }
                 }
             }
         }
-        is MarkdownBlock.Paragraph -> SelectionContainer {
-            MarkdownText(renderInline(block.text), typography.bodyLarge, search?.matches(0))
-        }
-        is MarkdownBlock.Heading -> SelectionContainer {
+        is MarkdownBlock.Paragraph -> MarkdownText(renderInline(block.text), typography.bodyLarge, search?.matches(0))
+        is MarkdownBlock.Heading -> {
             val style = if (block.level <= 2) typography.titleLarge else typography.titleMedium
             MarkdownText(renderInline(block.text), style.copy(fontWeight = FontWeight.SemiBold), search?.matches(0), Modifier.padding(top = 4.dp))
         }
-        is MarkdownBlock.Quote -> SelectionContainer {
+        is MarkdownBlock.Quote -> {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(colors.outlineVariant, RoundedCornerShape(2.dp)))
                 MarkdownText(renderInline(block.text), typography.bodyLarge.copy(color = colors.onSurfaceVariant), search?.matches(0))
@@ -387,22 +390,26 @@ internal fun inlineMarkdown(
         ) {
             val color = MaterialTheme.colorScheme.onSurfaceVariant
             ChatIcon(ChatGlyph.Check, modifier = Modifier.size(18.dp), tint = color)
-            SelectionContainer { Text(markup.title, color = color, style = MaterialTheme.typography.bodyMedium) }
+            Text(markup.title, color = color, style = MaterialTheme.typography.bodyMedium)
         }
-        is HistoryDesktopMarkup.CreatedThread -> if (openThread != null) {
-            FilledTonalButton(
-                onClick = { openThread(markup.threadId) },
-                modifier = Modifier.testTag("history-created-thread"),
-            ) { Text(stringResource(R.string.ui_history_open_created_thread)) }
-        } else {
-            Text(stringResource(R.string.ui_history_thread_created), style = MaterialTheme.typography.bodyMedium)
+        is HistoryDesktopMarkup.CreatedThread -> DisableSelection {
+            if (openThread != null) {
+                FilledTonalButton(
+                    onClick = { openThread(markup.threadId) },
+                    modifier = Modifier.testTag("history-created-thread"),
+                ) { Text(stringResource(R.string.ui_history_open_created_thread)) }
+            } else {
+                Text(stringResource(R.string.ui_history_thread_created), style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        HistoryDesktopMarkup.UnavailableVisualization -> Text(
-            stringResource(R.string.ui_visualization_open_failed),
-            modifier = Modifier.testTag("history-visualization-unavailable"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        HistoryDesktopMarkup.UnavailableVisualization -> DisableSelection {
+            Text(
+                stringResource(R.string.ui_visualization_open_failed),
+                modifier = Modifier.testTag("history-visualization-unavailable"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 
@@ -410,21 +417,19 @@ internal fun inlineMarkdown(
     val style = MaterialTheme.typography.bodyLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((index, item) in items.withIndex()) {
-                // Compose inserts a newline between selected Text nodes. Keep each marker with its item.
-                val prefix = "${item.marker} "
-                val width = measurer.measure(prefix, style = style, softWrap = false).size.width
-                val indent = with(density) { width.toSp() }
-                val text = buildAnnotatedString {
-                    withStyle(ParagraphStyle(textIndent = TextIndent(restLine = indent))) {
-                        append(prefix)
-                        append(renderInline(item.text))
-                    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((index, item) in items.withIndex()) {
+            // Compose inserts a newline between selected Text nodes. Keep each marker with its item.
+            val prefix = "${item.marker} "
+            val width = measurer.measure(prefix, style = style, softWrap = false).size.width
+            val indent = with(density) { width.toSp() }
+            val text = buildAnnotatedString {
+                withStyle(ParagraphStyle(textIndent = TextIndent(restLine = indent))) {
+                    append(prefix)
+                    append(renderInline(item.text))
                 }
-                MarkdownText(text, style, search?.matches(index), Modifier.fillMaxWidth())
             }
+            MarkdownText(text, style, search?.matches(index), Modifier.fillMaxWidth())
         }
     }
 }
@@ -434,16 +439,16 @@ internal fun inlineMarkdown(
     var copied by remember(block.copyText) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth()) {
-            if (block.copyText != null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(block.language.ifBlank { stringResource(R.string.semantic_code) }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { clipboard.setText(AnnotatedString(block.copyText)); copied = true }) { ChatIcon(if (copied) ChatGlyph.Check else ChatGlyph.Copy, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(if (copied) R.string.ui_copied else R.string.ui_copy), style = MaterialTheme.typography.labelMedium) }
-            }
-            SelectionContainer {
-                val style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 21.sp)
-                val layout = if (block.wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
-                Box(layout.padding(14.dp)) {
-                    MarkdownText(AnnotatedString(block.text), style, search?.matches(0))
+            if (block.copyText != null) DisableSelection {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(block.language.ifBlank { stringResource(R.string.semantic_code) }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(block.copyText)); copied = true }) { ChatIcon(if (copied) ChatGlyph.Check else ChatGlyph.Copy, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(if (copied) R.string.ui_copied else R.string.ui_copy), style = MaterialTheme.typography.labelMedium) }
                 }
+            }
+            val style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 21.sp)
+            val layout = if (block.wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
+            Box(layout.padding(14.dp)) {
+                MarkdownText(AnnotatedString(block.text), style, search?.matches(0))
             }
         }
     }
@@ -463,9 +468,7 @@ internal fun inlineMarkdown(
             Row(Modifier.background(if (header) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)) {
                 repeat(block.columns) { column ->
                     val slot = if (column < row.size) textIndex++ else null
-                    SelectionContainer {
-                        MarkdownText(renderInline(row.getOrElse(column) { "" }), style, slot?.let { search?.matches(it) }, Modifier.width(180.dp).padding(12.dp))
-                    }
+                    MarkdownText(renderInline(row.getOrElse(column) { "" }), style, slot?.let { search?.matches(it) }, Modifier.width(180.dp).padding(12.dp))
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
