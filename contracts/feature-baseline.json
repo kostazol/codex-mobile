@@ -3124,7 +3124,7 @@
     },
     {
       "id": "questions.answer-history",
-      "behavior": "Question cards open the exact form, retain readable answers across relaunch and display each linked answer once while its source card is in the readable interval. A managed async form remains actionable beyond the latest page of the exact active turn within the discovery budget. Newer committed replies settle it, and delivery stays bound to the original turn. A visible shared App Server chat can attach to an exact nonsecret blocking question and submit the selected native answer once. Details separate question and answer. Unmatched, uncertain, ordinary text and attachments remain available.",
+      "behavior": "Question cards open the exact form, retain readable answers across relaunch and display each linked answer once while its source card is in the readable interval. A focused free-text answer remains visible as it grows with the software keyboard open. A managed async form remains actionable beyond the latest page of the exact active turn within the discovery budget. Newer committed replies settle it, and delivery stays bound to the original turn. A visible shared App Server chat can attach to an exact nonsecret blocking question and submit the selected native answer once. Details separate question and answer. Unmatched, uncertain, ordinary text and attachments remain available.",
       "checks": [
         {
           "layer": "node",
@@ -3160,6 +3160,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.QuestionAnswerScenarioTest",
           "test": "answerSurvivesColdLaunchAfterOnlyFixtureDismissalIsCleared"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QuestionImeScenarioTest",
+          "test": "growingFreeformAnswerStaysAboveOpenKeyboard"
         },
         {
           "layer": "jvm",

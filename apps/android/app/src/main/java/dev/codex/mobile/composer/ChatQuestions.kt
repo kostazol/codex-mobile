@@ -4,6 +4,8 @@ import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -14,6 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -118,10 +122,25 @@ private val Question.isCommandApproval: Boolean
                         // Keep capture in the editor's slot. Removing a separate
                         // recording row moved Send/Skip under the former Stop hit area.
                         if (!question.choicesOnly) {
+                            val answerRequester = remember { BringIntoViewRequester() }
+                            var answerFocused by remember { mutableStateOf(false) }
+                            var answerHeight by remember { mutableIntStateOf(0) }
+                            // Focus relocation alone does not account for new lines
+                            // increasing the field's height while the IME is open.
+                            LaunchedEffect(state.selectedId, question.turnId, question.id,
+                                answerFocused, answerHeight, canEditAnswer, replacingEditor) {
+                                if (answerFocused && answerHeight > 0 && canEditAnswer && !replacingEditor) {
+                                    answerRequester.bringIntoView()
+                                }
+                            }
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 OutlinedTextField(value = freeform, onValueChange = { controller.questionDraft(question.id, value(selected, it)) }, enabled = canEditAnswer, placeholder = { Text(stringResource(R.string.ui_answer)) }, minLines = 1, maxLines = 4, shape = RoundedCornerShape(4.dp),
                                     trailingIcon = { IconButton(onClick = { keyboard?.hide(); dictation.start() }, enabled = canAnswer, modifier = Modifier.size(48.dp).testTag("question-voice")) { ChatIcon(ChatGlyph.Mic, stringResource(R.string.ui_dictate_answer)) } },
-                                    modifier = Modifier.fillMaxWidth().then(if (replacingEditor) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("question-answer-input")))
+                                    modifier = Modifier.fillMaxWidth()
+                                        .bringIntoViewRequester(answerRequester)
+                                        .onFocusChanged { answerFocused = it.isFocused }
+                                        .onSizeChanged { answerHeight = it.height }
+                                        .then(if (replacingEditor) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("question-answer-input")))
                                 if (replacingEditor) RecordedDictationControls(recording!!, controller.dictationUiActions, prefix = "question-voice")
                             }
                             if (recording?.phase == "error") RecordedDictationControls(recording, controller.dictationUiActions, prefix = "question-voice")

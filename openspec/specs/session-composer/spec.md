@@ -511,6 +511,13 @@ SHALL target the exact outstanding question and retain durable replay protection
 - **THEN** the session server receives that question reply with durable replay protection and Android
   reflects its acknowledgement without creating an ordinary chat message.
 
+#### Scenario: Type a growing answer with the keyboard open
+- **WHEN** a focused free-text answer in the question form grows as the user types
+  with the software keyboard open
+- **THEN** Android scrolls the form as needed to keep the growing answer visible.
+- **AND** longer answers continue to scroll inside the bounded editor without
+  requiring the user to dismiss and reopen the keyboard.
+
 #### Scenario: Question changes before submission
 - **WHEN** a pending question has already been answered or replaced
 - **THEN** submission cannot answer a different question and the client refreshes the

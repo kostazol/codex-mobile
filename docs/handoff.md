@@ -1,5 +1,16 @@
 # Local operation
 
+## Question answer visibility, 2026-12-25
+
+Android 0.11.129 (versionCode 143) brings the focused free-text question
+editor back into the visible dialog viewport when its measured height changes.
+The bounded editor retains its internal text scrolling, including while the
+soft keyboard stays open. The original implementation reproduced clipping
+after a new line in `QuestionImeScenarioTest#growingFreeformAnswerStaysAboveOpenKeyboard`;
+the retained diagnostic is under
+`.local/impact-validation/runs/question-ime-baseline-20261225/evidence-reference`.
+Check `node scripts/mobile.mjs validation status` for current candidate evidence.
+
 ## System chat file downloads, 2026-12-25
 
 Android 0.11.128 (versionCode 142) uses Android DownloadManager for the default

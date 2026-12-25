@@ -129,6 +129,7 @@
       "native": [
         "QuestionHistoryScenarioTest",
         "QuestionAnswerScenarioTest",
+        "QuestionImeScenarioTest#growingFreeformAnswerStaysAboveOpenKeyboard",
         "ApprovalWaitingScenarioTest"
       ]
     },
