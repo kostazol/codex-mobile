@@ -86,7 +86,8 @@ class QuickServerPickerLayoutScenarioTest {
             current,
             Chat("icons", "Проверить иконки в тёмной теме", midnight - 1, "idle", project = "design-system")
         ))
-        val homeChat = Chat("photos", "Собрать альбом из поездки", midnight + 4, "idle", project = "photo-library")
+        val homeChat = Chat("photos", "Собрать альбом из поездки", midnight + 4, "idle",
+            project = "photo-library", projectId = "photos-project")
         val home = Pc("home", "Дом", emptyList(), listOf(homeChat))
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val configuration = Configuration(base.resources.configuration).apply {
@@ -162,6 +163,10 @@ class QuickServerPickerLayoutScenarioTest {
             search.performTextReplacement("PHOTO-LIBRARY")
             compose.onNodeWithTag(home.row(homeChat)).assertIsDisplayed()
             compose.onNodeWithTag(row).assertDoesNotExist()
+            // A cached label can still be displayed on a row without proving current folder membership.
+            search.performTextReplacement("mobile-release-automation")
+            compose.onNodeWithTag(row).assertDoesNotExist()
+            compose.onNodeWithTag(home.row(homeChat)).assertDoesNotExist()
             search.performTextReplacement("STUDIO")
             search.assertTextContains("STUDIO")
             compose.onNodeWithTag(home.row(homeChat)).assertDoesNotExist()
