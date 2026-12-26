@@ -62,6 +62,17 @@ internal fun decodeWireChatPage(body: String): ChatPage = WireJson.decodeFromStr
     require(it.catalogState == null || it.catalogState == "current" || it.refreshing)
 }
 
+internal suspend fun <T> readCatalogPage(cursor: String?, revision: String?, get: suspend (String?) -> T): T {
+    try {
+        return get(revision)
+    } catch (error: ApiFailure) {
+        if (cursor != null || error.status != 409 || error.code != "source_changed" || !error.retryable) throw error
+        // The authorized view changed mid-read. Let the new source settle and request a full head.
+        delay(500)
+        return get(null)
+    }
+}
+
 /** Optional metadata-only lookup. A failed or unsupported read must never mean an empty catalog. */
 internal interface ChatLookupApi {
     suspend fun lookupChats(token: String, ids: List<String>): ChatPage
@@ -383,7 +394,7 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     override suspend fun refresh(token: String, operationId: String): Session = WireJson.decodeFromString(request("/v1/auth/refresh", body = mapOf("refreshToken" to token, "operationId" to operationId)).text)
     override suspend fun identity(token: String): Identity = WireJson.decodeFromString(request("/v1/session", token).text)
     override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
-        val result = request("/v1/threads", token, cursor = cursor, revision = revision)
+        val result = readCatalogPage(cursor, revision) { request("/v1/threads", token, cursor = cursor, revision = it) }
         return if (result.unchanged) Reply(notModified = true) else Reply(decodeWireChatPage(result.text).also { require(it.schemaVersion == 1) })
     }
     override suspend fun lookupChats(token: String, ids: List<String>): ChatPage {
@@ -394,7 +405,9 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     override suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
         cursor: String?): ChatPage {
         require(query.isNotBlank())
-        val result = request("/v1/threads", token, cursor = cursor, query = query, projectId = projectId, projectless = projectless)
+        val result = readCatalogPage(cursor, null) {
+            request("/v1/threads", token, cursor = cursor, query = query, projectId = projectId, projectless = projectless)
+        }
         val page = decodeWireChatPage(result.text)
         if (page.searchCoverage == null) throw ApiFailure(501, "Update the PC backend to search chat history.")
         require(page.schemaVersion == 1 && when (page.searchCoverage) {
@@ -438,7 +451,9 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     }
     override suspend fun projectChats(token: String, projectId: String?, projectless: Boolean, cursor: String?, revision: String?): Reply<ChatPage> {
         require(projectId != null || projectless)
-        val result = request("/v1/threads", token, cursor = cursor, revision = revision, projectId = projectId, projectless = projectless)
+        val result = readCatalogPage(cursor, revision) {
+            request("/v1/threads", token, cursor = cursor, revision = it, projectId = projectId, projectless = projectless)
+        }
         return if (result.unchanged) Reply(notModified = true) else Reply(decodeWireChatPage(result.text).also { require(it.schemaVersion == 1) })
     }
     override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> {

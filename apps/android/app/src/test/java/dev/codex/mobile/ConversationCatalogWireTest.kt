@@ -1,11 +1,47 @@
 package dev.codex.mobile
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationCatalogWireTest {
+    @Test fun changingSourceRetriesOnlyTheFirstPageOnceWithoutItsOldRevision() = runTest {
+        val changed = ApiFailure(409, "Retry", retryable = true, code = "source_changed")
+        for (old in listOf("etag", null)) {
+            val sent = mutableListOf<String?>()
+            val result = readCatalogPage(null, old) {
+                sent.add(it)
+                if (sent.size == 1) throw changed
+                "current"
+            }
+            assertEquals("current", result)
+            assertEquals(listOf(old, null), sent)
+        }
+        for ((cursor, error) in listOf(null to changed, "next" to changed,
+            null to ApiFailure(409, "Authorization changed", code = "source_changed"),
+            null to ApiFailure(409, "Expired", true, "project_snapshot_expired"),
+            null to ApiFailure(503, "Unavailable", true, "source_changed"))) {
+            var calls = 0
+            val failure = runCatching { readCatalogPage<Unit>(cursor, null) { calls++; throw error } }
+            assertTrue(failure.exceptionOrNull() === error)
+            assertEquals(if (cursor == null && error === changed) 2 else 1, calls)
+        }
+    }
+
+    @Test fun leavingACatalogDuringBackoffCancelsTheRetry() = runTest {
+        var calls = 0
+        val read = launch(start = CoroutineStart.UNDISPATCHED) {
+            readCatalogPage<Unit>(null, null) { calls++; throw ApiFailure(409, "Retry", true, "source_changed") }
+        }
+        read.cancelAndJoin()
+        assertEquals(1, calls)
+    }
+
     @Test fun catalogFreshnessSurvivesPersistenceAndLegacyPagesStillDecode() {
         fun body(state: String) = """
             {"schemaVersion":1,"priority":[],"recent":[],$state

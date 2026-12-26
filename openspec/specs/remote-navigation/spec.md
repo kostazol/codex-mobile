@@ -373,6 +373,13 @@ chats separately from its compact recent-chat switcher.
 - **AND** an expired cursor can restart the window once. A late reply for
   another connection, query or folder cannot replace the current window.
 
+#### Scenario: The source changes during the first catalog read
+- **WHEN** a first-page GET for the feed, a folder or a search returns
+  retryable `409 source_changed` and the read is still active
+- **THEN** Android retries that GET once with the same connection and query
+  and without a prior revision. Cancellation suppresses the retry.
+- **AND** this recovery does not repeat a cursor request or a command.
+
 #### Scenario: A saved PC is slow while another PC changes
 - **WHEN** the Android chat switcher is visible
 - **THEN** each saved PC refreshes independently within a shared concurrency limit.

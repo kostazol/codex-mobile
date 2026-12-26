@@ -1214,6 +1214,9 @@ folder. Activity remains independent. The general feed revision also changes
 when a folder or an older title changes outside the first page. The existing
 live event channel wakes observers. A retired indexed recent or folder cursor
 returns `409 project_snapshot_expired`. Refresh from the head with fresh cursors.
+On a retryable `409 source_changed` while reading the first page, Android can
+issue one fresh GET for the same PC and filters without the earlier revision.
+Cancellation stops this retry. It never replays a continuation or a command.
 
 Nonblank `GET /v1/threads?q=<fragment>` searches conversation titles, resolved
 project names and verified scheduled-task labels case-insensitively. The

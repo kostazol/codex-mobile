@@ -1,5 +1,14 @@
 # Local operation
 
+## First-page recovery, 2026-12-26
+
+The first installed-server timing series encountered one transient
+`source_changed` on a folder head. Android 0.11.133 retries a live first
+page once for that specific response. Bridge remains at 0.11.132.
+Run `node scripts/mobile.mjs validation run --base 60477289` for the
+Android follow-up. See `.local/catalog-1226` for the private timing
+and installation receipts. No physical phone test or publication.
+
 ## Shared chat catalog, 2026-12-26
 
 Windows Bridge and Android 0.11.132 use a bounded, event-driven chat catalog
