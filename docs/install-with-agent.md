@@ -55,12 +55,12 @@ or the owner asks for a build from source.
 
 ## Windows x64
 
-The example below uses stable release **Codex Mobile Setup 0.11.128**.
+The example below uses stable release **Codex Mobile Setup 0.11.134**.
 Setup is unsigned. For another version, download its matching release assets
 and use its setup instructions.
-[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.128/CodexMobileSetup.exe) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.128/CodexMobileSetup.exe.sha256) ·
-[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.128/bridge-release.json)
+[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/CodexMobileSetup.exe) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/CodexMobileSetup.exe.sha256) ·
+[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/bridge-release.json)
 
 In the download directory, verify the SHA-256 in standard-user PowerShell.
 
@@ -77,7 +77,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
 
 Check for **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**.
 Install any missing prerequisites, then validate the verified package in the
-same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.128/docs/windows-installer.md#install-prerequisites-separately)
+same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.134/docs/windows-installer.md#install-prerequisites-separately)
 
 ```powershell
 $validation = Start-Process -FilePath $setup -ArgumentList '-ValidateOnly' -Wait -PassThru
@@ -93,8 +93,8 @@ uses the guarded **Update Bridge** flow or `-Update -NonInteractive` for an
 authorized compatible update. Use the existing installation's version and
 ownership checks before updating. Keep its saved state, pairing and startup
 settings. Let active Desktop work finish before any required shared-mode
-restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.128/docs/windows-installer.md) ·
-[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.128/docs/pc-server-lifecycle.md#windows-setup-update)
+restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.134/docs/windows-installer.md) ·
+[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.134/docs/pc-server-lifecycle.md#windows-setup-update)
 
 For a standard installation, read status through the installed Bridge CLI
 and its recorded settings. Use the status result for local diagnostics and
@@ -110,8 +110,8 @@ Get-Content -LiteralPath (Join-Path $installRoot 'app\bridge-release.version')
 
 Check the shared Desktop connection if requested. Use **Phones → Add** in
 Bridge to open the local enrollment UI for a new pairing.
-[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.128/docs/windows-installer.md#https-for-the-phone) ·
-[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.128/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.134/docs/windows-installer.md#https-for-the-phone) ·
+[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.134/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
 
 ## macOS Apple silicon
 
@@ -175,13 +175,14 @@ also includes a reverse proxy example.
 
 ## Read back the Android connection
 
-The current stable Android release is **0.11.129** (versionCode 143).
-[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.129/codex-mobile-0.11.129.apk) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.129/codex-mobile-0.11.129.apk.sha256).
+The current stable Android release is **0.11.134** (versionCode 147).
+[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-0.11.134.apk) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-0.11.134.apk.sha256).
 Verify the APK against its matching SHA-256 file before installing. Android
 requires user confirmation when installing a signed update over an existing
-app. Update to Windows Bridge 0.11.128 to enable system downloads of private
-chat attachments on Android 10 and newer.
+app. Update each Windows PC to Bridge 0.11.134 for the local chat catalog,
+project refresh and search improvements. System downloads of private chat
+attachments require Android 10 or newer.
 
 From the phone's network, verify trusted HTTPS to the target computer.
 `GET /healthz` should return 200. Unauthenticated `GET /v1/session` should

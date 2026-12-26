@@ -1,5 +1,14 @@
 # Local operation
 
+## Joint stable release 0.11.134, 2026-12-26
+
+Android 0.11.134 (147) and Windows Bridge 0.11.134 include the catalog
+and observation changes below. The previous public downloads were Android
+0.11.129 and Bridge 0.11.128. Use the published main baseline
+`node scripts/mobile.mjs validation plan --base f90f2409` and check
+`node scripts/mobile.mjs deliver status` for current delivery evidence.
+Release receipts and public download checks belong in `.local/release-v0.11.134`.
+
 ## Native read capacity, 2026-12-26
 
 Bridge 0.11.134 shares four background RPC permits across observation,
