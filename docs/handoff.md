@@ -1,5 +1,19 @@
 # Local operation
 
+## Project refresh and retention, 2026-12-26
+
+The Bridge caches read-only membership separately from pending operations,
+handles native project and chat lifecycle signals, and offers bounded exact-ID
+lookup. Android refreshes saved PCs independently and reconciles visible rows,
+folder and search windows, pins and the current chat. Legacy unknown membership
+now omits the ID. The pre-change probes reproduced the stale and contradictory
+rows. Focused server and JVM checks passed during development. Local read-only
+checks verified the target chat and measured warm decoration and restart
+behavior. See `.local/project-cache-1226` for the private evidence, including
+the final package and installation readback when available. Run
+`node scripts/mobile.mjs validation run --base f0392494` for full impact status.
+This change has no publication request. Physical phone behavior is unverified.
+
 ## Intermittent project labels, 2026-12-25
 
 Bridge now tries another verified Desktop caller after an incomplete project

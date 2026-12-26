@@ -23,7 +23,7 @@ public sealed partial class NativeProjectIndex
         var nativeIds = threads.ToDictionary(pair => pair.Key, pair => catalog.HasPersistedAssignments
             ? pair.Value.ProjectId : ResolveProjectAlias(source, pair.Value.ProjectId), StringComparer.Ordinal);
         var needsDesktop = projectAssignments is not null && (!catalog.HasPersistedAssignments ||
-            rows.Any(row => NeedsDesktopAssignment(source, row.Id, nativeIds[row.Id])));
+            NeedsHistory(key, source, rows.Select(row => (row.Id, nativeIds[row.Id]))));
         var history = needsDesktop ? await DesktopHistoryAsync(scope, seeds, ct).ConfigureAwait(false) : null;
         var assignments = history?.Assignments ?? NoDesktopAssignments;
         var desktop = !catalog.HasPersistedAssignments && history is not null ? ReadDesktopProjects(source, history) : null;
@@ -41,6 +41,20 @@ public sealed partial class NativeProjectIndex
         {
             var thread = threads[row.Id];
             var nativeId = nativeIds[row.Id];
+            if (catalog.HasPersistedAssignments)
+            {
+                Resolution resolved;
+                lock (gate)
+                {
+                    if (!Current(key)) throw ApiFault.SourceChanged();
+                    resolved = Resolve(source, row.Id, nativeId, thread.Projectless, history, true);
+                }
+                complete &= !resolved.Incomplete;
+                if (filtered && (!resolved.Known || resolved.Id != filter.ProjectId)) continue;
+                result.Add(resolved.Known ? row with { ProjectId = resolved.Id, Project = resolved.Id is null ? null : source.Names[resolved.Id] }
+                    : WithoutMembership(row, null));
+                continue;
+            }
             var id = ProjectId(source, row.Id, nativeId, assignments);
             var desktopId = desktop is null ? null : DesktopProjectId(source, desktop, row.Id, nativeId, assignments);
             var verifiedProjectless = source.Projectless.Contains(row.Id) ||
@@ -62,7 +76,9 @@ public sealed partial class NativeProjectIndex
         var desktopRevision = history is null ? null : CatalogCodec.Revision(new
         {
             desktop = desktop?.Revision,
-            assignments = assignments.OrderBy(row => row.Key, StringComparer.Ordinal)
+            assignments = assignments.OrderBy(row => row.Key, StringComparer.Ordinal),
+            projectless = history.Projectless.Order(StringComparer.Ordinal),
+            unknown = history.Unknown.Order(StringComparer.Ordinal)
         });
         return new(result.ToArray(), complete, source.Revision, desktopRevision);
     }

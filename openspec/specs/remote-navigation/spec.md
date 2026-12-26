@@ -332,6 +332,30 @@ chats separately from its compact recent-chat switcher.
   project IDs retain precedence. An exact fallback cannot supply a complete
   folder snapshot or authorize a membership write.
 
+#### Scenario: A previously resolved project survives a restart or Desktop timeout
+- **WHEN** the current owner, account, profile and project map are verified
+  and a visible native chat temporarily lacks fresh membership
+- **THEN** the server may show the saved label without asserting a project ID.
+- **AND** an unknown chat cannot appear as confirmed projectless or authorize
+  creation. An unreadable profile or different account cannot use the saved label.
+
+#### Scenario: Project membership changes outside the phone
+- **WHEN** an archive, restoration, deletion, project change or history revert
+  arrives through the native connection or a later indexed reconciliation
+- **THEN** the server invalidates stale list results and fences older work.
+- **AND** archived or deleted IDs cannot enter a list from cache. A restored
+  chat is checked again. A revert alone preserves the chat.
+- **AND** bounded private SQLite storage retains at most 10,000 chat bindings
+  across at most four profiles, removes entries unseen for 90 days and caps
+  the database at 8 MiB. Loss of cache storage leaves native reading available.
+
+#### Scenario: A saved PC is slow while another PC changes
+- **WHEN** the Android chat switcher is visible
+- **THEN** each saved PC refreshes independently within a shared concurrency limit.
+- **AND** visible older rows, folders, searches, pins and the selected header
+  reconcile within their original connection. A stale response cannot override
+  a newer update. Refresh preserves the user's scroll position.
+
 #### Scenario: An ordinary Desktop is open alongside the shared Desktop
 - **WHEN** more than one local Desktop exposes an app-tools endpoint and the
   Bridge can verify the shared launcher's current Desktop owner

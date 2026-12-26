@@ -55,7 +55,7 @@ internal static class DesktopProjectIdentity
             (previousMap.ValueKind == JsonValueKind.Undefined || previousMap.GetRawText() == currentMap.GetRawText());
     }
 
-    private static bool TryAliasOwner(JsonElement saved, NativeReadScope scope, out string? owner)
+    internal static bool TryAliasOwner(JsonElement saved, NativeReadScope scope, out string? owner)
     {
         var currentMarker = Field(saved, "electron-renderer-content-owner");
         if (!scope.VerifiedLocalCodexLb || currentMarker.ValueKind == JsonValueKind.Undefined)

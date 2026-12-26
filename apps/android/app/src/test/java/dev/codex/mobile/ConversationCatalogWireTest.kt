@@ -1,10 +1,26 @@
 package dev.codex.mobile
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationCatalogWireTest {
+    @Test fun metadataLookupRejectsForeignRowsDuplicatesAndPartialCatalogs() {
+        fun lookup(rows: String, cursor: String = "") = decodeChatLookup("""
+            {"schemaVersion":1,"priority":[],"recent":[$rows],$cursor
+             "revision":"fixture","observedAt":1,"activityCoverage":"observed"}
+        """.trimIndent(), listOf("known"))
+        val row = """{"id":"known","title":"Chat","project":"Stale name","updatedAt":1,"phase":"unknown"}"""
+        val known = lookup(row).recent.single()
+        assertEquals("Stale name", known.project)
+        assertFalse(known.projectMembershipKnown)
+        assertTrue(lookup("").recent.isEmpty())
+        assertTrue(runCatching { lookup(row.replace("known", "foreign")) }.isFailure)
+        assertTrue(runCatching { lookup("$row,$row") }.isFailure)
+        assertTrue(runCatching { lookup(row, """"nextCursor":"more",""") }.isFailure)
+    }
+
     @Test fun onlyExplicitNullFromTheServerConfirmsNoProject() {
         val page = decodeWireChatPage("""
             {"schemaVersion":1,"priority":[

@@ -1,5 +1,31 @@
 # Architecture decisions
 
+## ADR 083 — Cache verified project membership separately from write intents
+
+Native lists decide which chats exist. The Bridge joins current rows to
+explicit profile, native and verified Desktop evidence. A bounded RAM index
+serves ordinary reads. A single background writer coalesces updates to
+`project-membership-cache.sqlite` in the private server state directory.
+SQLite is already packaged and can commit a move, removal or directory update
+atomically. The cache contains IDs, project labels and aliases, evidence kind
+and times. It excludes conversation text. Its profile digest binds the Bridge,
+source mode, home, workspace and renderer identity. Only display hints survive
+a restart. Operation journals and pending Desktop intents remain independent.
+
+Use the 8 MiB page cap, DELETE journaling and full auto-vacuum. A transient
+journal can require additional space. The cache and its exact SQLite companion
+files are outside state backups. Corruption allows rebuilding this cache only.
+Keep at most four profiles, 400 projects per profile and 10,000 associations
+overall. Prune by last native visibility after 90 days and evict oldest first.
+
+Native callbacks fence pending reads and enqueue bounded invalidations. The
+worker updates the catalog revision and wakes observers. A reconnect requires
+indexed reconciliation because events can be lost. Visible metadata refreshes
+on demand, with retries after 5, 15, 30, 60 and then 300 seconds. Background
+Push polling does not renew mobile demand. Full folder scans and search retain
+their own coverage checks. A shared, verified Desktop owner can reuse a pipe
+for one sequential cursor chain with ownership checks around every page.
+
 ## ADR 082 ? Open the conversation feed and draft first messages locally
 
 Chats is Home as well as the conversation switcher. All gathers the newest

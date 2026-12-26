@@ -850,6 +850,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads?projectId=…&cursor=…` | Bearer access | Ten chats belonging to this explicit project |
 | GET `/v1/threads?projectless=true&cursor=…` | Bearer access | Ten explicitly projectless chats; mutually exclusive with projectId |
 | GET `/v1/threads?q=…&cursor=…` | Bearer access | Catalog search over non-archived chats on this PC. Accepts the same project filters. |
+| GET `/v1/threads/lookup?ids=…` | Bearer access | Current indexed metadata for 1–50 distinct comma-separated chat IDs on this PC. |
 | GET `/v1/threads/{id}/turns?view=desktop&cursor=…` | Bearer access | `HistoryPage`; chronological ascending turns with outlines |
 | GET `/v1/threads/{id}/turns/{turnId}/events?view=desktop&cursor=…` | Bearer access | Root `TimelinePage`; at most sixty source-ordered outline nodes / 128 KiB |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Compatibility preview for installed clients, at most 8 MiB; no path or remote URL input |
@@ -1175,13 +1176,14 @@ The server can supplement missing membership from bounded, read-only local
 Desktop history. The exact Codex thread ID must match a native chat and its
 Desktop project ID must resolve to a current native project. Explicit
 source membership and projectless assignments remain authoritative. This
-augmentation reads up to 1,000 Desktop history rows with an eight-second budget.
-An incomplete scan can retry through another verified caller within that budget.
-If the complete history is still unavailable, recent and priority decoration
-can verify the exact Desktop assignment of up to three newest unresolved
-interactive chats within the same budget. The fallback uses current native
-project IDs and explicit mappings, and cannot supply a complete filtered
-snapshot or authorize a write. An exact match can also validate the selected source chat when
+augmentation reads up to 1,000 Desktop history rows within 6.5 seconds.
+For visible chats with a saved assignment table the server reads up to two
+50-row pages first, stopping as soon as the requested IDs are covered. It can
+retry another verified caller and check up to three missing chats individually.
+This job has a six-second budget. Cold lists wait up to 1.8 seconds and warm
+lists can use the current RAM view while the job finishes. A complete folder
+requires independent native coverage. Cached evidence never authorizes a write.
+A fresh exact match can also validate the selected source chat when
 creating another chat in its current project. When the saved assignment table
 is absent, named-project creation requires a current local Desktop project and
 a unique explicit link to the App Server project. The Bridge verifies the
@@ -1223,6 +1225,20 @@ continuation can be retried after a lost response. An expired or mismatched
 cursor returns `409 thread_search_expired`. An unsupported search can return
 `501 not_supported`. Ordinary browsing omits `searchCoverage` and uses its
 existing cursors.
+
+The optional chat lookup accepts just one `ids` parameter. IDs use 1–128 ASCII
+letters, digits, underscores or hyphens. It returns a thread page with an empty
+`priority`, no continuation and only current-account, unarchived, interactive
+matches in `recent`. This read has no activity authority. Clients retain phase
+and queue state. A malformed, truncated or out-of-scope answer is an error.
+Only a successful complete lookup can retire an absent row from a loaded window.
+
+Only explicit projectless evidence emits `projectId: null`. A missing field
+or a foreign assignment leaves the field absent. This intentionally changes
+the two unresolved rows and the revision in the frozen membership/3 example.
+After a restart or timeout the server can show a verified profile's previous
+project name without an ID. A label alone cannot select a destination or
+qualify a search or folder match. Contradictions discard old evidence.
 
 Android Home groups the loaded chat summaries by their explicit project ID
 and uses their latest `updatedAt` to fill space after pinned projects. The

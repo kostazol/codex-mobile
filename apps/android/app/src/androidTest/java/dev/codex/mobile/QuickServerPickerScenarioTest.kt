@@ -56,7 +56,13 @@ class QuickServerPickerScenarioTest {
         val searches = AtomicInteger()
         val searchProjectless = AtomicBoolean()
         val historyRevision = "history-on-$key"
-        val api = object : MobileApi by reference {
+        val api: MobileApi = object : MobileApi by reference, ChatLookupApi {
+            override suspend fun lookupChats(token: String, ids: List<String>): ChatPage {
+                assertEquals(session.accessToken, token)
+                val rows = listOf(shared, recent, older.copy(project = "Moved on $key", projectId = "moved-$key"), archivedMatch)
+                return ChatPage(1, emptyList(), rows.filter { it.id in ids }, revision = "lookup-$key",
+                    observedAt = 4, activityCoverage = "observed")
+            }
             override suspend fun identity(token: String): Identity {
                 assertEquals(session.accessToken, token)
                 return Identity(1, session.serverId, session.accountEpoch, session.capabilities)
@@ -232,6 +238,10 @@ class QuickServerPickerScenarioTest {
             val olderRow = "quick-chat-${last.origin}-${last.older.id}"
             scrollToQuickRow(olderRow)
             compose.onNodeWithTag(olderRow).assertIsDisplayed().assertTextContains(last.older.title)
+            compose.waitUntil(5000) {
+                compose.onAllNodes(hasTestTag(olderRow) and hasText("Moved on e")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag(olderRow).assertIsDisplayed().assertTextContains("Moved on e")
             assertCurrent(controller, first)
             scrollToQuickRow(last.activeRow)
             click(last.activeRow)

@@ -13,7 +13,7 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
     DesktopIpcClient desktop, IDesktopPendingQueue pending, Action<string>? invalidate = null, bool ownsDesktop = false,
     IThreadObservations? observations = null, INativeOwnerAccess? desktopOwners = null,
     IDesktopArchiveTools? desktopArchive = null, IDesktopThreadActivityTool? desktopActivity = null,
-    Func<bool>? useSharedDesktop = null) : IChatArchiveSource, IAsyncDisposable
+    Func<bool>? useSharedDesktop = null, Action<string, string>? forgetMembership = null) : IChatArchiveSource, IAsyncDisposable
 {
     private readonly NativeActionLifetime actions = new();
     private sealed record Readiness(bool Archived, DesktopConnectionState Connection,
@@ -91,6 +91,7 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
         // This follows affirmative archived-and-not-visible catalog proof.
         // Failed cache invalidation cannot undo an acknowledged archive.
         try { observations?.Unwatch(id, scope.Version); invalidate?.Invoke(scope.Epoch); } catch { }
+        try { forgetMembership?.Invoke(scope.Epoch, id); } catch { }
     }
 
     private async Task<JsonElement> Metadata(string id, NativeReadScope scope, CancellationToken ct)

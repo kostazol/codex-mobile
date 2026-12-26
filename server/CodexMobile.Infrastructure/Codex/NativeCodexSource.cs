@@ -88,6 +88,9 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     private static LimitMeasurements MissingLimits() => new([], "Usage limits could not be read from the current Codex account. Retry.", false);
     public Task<ProjectPage> ProjectsAsync(string expectedEpoch, string? cursor, string query, CancellationToken cancellationToken) => catalog?.ProjectsAsync(expectedEpoch, cursor, query, cancellationToken)
         ?? Task.FromException<ProjectPage>(new ApiFault(501, "not_supported", "Projects are not supported by this backend."));
+    public void ObserveCatalog(string expectedEpoch) => catalog?.ObserveCatalog(expectedEpoch);
+    public Task<ThreadPage> LookupAsync(string expectedEpoch, string[] ids, CancellationToken ct) =>
+        catalog?.LookupAsync(expectedEpoch, ids, ct) ?? Task.FromException<ThreadPage>(new ApiFault(501, "not_supported", "Chat lookup is unavailable."));
     public Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken) => catalog?.ThreadsAsync(expectedEpoch, cursor, filter, cancellationToken)
         ?? Task.FromException<ThreadPage>(new ApiFault(503, "migration_incomplete", "The chat catalog has not been composed for this migration candidate."));
     public Task<ThreadPage> SearchThreadsAsync(string expectedEpoch, string deviceId, string? cursor, ThreadFilter filter, string query, CancellationToken cancellationToken) =>

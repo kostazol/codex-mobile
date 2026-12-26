@@ -43,9 +43,11 @@ import kotlinx.coroutines.withTimeoutOrNull
             val result = checkNotNull(withTimeoutOrNull(8_000) {
                 controller.quickServerProjects(connection.origin, page.next, query)
             })
-            if (controller.browseConnection(connection.origin) != connection) return@LaunchedEffect
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(connection.origin) != connection || page.fetch != request) return@LaunchedEffect
             page.page = if (page.next == null) result else result.copy(
                 projects = (page.page?.projects.orEmpty() + result.projects).distinctBy(Project::id))
+            pins.value = controller.refreshPinNames(connection, result.projects)
             page.settledFetch = request
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -58,8 +60,8 @@ import kotlinx.coroutines.withTimeoutOrNull
     }
     ProjectSearchField(projects.query, { projects.query = it.take(160) })
     val explicitNoProject = stringResource(R.string.ui_no_project)
-    val visible = (pins.value.filter { query.isEmpty() || it.name.contains(query, true) } +
-        page.page?.projects.orEmpty()).distinctBy(Project::id)
+    ObserveProjectNames(controller, connection, page, query, pins)
+    val visible = visibleProjects(pins.value.filterNot { it.id in page.unavailablePins }, page.page, query)
     LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), state = page.scroll,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 88.dp)) {
         if (page.error) item {
@@ -118,7 +120,8 @@ import kotlinx.coroutines.withTimeoutOrNull
     sources: Map<String, CrossServerActiveSource>,
     origins: List<String>,
     connection: FeedConnection?,
-    folder: Project?,
+    selectedFolder: FeedFolder?,
+    firstPage: ChatPage?,
     openChat: (String, Chat) -> Unit,
     showTasks: (String, String) -> Unit,
     older: () -> Unit,
@@ -129,10 +132,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 ) {
     val query = input.query.trim()
     val origin = connection?.origin
+    val folder = selectedFolder?.project
     val history = connection?.let { input.history.getOrPut(it, ::ChatFeedPage) }
     val remote = input.remote?.takeIf { it.connection == connection && it.query == query }
     if (connection != null && history != null) {
-        LoadChatFeedPage(controller, connection, folder, history, onFolderUnavailable)
+        LoadChatFeedPage(controller, connection, folder, history, firstPage, onFolderUnavailable)
     }
     if (remote != null) LoadSearchFeedPage(controller, remote, folder?.id)
     val focus = LocalFocusManager.current
@@ -158,6 +162,9 @@ import kotlinx.coroutines.withTimeoutOrNull
         }
     }
     val scroll = input.views.getOrPut(Triple(connection, query, remote != null), ::FeedScroll)
+    if (history != null) {
+        ObserveChatWindow(controller, connection, selectedFolder, remote ?: history, firstPage, scroll, onFolderUnavailable)
+    }
     val sections = rememberChatSections(origin, query, scroll)
     val visibleSources = origins.map { sources[it] ?: CrossServerActiveSource(it) }
     val unavailable = visibleSources.filter { it.status == CrossServerActiveStatus.Unavailable }
@@ -173,8 +180,8 @@ import kotlinx.coroutines.withTimeoutOrNull
     }
     val rows = if (origin == null) allRows else {
         val selected = remote?.page
-        if (remote == null && folder == null) groupChatRows(origin, observed?.chats ?: page?.priority.orEmpty(),
-            (observed?.recent.orEmpty() + page?.recent.orEmpty() + page?.priority.orEmpty() +
+        if (remote == null && folder == null) groupChatRows(origin, page?.priority ?: observed?.chats.orEmpty(),
+            ((page?.recent ?: observed?.recent.orEmpty()) +
                 listOfNotNull(retainedChat.takeIf { page == null }))
                 .distinctBy(Chat::id).sortedByDescending(Chat::updatedAt), query)
         else if (remote == null) {
@@ -232,7 +239,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         if (remote == null && loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         val exhausted = if (remote == null) {
             !loading && history?.error != true && (origin != null || unavailable.size < visibleSources.size)
-        } else remote.page?.searchCoverage == "complete" && !remote.busy
+        } else remote.page?.searchCoverage == "complete" && !remote.busy && remote.error == null
         if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted) item {
             Text(stringResource(if (query.isEmpty()) R.string.ui_chats_empty else R.string.ui_chats_no_matches),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
@@ -259,24 +266,28 @@ import kotlinx.coroutines.withTimeoutOrNull
 }
 
 @Composable private fun LoadChatFeedPage(controller: MobileController, connection: FeedConnection, folder: Project?,
-    history: ChatFeedPage, onFolderUnavailable: () -> Unit) {
+    history: ChatFeedPage, firstPage: ChatPage?, onFolderUnavailable: () -> Unit) {
     LaunchedEffect(history, history.fetch) {
         val request = history.fetch
         if (history.settledFetch == request) return@LaunchedEffect
         history.busy = true
         history.error = false
         try {
-            val page = checkNotNull(withTimeoutOrNull(8_000) {
+            val page = firstPage?.takeIf { folder == null && request == 0 } ?: checkNotNull(withTimeoutOrNull(8_000) {
                 controller.quickServerChats(connection.origin, folder?.id, history.next)
             })
-            if (controller.browseConnection(connection.origin) == connection) {
-                history.page = appendChatFeed(history.page.takeIf { history.next != null }, page)
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(connection.origin) == connection && history.fetch == request) {
+                history.accept(page, history.next != null)
                 history.settledFetch = request
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(connection.origin) != connection || history.fetch != request) return@LaunchedEffect
             if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = true
+            if (error is ApiFailure && error.code == "project_snapshot_expired") history.next = null
             history.settledFetch = request
         } finally {
             history.busy = false
@@ -291,23 +302,20 @@ import kotlinx.coroutines.withTimeoutOrNull
         remote.busy = true
         remote.error = null
         try {
-            val visited = hashSetOf<String?>()
-            var cursor = remote.cursor
-            while (visited.add(cursor)) {
-                val next = checkNotNull(withTimeoutOrNull(12_000) {
-                    controller.quickServerSearch(remote.connection.origin, project, remote.query, cursor)
-                })
+            val next = try {
+                controller.readSearchMatches(remote, project, remote.cursor)
+            } catch (expired: ApiFailure) {
+                if (remote.cursor == null || expired.status != 409 || expired.code != "thread_search_expired") throw expired
                 currentCoroutineContext().ensureActive()
-                if (controller.browseConnection(remote.connection.origin) != remote.connection) return@LaunchedEffect
-                remote.page = appendChatFeed(remote.page.takeIf { cursor != null }, next)
-                if (next.searchCoverage == "incomplete") remote.error = FeedSearchError.Incomplete
-                if (next.nextCursor == null || next.priority.isNotEmpty() || next.recent.isNotEmpty()) {
-                    remote.settledFetch = request
-                    return@LaunchedEffect
-                }
-                cursor = next.nextCursor
+                if (remote.fetch != request) return@LaunchedEffect
+                remote.cursor = null
+                controller.readSearchMatches(remote, project, null)
             }
-            remote.error = FeedSearchError.Incomplete
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(remote.connection.origin) != remote.connection || remote.fetch != request)
+                return@LaunchedEffect
+            remote.accept(next, remote.cursor != null)
+            if (next.searchCoverage == "incomplete") remote.error = FeedSearchError.Incomplete
             remote.settledFetch = request
         } catch (cancelled: CancellationException) {
             throw cancelled

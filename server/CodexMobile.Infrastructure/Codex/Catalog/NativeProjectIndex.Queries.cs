@@ -79,7 +79,7 @@ public sealed partial class NativeProjectIndex
         return new(projects.ToArray(), desktopIds, CatalogCodec.Revision(new { desktopProjects = projects }));
     }
     public async Task<ThreadSummary[]> DecorateAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native, CancellationToken cancellationToken,
-        bool includeDesktopAssignments = true)
+        bool includeDesktopAssignments = true, bool background = false)
     {
         var key = Prepare(scope);
         var catalog = await LoadAsync(scope, cancellationToken).ConfigureAwait(false);
@@ -101,60 +101,67 @@ public sealed partial class NativeProjectIndex
             }
             // Recents can use the exact native rows already read for this page.
             // A project-folder scan may strengthen that evidence when it's cached.
-            var history = await DesktopHistoryAsync(scope, current?.DesktopSeeds ?? DesktopSeeds(native), cancellationToken).ConfigureAwait(false);
+            var historyTask = DesktopHistoryAsync(scope, current?.DesktopSeeds ?? DesktopSeeds(native), cancellationToken);
+            DesktopProjectSnapshot? history = null;
+            bool warm;
+            lock (gate) warm = rows.All(row => known.ContainsKey(row.Id));
+            try
+            {
+                history = await historyTask.WaitAsync(TimeSpan.FromMilliseconds(background || warm ? 1 : 1800),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _ = historyTask.ContinueWith(done =>
+                {
+                    if (done.IsCompletedSuccessfully && done.Result is not null) OnRefreshed?.Invoke();
+                    else _ = done.Exception;
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
             if (history is not null)
             {
                 desktop = DesktopProjects(source, current?.Rows ?? (native ?? []).Select(CatalogCodec.Thread).ToArray(), history);
                 assignments = history.Assignments;
             }
         }
-        else if (includeDesktopAssignments && rows.Any(row => NeedsDesktopAssignment(source, row.Id, nativeProjectIds.GetValueOrDefault(row.Id))))
-            assignments = await RecentDesktopAssignmentsAsync(scope, source, rows, nativeProjectIds, native, cancellationToken).ConfigureAwait(false);
+        else if (includeDesktopAssignments)
+            await RefreshVisibleAsync(scope, source, key, rows, nativeProjectIds, native, cancellationToken, background).ConfigureAwait(false);
 
+        var nativeNone = (native ?? []).Where(e => CatalogCodec.Field(e, "projectId").ValueKind == JsonValueKind.Null)
+            .Select(e => CatalogCodec.Text(CatalogCodec.Field(e, "id"))).OfType<string>().ToHashSet(StringComparer.Ordinal);
         context.Check(scope);
-        lock (gate) if (!Current(key)) throw ApiFault.SourceChanged();
-        return rows.Select(row =>
+        lock (gate)
         {
-            var nativeId = nativeProjectIds.GetValueOrDefault(row.Id);
-            if (!catalog.HasPersistedAssignments) nativeId = ResolveProjectAlias(source, nativeId);
-            var id = desktop is null ? ProjectId(source, row.Id, nativeId, assignments) : DesktopProjectId(source, desktop, row.Id, nativeId, assignments);
-            if (id is null && !catalog.HasPersistedAssignments && !source.Projectless.Contains(row.Id)) return CatalogCodec.Copy(row);
-            var name = id is null ? null : desktop is null ? source.Names[id] : desktop.Projects.First(project => project.Id == id).Name;
-            return CatalogCodec.Copy(row) with { ProjectId = id, Project = name };
-        }).ToArray();
-    }
-
-    private async Task<IReadOnlyDictionary<string, string>> RecentDesktopAssignmentsAsync(NativeReadScope scope, CatalogMembership source,
-        ThreadSummary[] rows, Dictionary<string, string?> nativeProjectIds, JsonElement[]? native, CancellationToken ct)
-    {
-        if (projectAssignments is null) return NoDesktopAssignments;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(8));
-        try
-        {
-            var history = await DesktopHistoryAsync(scope, DesktopSeeds(native), deadline.Token).ConfigureAwait(false);
-            if (history is not null) return history.Assignments;
-
-            // A whole-history scan can fail even when the visible chat and its
-            // assignment are readable. Verify the newest unresolved interactive
-            // chats individually, within the same acquisition budget.
-            var interactiveIds = (native ?? []).Where(NativeCatalog.Interactive)
-                .Select(entry => CatalogCodec.Text(CatalogCodec.Field(entry, "id"))).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            var candidates = rows.Where(row => interactiveIds.Contains(row.Id) &&
-                    NeedsDesktopAssignment(source, row.Id, nativeProjectIds.GetValueOrDefault(row.Id)))
-                .OrderByDescending(row => row.UpdatedAt).DistinctBy(row => row.Id).Take(3).ToArray();
-            var assignments = await Task.WhenAll(candidates.Select(async row =>
+            if (!Current(key)) throw ApiFault.SourceChanged();
+            var history = desktopMembership is { } recent && Fresh(recent.At, 15) ? recent.History : null;
+            return rows.Select(row =>
             {
-                try { return (row.Id, Assignment: await DesktopAssignmentAsync(scope, row.Id, deadline.Token).ConfigureAwait(false)); }
-                catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested)
-                { return (row.Id, Assignment: (DesktopProjectAssignment?)null); }
-            })).ConfigureAwait(false);
-            return assignments.Where(row => row.Assignment?.ProjectId is not null)
-                .ToDictionary(row => row.Id, row => row.Assignment!.ProjectId!, StringComparer.Ordinal);
+                var nativeId = nativeProjectIds.GetValueOrDefault(row.Id);
+                if (includeDesktopAssignments && catalog.HasPersistedAssignments)
+                {
+                    var value = Resolve(source, row.Id, nativeId, nativeNone.Contains(row.Id), history, true);
+                    if (!value.Known) return WithoutMembership(row, value.Label);
+                    return CatalogCodec.Copy(row) with { ProjectId = value.Id, Project = value.Id is null ? null : source.Names[value.Id] };
+                }
+                if (!catalog.HasPersistedAssignments) nativeId = ResolveProjectAlias(source, nativeId);
+                var id = desktop is null ? ProjectId(source, row.Id, nativeId, assignments) : DesktopProjectId(source, desktop, row.Id, nativeId, assignments);
+                if (id is null && !catalog.HasPersistedAssignments && !source.Projectless.Contains(row.Id))
+                {
+                    if (history?.Projectless.Contains(row.Id) == true || history?.Unknown.Contains(row.Id) == true ||
+                        nativeProjectIds.GetValueOrDefault(row.Id) is not null) Forget(row.Id);
+                    var last = known.GetValueOrDefault(row.Id)?.ProjectId;
+                    return WithoutMembership(row, last is null ? null : source.Names.GetValueOrDefault(last));
+                }
+                if (!catalog.HasPersistedAssignments && (id is null || ResolveProjectAlias(source, id) is not null))
+                    Remember(row.Id, ResolveProjectAlias(source, id), nativeId is null ? "desktop" : "native");
+                var name = id is null ? null : desktop is null ? source.Names[id] : desktop.Projects.First(project => project.Id == id).Name;
+                return CatalogCodec.Copy(row) with { ProjectId = id, Project = name };
+            }).ToArray();
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested)
-        { return NoDesktopAssignments; }
     }
+
+    private static ThreadSummary WithoutMembership(ThreadSummary row, string? label) =>
+        new(row.Id, row.Title, row.UpdatedAt, row.Phase, row.Queued, label) { Additional = CatalogCodec.Copy(row).Additional };
 
     private static string[] DesktopSeeds(JsonElement[]? native) => (native ?? []).Where(NativeCatalog.Interactive)
         .Select(entry => CatalogCodec.Text(CatalogCodec.Field(entry, "id"))).OfType<string>().Where(CatalogCodec.Identifier)
@@ -189,13 +196,14 @@ public sealed partial class NativeProjectIndex
             if (!Current(key)) throw ApiFault.SourceChanged();
             if (metadata is { } cached && Fresh(cached.At, 30)) return cached;
             if (metadataFailure is { } failure && Fresh(failure.At, 30)) throw failure.Error;
-            task = metadataPending ??= Start(() => MetadataCoreAsync(scope, key));
+            var selected = metadataGeneration;
+            task = metadataPending ??= Start(() => MetadataCoreAsync(scope, key, selected));
         }
         var value = await task.WaitAsync(cancellationToken).ConfigureAwait(false); context.Check(scope);
         lock (gate) if (!Current(key)) throw ApiFault.SourceChanged();
         return value;
     }
-    private async Task<Metadata> MetadataCoreAsync(NativeReadScope scope, Key key)
+    private async Task<Metadata> MetadataCoreAsync(NativeReadScope scope, Key key, long selected)
     {
         try
         {
@@ -222,11 +230,11 @@ public sealed partial class NativeProjectIndex
                 if (cursor is not null) cursors.Add(cursor);
             } while (cursor is not null);
             var value = new Metadata(rows.ToArray(), seeds.ToArray(), clock.GetTimestamp()); context.Check(scope);
-            lock (gate) { if (!Current(key)) throw ApiFault.SourceChanged(); metadata = value; }
+            lock (gate) { if (!Current(key) || selected != metadataGeneration) throw ApiFault.SourceChanged(); metadata = value; }
             return value;
         }
-        catch (Exception error) { lock (gate) if (Current(key)) metadataFailure = (clock.GetTimestamp(), error); throw; }
-        finally { lock (gate) if (Current(key)) metadataPending = null; }
+        catch (Exception error) { lock (gate) if (Current(key) && selected == metadataGeneration) metadataFailure = (clock.GetTimestamp(), error); throw; }
+        finally { lock (gate) if (Current(key) && selected == metadataGeneration) metadataPending = null; }
     }
     private static ApiFault MetadataBudget() => new(503, "project_metadata_incomplete", "The project chat catalog exceeds its read budget. No partial project result is shown.");
     internal async Task<(ThreadSummary[] Recent, string? NextCursor)> FilteredAsync(NativeReadScope scope, ThreadFilter filter, string? cursor, ThreadSummary[] observed, CancellationToken cancellationToken)
@@ -253,7 +261,7 @@ public sealed partial class NativeProjectIndex
             var threads = metadata.Rows.Select(row => (Thread: row, NativeProject: catalog.HasPersistedAssignments
                 ? row.ProjectId : ResolveProjectAlias(source, row.ProjectId))).ToArray();
             var unresolved = threads.Where(row => NeedsDesktopAssignment(source, row.Thread.Id, row.NativeProject)).ToArray();
-            var history = catalog.HasPersistedAssignments && unresolved.Length == 0 ? null
+            var history = catalog.HasPersistedAssignments && !NeedsHistory(cacheKey, source, unresolved.Select(row => (row.Thread.Id, row.NativeProject))) ? null
                 : await DesktopHistoryAsync(scope, metadata.DesktopSeeds, cancellationToken).ConfigureAwait(false);
             var desktop = catalog.HasPersistedAssignments ? null : DesktopProjects(source, metadata.Rows, history);
             var assignments = history?.Assignments ?? NoDesktopAssignments;
@@ -262,12 +270,20 @@ public sealed partial class NativeProjectIndex
             if (!catalog.HasPersistedAssignments && unresolved.Any(row => history is null || (assignments.TryGetValue(row.Thread.Id, out var project)
                 ? desktop is null && ResolveProjectAlias(source, project) is null : row.Thread.ProjectId is not null))) throw Unavailable();
             if (!filter.Projectless && projectName is null) throw ProjectUnavailable();
-            var rows = threads
-                .Select(row => (row.Thread, Project: desktop is null ? ProjectId(source, row.Thread.Id, row.NativeProject, assignments)
-                    : DesktopProjectId(source, desktop, row.Thread.Id, row.NativeProject, assignments)))
-                .Where(row => filter.Projectless
-                    ? source.Projectless.Contains(row.Thread.Id) || row.Thread.Projectless && !source.Assigned.Contains(row.Thread.Id) && row.Project is null
-                    : row.Project == filter.ProjectId)
+            (CatalogThread Thread, Resolution Value)[] resolved;
+            lock (gate)
+            {
+                if (!Current(cacheKey)) throw ApiFault.SourceChanged();
+                resolved = threads.Select(row => (row.Thread, catalog.HasPersistedAssignments
+                    ? Resolve(source, row.Thread.Id, row.NativeProject, row.Thread.Projectless, history, true)
+                    : new Resolution(true, desktop is null ? ProjectId(source, row.Thread.Id, row.NativeProject, assignments)
+                        : DesktopProjectId(source, desktop, row.Thread.Id, row.NativeProject, assignments)))).ToArray();
+            }
+            if (resolved.Any(row => row.Value.Incomplete && (filter.Projectless || row.Value.Label is not null)) ||
+                resolved.Any(row => row.Value.Incomplete) && !resolved.Any(row => row.Value.Known && row.Value.Id == filter.ProjectId))
+                throw Unavailable();
+            var rows = resolved
+                .Where(row => row.Value.Known && row.Value.Id == filter.ProjectId)
                 .Select(row => new ThreadSummary(row.Thread.Id, row.Thread.Title, row.Thread.UpdatedAt, "unknown", false, projectName) { ProjectId = filter.ProjectId, ProjectIdPrecedesProject = true })
                 .OrderByDescending(row => row.UpdatedAt).ThenBy(row => row.Id, StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), false)).ToArray();
             snapshotId = CatalogCodec.Revision(new { key, catalog = desktop?.Revision ?? source.Revision, rows = rows.Select(CatalogCodec.Row).ToArray() }); snapshot = new(rows, clock.GetTimestamp(), key); context.Check(scope);

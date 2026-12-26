@@ -1,0 +1,276 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Channels;
+using CodexMobile.Contracts;
+using CodexMobile.Core;
+using CodexMobile.Infrastructure.Codex.Catalog;
+using CodexMobile.Infrastructure.Codex.Chats;
+using Xunit;
+
+namespace CodexMobile.Tests;
+
+public sealed class ProjectCacheTests
+{
+    private static JsonElement Row(string id = "target") => JsonSerializer.SerializeToElement(new
+        { id, name = id, updatedAt = 120, source = "appServer", projectId = (string?)null });
+
+    private sealed class History : IDesktopThreadActivityTool
+    {
+        public bool Offline, Delayed;
+        public string? Assignment = "p1";
+        public int Reads;
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<string?> PhaseAsync(string threadId, string turnId, CancellationToken ct) => throw new NotSupportedException();
+        public async Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Reads);
+            var project = Assignment;
+            Started.TrySetResult();
+            if (Delayed) await Release.Task.WaitAsync(ct);
+            if (Offline) throw new ApiFault(503, "desktop_projects_unavailable", "Offline");
+            if (project is null) return new([], new Dictionary<string, string>()) { Projectless = new HashSet<string> { "target" } };
+            return new([], new Dictionary<string, string> { ["target"] = project });
+        }
+    }
+
+    private static CatalogPeer Make(string root, IDesktopThreadActivityTool history, Action? notify = null, string host = "server") =>
+        new(new CatalogState(root), projectAssignments: history, cache: new(new(root), () => new(1, host, "epoch"),
+            "shared", notify ?? (() => { }), () => { }))
+        {
+            Threads = [Row()], CatalogCallerTurn = id => id + "-turn",
+            Projects = [JsonSerializer.SerializeToElement(new { id = "p1", name = "One" }),
+                JsonSerializer.SerializeToElement(new { id = "p2", name = "Two" })]
+        };
+
+    private static async Task<ThreadSummary> Read(CatalogPeer peer)
+    {
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        return Assert.Single((await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken)).Recent);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task WarmRowsAvoidDesktopAndOrdinaryPageInvalidationPreservesMembership()
+    {
+        using var root = new TestDirectory();
+        var history = new History();
+        await using var peer = Make(root.Root, history);
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        for (var i = 0; i < 100; i++)
+        {
+            peer.Catalog.Invalidate(epoch, refreshProjects: false);
+            var page = await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken);
+            Assert.Equal("p1", Assert.Single(page.Recent).ProjectId);
+        }
+        Assert.Equal(1, history.Reads);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task RestartCanShowLabelDuringAnOutageButCannotAuthorizeCreationOrLeakToAnotherHost()
+    {
+        using var root = new TestDirectory();
+        await using (var first = Make(root.Root, new History())) Assert.Equal("p1", (await Read(first)).ProjectId);
+        await using (var next = Make(root.Root, new History { Offline = true }))
+        {
+            var row = await Read(next);
+            Assert.Equal("One", row.Project);
+            Assert.False(row.HasProjectId);
+            Assert.False(JsonSerializer.SerializeToElement(row, ApiJson.Wire).TryGetProperty("projectId", out _));
+            var epoch = await next.Source.IdentityAsync(TestContext.Current.CancellationToken);
+            var scope = next.Native.Context.Capture(epoch);
+            await Assert.ThrowsAsync<ApiFault>(() => next.Catalog.RequireProjectlessAsync(scope, "target", Row(), TestContext.Current.CancellationToken));
+            var project = await next.Catalog.CreationProjectAsync(epoch, "p1", TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<ApiFault>(() => next.Catalog.RequireCreationProjectAsync(scope, project, "target", Row(), TestContext.Current.CancellationToken));
+            Assert.Equal(0, next.Calls("thread/start"));
+            next.Native.AccountId = "other-workspace";
+            Assert.Null((await Read(next)).Project);
+        }
+        await using var other = Make(root.Root, new History { Offline = true }, host: "other");
+        Assert.Null((await Read(other)).Project);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task PendingRefreshDoesNotBlockStaleDisplayOrTurnItIntoProjectless()
+    {
+        using var root = new TestDirectory();
+        var history = new History { Offline = true, Delayed = true };
+        await using (var first = Make(root.Root, new History())) Assert.Equal("p1", (await Read(first)).ProjectId);
+        await using var peer = Make(root.Root, history);
+        try
+        {
+            var page = await Read(peer);
+            await history.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("One", page.Project);
+            Assert.False(page.HasProjectId);
+            Assert.Equal(1, history.Reads);
+        }
+        finally { history.Release.TrySetResult(); }
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        var failure = await Assert.ThrowsAsync<ApiFault>(() => peer.Source.ThreadsAsync(epoch, null, new(null, true), TestContext.Current.CancellationToken));
+        Assert.Equal("projects_unavailable", failure.Code);
+        var search = await peer.Source.SearchThreadsAsync(epoch, "device", null, new(null, true), "target", TestContext.Current.CancellationToken);
+        Assert.Empty(search.Recent);
+        Assert.Equal("incomplete", search.SearchCoverage);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ExactEvidenceIsConsistentAcrossRecentFoldersAndSearch()
+    {
+        using var root = new TestDirectory();
+        var history = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string> { ["target"] = "p1" })
+            { IncompleteHistory = true };
+        await using var peer = Make(root.Root, history);
+        Assert.Equal("p1", (await Read(peer)).ProjectId);
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("target", Assert.Single((await peer.Source.ThreadsAsync(epoch, null, new("p1"), TestContext.Current.CancellationToken)).Recent).Id);
+        Assert.Empty((await peer.Source.ThreadsAsync(epoch, null, new(null, true), TestContext.Current.CancellationToken)).Recent);
+        Assert.Empty((await peer.Source.SearchThreadsAsync(epoch, "device", null, new(null, true), "target", TestContext.Current.CancellationToken)).Recent);
+        Assert.Equal("p1", Assert.Single((await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "target", TestContext.Current.CancellationToken)).Recent).ProjectId);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ExplicitDesktopNullAndUnknownHaveDistinctWireShapes()
+    {
+        using var root = new TestDirectory();
+        await using var peer = Make(root.Root, new History { Assignment = null });
+        peer.Threads = [Row(), JsonSerializer.SerializeToElement(new { id = "unknown", name = "Unknown", updatedAt = 1, source = "cli" })];
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        var page = await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken);
+        var rows = JsonSerializer.SerializeToElement(page.Recent, ApiJson.Wire);
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("projectId").ValueKind);
+        Assert.False(rows[1].TryGetProperty("projectId", out _));
+        Assert.Equal("target", Assert.Single((await peer.Source.ThreadsAsync(epoch, null, new(null, true), TestContext.Current.CancellationToken)).Recent).Id);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ConfirmedArchiveEvictsTheRowAcrossRestarts()
+    {
+        using var root = new TestDirectory();
+        await using (var first = Make(root.Root, new History()))
+        {
+            Assert.Equal("p1", (await Read(first)).ProjectId);
+            first.Threads = [];
+            var epoch = await first.Source.IdentityAsync(TestContext.Current.CancellationToken);
+            first.Catalog.ForgetArchived(epoch, "target");
+            Assert.Empty((await first.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken)).Recent);
+        }
+        await using var restored = Make(root.Root, new History { Offline = true });
+        Assert.Null((await Read(restored)).Project);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ChangesRefreshProjectNameAndMembershipAndRetireDeletedRows()
+    {
+        using var root = new TestDirectory();
+        var history = new History();
+        var signals = Channel.CreateUnbounded<bool>();
+        await using var peer = Make(root.Root, history, () => signals.Writer.TryWrite(true));
+        Assert.Equal("One", (await Read(peer)).Project);
+        async Task Signal(string method, object parameters)
+        {
+            while (signals.Reader.TryRead(out _)) { }
+            peer.Native.Stream.Feed(JsonSerializer.Serialize(new { method, @params = parameters }));
+            await signals.Reader.ReadAsync(TestContext.Current.CancellationToken);
+        }
+        peer.Projects[0] = JsonSerializer.SerializeToElement(new { id = "p1", name = "Renamed" });
+        await Signal("project/changed", new { projectId = "p1", changeType = "updated" });
+        Assert.Equal("Renamed", (await Read(peer)).Project);
+        history.Assignment = "p2";
+        await Signal("thread/project/updated", new { threadId = "target", projectId = "p2" });
+        Assert.Equal("Two", (await Read(peer)).Project);
+        history.Assignment = null;
+        await Signal("thread/project/updated", new { threadId = "target", projectId = (string?)null });
+        var none = await Read(peer);
+        Assert.True(none.HasProjectId); Assert.Null(none.Project);
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        peer.Threads = [];
+        await Signal("thread/archived", new { threadId = "target" });
+        Assert.Empty((await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken)).Recent);
+        peer.Threads = [Row()]; history.Assignment = "p1";
+        await Signal("thread/unarchived", new { threadId = "target" });
+        Assert.Equal("Renamed", (await Read(peer)).Project);
+        peer.Threads = [];
+        await Signal("thread/deleted", new { threadId = "target" });
+        Assert.Empty((await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken)).Recent);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task RevertRetainsDisplayEvidenceAndDeletingTheProjectRemovesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var signals = Channel.CreateUnbounded<bool>();
+        var history = new History();
+        await using var peer = Make(root.Root, history, () => signals.Writer.TryWrite(true));
+        Assert.Equal("p1", (await Read(peer)).ProjectId);
+        while (signals.Reader.TryRead(out _)) { }
+        peer.CatalogCallerTurn = _ => null;
+        peer.Native.Stream.Feed("""{"method":"thread/reverted","params":{"threadId":"target"}}""");
+        await signals.Reader.ReadAsync(ct);
+        var reverted = await Read(peer);
+        Assert.Equal("One", reverted.Project);
+        Assert.False(reverted.HasProjectId);
+        peer.Projects = [peer.Projects[1]];
+        peer.Native.Stream.Feed("""{"method":"project/changed","params":{"projectId":"p1","changeType":"deleted"}}""");
+        await signals.Reader.ReadAsync(ct);
+        Assert.Null((await Read(peer)).Project);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task MissedArchiveIsReconciledByExactNativeIdsAndCannotReturnFromDisk()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        await using (var original = Make(root.Root, new History())) Assert.Equal("One", (await Read(original)).Project);
+        await using (var next = Make(root.Root, new History { Offline = true }))
+        {
+            next.Threads = [];
+            var epoch = await next.Source.IdentityAsync(ct);
+            await next.Source.ProjectsAsync(epoch, null, "", ct);
+            Assert.Empty((await next.Source.LookupAsync(epoch, ["target"], ct)).Recent);
+        }
+        await using var restored = Make(root.Root, new History { Offline = true });
+        Assert.Null((await Read(restored)).Project);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task LateDesktopReplyCannotUndoAConcurrentMove()
+    {
+        using var root = new TestDirectory();
+        var history = new History { Delayed = true };
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var peer = Make(root.Root, history, () => changed.TrySetResult());
+        var old = Read(peer);
+        await history.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        history.Assignment = "p2";
+        peer.Native.Stream.Feed("""{"method":"thread/project/updated","params":{"threadId":"target","projectId":"p2"}}""");
+        await changed.Task.WaitAsync(TestContext.Current.CancellationToken);
+        history.Release.TrySetResult();
+        await Assert.ThrowsAsync<ApiFault>(() => old);
+        Assert.Equal("p2", (await Read(peer)).ProjectId);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task HttpLookupRestrictsIdsAndRequiresACompleteNativeResponse()
+    {
+        using var root = new TestDirectory();
+        await using var peer = Make(root.Root, new History());
+        peer.Threads = [Row(), Row("hidden")];
+        await using var fixture = new ServerFixture { OverrideSource = peer.Source };
+        var (phone, _) = await fixture.Phone(); using var client = phone;
+        const string url = "/v1/threads/lookup?ids=";
+        foreach (var invalid in new[] { "", "target,target", "a,b!", "a&ids=b", "a&cursor=x", string.Join(",", Enumerable.Range(1, 51)) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(url + invalid, TestContext.Current.CancellationToken)).StatusCode);
+        var page = await client.GetFromJsonAsync<ThreadPage>(url + "target,missing", TestContext.Current.CancellationToken);
+        Assert.Equal("p1", Assert.Single(page!.Recent).ProjectId);
+        Assert.Empty(page.Priority);
+        Assert.Null(page.NextCursor);
+        var input = peer.Native.Requests.Last(q => q.GetProperty("method").GetString() == "thread/list").GetProperty("params");
+        Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+        Assert.False(input.GetProperty("archived").GetBoolean());
+        peer.MetadataLoop = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync(url + "target", TestContext.Current.CancellationToken)).StatusCode);
+    }
+}

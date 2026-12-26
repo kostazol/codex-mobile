@@ -57,6 +57,35 @@ private open class CreationApi : MobileApi {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectCreationStateTest {
+    @Test fun anOlderSelectedChatTracksItsProjectEvenWhenTheFirstPageDoesNotChange() = runTest {
+        var exact: Chat? = originalChat.copy(projectId = "beta", project = "Beta", phase = "unknown")
+        val api = object : CreationApi(), ChatLookupApi {
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> =
+                if (revision == "first") Reply(notModified = true)
+                else Reply(ChatPage(1, emptyList(), emptyList(), "older", "first", 1, "observed"))
+            override suspend fun lookupChats(token: String, ids: List<String>): ChatPage {
+                assertEquals(listOf("old"), ids)
+                return ChatPage(1, emptyList(), listOfNotNull(exact), null, "exact", 2, "observed")
+            }
+        }
+        val controller = MobileController({ api }, CreationStore(), backgroundScope) { testScheduler.currentTime + 1_000 }
+        runCurrent()
+        controller.foreground()
+        runCurrent()
+        assertEquals("beta", controller.state.value.selectedChat?.projectId)
+        assertEquals("idle", controller.state.value.selectedChat?.phase)
+        exact = null
+        advanceTimeBy(10_001)
+        runCurrent()
+        assertNull(controller.state.value.selectedChat?.projectId)
+        assertFalse(requireNotNull(controller.state.value.selectedChat).projectMembershipKnown)
+        assertEquals("Keep my draft", controller.state.value.draft)
+        controller.createChatInCurrentProject()
+        runCurrent()
+        assertNull(controller.newChatDrafts.value.active?.destination?.projectFilter)
+        controller.background()
+    }
+
     private fun MobileController.sendFirst(text: String = "First mobile message") {
         newChatCoordinator.updateText(text)
         newChatCoordinator.submit()

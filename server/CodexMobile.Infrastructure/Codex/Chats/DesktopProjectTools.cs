@@ -10,7 +10,14 @@ public sealed record DesktopProject(string Id, string Kind, string? HostId)
 {
     public string? Name { get; init; }
 }
-public sealed record DesktopProjectSnapshot(DesktopProject[] Projects, IReadOnlyDictionary<string, string> Assignments);
+public sealed record DesktopProjectSnapshot(DesktopProject[] Projects, IReadOnlyDictionary<string, string> Assignments)
+{
+    // Omitted IDs were not observed. Unknown IDs were observed but did not
+    // establish either an explicit null or an unambiguous local project.
+    public IReadOnlySet<string> Projectless { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlySet<string> Unknown { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public bool Complete { get; init; } = true;
+}
 public sealed record DesktopProjectAssignment(string? ProjectId);
 
 public interface IDesktopProjectTools
@@ -39,6 +46,8 @@ public interface IDesktopThreadActivityTool
         Task.FromResult<DesktopProjectAssignment?>(null);
     Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct) =>
         Task.FromException<DesktopProjectSnapshot>(new ApiFault(503, "desktop_projects_unavailable", "Desktop project history is unavailable.", true));
+    Task<DesktopProjectSnapshot> ProjectHistoryForAsync(string threadId, string turnId, IReadOnlySet<string> wanted, int maxPages, CancellationToken ct) =>
+        ProjectHistoryAsync(threadId, turnId, ct);
 }
 
 /// <summary>Audited app tools with bounded local requests and explicit admission.</summary>
@@ -153,42 +162,86 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
     public async Task<IReadOnlyDictionary<string, string>> ProjectAssignmentsAsync(string threadId, string turnId, CancellationToken ct) =>
         (await ProjectHistoryAsync(threadId, turnId, ct).ConfigureAwait(false)).Assignments;
 
-    public async Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct)
+    public Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct) =>
+        ReadProjectHistoryAsync(threadId, turnId, null, ProjectHistoryPageBudget, ct);
+
+    public Task<DesktopProjectSnapshot> ProjectHistoryForAsync(string threadId, string turnId, IReadOnlySet<string> wanted, int maxPages, CancellationToken ct)
     {
-        DesktopProject[] projects;
-        try { projects = await ProjectsAsync(threadId, turnId, ct).ConfigureAwait(false); }
-        catch (JsonException) { throw Unavailable(); }
+        if (maxPages is < 1 or > ProjectHistoryPageBudget || wanted.Count == 0 || wanted.Count > HistoryPageLimit * ProjectHistoryPageBudget ||
+            wanted.Any(id => !Identifier(id))) throw ApiFault.InvalidRequest();
+        return ReadProjectHistoryAsync(threadId, turnId, wanted.ToHashSet(StringComparer.Ordinal), maxPages, ct);
+    }
+
+    // One sequential cursor chain owns this stream. Unpinned Desktop endpoints
+    // still require fresh discovery on every request.
+    private sealed class HistoryPipe(DesktopProjectToolsTransport owner) : IAsyncDisposable
+    {
+        private Stream? connection;
+        public async Task<Stream> GetAsync(CancellationToken ct) =>
+            connection ??= await owner.ConnectAsync(ct).ConfigureAwait(false);
+        public ValueTask DisposeAsync() => connection?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    private async Task<DesktopProjectSnapshot> ReadProjectHistoryAsync(string threadId, string turnId, HashSet<string>? remaining, int maxPages, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var pinned = (transport as DesktopProjectToolsTransport)?.ForHistory();
+        var reader = pinned is null ? this : new DesktopProjectTools(pinned);
+        await using var pages = pinned?.HasPinnedHistoryOwner == true ? new HistoryPipe(pinned) : null;
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var catalog = reader.ProjectsAsync(threadId, turnId, batch.Token);
+        var first = reader.HistoryPageAsync(threadId, turnId, null, cursors, batch.Token, pages);
         try
         {
-            var local = projects.GroupBy(project => project.Id, StringComparer.Ordinal)
+            // Independent, read-only calls. Always observe both completions and
+            // release the sibling pipe promptly when one request fails.
+            if (!(await Task.WhenAny(catalog, first).ConfigureAwait(false)).IsCompletedSuccessfully) batch.Cancel();
+            await Task.WhenAll(catalog, first).ConfigureAwait(false);
+            var local = (await catalog.ConfigureAwait(false)).GroupBy(project => project.Id, StringComparer.Ordinal)
                 .Where(group => group.Count() == 1 && group.First() is { Kind: "local", HostId: "local" })
                 .Select(group => group.First()).ToArray();
             var localIds = local.Select(project => project.Id).ToHashSet(StringComparer.Ordinal);
-            var membership = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var cursors = new HashSet<string>(StringComparer.Ordinal);
+            var membership = new Dictionary<string, DesktopProjectAssignment?>(StringComparer.Ordinal);
             string? cursor = null;
-            for (var page = 0; page < ProjectHistoryPageBudget; page++)
+            for (var page = 0; page < maxPages; page++)
             {
-                var (threads, next) = await HistoryPageAsync(threadId, turnId, cursor, cursors, ct).ConfigureAwait(false);
+                var (threads, next) = page == 0 ? await first.ConfigureAwait(false) :
+                    await reader.HistoryPageAsync(threadId, turnId, cursor, cursors, ct, pages).ConfigureAwait(false);
                 foreach (var row in threads.EnumerateArray())
                 {
-                    if (Text(Field(row, "kind")) != "codex" || Text(Field(row, "hostId")) != "local") continue;
                     var id = Text(Field(row, "id"))!;
-                    var candidate = Text(Field(row, "projectId"));
-                    var projectId = candidate is not null && localIds.Contains(candidate) ? candidate : null;
-                    if (!membership.TryAdd(id, projectId) && membership[id] != projectId) throw Unavailable();
+                    var observed = Assignment(row);
+                    if (observed?.ProjectId is { } project && !localIds.Contains(project)) observed = null;
+                    if (!membership.TryAdd(id, observed) && membership[id] != observed) throw Unavailable();
+                    remaining?.Remove(id);
                 }
-                if (next is null)
-                    return new(local, membership.Where(pair => pair.Value is not null)
-                        .ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.Ordinal));
+                if (next is null || remaining is not null && (remaining.Count == 0 || page + 1 == maxPages))
+                    return new(local, membership.Where(pair => pair.Value?.ProjectId is not null)
+                        .ToDictionary(pair => pair.Key, pair => pair.Value!.ProjectId!, StringComparer.Ordinal))
+                    {
+                        Projectless = membership.Where(pair => pair.Value is { ProjectId: null }).Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal),
+                        Unknown = membership.Where(pair => pair.Value is null).Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal),
+                        Complete = next is null
+                    };
                 cursor = next;
             }
             throw Unavailable();
         }
         catch (Exception error) when (error is JsonException or ApiFault { Code: "desktop_projects_unavailable" })
         {
+            if (catalog.IsFaulted) throw Unavailable();
             throw new ApiFault(503, "desktop_project_history_incomplete", "Desktop project history could not be read completely.", true);
         }
+    }
+
+    private static DesktopProjectAssignment? Assignment(JsonElement row)
+    {
+        if (Text(Field(row, "kind")) != "codex" || Text(Field(row, "hostId")) != "local" ||
+            Field(row, "archived").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.False)) return null;
+        var assigned = Field(row, "projectId");
+        if (assigned.ValueKind == JsonValueKind.Null) return new(null);
+        return Text(assigned) is { } assignedId && Identifier(assignedId) ? new(assignedId) : null;
     }
 
     public async Task<bool> HasProjectAsync(string threadId, string projectId, string turnId, CancellationToken ct)
@@ -208,13 +261,7 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
                 var (threads, next) = await HistoryPageAsync(threadId, turnId, cursor, cursors, timeout.Token).ConfigureAwait(false);
                 var matches = threads.EnumerateArray().Where(row => Text(Field(row, "id")) == threadId).ToArray();
                 if (matches.Length > 1) return null;
-                if (matches.Length == 1)
-                {
-                    if (Text(Field(matches[0], "kind")) != "codex" || Text(Field(matches[0], "hostId")) != "local") return null;
-                    var assigned = Field(matches[0], "projectId");
-                    if (assigned.ValueKind == JsonValueKind.Null) return new(null);
-                    return Text(assigned) is { } assignedId && Identifier(assignedId) ? new(assignedId) : null;
-                }
+                if (matches.Length == 1) return Assignment(matches[0]);
                 if (next is null) return null;
                 cursor = next;
             }
@@ -254,11 +301,11 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
     }
 
     private async Task<(JsonElement Threads, string? NextCursor)> HistoryPageAsync(string threadId, string turnId, string? cursor,
-        HashSet<string> cursors, CancellationToken ct)
+        HashSet<string> cursors, CancellationToken ct, HistoryPipe? pages = null)
     {
         var arguments = new Dictionary<string, object?> { ["mode"] = "history", ["source"] = "codex", ["hostId"] = "local", ["archived"] = false, ["limit"] = HistoryPageLimit };
         if (cursor is not null) arguments["cursor"] = cursor;
-        var body = Content(await CallAsync("list_threads", threadId, turnId, Guid.NewGuid().ToString(), arguments, null, ct).ConfigureAwait(false));
+        var body = Content(await CallAsync("list_threads", threadId, turnId, Guid.NewGuid().ToString(), arguments, null, ct, pages).ConfigureAwait(false));
         var threads = Field(body, "threads");
         if (threads.ValueKind != JsonValueKind.Array || threads.GetArrayLength() > HistoryPageLimit ||
             threads.EnumerateArray().Any(row => row.ValueKind != JsonValueKind.Object || Text(Field(row, "id")) is not { } id || !Identifier(id))) throw Unavailable();
@@ -300,7 +347,8 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
         if (Field(response, "success").ValueKind != JsonValueKind.True || Message(response) is not { } text) throw Unavailable();
         using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 32 }); return document.RootElement.Clone();
     }
-    private async Task<JsonElement> CallAsync(string tool, string threadId, string turnId, string operationId, object arguments, Func<Task>? admit, CancellationToken ct)
+    private async Task<JsonElement> CallAsync(string tool, string threadId, string turnId, string operationId, object arguments, Func<Task>? admit,
+        CancellationToken ct, HistoryPipe? pages = null)
     {
         if (!Identifier(threadId) || !Identifier(turnId) || !Guid.TryParse(operationId, out _)) throw ApiFault.InvalidRequest();
         var prefix = tool switch
@@ -310,16 +358,17 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
             _ => "mobile-project-"
         };
         return await ExchangeAsync("tools/call", new { arguments, callerSource = "codex", callId = prefix + operationId,
-            hostId = "local", @namespace = "codex_app", threadId, tool, turnId }, admit, ct).ConfigureAwait(false);
+            hostId = "local", @namespace = "codex_app", threadId, tool, turnId }, admit, ct, pages).ConfigureAwait(false);
     }
 
-    private async Task<JsonElement> ExchangeAsync(string method, object parameters, Func<Task>? admit, CancellationToken ct)
+    private async Task<JsonElement> ExchangeAsync(string method, object parameters, Func<Task>? admit, CancellationToken ct, HistoryPipe? pages = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(8));
         var dispatched = false;
         try
         {
-            await using var stream = await transport.ConnectAsync(timeout.Token).ConfigureAwait(false);
+            await using var owned = pages is null ? await transport.ConnectAsync(timeout.Token).ConfigureAwait(false) : null;
+            var stream = owned ?? await pages!.GetAsync(timeout.Token).ConfigureAwait(false);
             var id = Guid.NewGuid().ToString();
             var payload = JsonSerializer.SerializeToUtf8Bytes(new
             {

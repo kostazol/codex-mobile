@@ -60,6 +60,16 @@ private object WireChatPage : JsonTransformingSerializer<ChatPage>(ChatPage.seri
 
 internal fun decodeWireChatPage(body: String): ChatPage = WireJson.decodeFromString(WireChatPage, body)
 
+/** Optional metadata-only lookup. A failed or unsupported read must never mean an empty catalog. */
+internal interface ChatLookupApi {
+    suspend fun lookupChats(token: String, ids: List<String>): ChatPage
+}
+
+internal fun decodeChatLookup(body: String, ids: List<String>): ChatPage = decodeWireChatPage(body).also { page ->
+    require(page.schemaVersion == 1 && page.priority.isEmpty() && page.nextCursor == null && page.searchCoverage == null)
+    require(page.recent.all { it.id in ids } && page.recent.distinctBy(Chat::id).size == page.recent.size)
+}
+
 private fun desktopRequiredAction(value: JsonElement?): String? =
     (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == "adapt_pc_server" }
 
@@ -88,7 +98,7 @@ fun validateServerUrl(input: String, debug: Boolean): String {
 }
 
 class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
-    private val computationDispatcher: CoroutineDispatcher = MobileExecution().computation) : MobileApi {
+    private val computationDispatcher: CoroutineDispatcher = MobileExecution().computation) : MobileApi, ChatLookupApi {
     override suspend fun desktopStatus(token: String): DesktopApplicationStatus = WireJson.decodeFromString(request("/v1/desktop", token).text)
     override suspend fun waitForChanges(token: String, threadId: String?, catalogRevision: String?,
         historyRevision: String?, activityRevision: String?, timeoutMs: Int): LiveWaitResult {
@@ -373,6 +383,11 @@ class HttpApi(serverUrl: String, private val ioDispatcher: CoroutineDispatcher,
     override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
         val result = request("/v1/threads", token, cursor = cursor, revision = revision)
         return if (result.unchanged) Reply(notModified = true) else Reply(decodeWireChatPage(result.text).also { require(it.schemaVersion == 1) })
+    }
+    override suspend fun lookupChats(token: String, ids: List<String>): ChatPage {
+        val valid = Regex("[a-zA-Z0-9_-]{1,128}")
+        require(ids.size in 1..50 && ids.distinct().size == ids.size && ids.all { it.matches(valid) })
+        return decodeChatLookup(request("/v1/threads/lookup?ids=${ids.joinToString(",")}", token).text, ids)
     }
     override suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
         cursor: String?): ChatPage {

@@ -34,6 +34,47 @@ public sealed class DesktopProjectToolsTests
 
     private static SharedDesktopProjectOwner SharedOwner() => new(42, new DateTime(2026, 12, 5, 1, 0, 0, DateTimeKind.Utc), 1);
 
+    private sealed class HistoryEndpoints(bool managed) : IDesktopProjectEndpointSource
+    {
+        public SharedDesktopProjectOwner Owner { get; set; } = SharedOwner();
+        public FixtureDesktopFactory Pipes { get; } = new();
+        public SharedDesktopProjectOwner? ReadSharedOwner() => managed ? Owner : null;
+        public string[] Discover() => ["endpoint"];
+        public Task<Stream> ConnectAsync(string name, CancellationToken ct) => Pipes.ConnectAsync(ct);
+        public int ServerProcessId(Stream stream) => Owner.ProcessId;
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task HistoryReusesOnlyAPinnedPipeAndChecksItsOwnerOnEveryPage(bool managed, bool replaced)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var endpoints = new HistoryEndpoints(managed);
+        var opened = Channel.CreateUnbounded<FixtureDesktopStream>();
+        endpoints.Pipes.Create = () => { var stream = new FixtureDesktopStream(); opened.Writer.TryWrite(stream); return stream; };
+        var tools = new DesktopProjectTools(new DesktopProjectToolsTransport(endpoints, requireSharedDesktopOwner: true));
+        var reading = tools.ProjectHistoryAsync("caller", "turn", ct);
+        var projects = await opened.Reader.ReadAsync(ct);
+        var first = await opened.Reader.ReadAsync(ct);
+        var firstRequest = await first.Next("tools/call", ct);
+        Reply(first, firstRequest, Content(new { threads = new[] { ListedThread("first") }, nextCursor = "older" }));
+        Reply(projects, await projects.Next("tools/call", ct), LocalCatalog());
+        var second = managed ? first : await opened.Reader.ReadAsync(ct);
+        var secondRequest = await second.Next("tools/call", ct);
+        Assert.NotEqual(firstRequest["id"]!.GetValue<string>(), secondRequest["id"]!.GetValue<string>());
+        Assert.Equal("older", secondRequest["params"]!["arguments"]!["cursor"]!.GetValue<string>());
+        if (replaced) endpoints.Owner = endpoints.Owner with { SessionId = 2 };
+        Reply(second, secondRequest, Content(new { threads = new[] { ListedThread("second") } }));
+        if (replaced)
+            Assert.Equal("desktop_project_history_incomplete", (await Assert.ThrowsAsync<ApiFault>(() => reading)).Code);
+        else
+            Assert.Equal(2, (await reading).Assignments.Count);
+        Assert.Equal(managed ? 2 : 3, endpoints.Pipes.Connections.Count);
+        Assert.All(endpoints.Pipes.Connections, stream => Assert.True(stream.Closed));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -85,6 +126,22 @@ public sealed class DesktopProjectToolsTests
 
         Assert.Equal("desktop_projects_unavailable", (await Assert.ThrowsAsync<ApiFault>(() => transport.ConnectAsync(ct))).Code);
         Assert.Empty(fixture.Connections);
+    }
+
+    [Fact]
+    public async Task HistoryCannotCombineAProjectListAndPagesFromSuccessiveSharedOwners()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var owner = SharedOwner();
+        var fixture = new EndpointFixture(owner, owner.ProcessId);
+        var transport = new DesktopProjectToolsTransport(fixture, requireSharedDesktopOwner: true);
+        var history = transport.ForHistory();
+        fixture.Owner = owner with { StartedAtUtc = owner.StartedAtUtc.AddSeconds(1) };
+        var error = await Assert.ThrowsAsync<ApiFault>(() => history.ConnectAsync(ct));
+        Assert.Equal("desktop_projects_unavailable", error.Code);
+        var refused = Assert.Single(fixture.Connections);
+        Assert.True(refused.Closed);
+        Assert.Empty(refused.Methods);
     }
 
     [Theory]
@@ -153,6 +210,8 @@ public sealed class DesktopProjectToolsTests
     [InlineData("different-project", true, "project")]
     [InlineData("omitted", false, null)]
     [InlineData("foreign-host", false, null)]
+    [InlineData("archived", false, null)]
+    [InlineData("malformed", false, null)]
     [InlineData("duplicate", false, null)]
     [InlineData("missing-thread", false, null)]
     public async Task ExactAssignmentDistinguishesExplicitNullFromUnverifiedHistory(string kind, bool observed, string? projectId)
@@ -167,6 +226,8 @@ public sealed class DesktopProjectToolsTests
         if (kind == "unassigned") row["projectId"] = null;
         if (kind == "omitted") row.Remove("projectId");
         if (kind == "foreign-host") row["hostId"] = "remote";
+        if (kind == "archived") row["archived"] = true;
+        if (kind == "malformed") row["projectId"] = 42;
         var rows = kind == "duplicate" ? new[] { row, ListedThread() } : new[] { row };
         Reply(stream, request, Content(new { threads = rows }));
         var result = await reading;
@@ -557,11 +618,118 @@ public sealed class DesktopProjectToolsTests
             Assert.Equal(2, result.Assignments.Count);
             Assert.Equal("local-project", result.Assignments["recovered"]);
             Assert.Equal("other-local", result.Assignments["older"]);
+            Assert.True(result.Complete);
+            Assert.Equal("projectless", Assert.Single(result.Projectless));
+            Assert.True(result.Unknown.SetEquals(["ambiguous", "project-host", "thread-host", "cloud-thread", "cloud-project"]));
         }
         Assert.All(factory.Connections, stream => Assert.True(stream.Closed));
 
         static object Project(string projectId, string projectKind = "local", string host = "local") => new { projectId, projectKind, hostId = host, label = "Label " + projectId };
         static object Thread(string id, string? projectId, string kind = "codex", string host = "local") => new { id, projectId, kind, hostId = host };
+    }
+
+    private static object LocalCatalog() => Content(new
+    {
+        schemaVersion = 2,
+        projects = new[] { new { projectId = "project", projectKind = "local", hostId = "local", label = "Local" } }
+    });
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    public async Task SelectiveHistoryStopsAtBudgetOrLastWantedIdWithoutClaimingCompleteCoverage(int maxPages, bool missing)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = new FixtureDesktopFactory();
+        var wanted = new HashSet<string> { "assigned", "projectless", "omitted", "malformed", "foreign", "archived", "deleted" };
+        if (missing) wanted.Add("unseen");
+        var reading = new DesktopProjectTools(factory).ProjectHistoryForAsync("caller", "turn", wanted, maxPages, ct);
+        var streams = factory.Connections.ToArray();
+        Assert.Equal(2, streams.Length);
+        var catalog = await streams[0].Next("tools/call", ct);
+        var first = await streams[1].Next("tools/call", ct);
+        Assert.Equal("list_projects", catalog["params"]!["tool"]!.GetValue<string>());
+        Assert.Equal("list_threads", first["params"]!["tool"]!.GetValue<string>());
+        var none = ListedThread("projectless"); none["projectId"] = null;
+        var omitted = ListedThread("omitted"); omitted.Remove("projectId");
+        var malformed = ListedThread("malformed"); malformed["projectId"] = 42;
+        var foreign = ListedThread("foreign"); foreign["hostId"] = "remote"; foreign["projectId"] = null;
+        var archived = ListedThread("archived"); archived["archived"] = true;
+        var deleted = ListedThread("deleted"); deleted["projectId"] = "gone";
+        Reply(streams[1], first, Content(new
+        {
+            threads = new[] { ListedThread("assigned"), none, omitted, malformed, foreign, archived, deleted },
+            nextCursor = "more"
+        }));
+        Reply(streams[0], catalog, LocalCatalog());
+        var snapshot = await reading;
+        Assert.False(snapshot.Complete);
+        Assert.Equal("project", Assert.Single(snapshot.Assignments).Value);
+        Assert.Equal("project", snapshot.Assignments["assigned"]);
+        Assert.Equal("projectless", Assert.Single(snapshot.Projectless));
+        Assert.True(snapshot.Unknown.SetEquals(["omitted", "malformed", "foreign", "archived", "deleted"]));
+        Assert.Equal(2, factory.Connections.Count);
+        Assert.All(factory.Connections, stream => Assert.True(stream.Closed));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("third-page", false)]
+    public async Task SelectiveHistoryFollowsOpaqueCursorsUntilTheWantedPage(string? nextCursor, bool complete)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connections = Channel.CreateUnbounded<FixtureDesktopStream>();
+        var factory = new FixtureDesktopFactory
+        {
+            Create = () => { var stream = new FixtureDesktopStream(); connections.Writer.TryWrite(stream); return stream; }
+        };
+        var wanted = new HashSet<string> { "newer", "older" };
+        var reading = new DesktopProjectTools(factory).ProjectHistoryForAsync("caller", "turn", wanted, 3, ct);
+        var catalog = await connections.Reader.ReadAsync(ct);
+        Reply(catalog, await catalog.Next("tools/call", ct), LocalCatalog());
+        var first = await connections.Reader.ReadAsync(ct);
+        const string cursor = "paging+opaque==?";
+        Reply(first, await first.Next("tools/call", ct), Content(new { threads = new[] { ListedThread("newer") }, nextCursor = cursor }));
+        var second = await connections.Reader.ReadAsync(ct);
+        var request = await second.Next("tools/call", ct);
+        Assert.Equal(cursor, request["params"]!["arguments"]!["cursor"]!.GetValue<string>());
+        Reply(second, request, Content(new { threads = new[] { ListedThread("older") }, nextCursor }));
+        var snapshot = await reading;
+        Assert.Equal(complete, snapshot.Complete);
+        Assert.Equal(2, wanted.Count);
+        Assert.True(wanted.SetEquals(snapshot.Assignments.Keys));
+        Assert.Equal(3, factory.Connections.Count);
+        Assert.All(factory.Connections, stream => Assert.True(stream.Closed));
+    }
+
+    [Theory]
+    [InlineData(0, "desktop_projects_unavailable")]
+    [InlineData(1, "desktop_project_history_incomplete")]
+    public async Task SelectiveHistoryClosesBothPipesWhenOneResponseFails(int rejected, string code)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = new FixtureDesktopFactory();
+        var reading = new DesktopProjectTools(factory).ProjectHistoryForAsync("caller", "turn", new HashSet<string> { "target" }, 1, ct);
+        var stream = factory.Connections.ElementAt(rejected);
+        Reply(stream, await stream.Next("tools/call", ct), Content(new { }));
+        Assert.Equal(code, (await Assert.ThrowsAsync<ApiFault>(() => reading)).Code);
+        Assert.Equal(2, factory.Connections.Count);
+        Assert.All(factory.Connections, pending => Assert.True(pending.Closed));
+    }
+
+    [Theory]
+    [InlineData(0, "ok")]
+    [InlineData(21, "ok")]
+    [InlineData(1, "bad id")]
+    [InlineData(1, null)]
+    public async Task SelectiveHistoryRejectsInvalidBudgetsAndThreadIdsBeforeOpeningAPipe(int maxPages, string? id)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = new FixtureDesktopFactory();
+        var wanted = new HashSet<string>();
+        if (id is not null) wanted.Add(id);
+        await Assert.ThrowsAsync<ApiFault>(() => new DesktopProjectTools(factory).ProjectHistoryForAsync("caller", "turn", wanted, maxPages, ct));
+        Assert.Empty(factory.Connections);
     }
 
     [Theory]

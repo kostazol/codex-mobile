@@ -20,7 +20,11 @@ internal fun newestProjectSource(
     }?.origin ?: origins.firstOrNull()
 }
 
-internal data class FeedFolder(val origin: String, val project: Project, val chats: FeedInput = FeedInput())
+internal class FeedFolder(val connection: FeedConnection, initial: Project) {
+    val origin get() = connection.origin
+    val chats = FeedInput()
+    var project by mutableStateOf(initial)
+}
 internal class FeedProjects(origin: String, query: String, initialPcIndex: Int = 0) {
     val filterScroll = LazyListState(firstVisibleItemIndex = initialPcIndex)
     var origin by mutableStateOf(origin)
@@ -34,8 +38,16 @@ internal class ConversationFeedState {
     var folder by mutableStateOf<FeedFolder?>(null)
     val chats = FeedInput()
     val filterScroll = LazyListState()
-    val sources = mutableStateMapOf<String, CrossServerActiveSource>()
-    val sourceIdentities = mutableMapOf<String, FeedConnection>()
+    val catalogs = mutableStateMapOf<FeedConnection, ChatPage?>()
+
+    fun retainConnections(active: Set<FeedConnection>) {
+        catalogs.keys.retainAll(active)
+        chats.history.keys.retainAll(active)
+        chats.views.keys.removeAll { it.first != null && it.first !in active }
+        if (chats.remote?.connection !in active) chats.remote = null
+        if (folder?.connection !in active) folder = null
+        projects?.lists?.keys?.removeAll { it.first !in active }
+    }
 
     fun openProjects(origin: String?, savedOrder: List<String>, query: String = "") {
         if (origin != null) {
@@ -88,33 +100,50 @@ internal class FeedScroll {
     var sections: ChatSections? = null
 }
 
-internal class ChatFeedPage {
+internal open class FeedWindow {
     var page by mutableStateOf<ChatPage?>(null)
-    var error by mutableStateOf(false)
-    var next by mutableStateOf<String?>(null)
     var fetch by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
-    var settledFetch = -1
+    var settledFetch by mutableIntStateOf(-1)
+    var continued = false
+    var observed = false
+
+    fun accept(result: ChatPage, append: Boolean) {
+        page = appendChatFeed(page.takeIf { append }, result)
+        continued = append
+        observed = false
+    }
+}
+
+internal class ChatFeedPage : FeedWindow() {
+    var error by mutableStateOf(false)
+    var next by mutableStateOf<String?>(null)
 }
 
 internal class ProjectFeedPage {
     var page by mutableStateOf<ProjectPage?>(null)
+    var unavailablePins by mutableStateOf(emptySet<String>())
     var error by mutableStateOf(false)
     var next by mutableStateOf<String?>(null)
     var fetch by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
-    var settledFetch = -1
+    var settledFetch by mutableIntStateOf(-1)
+    var observed = false
     val scroll = LazyListState()
 }
 
+internal fun visibleProjects(pins: List<Project>, page: ProjectPage?, query: String): List<Project> {
+    val fresh = page?.projects.orEmpty().associateBy(Project::id)
+    val pinned = pins.mapNotNull { saved ->
+        fresh[saved.id] ?: saved.takeIf { (page == null || page.nextCursor != null) && it.name.contains(query, true) }
+    }
+    return (pinned + fresh.values).distinctBy(Project::id)
+}
+
 internal enum class FeedSearchError { Incomplete, Offline, Unsupported }
-internal class SearchFeedPage(val connection: FeedConnection, val query: String) {
-    var page by mutableStateOf<ChatPage?>(null)
+internal class SearchFeedPage(val connection: FeedConnection, val query: String) : FeedWindow() {
     var error by mutableStateOf<FeedSearchError?>(null)
     var cursor by mutableStateOf<String?>(null)
-    var fetch by mutableIntStateOf(0)
-    var busy by mutableStateOf(false)
-    var settledFetch = -1
 }
 
 internal fun appendChatFeed(current: ChatPage?, page: ChatPage): ChatPage {
@@ -123,4 +152,34 @@ internal fun appendChatFeed(current: ChatPage?, page: ChatPage): ChatPage {
     val activeIds = priority.mapTo(hashSetOf(), Chat::id)
     val recent = (current.recent + page.recent).distinctBy(Chat::id).filterNot { it.id in activeIds }
     return page.copy(priority = priority, recent = recent)
+}
+
+/** Rebuild the first page, preserving independently loaded rows and their continuation.
+ * A fresh, exhausted source replaces the entire previous window. */
+internal fun ChatPage.refreshHead(head: ChatPage, continued: Boolean): ChatPage {
+    if (!continued || head.nextCursor == null) return head
+    val active = head.priority.mapTo(hashSetOf(), Chat::id)
+    val rows = (head.recent + recent).distinctBy(Chat::id).filterNot { it.id in active }
+    return head.copy(recent = rows, nextCursor = nextCursor, searchCoverage = searchCoverage)
+}
+
+/** Lookup rows deliberately carry no activity or queue authority. */
+internal fun Chat.withCatalogMetadata(current: Chat) = copy(
+    title = current.title, updatedAt = current.updatedAt, project = current.project,
+    projectId = current.projectId, projectMembershipKnown = current.projectMembershipKnown
+)
+
+internal fun ChatPage.reconcileRows(requested: List<String>, result: ChatPage, project: String?,
+    query: String?): ChatPage {
+    val fresh = result.recent.associateBy(Chat::id)
+    fun resolve(row: Chat): Chat? {
+        if (row.id !in requested) return row
+        // Only a successful, complete, explicitly requested lookup can retire an absent row.
+        val current = fresh[row.id] ?: return null
+        if (project == PROJECTLESS_FILTER) {
+            if (!current.projectMembershipKnown || current.projectId != null || current.project != null) return null
+        } else if (project != null && current.projectId != project) return null
+        return row.withCatalogMetadata(current).takeIf { query == null || it.matchesCatalogQuery(query) }
+    }
+    return copy(priority = priority.mapNotNull(::resolve), recent = recent.mapNotNull(::resolve))
 }

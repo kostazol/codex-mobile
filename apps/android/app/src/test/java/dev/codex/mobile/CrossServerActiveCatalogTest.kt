@@ -1,8 +1,11 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -13,6 +16,67 @@ import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrossServerActiveCatalogTest {
+    @Test fun healthyPeersKeepRefreshingDuringOtherPeersTimeoutsAndStopWithTheFeed() = runTest {
+        val fast = FeedConnection("fast", "a", "phone", "account")
+        val slow = fast.copy(origin = "slow")
+        val calls = mutableListOf<String>()
+        val catalog = CrossServerActiveCatalog { origin ->
+            calls += origin
+            if (origin == "slow") awaitCancellation()
+            page(emptyList(), emptyList(), "observed")
+        }
+        val delivered = mutableListOf<Pair<String, Boolean>>()
+        val observation = launch {
+            catalog.observe(listOf(fast, slow, fast)) { key, result -> delivered += key.origin to (result != null) }
+        }
+        advanceTimeBy(5_001)
+        assertEquals(2, calls.count { it == "fast" })
+        assertEquals(1, calls.count { it == "slow" })
+        assertEquals(listOf("fast" to true, "fast" to true), delivered)
+        advanceTimeBy(5_000)
+        assertEquals(3, delivered.count { it == ("fast" to true) })
+        assertEquals(1, delivered.count { it == ("slow" to false) })
+        observation.cancelAndJoin()
+        advanceTimeBy(15_000)
+        assertEquals(4, calls.size)
+    }
+
+    @Test fun aNewerLivePageWinsOverAnOlderPendingReadOnlyForTheExactPairing() = runTest {
+        val key = FeedConnection("office", "server", "phone", "account")
+        val pending = CompletableDeferred<ChatPage>()
+        val catalog = CrossServerActiveCatalog { pending.await() }
+        val delivered = mutableListOf<String?>()
+        val observation = launch { catalog.observe(listOf(key)) { _, result -> delivered += result?.revision } }
+        runCurrent()
+        val first = page(emptyList(), emptyList(), "observed")
+        catalog.publish(key.copy(accountEpoch = "retired"), catalog.beginRead(), first.copy(revision = "other"))
+        runCurrent()
+        assertEquals(emptyList<String>(), delivered)
+        catalog.publish(key, catalog.beginRead(), first.copy(revision = "live"))
+        runCurrent()
+        pending.complete(first.copy(revision = "old"))
+        runCurrent()
+        assertEquals(listOf("live"), delivered)
+        observation.cancelAndJoin()
+    }
+
+    @Test fun pollingLimitsConcurrentReadsAcrossAllSavedComputers() = runTest {
+        val gates = (1..5).associate { it.toString() to CompletableDeferred<Unit>() }
+        val started = mutableSetOf<String>()
+        val catalog = CrossServerActiveCatalog { origin ->
+            started += origin
+            gates.getValue(origin).await()
+            page(emptyList(), emptyList(), "observed")
+        }
+        val observer = launch { catalog.observe(gates.keys.map { FeedConnection(it, it, "phone", "owner") }) { _, _ -> } }
+        runCurrent()
+        assertEquals(3, started.size)
+        gates.getValue(started.first()).complete(Unit)
+        runCurrent()
+        assertEquals(4, started.size)
+        observer.cancelAndJoin()
+    }
+
     @Test fun mergesOnlyPriorityRowsAndReportsOfflinePeersIndependently() = runTest {
         val running = Chat("same", "Running", 1, "running")
         val queued = Chat("same", "Queued", 2, "idle", queued = true)

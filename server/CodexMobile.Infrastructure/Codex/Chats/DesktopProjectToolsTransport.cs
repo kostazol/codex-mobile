@@ -23,6 +23,8 @@ public sealed class DesktopProjectToolsTransport : IDesktopIpcTransportFactory
     internal const int MaximumEndpoints = 8;
     private readonly IDesktopProjectEndpointSource endpoints;
     private readonly bool shared;
+    private sealed record HistoryOwner(SharedDesktopProjectOwner? Value);
+    private readonly HistoryOwner? historyOwner;
     private readonly ConditionalWeakTable<Stream, SharedDesktopProjectOwner> owners = new();
 
     public DesktopProjectToolsTransport(string codexHome, bool requireSharedDesktopOwner = false)
@@ -30,6 +32,15 @@ public sealed class DesktopProjectToolsTransport : IDesktopIpcTransportFactory
 
     internal DesktopProjectToolsTransport(IDesktopProjectEndpointSource endpoints, bool requireSharedDesktopOwner)
     { this.endpoints = endpoints; shared = requireSharedDesktopOwner; }
+
+    private DesktopProjectToolsTransport(IDesktopProjectEndpointSource endpoints, HistoryOwner owner)
+        : this(endpoints, true) => historyOwner = owner;
+
+    // All pages must belong to one Desktop instance. Each pipe still verifies
+    // its live server and launcher receipt before writing and after reading.
+    internal DesktopProjectToolsTransport ForHistory() =>
+        shared ? new(endpoints, new HistoryOwner(endpoints.ReadSharedOwner())) : this;
+    internal bool HasPinnedHistoryOwner => historyOwner?.Value is not null;
 
     internal static ApiFault Unavailable() =>
         new(503, "desktop_projects_unavailable", "Could not verify the current local Codex Desktop endpoint for project synchronization.", true);
@@ -39,7 +50,7 @@ public sealed class DesktopProjectToolsTransport : IDesktopIpcTransportFactory
         Stream? selected = null;
         try
         {
-            var owner = shared ? endpoints.ReadSharedOwner() : null;
+            var owner = historyOwner is not null ? historyOwner.Value : shared ? endpoints.ReadSharedOwner() : null;
             var names = endpoints.Discover();
             if (owner is null)
             {

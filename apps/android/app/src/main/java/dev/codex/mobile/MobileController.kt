@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.OutputStream
 import java.util.UUID
 import kotlin.coroutines.ContinuationInterceptor
@@ -319,6 +320,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         )
     }
     private var listPageJob: Job? = null
+    private var selectedLookup: Job? = null
+    private var nextSelectedLookupAt = 0L
     private var saveJob: Job? = null
     private var composerJob: Job? = null
     private var composerConnectJob: Job? = null
@@ -617,6 +620,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             if (state.value.selectedId != chat.id) {
                 navigationWindows.clear()
                 changeSelection(chat.id, chat, null, emptyList())
+            } else {
+                selectedLookup?.cancel()
+                updateSelectedMetadata(chat)
             }
             chatOpened()
         }
@@ -699,8 +705,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         }
     }
 
-    internal suspend fun refreshQuickServerActivity(origins: List<String>, updated: (CrossServerActiveSource) -> Unit) =
-        quickServerActivity.refresh(origins, updated)
+    internal suspend fun observeQuickServerActivity(connections: List<FeedConnection>,
+        updated: (FeedConnection, ChatPage?) -> Unit) = quickServerActivity.observe(connections) { connection, page ->
+        if (browseConnection(connection.origin) == connection) updated(connection, page)
+    }
 
     internal suspend fun observeComputerReachability(
         origins: List<String>,
@@ -832,6 +840,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             searchChats(token, query, project.takeUnless { it == PROJECTLESS_FILTER }, project == PROJECTLESS_FILTER, cursor)
         }
 
+    internal suspend fun quickServerLookup(connection: FeedConnection, ids: List<String>): ChatPage? {
+        if (browseConnection(connection.origin) != connection) return null
+        val result = sessions.authorizedOn(connection.origin) { token -> (this as? ChatLookupApi)?.lookupChats(token, ids) }
+        return result.takeIf { browseConnection(connection.origin) == connection }
+    }
+
     private suspend fun <T> onScheduler(origin: String, work: suspend MobileApi.(String) -> T): T =
         sessions.authorizedOnWithIdentity(origin) { token, identity ->
             if (!identity.capabilities.scheduledTasks) scheduledTasksUnavailable()
@@ -867,7 +881,19 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             if (!project.canPin() || pins.size >= MAX_PINNED_PROJECTS || pins.any { it.id == project.id }) return pins
             listOf(project) + pins
         } else pins.filterNot { it.id == project.id }
-        if (pins == updated) return pins
+        return savePins(connection, updated)
+    }
+
+    internal fun refreshPinNames(connection: FeedConnection, projects: List<Project>): List<Project> {
+        val known = projects.filter(Project::canPin).associateBy(Project::id)
+        val updated = browsePins(connection).map { known[it.id] ?: it }
+        return savePins(connection, updated)
+    }
+
+    private fun savePins(connection: FeedConnection, updated: List<Project>): List<Project> {
+        if (browseConnection(connection.origin) != connection) return emptyList()
+        val pins = browsePins(connection)
+        if (!canChangeServer() || pins == updated) return pins
         if (saved.serverUrl == connection.origin) {
             saved = saved.copy(pinnedProjects = updated)
             mutable.update { it.copy(pinnedProjects = updated) }
@@ -928,7 +954,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearMessageMedia(currentJob)
         voice.clear(currentJob)
         rootHistory.stop(currentJob); timeline.clear(currentJob); observations.clear(currentJob); agents.clear(currentJob); commands.clear(currentJob); queueState.clear(currentJob); accountGeneration++; selectionGeneration++; status.clear(currentJob); navigationWindows.clear()
-        listOfNotNull(branchJob, listPageJob, saveJob, composerJob, composerConnectJob).filter { it != currentJob }.forEach { it.cancel() }
+        listOfNotNull(branchJob, listPageJob, selectedLookup, saveJob, composerJob, composerConnectJob).filter { it != currentJob }.forEach { it.cancel() }
         messageEdits.clear(currentJob)
         composerLoadError = null; desktopHandoffError = null; nextDesktopComposerReadAt = 0; composerRetry.reset()
         projectState.clear(currentJob)
@@ -1008,6 +1034,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     fun background() {
         readScheduler.background()
+        selectedLookup?.cancel()
         mutable.update { it.copy(pendingPushPrediction = null) }
         commands.stopReceiptRead()
         voice.background()
@@ -1085,12 +1112,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     private fun draftDestinationForChat(pairing: NewChatDestination, chat: Chat, useSource: Boolean = false): NewChatDestination {
-        val folder = state.value.projectChats?.takeIf { panel ->
-            pairing.origin == saved.serverUrl && state.value.projectChatsCurrent && (panel.priority + panel.recent).any { it.id == chat.id }
-        }
-        val filter = chat.projectId ?: PROJECTLESS_FILTER.takeIf {
-            chat.project == null && (chat.projectMembershipKnown || folder != null && state.value.selectedProjectId == PROJECTLESS_FILTER)
-        }
+        val filter = chat.projectId ?: PROJECTLESS_FILTER.takeIf { chat.project == null && chat.projectMembershipKnown }
         return pairing.withProject(filter, chat.project, chat.id.takeIf { filter != null && useSource })
     }
 
@@ -1417,27 +1439,66 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun networkAvailable() { if (visible) { closeSubagents(); closeActivityDetail(); selectionGeneration++; status.clear(); observations.stop(); foreground() } }
     private fun rememberSelectedChat(page: ChatPage) {
         val summary = (page.priority + page.recent).find { it.id == state.value.selectedId } ?: return
+        selectedLookup?.cancel()
         saved = saved.copy(selectedChatSummary = summary)
         mutable.value = mutable.value.copy(selectedChatSummary = summary)
     }
+    private fun updateSelectedMetadata(row: Chat?) {
+        val previous = state.value.selectedChat
+        val next = if (row != null) previous?.withCatalogMetadata(row) ?: row
+            else previous?.copy(projectId = null, project = null, projectMembershipKnown = false)
+        if (next != previous) {
+            saved = saved.copy(selectedChatSummary = next)
+            mutable.update { it.copy(selectedChatSummary = next) }
+            scheduleSave()
+        }
+    }
+    private fun refreshOlderSelection(first: ChatPage, reset: Boolean) {
+        val id = state.value.selectedId ?: return
+        if (state.value.isSubagent || first.priority.any { it.id == id } || first.recent.any { it.id == id }) return
+        if (!reset && (selectedLookup?.isActive == true || now() < nextSelectedLookupAt)) return
+        val owner = selectionGeneration
+        nextSelectedLookupAt = now() + 10_000
+        selectedLookup?.cancel()
+        selectedLookup = scope.launch {
+            try {
+                val page = withTimeoutOrNull(8_000) {
+                    authorized { token -> (this as? ChatLookupApi)?.lookupChats(token, listOf(id)) }
+                } ?: return@launch
+                currentCoroutineContext().ensureActive()
+                if (visible && owner == selectionGeneration && state.value.selectedId == id)
+                    updateSelectedMetadata(page.recent.singleOrNull { it.id == id })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // This optional read must not undo the authenticated catalog or the open history.
+            }
+        }
+    }
     private suspend fun refreshList(reset: Boolean) {
         val epoch = accountGeneration; val current = saved.catalog
+        val request = quickServerActivity.beginRead()
         mutable.value = mutable.value.copy(listBusy = true)
         try {
             val response = authorized { this.chats(it, revision = current?.revision) }
+            currentCoroutineContext().ensureActive()
             if (epoch != accountGeneration) return
             if (!response.notModified) {
                 val next = response.body!!; saved = saved.copy(catalog = next)
                 val visiblePage = state.value.catalog
-                val displayed = if (reset || visiblePage == null || visiblePage.recent.size <= 10) next else {
-                    val priority = next.priority.map { it.id }.toSet()
-                    next.copy(recent = (next.recent + visiblePage.recent).distinctBy { it.id }.filter { it.id !in priority }, nextCursor = visiblePage.nextCursor)
-                }
+                val displayed = if (reset || visiblePage == null) next
+                    else visiblePage.refreshHead(next, visiblePage.recent.size > 10)
                 val previousPhase = mutable.value.selectedChat?.phase
                 mutable.value = mutable.value.copy(catalog = displayed)
-                rememberSelectedChat(displayed)
+                rememberSelectedChat(next)
+                browseConnection(saved.serverUrl)?.let { quickServerActivity.publish(it, request, next) }
                 if (previousPhase != null && previousPhase != mutable.value.selectedChat?.phase) loadComposer()
-            } else if (reset) mutable.value = mutable.value.copy(catalog = current)
+            } else if (reset) {
+                mutable.value = mutable.value.copy(catalog = current)
+                (current?.priority.orEmpty() + current?.recent.orEmpty()).find { it.id == state.value.selectedId }
+                    ?.let(::updateSelectedMetadata)
+            }
+            saved.catalog?.let { refreshOlderSelection(it, reset) }
             val retryLocalSave = state.value.historyError == LOCAL_STATE_SAVE_ERROR || state.value.listError == LOCAL_STATE_SAVE_ERROR
             mutable.value = mutable.value.copy(listBusy = false, catalogCurrent = true, listError = null,
                 backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Catalog, null))
@@ -1456,6 +1517,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private fun changeSelection(id: String?, summary: Chat?, subagent: SubagentSummary?, parents: List<ParentChat>,
         restoredHistory: HistoryPage? = null, validateIdentity: Boolean = false) {
+        selectedLookup?.cancel()
         downloadSelection++
         chatNames.selectionChanged()
         cancelRecordedDictation()

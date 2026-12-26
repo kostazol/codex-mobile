@@ -1,13 +1,17 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 
 enum class CrossServerActiveStatus { Loading, Available, Unavailable }
 
@@ -40,16 +44,49 @@ internal fun quickServerChatRows(
     return QuickServerChatRows(active.filter(matches), recent)
 }
 
-/** Reads first-page chat metadata while the switcher is visible. The caller owns the observation lifetime. */
+internal fun ChatPage?.asFeedSource(origin: String): CrossServerActiveSource =
+    if (this == null) CrossServerActiveSource(origin, status = CrossServerActiveStatus.Unavailable)
+    else CrossServerActiveSource(origin, priority.distinctBy(Chat::id), CrossServerActiveStatus.Available, activityCoverage, recent)
+
+/** The selected PC also publishes its SSE/long-poll first page. Order by read start,
+ * so a delayed periodic response cannot undo a more recent selection update. */
 internal class CrossServerActiveCatalog(private val read: suspend (String) -> ChatPage) {
-    suspend fun refresh(origins: List<String>, updated: (CrossServerActiveSource) -> Unit) = coroutineScope {
-        val connections = Semaphore(3)
+    private val sequence = AtomicLong()
+    private val permits = Semaphore(3)
+    private data class Update(val key: FeedConnection, val request: Long, val page: ChatPage)
+    private val live = MutableSharedFlow<Update>(extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    fun beginRead(): Long = sequence.incrementAndGet()
+    fun publish(key: FeedConnection, request: Long, page: ChatPage) { live.tryEmit(Update(key, request, page)) }
+
+    suspend fun observe(connections: List<FeedConnection>, updated: (FeedConnection, ChatPage?) -> Unit) = coroutineScope {
+        val keys = connections.associateBy(FeedConnection::origin)
+        val last = mutableMapOf<FeedConnection, Long>()
+        fun apply(key: FeedConnection, request: Long, page: ChatPage?) {
+            if (request <= (last[key] ?: 0L)) return
+            last[key] = request
+            updated(key, page)
+        }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            live.collect { if (keys[it.key.origin] == it.key) apply(it.key, it.request, it.page) }
+        }
+        poll(keys.keys, continuous = true) { origin, request, page -> apply(keys.getValue(origin), request, page) }
+    }
+
+    suspend fun refresh(origins: List<String>, updated: (CrossServerActiveSource) -> Unit) =
+        poll(origins, continuous = false) { origin, _, page -> updated(page.asFeedSource(origin)) }
+
+    private suspend fun poll(origins: Collection<String>, continuous: Boolean,
+        updated: (String, Long, ChatPage?) -> Unit) = coroutineScope {
         for (origin in origins.distinct()) {
             launch {
-                val page = connections.withPermit { readOrigin(origin) }
-                currentCoroutineContext().ensureActive()
-                updated(if (page == null) CrossServerActiveSource(origin, status = CrossServerActiveStatus.Unavailable)
-                    else CrossServerActiveSource(origin, page.priority.distinctBy { it.id }, CrossServerActiveStatus.Available, page.activityCoverage, page.recent))
+                do {
+                    val (request, page) = permits.withPermit { beginRead() to readOrigin(origin) }
+                    currentCoroutineContext().ensureActive()
+                    updated(origin, request, page)
+                    if (continuous) delay(5_000)
+                } while (continuous)
             }
         }
     }

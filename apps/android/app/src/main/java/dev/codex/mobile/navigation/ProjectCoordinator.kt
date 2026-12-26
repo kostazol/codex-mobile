@@ -250,7 +250,7 @@ internal class ProjectCoordinator(
                 if (!older) storage.rememberProjectChats(filter, CatalogSnapshot(next, now()))
                 projectRetry.reset()
                 view = view.copy(projectChats = displayed, projectChatsCurrent = true, projectChatsError = null)
-                rememberChat(displayed)
+                rememberChat(next)
                 persistLatest()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error

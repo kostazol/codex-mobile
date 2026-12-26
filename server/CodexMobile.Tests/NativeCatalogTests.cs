@@ -53,7 +53,7 @@ internal sealed class CatalogPeer : IAsyncDisposable
     public Channel<JsonElement> Held { get; } = Channel.CreateUnbounded<JsonElement>();
     public Func<string, string?>? CatalogCallerTurn { get; set; }
     public CatalogPeer(IProjectStateReader state, Func<NativeRpc, IThreadObservations>? observations = null, INativeReadOwner? desktop = null,
-        IDesktopThreadActivityTool? projectAssignments = null)
+        IDesktopThreadActivityTool? projectAssignments = null, ProjectCacheSettings? cache = null)
     {
         Native = new(observations ?? (_ => Observations)); Native.ExtraSend = Send;
         Native.ThreadForId = id =>
@@ -61,7 +61,7 @@ internal sealed class CatalogPeer : IAsyncDisposable
             var thread = Threads.FirstOrDefault(row => row.GetProperty("id").GetString() == id);
             return thread.ValueKind == JsonValueKind.Undefined ? Native.Thread : thread;
         };
-        Catalog = new(Native.Context, Native.Observations, Native.Clock, state, desktop, projectAssignments);
+        Catalog = new(Native.Context, Native.Observations, Native.Clock, state, desktop, projectAssignments, cache);
         Source = new(Native.Context, Native.Observations, Native.Clock, Catalog);
     }
     private void Send(FixtureRpcTransport stream, JsonElement request)
@@ -91,6 +91,11 @@ internal sealed class CatalogPeer : IAsyncDisposable
         if (method == "project/list" && ProjectLoop || method == "thread/list" && limit == 100 && MetadataLoop) { stream.Reply(request, new { data = Array.Empty<object>(), nextCursor = "again:0" }); return; }
         var excluded = input.TryGetProperty("excludedThreadIds", out var values) ? values.EnumerateArray().Select(value => value.GetString()).ToHashSet() : [];
         var rows = method == "project/list" ? Projects : Threads.Where(value => !excluded.Contains(value.GetProperty("id").GetString())).ToArray();
+        if (input.TryGetProperty("includedThreadIds", out var included))
+        {
+            var ids = included.EnumerateArray().Select(id => id.GetString()).ToHashSet();
+            rows = rows.Where(value => ids.Contains(value.GetProperty("id").GetString())).ToArray();
+        }
         var page = rows.Skip(offset).Take(limit).ToArray();
         stream.Reply(request, new { data = page, nextCursor = offset + page.Length < rows.Length ? (method == "project/list" ? "p:" : "t:") + (offset + page.Length) : null });
     }
@@ -972,6 +977,21 @@ public sealed partial class NativeCatalogTests
                 if (step.TryGetProperty("error", out var error))
                 {
                     var actual = await Assert.ThrowsAsync<ApiFault>(Run); Assert.True(error.GetProperty("code").GetString() == actual.Code, label + ": " + actual.Code); Assert.Equal(error.GetProperty("status").GetInt32(), actual.Status);
+                }
+                else if (label == "membership/3")
+                {
+                    // The frozen adapter emitted explicit null for an absent field and a foreign assignment.
+                    // Pin both revisions and compare every other field against the unchanged oracle.
+                    var expected = step.GetProperty("expected");
+                    Assert.Equal("9d11f70d7155715efd4877d2", expected.GetProperty("revision").GetString());
+                    var page = Assert.IsType<ThreadPage>(await Run());
+                    Assert.Equal("0c23a26e6a3fdc24c76534a1", page.Revision);
+                    Assert.Equal(new[] { "unknown", "remote" }, page.Recent.Where(r => !r.HasProjectId).Select(r => r.Id));
+                    Equal(expected, page with
+                    {
+                        Revision = expected.GetProperty("revision").GetString()!,
+                        Recent = page.Recent.Select(r => r.HasProjectId ? r : r with { ProjectId = null }).ToArray()
+                    }, label);
                 }
                 else Equal(step.GetProperty("expected"), await Run(), label);
             }

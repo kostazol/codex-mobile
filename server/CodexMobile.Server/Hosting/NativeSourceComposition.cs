@@ -91,9 +91,12 @@ public static class NativeSourceComposition
                 ? new NativeScheduledTasks(context, new DesktopAutomationStore(settings.CodexHome),
                     new ManualAutomationRuns(provider.GetRequiredService<IPrivateDocuments>()), projectTools, clock, projectState)
                 : null;
-            var catalog = new NativeCatalog(context, observations, clock, projectState, owners,
-                desktop is not null || sharedMode ? projectTools : null) { Scheduler = scheduler };
             var uploads = provider.GetService<AttachmentStore>(); var auth = provider.GetService<DeviceAuthorization>(); var server = provider.GetService<ServerSettings>();
+            var projectCache = server is null || auth is null ? null : new ProjectCacheSettings(
+                new(server.StateDirectory), () => auth.Identity, settings.ObservationMode,
+                () => liveEvents?.Publish(null), () => background?.Record("cache"));
+            var catalog = new NativeCatalog(context, observations, clock, projectState, owners,
+                desktop is not null || sharedMode ? projectTools : null, projectCache) { Scheduler = scheduler };
             var roots = server is not null ? new MediaRoots(Path.Combine(server.StateDirectory, "uploads"), settings.CodexHome) : null;
             var attachments = roots is not null && uploads is not null && auth is not null ? new NativeHistoryAttachments(context, roots, uploads, auth, clock) : null;
             var media = roots is not null && uploads is not null && auth is not null ? new NativeHistoricalMedia(context, roots, uploads, auth, attachments) : null;
@@ -105,7 +108,7 @@ public static class NativeSourceComposition
             void Invalidate(string id, string epoch)
             {
                 activity.Invalidate(id); questions.Invalidate(id);
-                try { catalog.Invalidate(epoch); } catch (ApiFault error) when (error.Code == "source_changed") { }
+                try { catalog.Invalidate(epoch, refreshProjects: false); } catch (ApiFault error) when (error.Code == "source_changed") { }
                 liveEvents?.Publish(id);
             }
             var choices = new NativeComposerCatalog(context, clock);
@@ -122,7 +125,7 @@ public static class NativeSourceComposition
                 preferLoadedSession: sharedMode, predictionContext: sharedMode ? storedContext : null);
             var archiveIpc = ipc ?? new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock);
             var archive = new NativeChatArchive(context, sessions, archiveIpc, desktopQueue,
-                epoch => catalog.Invalidate(epoch), ownsDesktop: ipc is null, observations: observations,
+                ownsDesktop: ipc is null, observations: observations, forgetMembership: catalog.ForgetArchived,
                 desktopOwners: commands, desktopArchive: projectTools, desktopActivity: desktop is not null || sharedMode ? projectTools : null,
                 useSharedDesktop: sharedMode ? () => true : null);
             var memberships = new DesktopProjectMemberships(context, projectState, provider.GetRequiredService<IPrivateDocuments>(),

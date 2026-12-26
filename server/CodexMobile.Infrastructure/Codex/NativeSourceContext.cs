@@ -36,6 +36,11 @@ public sealed class NativeSourceContext : IAsyncDisposable
     public SourceHealth Health
     { get { var phase = rpc.Phase; lock (gate) return new(phase, failure); } }
     public CodexMobile.Contracts.SourceMetrics Metrics => rpc.Metrics;
+    internal event Action<RpcNotification> Notification
+    {
+        add => rpc.Notification += value;
+        remove => rpc.Notification -= value;
+    }
     private void Disconnected()
     {
         long next;

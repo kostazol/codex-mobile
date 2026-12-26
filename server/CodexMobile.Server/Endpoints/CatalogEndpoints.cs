@@ -10,6 +10,13 @@ public static class CatalogEndpoints
 {
     public static void MapCatalog(this WebApplication app)
     {
+        app.MapGet("/v1/threads/lookup", async (HttpContext http, CatalogQueries queries, CancellationToken ct) =>
+        {
+            ValidateKeys(http.Request, "ids");
+            var ids = Value(http.Request, "ids")?.Split(',') ?? [];
+            var page = await queries.LookupAsync((string)http.Items[SourceFence.EpochKey]!, ids, ct);
+            return Conditional(http, page, page.Revision);
+        }).WithSourceFence();
         app.MapGet("/v1/projects", async (HttpContext http, CatalogQueries queries, CancellationToken ct) =>
         {
             var page = await queries.ProjectsAsync((string)http.Items[SourceFence.EpochKey]!, Value(http.Request, "cursor"), Value(http.Request, "q") ?? "", ct);

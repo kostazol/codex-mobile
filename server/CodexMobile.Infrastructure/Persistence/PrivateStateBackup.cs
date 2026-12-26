@@ -56,6 +56,7 @@ public sealed class PrivateStateBackup(string directory, StorageCapacity capacit
                 ct.ThrowIfCancellationRequested(); var name = Path.GetFileName(path);
                 if (relative.Length == 0 && name is "instance.lock" or "admin.json" or ".backups" or ".instance-recovery") continue;
                 var local = relative.Length == 0 ? name : Path.Combine(relative, name); var full = Inside(directory, Path.Combine(directory, local)); var attributes = Attributes(full);
+                if (relative.Length == 0 && (attributes & FileAttributes.Directory) == 0 && SqliteProjectCache.IsCacheFile(name)) continue;
                 if ((attributes & FileAttributes.Directory) != 0) { folders.Add(local); await Visit(local).ConfigureAwait(false); }
                 else
                 {

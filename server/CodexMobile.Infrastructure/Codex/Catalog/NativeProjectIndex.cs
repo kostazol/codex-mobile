@@ -8,7 +8,7 @@ namespace CodexMobile.Infrastructure.Codex.Catalog;
 
 /// <summary>Bounded explicit project membership and metadata snapshots for one source.</summary>
 public sealed partial class NativeProjectIndex(NativeSourceContext context, IProjectStateReader state, TimeProvider clock,
-    IDesktopThreadActivityTool? projectAssignments = null) : IAsyncDisposable
+    IDesktopThreadActivityTool? projectAssignments = null, ProjectCacheSettings? cacheSettings = null) : IAsyncDisposable
 {
     private static readonly IReadOnlyDictionary<string, string> NoDesktopAssignments = new Dictionary<string, string>();
     private readonly object gate = new();
@@ -26,7 +26,9 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     private DesktopMembership? desktopMembership;
     private Task<DesktopMembership>? desktopMembershipPending;
     private readonly Dictionary<string, Snapshot> snapshots = new(StringComparer.Ordinal);
-    private sealed record Key(long SourceVersion, long Generation);
+    private sealed record Key(long SourceVersion, long Generation, long Fence);
+    private long fence;
+    internal void Fence() => Interlocked.Increment(ref fence);
     private sealed record NativeProjects(List<Project> Projects, Dictionary<string, string> Names, Dictionary<string, string> Aliases, bool IdentityConflict);
     private sealed record Catalog(Project[] Projects, CatalogMembership? Membership, bool HasPersistedAssignments, bool IdentityConflict, string Revision, long At);
     private sealed record CatalogMembership(Dictionary<string, string> Names, Dictionary<string, string> LegacyIds, Dictionary<string, string> Assignments, HashSet<string> Assigned, HashSet<string> Projectless, string Revision);
@@ -40,8 +42,8 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         lock (gate)
         {
             if (closed || scope.Version < sourceVersion) throw ApiFault.SourceChanged();
-            if (sourceVersion != scope.Version) { sourceVersion = scope.Version; Clear(); }
-            return new(sourceVersion, generation);
+            if (sourceVersion != scope.Version) { sourceVersion = scope.Version; Clear(); ResetCache(); pendingRemoval.Clear(); }
+            return new(sourceVersion, generation, Volatile.Read(ref fence));
         }
     }
     private void Clear()
@@ -50,9 +52,10 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         catalog = null; catalogPending = null; failedAt = null;
         metadata = null; metadataPending = null; metadataFailure = null;
         desktopMembership = null; desktopMembershipPending = null;
+        visiblePending = null;
         snapshots.Clear();
     }
-    private bool Current(Key key) => !closed && sourceVersion == key.SourceVersion && generation == key.Generation;
+    private bool Current(Key key) => !closed && sourceVersion == key.SourceVersion && generation == key.Generation && key.Fence == Volatile.Read(ref fence);
     private bool Fresh(long at, int seconds) => clock.GetElapsedTime(at) < TimeSpan.FromSeconds(seconds);
     private Task<T> Start<T>(Func<Task<T>> run)
     {
@@ -103,7 +106,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
             }
             var revision = hasPersistedAssignments ? membership!.Revision : CatalogCodec.Revision(new { projects, membershipAvailable = false });
             var value = new Catalog(projects.ToArray(), membership, hasPersistedAssignments, identityConflict, revision, clock.GetTimestamp()); context.Check(scope);
-            lock (gate) { if (!Current(key)) throw ApiFault.SourceChanged(); catalog = value; }
+            BindCache(scope, key, saved, value);
             return value;
         }
         catch { lock (gate) if (Current(key)) failedAt = clock.GetTimestamp(); throw; }
@@ -218,7 +221,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         lock (gate)
         {
             if (!Current(key)) throw ApiFault.SourceChanged();
-            if (desktopMembership is { } cached && Fresh(cached.At, cached.History?.Assignments.Count > 0 ? 15 : 2))
+            if (desktopMembership is { } cached && Fresh(cached.At, cached.History is not null ? 60 : 2))
                 return cached.History;
             task = desktopMembershipPending ??= Start(() => ReadDesktopHistoryAsync(scope, key, seeds));
         }
@@ -250,8 +253,8 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     private async Task<DesktopMembership> ReadDesktopHistoryAsync(NativeReadScope scope, Key key, string[] seeds)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        // The snapshot includes every Desktop page and rechecks the verified owner on each request.
-        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        // Leave headroom for the native catalog and Android's eight-second folder deadline.
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(6500));
         try
         {
             DesktopProjectSnapshot? history;
@@ -263,6 +266,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
             lock (gate)
             {
                 if (!Current(key)) throw ApiFault.SourceChanged();
+                if (history is not null) evidenceVersion++;
                 return desktopMembership = value;
             }
         }
@@ -294,5 +298,6 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         await lifetime.CancelAsync().ConfigureAwait(false); Task[] active;
         lock (gate) { Clear(); active = workers.ToArray(); }
         try { await Task.WhenAll(active).ConfigureAwait(false); } catch { /* Observed read failures never replay source operations. */ }
+        if (writer is not null) await writer.FlushAsync().ConfigureAwait(false);
     }
 }

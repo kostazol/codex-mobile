@@ -25,15 +25,27 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     private bool closed;
     private Task? disposal;
     public NativeCatalog(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, IProjectStateReader state,
-        INativeReadOwner? desktop = null, IDesktopThreadActivityTool? projectAssignments = null)
-    { this.context = context; this.observations = observations; this.clock = clock; this.desktop = desktop; projects = new(context, state, clock, projectAssignments); }
+        INativeReadOwner? desktop = null, IDesktopThreadActivityTool? projectAssignments = null, ProjectCacheSettings? projectCache = null)
+    {
+        this.context = context; this.observations = observations; this.clock = clock; this.desktop = desktop;
+        projects = new(context, state, clock, projectAssignments, projectCache)
+            { OnRefreshed = ProjectsRefreshed, HasDemand = HasDemand };
+        settings = projectCache;
+        context.Notification += OnNotification;
+        refreshWorker = Task.Run(RefreshLoopAsync);
+    }
     private long Prepare(NativeReadScope scope)
     {
         context.Check(scope);
         lock (gate)
         {
             if (closed || scope.Version < sourceVersion) throw ApiFault.SourceChanged();
-            if (scope.Version != sourceVersion) { sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); searches.Clear(); }
+            if (scope.Version != sourceVersion)
+            {
+                sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); searches.Clear();
+                visible.Clear(); demandAt = null;
+            }
+            Volatile.Write(ref activeScope, scope);
             return generation;
         }
     }
@@ -61,6 +73,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             }
         }
         page ??= await task!.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (cursor is null) TrackVisible(scope, page.Priority.Concat(page.Recent).Select(row => row.Id));
         await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false);
         lock (gate) if (!Current(scope, selected)) throw ApiFault.SourceChanged();
         return Copy(page);
@@ -170,11 +183,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         }
         catch { /* An obsolete optional observation must not replace the list. */ }
     }
-    public void Invalidate(string expectedEpoch)
+    public void Invalidate(string expectedEpoch, bool refreshProjects = true)
     {
         var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
         lock (gate) { if (!Current(scope, selected)) throw ApiFault.SourceChanged(); generation++; cache.Clear(); pending.Clear(); searches.Clear(); }
-        projects.Invalidate(scope);
+        if (refreshProjects) projects.Invalidate(scope);
+        else projects.InvalidateMetadata(scope);
     }
     public async Task<ProjectCreationContext> CreationProjectAsync(string expectedEpoch, string id, CancellationToken cancellationToken)
     {
@@ -193,9 +207,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     public ValueTask DisposeAsync() { lock (gate) { closed = true; return new(disposal ??= Task.Run(DisposeCoreAsync)); } }
     private async Task DisposeCoreAsync()
     {
+        context.Notification -= OnNotification;
+        changes.Writer.TryComplete();
         await lifetime.CancelAsync().ConfigureAwait(false); var index = projects.DisposeAsync().AsTask(); Task[] active;
         lock (gate) { cache.Clear(); pending.Clear(); searches.Clear(); active = [.. workers, .. searchWorkers]; }
         try { await Task.WhenAll(active).ConfigureAwait(false); } catch { /* Already observed failures of owned reads. */ }
         await index.ConfigureAwait(false);
+        await refreshWorker.ConfigureAwait(false);
     }
 }

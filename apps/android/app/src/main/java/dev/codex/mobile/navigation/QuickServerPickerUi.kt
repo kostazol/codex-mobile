@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 
 @Composable internal fun ConversationFeed(
     state: ScreenState,
@@ -46,33 +45,24 @@ import kotlinx.coroutines.delay
     draftRows: LazyListScope.(String?, String?, String) -> Unit
 ) {
     val origins = state.savedServers.ifEmpty { listOf(state.serverUrl) }
+    val connections = origins.mapNotNull(controller::browseConnection)
     val projectPane = feed.projects
-    val folder = feed.folder
+    val folder = feed.folder?.takeIf { it.connection in connections }
     val filter = feed.selected.takeIf { it in origins && origins.size > 1 }
     val origin = folder?.origin ?: projectPane?.origin?.takeIf { it in origins } ?: filter ?: origins.singleOrNull()
     val connection = origin?.let(controller::browseConnection)
     val contextProject = folder?.project
     val input = folder?.chats ?: feed.chats
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val connections = origins.mapNotNull(controller::browseConnection)
-    LaunchedEffect(lifecycle, connections) {
+    LaunchedEffect(lifecycle, feed, connections) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            feed.sources.keys.retainAll(connections.filter { feed.sourceIdentities[it.origin] == it }.map { it.origin }.toSet())
-            feed.sourceIdentities.clear()
-            connections.associateByTo(feed.sourceIdentities, FeedConnection::origin)
-            while (true) {
-                controller.refreshQuickServerActivity(origins) { source ->
-                    if (connections.find { it.origin == source.origin } == controller.browseConnection(source.origin)) {
-                        feed.sources[source.origin] = source
-                    }
-                }
-                delay(5_000)
-            }
+            feed.retainConnections(connections.toSet())
+            controller.observeQuickServerActivity(connections) { key, page -> feed.catalogs[key] = page }
         }
     }
-    val sources = feed.sources.filterKeys { origin ->
-        feed.sourceIdentities[origin] == connections.find { it.origin == origin }
-    }.toMutableMap()
+    val sources = connections.filter { it in feed.catalogs }.associateTo(mutableMapOf()) {
+        it.origin to feed.catalogs[it].asFeedSource(it.origin)
+    }
     // The active catalog may already be available when the user enters Projects.
     if (sources[state.serverUrl] == null && state.catalogCurrent) {
         state.catalog?.let { page ->
@@ -130,23 +120,28 @@ import kotlinx.coroutines.delay
                     if (projectPane != null && folder == null) {
                         if (connection != null) ProjectFeed(state, controller, projectPane, connection) {
                             focus.clearFocus()
-                            feed.folder = FeedFolder(connection.origin, it)
+                            feed.folder = FeedFolder(connection, it)
                         }
                     } else {
                         ChatFeed(
-                            state, controller, input, sources, origins, connection, contextProject,
-                            openChat = { pc, chat -> focus.clearFocus(); controller.openServerChat(pc, chat) },
+                            state, controller, input, sources, origins, connection, folder, connection?.let { feed.catalogs[it] },
+                            openChat = { pc, chat ->
+                                if (connections.any { it.origin == pc && it == controller.browseConnection(pc) }) {
+                                    focus.clearFocus()
+                                    controller.openServerChat(pc, chat)
+                                }
+                            },
                             showTasks = showTasks,
                             older = { feed.selected = newest() },
                             openProjects = { feed.openProjects(origin ?: newest(), origins, input.query) },
                             onFolderUnavailable = {
-                                if (connection != null && projectPane != null) {
-                                    projectPane.lists[connection to projectPane.query.trim()]?.let {
+                                if (folder != null && feed.folder === folder && projectPane != null) {
+                                    projectPane.lists[folder.connection to projectPane.query.trim()]?.let {
                                         it.next = null
                                         it.fetch++
                                     }
+                                    feed.folder = null
                                 }
-                                feed.folder = null
                             },
                             modifier = Modifier.weight(1f),
                             draftRows = draftRows
