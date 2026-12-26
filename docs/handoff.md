@@ -14,7 +14,15 @@ The first Windows run capped at four collections still timed out in the
 four separately reported ranges each. All 24 ranges, the coverage and
 attachment checks and 45 targeted delivery and scheduling tests passed.
 The longest collections start early and the full Windows .NET process
-has a 600-second guard. Run `node scripts/mobile.mjs validation run --base b1365029`
+has a 600-second guard. The first run with the new ordering passed all 2,164
+C# tests in 509 seconds. The enclosing validation found separate drift in
+the migration inventory, local generated file endings and Android lifecycle
+fixture. The Unicode source now matches Git, the fixture includes the
+advertised live event capability and the early inventory checks passed.
+With that capability, the Android branch test exposed an immediate return
+loop in its fake long poll. The fake now waits on the coroutine test clock.
+All 22 tests across the three Android fixture consumers passed.
+Run `node scripts/mobile.mjs validation run --base b1365029`
 for the final candidate. Keep the diagnostics and publication readback in
 `.local/macos-admission-134`. No client or production server changes.
 

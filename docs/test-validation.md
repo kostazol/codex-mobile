@@ -239,6 +239,11 @@ C# comparison responses stay in the receipt corpus for the attempt that generate
 them. The reader checks those responses against the tracked contracts before the
 successful corpus is disposed.
 
+The specification stage compares `contracts/feature-baseline.json` with
+`contracts/server-migration.json` before the expensive tests start. Keep
+each feature and its exact named checks in sync. Adding an inventory entry
+does not establish that the check passed.
+
 When a local plan selects standalone C# tests and JVM/lint, it prepares Android
 assets first and runs both checks concurrently. The C# worker owns its fixture
 clock and process. Reviewed class selections generate their required oracle

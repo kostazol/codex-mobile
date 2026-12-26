@@ -8,11 +8,38 @@ import {hash,createImpactPlan} from '../scripts/impact-plan.mjs';
 import {validateProof,readJson} from '../scripts/impact-proof.mjs';
 import {runImpactValidation as runRealValidation,admitImpactValidation as admitRealValidation,impactStages,stageExecutionKey} from '../scripts/impact-validation.mjs';
 import {serverTestArguments} from '../scripts/server-test-arguments.mjs';
+import {checkMigrationInventory} from '../scripts/impact-executors/specs.mjs';
 
 const runImpactValidation=(root,plan,options={})=>runRealValidation(root,plan,{...validationHooks,...options});
 const admitImpactValidation=(root,options={})=>admitRealValidation(root,{...validationHooks,...options});
 
 const foundation='tests/server-migration.test.mjs',otherNode='tests/impact-plan.test.mjs';
+test('specification preflight rejects stale migration coverage and tracks both inventory files',()=>fixture(async root=>{
+ const executor='scripts/impact-executors/specs.mjs';
+ await put(root,executor,await readFile(new URL('../'+executor,import.meta.url)));
+ const key=()=>stageExecutionKey(root,{kind:'specs'});
+ const feature={id:'feature',checks:[{layer:'ui',suite:'Suite',test:'test'}]};
+ const inventory=features=>put(root,'contracts/server-migration.json',JSON.stringify({features}));
+ const baseline=features=>put(root,'contracts/feature-baseline.json',JSON.stringify({features}));
+ await baseline([feature]);
+ await inventory([]);
+ const absent=await key();
+ await assert.rejects(checkMigrationInventory(root),/Missing entries.*\nfeature/);
+ await inventory([{id:'feature',checks:[]}]);
+ await assert.rejects(checkMigrationInventory(root),/feature \/ ui: Suite \/ test/);
+ const item={id:'feature',checks:['ui: Suite / test']};
+ await inventory([item]);
+ await checkMigrationInventory(root);
+ const current=await key();
+ assert.notEqual(current,absent);
+ await baseline([]);
+ assert.notEqual(await key(),current);
+ await assert.rejects(checkMigrationInventory(root),/Unexpected or duplicate/);
+ await baseline([feature]);
+ await inventory([item,item]);
+ await assert.rejects(checkMigrationInventory(root),/Unexpected or duplicate/);
+}));
+
 test('Windows bounds xUnit collection workers for full and filtered server tests without changing coverage',()=>{
  const project='server/CodexMobile.Tests/CodexMobile.Tests.csproj';
  const expected=['test','--project',project,'-c','Release','--report-trx','--results-directory=run directory'];

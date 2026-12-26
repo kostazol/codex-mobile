@@ -786,6 +786,27 @@
       ]
     },
     {
+      "id": "tooling.stable-releases",
+      "status": "pending",
+      "checks": [
+        "node: impact-bridge-delivery.test.mjs / joint delivery defaults to a stable latest release and promotes the unchanged admitted APK",
+        "node: impact-bridge-delivery.test.mjs / Bridge-only delivery defaults to the stable Setup version and requires an explicit experimental tag"
+      ]
+    },
+    {
+      "id": "tooling.release-notes",
+      "status": "pending",
+      "checks": [
+        "node: impact-bridge-delivery.test.mjs / release preparation requires substantive bilingual notes and freezes the exact body",
+        "node: impact-bridge-delivery.test.mjs / missing or modified frozen notes prevent source push and release operations",
+        "node: impact-bridge-delivery.test.mjs / changing only release notes retains server and source readiness and requires matching asset readback",
+        "node: impact-bridge-delivery.test.mjs / draft release notes must match the frozen body before publishing",
+        "node: impact-bridge-delivery.test.mjs / release description changed during draft asset readback prevents publication",
+        "node: impact-bridge-delivery.test.mjs / a draft retry repairs generic notes before publishing while a published description is preserved",
+        "node: impact-bridge-delivery.test.mjs / source-only delivery does not require or generate release notes"
+      ]
+    },
+    {
       "id": "tooling.performance-delivery",
       "status": "verified",
       "checks": [
@@ -1436,6 +1457,14 @@
       ]
     },
     {
+      "id": "attachments.draft-preview",
+      "status": "pending",
+      "checks": [
+        "ui: dev.codex.mobile.AttachmentOwnershipScenarioTest / draftAttachmentPreviewKeepsExactFilesAndDraft",
+        "ui: dev.codex.mobile.AttachmentOwnershipScenarioTest / newChatAttachmentPreviewUsesStagedFileWithoutCreatingAThread"
+      ]
+    },
+    {
       "id": "history.groups",
       "status": "verified",
       "checks": [
@@ -1491,7 +1520,9 @@
         "jvm: dev.codex.mobile.HistoryMarkdownTest / recognizesExactDesktopControlsAndRejectsLookalikes",
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / desktopMarkupShowsCompletionAndOpensTheExactReferencedChat",
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / desktopMarkupInUserTextAndLiteralCodeDoesNotCreateActions",
-        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / unavailableDesktopMediaShowsNoPrivatePathOrOpenAction"
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / unavailableDesktopMediaShowsNoPrivatePathOrOpenAction",
+        "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectionHandleCopiesAcrossMarkdownBlocks",
+        "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectAllCopiesTheWholeLongResponseWithoutCodeControls"
       ]
     },
     {
@@ -1517,7 +1548,8 @@
         "jvm: dev.codex.mobile.QuestionHistoryTest / aReplyRemainsReadableUntilItsClosedSourceGroupIsActuallyExpanded",
         "jvm: dev.codex.mobile.QuestionHistoryTest / aDifferentOlderAnswerIsNotHiddenByTheLatestQuestionAnswer",
         "jvm: dev.codex.mobile.StateTest / visibleChatAttachesOneExactNativeQuestionAndRefreshesBeforeOfferingItsChoices",
-        "jvm: dev.codex.mobile.StateTest / retiredNativeQuestionRefreshesWithoutARepeatedAttachOrModalError"
+        "jvm: dev.codex.mobile.StateTest / retiredNativeQuestionRefreshesWithoutARepeatedAttachOrModalError",
+        "ui: dev.codex.mobile.QuestionImeScenarioTest / growingFreeformAnswerStaysAboveOpenKeyboard"
       ]
     },
     {
@@ -2080,7 +2112,12 @@
         "jvm: dev.codex.mobile.MessageMediaStateTest / upgradeRefetchesOverflowLinksAndResolvesTheExactNativeItem",
         "jvm: dev.codex.mobile.ReadTransportTest / attachmentPreviewUsesTheDownloadStreamOnlyWhenExactMetadataFits",
         "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / workspaceLinksPastFirstEightUseTheExactPreviewAndDownload",
-        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / oversizedPreviewOpensDownloadConfirmationWithoutReadingBytes"
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / oversizedPreviewOpensDownloadConfirmationWithoutReadingBytes",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / workspaceLinkDefaultDownloadUsesAndroidDownloadManager",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / previewDefaultDownloadUsesAndroidDownloadManager",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / oversizedPreviewDefaultsToSystemDownloadAfterConfirmation",
+        "ui: dev.codex.mobile.MessageMediaDownloadScenarioTest / olderBridgeDefaultDownloadOffersTheExistingSaveAsFlow",
+        "jvm: dev.codex.mobile.ReadTransportTest / systemDownloadReturnsOnlyTheExactAttachmentUrlAndScopedTicket"
       ]
     },
     {
@@ -2124,6 +2161,19 @@
       "status": "pending",
       "checks": [
         "ui: dev.codex.mobile.DictationBackgroundScenarioTest / recordingContinuesThroughRecentsAndHomeAndNotificationStopTranscribes"
+      ]
+    },
+    {
+      "id": "push.chat-notification-lifecycle",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.PushPayloadTest / authenticatesSilentDismissAndRejectsMismatchedTarget",
+        "jvm: dev.codex.mobile.PushPayloadTest / viewedCompletionAndExplicitDismissRetireOnlyMatchingIdentities",
+        "jvm: dev.codex.mobile.PushPayloadTest / aQuestionStaysPendingUntilAnAnswerOrANewerCompleteObservation",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / acceptanceUsesOnlyTheCompletedTurnsCapturedBeforeSendingEvenForARecoveredReceipt",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / questionNotificationsFollowSourceSnapshotsAndAcceptedAnswersNotOpeningTheQuestion",
+        "jvm: dev.codex.mobile.HistoryOwnershipStateTest / onlyAVisibleCurrentLatestResultCanAcknowledgeACompletion",
+        "ui: dev.codex.mobile.PushNotificationScenarioTest / resolvedChatNotificationsCancelExactlyAndStayRetiredWhenDeliveryIsLate"
       ]
     },
     {
@@ -2226,7 +2276,9 @@
         "jvm: dev.codex.mobile.AppUpdateReleaseTest / backgroundPreloadRequiresBothPreferencesAndPrivateReleaseAccess",
         "jvm: dev.codex.mobile.AppUpdateReleaseTest / offlinePreloadKeepsReadyBytesButWithdrawalAndRejectedCredentialsClearThem",
         "ui: dev.codex.mobile.AppUpdateScenarioTest / preloadsVerifiesDefersAndUsesTheVerifiedCopyOffline",
-        "ui: dev.codex.mobile.AppUpdateScenarioTest / optingOutKeepsAutomaticDiscoveryWithoutDownloading"
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / optingOutKeepsAutomaticDiscoveryWithoutDownloading",
+        "jvm: dev.codex.mobile.AppUpdateReleaseTest / promotesStableTagsWithoutOfferingTheInstalledApkAgain",
+        "ui: dev.codex.mobile.AppUpdateScenarioTest / manualCheckOffersInstallationInExpandedSettings"
       ]
     },
     {
@@ -2258,7 +2310,14 @@
         "jvm: dev.codex.mobile.PushIntentTest / completionEventRequiresAnExactPostedNotificationAndItsCurrentTurn",
         "ui: dev.codex.mobile.ComposerPredictionScenarioTest / tappingPredictionInsertsEditableDraftWithoutSending",
         "ui: dev.codex.mobile.ComposerPredictionScenarioTest / focusingEditorDismissesPredictionAndPlusCanRequestAgainWithoutSending",
-        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / openingCompletedChatOffersManualPredictionOnly"
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / openingCompletedChatOffersManualPredictionOnly",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / directSendExplainsItsBlockAndRejectsRetiredOffers",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / sendingPredictionUsesPriorTurnSettingsWithoutDraftAndRetriesTheOriginalRequest",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / predictionRetryRetainsUncertaintyWhenBridgeCannotReadItsWireFormat",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / suggestionScrollsWithTheReplyAndRemainsAvailableAtTheEnd",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / suggestionArrivalPreservesTheCurrentReadingPosition",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / sendsSuggestionFromTheCardWithThePreviousTurnSettings",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / unverifiedPreviousSettingsStillAllowEditingTheSuggestion"
       ]
     },
     {

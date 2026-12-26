@@ -1,6 +1,7 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
@@ -31,9 +32,18 @@ private class BranchApi(private val original: HistoryPage) : MobileApi {
 class MessageBranchTest {
     @Test fun productionCSharpBranchCapabilityAndReceiptPreserveSourceAndReturnNavigation() = runTest {
         val wire = lifecycleWireFixture(); assertTrue(wire.capabilities.messageBranching)
+        assertTrue(wire.capabilities.liveEvents)
         val history = fixture(); val requests = mutableListOf<BranchRequest>()
         val api = object : MobileApi by BranchApi(history) {
             override suspend fun identity(token: String) = Identity(1, "server", "account", wire.capabilities)
+            // This fixture advertises live updates. Model an idle long poll on
+            // the virtual clock so runCurrent can drain the foreground reads.
+            override suspend fun waitForChanges(token: String, threadId: String?, catalogRevision: String?,
+                historyRevision: String?, activityRevision: String?, timeoutMs: Int): LiveWaitResult {
+                assertTrue(timeoutMs > 0)
+                delay(timeoutMs.toLong())
+                return LiveWaitResult()
+            }
             override suspend fun branch(token: String, id: String, request: BranchRequest): CreateThreadResult {
                 assertEquals("one", id); requests += request; return wire.branch.copy(operationId = request.operationId)
             }

@@ -379,6 +379,14 @@ and functional execution.
   A failed or interrupted pair prevents later stages and admission. Matching
   successful work remains available for retry.
 
+#### Scenario: Detect an incomplete migration inventory before server tests
+
+- **WHEN** validation checks the accepted feature baseline and the migration
+  inventory
+- **THEN** missing features or named checks, extra features and duplicate
+  entries stop the specification stage before the server tests start.
+  Changes to either inventory invalidate the previous preflight result.
+
 #### Scenario: Windows server fixtures share a bounded test runner
 
 - **WHEN** Windows runs a full or filtered C# suite through the impact worker,
