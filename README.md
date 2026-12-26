@@ -9,7 +9,7 @@
 - **Pair the phone once.** Changing the Codex account keeps the PC connection and your saved local history.
 - **Choose how Codex reaches the model.** Use ChatGPT sign-in or a supported API provider on the PC. A paid ChatGPT subscription is optional in API mode.
 
-**Stable releases.** [Download Android APK 0.11.134](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-0.11.134.apk) · [Download Windows Bridge Setup 0.11.134](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/CodexMobileSetup.exe) · [Release notes](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.134) · [All releases](https://github.com/kostazol/codex-mobile/releases)
+**Stable releases.** [Download Android APK 0.11.136](https://github.com/kostazol/codex-mobile/releases/download/v0.11.136/codex-mobile-0.11.136.apk) · [Download Windows Bridge Setup 0.11.136](https://github.com/kostazol/codex-mobile/releases/download/v0.11.136/CodexMobileSetup.exe) · [Release notes](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.136) · [All releases](https://github.com/kostazol/codex-mobile/releases)
 
 ## How it works
 
@@ -25,7 +25,7 @@ You need a Windows x64 PC with Codex Desktop and the .NET 10 runtimes. [Check th
 
 1. **On Windows**, run `CodexMobileSetup.exe`. It installs Bridge and adds it to the Start menu. Open **Codex Mobile Bridge** and choose **Start in shared mode**. If Codex Desktop is already open in ordinary mode, save your work before using **Restart in shared mode**. [Requirements and Windows setup](docs/windows-installer.md)
 2. Install the APK and open Codex Mobile on your phone. In Bridge, open **Phones → Add** and check the HTTPS address your phone can reach.
-3. Create a one-time link. On the phone, tap **Paste link**, check the address and confirm within five minutes. If both devices offer QR pairing, you can scan the code instead.
+3. Choose **Create QR code**. On your phone, tap **Scan QR code**, scan it and confirm the address within five minutes. To use a link or enter the code manually, choose **Connect without a camera** in Bridge.
 
 ## See it in action
 

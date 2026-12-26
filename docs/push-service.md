@@ -11,9 +11,9 @@ Use this request.
 > Configure the Bridge to use the relay and verify delivery on the isolated
 > Android emulator. Prompt me when I need to sign in or make an account decision.
 
-Android APK 0.11.117 receives its Firebase configuration from the paired Bridge.
+The Android APK receives its Firebase configuration from the paired Bridge.
 For a first installation or an older Bridge, use the published
-[Windows Setup v0.11.117-preview.2](https://github.com/kostazol/codex-mobile/releases/download/v0.11.117-preview.2/CodexMobileSetup.exe)
+[Windows Setup v0.11.136](https://github.com/kostazol/codex-mobile/releases/download/v0.11.136/CodexMobileSetup.exe)
 and follow [the Windows installation guide](windows-installer.md).
 Configure a compatible Push relay and the Firebase settings after installation.
 

@@ -177,9 +177,9 @@ published body against those notes. On an existing published release with an
 edited description, reconcile the difference before retrying. Do not silently
 replace a substantive published description with a generated summary.
 
-For a release with macOS, explain that the Apple silicon console server is
+For a release with macOS, explain that the Apple silicon app is
 a preview. Mention macOS 15+, both Arm64 .NET 10 runtimes and the unsigned,
-unnotarized installer in both languages.
+unnotarized installer and app in both languages.
 
 For source-only publication, `deliver prepare` creates no release tag or
 description.

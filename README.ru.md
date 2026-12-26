@@ -9,7 +9,7 @@
 - **Телефон привязывается к ПК.** При смене аккаунта сохраняются подключение и история Codex на компьютере.
 - **Провайдера модели выбираете вы.** Codex на ПК может работать через ChatGPT или поддерживаемый API. При работе через API платная подписка ChatGPT не обязательна.
 
-**Стабильные выпуски.** [Скачать APK 0.11.134 для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-0.11.134.apk) · [Скачать установщик Bridge 0.11.134 для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/CodexMobileSetup.exe) · [Описание выпуска](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.134) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
+**Стабильные выпуски.** [Скачать APK 0.11.136 для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.136/codex-mobile-0.11.136.apk) · [Скачать установщик Bridge 0.11.136 для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.136/CodexMobileSetup.exe) · [Описание выпуска](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.136) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
 
 ## Как это работает
 
@@ -23,7 +23,7 @@
 
 1. **На Windows** запустите `CodexMobileSetup.exe`. Установщик добавит Bridge в меню «Пуск». Откройте **Codex Mobile Bridge** и нажмите **Запустить в общем режиме**. Если Codex Desktop уже открыт в обычном режиме, сохраните работу перед перезапуском в общем режиме. [Что нужно для установки](docs/windows-installer.md)
 2. Установите APK и откройте Codex Mobile на телефоне. В Bridge откройте **Телефоны → Добавить** и проверьте HTTPS-адрес, доступный телефону.
-3. Создайте одноразовую ссылку. На телефоне нажмите **Вставить ссылку**, проверьте адрес и подтвердите подключение в течение пяти минут. Если на обоих устройствах доступен QR-код, его можно отсканировать вместо копирования ссылки.
+3. Нажмите **Создать QR-код**. На телефоне выберите **Сканировать QR-код**, отсканируйте его и подтвердите адрес в течение пяти минут. Чтобы использовать ссылку или ввести код вручную, в Bridge выберите **Подключить без камеры**.
 
 ## Короткое демо
 
