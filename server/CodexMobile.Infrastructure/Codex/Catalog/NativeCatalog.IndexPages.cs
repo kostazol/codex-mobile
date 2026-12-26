@@ -11,7 +11,8 @@ public sealed partial class NativeCatalog
     private static ApiFault ExpiredCatalog() => new(409, "project_snapshot_expired",
         "This chat list has changed. Refresh the list before continuing.");
 
-    private async Task<CatalogPage?> IndexedPageAsync(NativeReadScope scope, ThreadFilter filter, string? cursor)
+    private async Task<CatalogPage?> IndexedPageAsync(NativeReadScope scope, ThreadFilter filter, string? cursor,
+        SessionThreadObservations.CatalogRead? observation)
     {
         if (!Enabled) return null;
         var view = CurrentCatalog(scope);
@@ -45,7 +46,18 @@ public sealed partial class NativeCatalog
         var rows = selected is null ? view.Rows : view.Folders.GetValueOrDefault(selected) ?? [];
         if (view.Restored && rows.Length == 0) return null;
         if (offset > 0 && offset >= rows.Length) throw ExpiredCatalog();
-        var priority = selected is null ? await LivePriorityAsync(scope, view).ConfigureAwait(false) : [];
+        ThreadSummary[] priority = [];
+        Dictionary<string, string>? loadedPhases = null;
+        if (selected is null)
+        {
+            var loaded = (await LoadedAsync(scope).ConfigureAwait(false))
+                .Where(item => !Child(item) && view.ById.ContainsKey(ThreadId(item))).ToArray();
+            priority = await LivePriorityAsync(scope, view, loaded).ConfigureAwait(false);
+            // An idle loaded chat can also be recent. Its exact read is valid
+            // for this page only. Desktop activity has its own refresh path.
+            if (desktop is null && observations is SessionThreadObservations)
+                loadedPhases = loaded.ToDictionary(ThreadId, SessionThreadObservations.Phase, StringComparer.Ordinal);
+        }
         excluded ??= priority.Select(row => row.Id).ToArray();
         // Pin exclusions from the first page even as running chats change.
         var candidates = new List<ThreadSummary>(10);
@@ -59,17 +71,15 @@ public sealed partial class NativeCatalog
         {
             kind = "catalog", revision = view.Revision, folder = selected, offset, excluded, issued
         });
-        var recent = await RefreshFilteredAsync(scope, candidates.ToArray()).ConfigureAwait(false);
+        var recent = await RefreshFilteredAsync(scope, candidates.ToArray(), observation, loadedPhases).ConfigureAwait(false);
         if (selected is null)
             priority = priority.Concat(recent.Where(HasPriority)).DistinctBy(t => t.Id)
                 .OrderByDescending(t => t.UpdatedAt).Take(32).ToArray();
         return new(view, priority, recent, next);
     }
 
-    private async Task<ThreadSummary[]> LivePriorityAsync(NativeReadScope scope, CatalogView view)
+    private async Task<ThreadSummary[]> LivePriorityAsync(NativeReadScope scope, CatalogView view, JsonElement[] loaded)
     {
-        var loaded = (await LoadedAsync(scope).ConfigureAwait(false))
-            .Where(item => !Child(item) && view.ById.ContainsKey(ThreadId(item))).ToArray();
         await RefreshObservationsAsync(scope, loaded).ConfigureAwait(false);
         var external = await ExternalActivityAsync(scope, loaded).ConfigureAwait(false);
         var priority = Priority(loaded, external);

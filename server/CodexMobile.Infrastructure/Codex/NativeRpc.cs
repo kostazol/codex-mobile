@@ -59,10 +59,11 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
         public IRpcTransport Transport { get; } = transport;
         public ConcurrentDictionary<long, Pending> Pending { get; } = new();
         public SemaphoreSlim Write { get; } = new(1, 1);
-        public SemaphoreSlim Slots { get; } = new(16, 16);
+        public SemaphoreSlim Slots { get; } = new(OrdinaryLimit, OrdinaryLimit);
+        public SemaphoreSlim Identity { get; } = new(IdentityReserve, IdentityReserve);
         public CancellationTokenSource Abort { get; } = new();
         public Task Reader { get; set; } = Task.CompletedTask;
-        public Task? AccountSync { get; set; }
+        public Task<bool>? AccountSync { get; set; }
         public string? AccountRevision { get; set; }
         public double RefreshAfter { get; set; }
         public ConcurrentDictionary<long, Task> ServerRequests { get; } = new();
@@ -227,11 +228,26 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
         if (expectedGeneration is { } selected && connection.Generation != selected) throw ApiFault.SourceChanged();
         return await DispatchAsync(connection, method, parameters, command, cancellationToken, verify).ConfigureAwait(false);
     }
-    private async Task<JsonElement> DispatchAsync(Connection connection, string method, object parameters, bool command, CancellationToken cancellationToken, Action? verify = null)
+    private enum Admission { Ordinary, Identity, IdentityRead }
+    private async Task<JsonElement> DispatchAsync(Connection connection, string method, object parameters, bool command,
+        CancellationToken cancellationToken, Action? verify = null, Admission admission = Admission.Ordinary)
     {
-        if (!await connection.Slots.WaitAsync(0, cancellationToken).ConfigureAwait(false)) throw new ApiFault(503, "source_busy", "Too many local reads are pending.", true);
-        try { return await DispatchAdmittedAsync(connection, method, parameters, command, cancellationToken, verify).ConfigureAwait(false); }
-        finally { connection.Slots.Release(); }
+        // Only internal identity checks can use the reserve. Public reads (even account/read) stay bounded.
+        var dedicated = admission != Admission.Ordinary && connection.Identity.Wait(0, cancellationToken);
+        if (!dedicated && !connection.Slots.Wait(0, cancellationToken))
+        {
+            Count(admission == Admission.Ordinary ? "ordinary.rejected" : "identity.rejected", true);
+            throw new ApiFault(503, "source_busy", "Too many local reads are pending.", true)
+            {
+                OwnerDiagnostic = admission == Admission.IdentityRead && !command ? "identity_capacity" : null
+            };
+        }
+        try
+        {
+            if (!dedicated) lock (loadGate) peakOrdinary = Math.Max(peakOrdinary, OrdinaryInUse(connection));
+            return await DispatchAdmittedAsync(connection, method, parameters, command, cancellationToken, verify).ConfigureAwait(false);
+        }
+        finally { (dedicated ? connection.Identity : connection.Slots).Release(); }
     }
     private async Task<JsonElement> DispatchAdmittedAsync(Connection connection, string method, object parameters, bool command, CancellationToken cancellationToken, Action? verify = null)
     {

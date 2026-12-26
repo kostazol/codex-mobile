@@ -19,9 +19,17 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
     private bool closed;
     private Task? disposal;
     private bool Current(NativeReadScope scope) => !closed && scope.Version == version;
-    public async Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct)
+    public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) =>
+        HistoryAsync(id, epoch, cursor, summaryOnly, ct, background: false);
+    public Task<HistoryPage> ObserveTailAsync(string id, string epoch, CancellationToken ct) =>
+        HistoryAsync(id, epoch, null, false, ct, background: true);
+    private async Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct, bool background)
     {
-        HistoryQuery.Validate(id, cursor); var scope = context.Capture(epoch); var key = Encode(new { id, cursor, summaryOnly }); Task<HistoryPage> task;
+        HistoryQuery.Validate(id, cursor);
+        var scope = context.Capture(epoch);
+        if (background) scope = scope.AsBackground();
+        // A foreground waiter can still join the same in-flight page.
+        var key = Encode(new { id, cursor, summaryOnly }); Task<HistoryPage> task;
         lock (gate)
         {
             if (closed || scope.Version < version) throw ApiFault.SourceChanged();

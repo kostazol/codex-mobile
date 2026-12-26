@@ -10,6 +10,9 @@ public sealed partial class NativeCatalog
     private static readonly TimeSpan DiscoveryBudget = TimeSpan.FromSeconds(2);
     private const int IdleQueueReadLimit = 2;
     private readonly SemaphoreSlim idleQueueReads = new(IdleQueueReadLimit, IdleQueueReadLimit);
+    // Parallel page loads share one budget, leaving capacity for interactive
+    // requests even when each page has four phase readers ready.
+    private readonly SemaphoreSlim metadataReads = new(8, 8);
     private sealed record ExternalCatalogStatus(Dictionary<string, string> Phases, HashSet<string> Queued);
     // Native observations may retain an earlier phase between background reads.
     // The catalog already has bounded fresh native rows. Only the separate
@@ -49,7 +52,12 @@ public sealed partial class NativeCatalog
         {
             if (cancellationToken.IsCancellationRequested) { lifetime.Token.ThrowIfCancellationRequested(); context.Check(scope); return; }
             JsonElement metadata;
-            try { metadata = await context.ReadAsync(scope, "thread/read", new { threadId = ids[index], includeTurns = false }, cancellationToken).ConfigureAwait(false); }
+            try
+            {
+                await metadataReads.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try { metadata = await context.ReadAsync(scope, "thread/read", new { threadId = ids[index], includeTurns = false }, cancellationToken).ConfigureAwait(false); }
+                finally { metadataReads.Release(); }
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !lifetime.IsCancellationRequested) { context.Check(scope); return; }
             catch (ApiFault error) when (OptionalReadFailure(error) || desktopCandidates && error.Status == 400 && error.Code == "codex_read_failed") { context.Check(scope); return; }
             var bytes = CatalogCodec.Bytes(metadata);
@@ -100,23 +108,31 @@ public sealed partial class NativeCatalog
         catch (ApiFault error) when (OptionalReadFailure(error) || error.Code == "source_budget_exceeded") { context.Check(scope); return ([], []); }
     }
 
-    private async Task<ThreadSummary[]> RefreshFilteredAsync(NativeReadScope scope, ThreadSummary[] rows)
+    private async Task<ThreadSummary[]> RefreshFilteredAsync(NativeReadScope scope, ThreadSummary[] rows,
+        SessionThreadObservations.CatalogRead? observation,
+        IReadOnlyDictionary<string, string>? loadedPhases = null)
     {
         // Membership and cursors remain pinned. Activity belongs to this visible
         // page, not to the thirty-second metadata scan or five-minute snapshot.
         using var budget = new CancellationTokenSource(DiscoveryBudget, clock);
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token);
-        var native = await MetadataAsync(scope, rows.Select(row => row.Id).ToArray(), canceled.Token).ConfigureAwait(false);
+        var ids = rows.Select(row => row.Id).Where(id => loadedPhases?.ContainsKey(id) != true).ToArray();
+        var native = await MetadataAsync(scope, ids, canceled.Token).ConfigureAwait(false);
         await observations.RefreshCatalogAsync(rows.Select(row => row with { Phase = "unknown" }).ToArray(), scope.Version, lifetime.Token).ConfigureAwait(false);
         context.Check(scope);
         var phases = native.ToDictionary(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))!, SessionThreadObservations.Phase, StringComparer.Ordinal);
+        // A missed optional read has no authority to clear a known activity.
+        // An exact notLoaded reply, on the other hand, really means unknown.
+        if (observation is not null && phases.Count != ids.Length)
+            observation.Missing.UnionWith(ids.Where(id => !phases.ContainsKey(id)));
         var external = await ExternalActivityAsync(scope, native, canceled.Token).ConfigureAwait(false);
         var live = CatalogObservations().ToDictionary(row => row.Id, StringComparer.Ordinal);
         return rows.Select(row =>
         {
             var observed = live.GetValueOrDefault(row.Id);
             var phase = observed?.Phase is "idle" or "running" or "waiting" ? observed.Phase
-                : external.Phases.GetValueOrDefault(row.Id) ?? phases.GetValueOrDefault(row.Id, "unknown");
+                : external.Phases.GetValueOrDefault(row.Id) ?? loadedPhases?.GetValueOrDefault(row.Id)
+                    ?? phases.GetValueOrDefault(row.Id, "unknown");
             return CatalogCodec.Copy(row) with { Phase = phase, Queued = observed?.Queued == true || external.Queued.Contains(row.Id) };
         }).ToArray();
     }

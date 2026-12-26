@@ -14,6 +14,9 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] public long Version { get; } = version;
     [JsonIgnore] public long Generation { get; } = generation;
     [JsonIgnore] internal bool VerifiedLocalCodexLb { get; init; }
+    [JsonIgnore] internal bool Background { get; init; }
+    internal NativeReadScope AsBackground() => Background ? this : new(Epoch, AccountId, Version, Generation)
+        { VerifiedLocalCodexLb = VerifiedLocalCodexLb, Background = true };
     public override string ToString() => nameof(NativeReadScope);
 }
 
@@ -36,6 +39,8 @@ public sealed class NativeSourceContext : IAsyncDisposable
     public SourceHealth Health
     { get { var phase = rpc.Phase; lock (gate) return new(phase, failure); } }
     public CodexMobile.Contracts.SourceMetrics Metrics => rpc.Metrics;
+    internal NativeLoadSnapshot Load => rpc.Load;
+    internal void RecordCatalogReset(string reason) => rpc.RecordCatalogReset(reason);
     internal event Action<RpcNotification> Notification
     {
         add => rpc.Notification += value;
@@ -45,27 +50,44 @@ public sealed class NativeSourceContext : IAsyncDisposable
     {
         long next;
         lock (gate) { if (closed) return; account = null; next = ++version; failure = "codex_disconnected"; }
+        rpc.RecordSourceReset("disconnect");
         observations.Reset(next);
     }
+    private static bool IdentityCapacity(ApiFault error) =>
+        error is { Status: 503, Code: "source_busy", Retryable: true, OwnerDiagnostic: "identity_capacity" };
+
+    private async Task<NativeAccountObservation> ReadAccountAsync(CancellationToken ct)
+    {
+        try { return await rpc.ReadAccountAsync(ct).ConfigureAwait(false); }
+        catch (ApiFault error) when (IdentityCapacity(error))
+        {
+            rpc.RecordIdentityRetry();
+            await Task.Delay(25, ct).ConfigureAwait(false);
+            return await rpc.ReadAccountAsync(ct).ConfigureAwait(false);
+        }
+    }
+
     public async Task<string> IdentityAsync(CancellationToken cancellationToken)
     {
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
         await identityReads.WaitAsync(canceled.Token).ConfigureAwait(false);
         try
         {
-            var current = await rpc.ReadAccountAsync(canceled.Token).ConfigureAwait(false);
+            var current = await ReadAccountAsync(canceled.Token).ConfigureAwait(false);
             await observations.ConnectAsync(canceled.Token).ConfigureAwait(false);
             if (!current.IsCurrent) throw ApiFault.SourceChanged();
-            long selectedVersion; bool reset;
+            long selectedVersion; string? reset;
             lock (gate)
             {
                 if (closed) throw ApiFault.SourceChanged();
-                reset = account is null || account.Epoch != current.Epoch || account.Generation != current.Generation;
-                if (reset) { account = null; version++; }
+                reset = account is null ? "initial" : account.Generation != current.Generation ? "connection"
+                    : account.Epoch != current.Epoch ? "account" : null;
+                if (reset is not null) { account = null; version++; }
                 selectedVersion = version;
             }
-            if (reset)
+            if (reset is not null)
             {
+                rpc.RecordSourceReset(reset);
                 rpc.ClearPendingQuestions();
                 observations.Reset(selectedVersion);
             }
@@ -78,10 +100,19 @@ public sealed class NativeSourceContext : IAsyncDisposable
             return current.Epoch;
         }
         catch (OperationCanceledException) when (canceled.IsCancellationRequested) { throw; }
+        catch (ApiFault error) when (IdentityCapacity(error))
+        {
+            // Neither attempt reached the source. Keep the existing snapshot but
+            // fail this caller's verification instead of authorizing a stale read.
+            canceled.Token.ThrowIfCancellationRequested();
+            lock (gate) { if (!closed && account is not null) failure = error.Code; }
+            throw;
+        }
         catch (Exception error)
         {
             long next;
             lock (gate) { account = null; next = ++version; failure = error is ApiFault fault && fault.Code.Length <= 64 && fault.Code.All(value => char.IsAsciiLetterOrDigit(value) || value == '_') ? fault.Code : "source_unavailable"; }
+            rpc.RecordSourceReset("identityFailure");
             rpc.ClearPendingQuestions();
             observations.Reset(next);
             throw;
@@ -102,16 +133,23 @@ public sealed class NativeSourceContext : IAsyncDisposable
         var state = rpc.CaptureState();
         lock (gate) if (closed || account is null || version != scope.Version || account.Epoch != scope.Epoch || !state.Available || state.Generation != scope.Generation) throw ApiFault.SourceChanged();
     }
-    public async Task<JsonElement> ReadAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken)
+    public Task<JsonElement> ReadAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken) =>
+        ReadCoreAsync(scope, method, parameters, cancellationToken, scope.Background);
+    internal Task<JsonElement> ReadBackgroundAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken) =>
+        ReadCoreAsync(scope, method, parameters, cancellationToken, background: true);
+    private async Task<JsonElement> ReadCoreAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken, bool background)
     {
         Check(scope);
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
-        var value = await rpc.ReadAsync(method, parameters, canceled.Token, scope.Generation).ConfigureAwait(false);
+        var ct = canceled.Token;
+        Task<JsonElement> Read(object args) => background
+            ? rpc.ReadBackgroundAsync(method, args, ct, scope.Generation, () => { Check(scope); return true; })
+            : rpc.ReadAsync(method, args, ct, scope.Generation);
+
+        var value = await Read(parameters).ConfigureAwait(false);
         Check(scope);
-        return method == "thread/items/list" ? await FitItemPageAsync(scope, parameters, value, canceled.Token).ConfigureAwait(false) : value;
-    }
-    private async Task<JsonElement> FitItemPageAsync(NativeReadScope scope, object parameters, JsonElement value, CancellationToken ct)
-    {
+        if (method != "thread/items/list") return value;
+
         const int budget = 4 * 1024 * 1024;
         JsonObject? input = null;
         while (NativeReadJson.Bytes(value) > budget)
@@ -124,7 +162,7 @@ public sealed class NativeSourceContext : IAsyncDisposable
             if (input["limit"] is not JsonValue limitValue || !limitValue.TryGetValue<int>(out var limit) || limit <= 1 || rows.GetArrayLength() > limit) break;
             input["limit"] = Math.Max(1, Math.Min(limit / 2, rows.GetArrayLength() / 2));
             Check(scope); ct.ThrowIfCancellationRequested();
-            value = await rpc.ReadAsync("thread/items/list", input, ct, scope.Generation).ConfigureAwait(false);
+            value = await Read(input).ConfigureAwait(false);
             Check(scope);
         }
         return value;

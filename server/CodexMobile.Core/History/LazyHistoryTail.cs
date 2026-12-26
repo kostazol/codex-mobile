@@ -24,16 +24,20 @@ public sealed partial class LazyHistoryIndex
 
     // The same bounded first-page cache serves foreground reads and the host's
     // explicit background pass. Group bodies still use their separate lazy index.
-    public Task<HistoryPage> TailAsync(string id, string epoch, CancellationToken ct)
+    public Task<HistoryPage> TailAsync(string id, string epoch, CancellationToken ct) =>
+        TailAsync(id, epoch, ct, null, Interlocked.Increment(ref tailOrder));
+
+    private Task<HistoryPage> TailAsync(string id, string epoch, CancellationToken ct, SourceSnapshot? maintenance, long order)
     {
         HistoryQuery.Validate(id, null);
-        var touched = clock.GetTimestamp(); var order = Interlocked.Increment(ref tailOrder);
+        var touched = clock.GetTimestamp();
         return Own(id, epoch, ct, async (scope, token) =>
         {
             Task<HistoryPage> work; var key = Key(scope, id, "tail");
             lock (gate)
             {
                 Check(scope);
+                if (maintenance is not null) RequireTailSource(maintenance);
                 if (!tails.TryGetValue(key, out var entry))
                 {
                     SweepTails();
@@ -55,7 +59,11 @@ public sealed partial class LazyHistoryIndex
                     scope.Owners++;
                     work = Task.Run(async () =>
                     {
-                        Check(scope); var page = await history.HistoryAsync(id, scope.Epoch, null, false, lifetime.Token).ConfigureAwait(false); Check(scope); HistoryQuery.ValidatePage(id, page); var owned = Clone(page);
+                        Check(scope);
+                        var page = maintenance is null
+                            ? await history.HistoryAsync(id, scope.Epoch, null, false, lifetime.Token).ConfigureAwait(false)
+                            : await history.ObserveTailAsync(id, scope.Epoch, lifetime.Token).ConfigureAwait(false);
+                        Check(scope); HistoryQuery.ValidatePage(id, page); var owned = Clone(page);
                         lock (gate)
                         {
                             Check(scope);
@@ -113,11 +121,18 @@ public sealed partial class LazyHistoryIndex
                 entry.Active = activeSet.Contains(entry.Id);
             }
         }
-        await Task.WhenAll(active.Take(32).Select(async id =>
+        // Reserve the legacy observation order before scheduling. Equal-time LRU
+        // selection must not depend on which worker or identity check wins.
+        var count = Math.Min(32, active.Length);
+        var firstOrder = Interlocked.Add(ref tailOrder, count) - count + 1;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = lifetime.Token };
+        await Parallel.ForEachAsync(Enumerable.Range(0, count), options, async (i, ct) =>
         {
+            snapshot.RequireCurrent();
+            var id = active[i];
             try
             {
-                await TailAsync(id, expectedEpoch, lifetime.Token).ConfigureAwait(false);
+                await TailAsync(id, expectedEpoch, ct, snapshot, firstOrder + i).ConfigureAwait(false);
                 lock (gate)
                 {
                     RequireTailSource(snapshot);
@@ -125,7 +140,7 @@ public sealed partial class LazyHistoryIndex
                 }
             }
             catch (Exception) when (!lifetime.IsCancellationRequested) { /* One failed warm-up does not cancel other observed chats. */ }
-        })).ConfigureAwait(false);
+        }).ConfigureAwait(false);
         if (await source.IdentityAsync(lifetime.Token).ConfigureAwait(false) != expectedEpoch) throw ApiFault.SourceChanged();
         lock (gate) { RequireTailSource(snapshot); SweepTails(); }
     }

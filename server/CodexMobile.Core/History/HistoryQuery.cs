@@ -6,6 +6,8 @@ namespace CodexMobile.Core.History;
 public interface IHistorySource
 {
     Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken cancellationToken);
+    Task<HistoryPage> ObserveTailAsync(string id, string epoch, CancellationToken ct) =>
+        HistoryAsync(id, epoch, null, false, ct);
 }
 public interface IThreadWorkingDirectorySource
 {

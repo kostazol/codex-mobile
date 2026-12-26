@@ -1,5 +1,23 @@
 # Architecture decisions
 
+## ADR 085 — Separate account verification from catalog load
+
+Shared observations used to request the same chat metadata again after a
+page had acquired its phases. Concurrent pages could consume all 16 RPC
+slots. A refused account check then retired an otherwise valid catalog.
+
+Publish page observations directly in shared mode. Limit simultaneous page
+metadata reads to eight across pages. Catalog refresh, push reads, history
+warm-up and shared observation work share four permits within the ordinary pool. Hold each
+permit for one RPC so nested operations can progress. Recheck queued work
+before dispatch. Keep one extra slot for internal identity operations.
+
+Retry a local capacity refusal of a read-only identity check once after
+25 ms. Exhaustion fails verification for that request and preserves the
+source generation. Credential synchronization, failed authentication and
+real changes keep their existing safety checks. Bounded diagnostics live
+only in memory on the authenticated PC readiness endpoint.
+
 ## ADR 084 — Maintain one account-scoped chat catalog for browsing and search
 
 Opening a folder used to wait for every metadata page and any missing Desktop

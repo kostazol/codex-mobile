@@ -41,10 +41,10 @@ public sealed class NativePushReader(NativeSourceContext context, INativeReadOwn
         return new(scope.Version, () => { context.Check(scope); return true; }, async (id, ct) =>
         {
             if (!Identifier(id)) throw ApiFault.InvalidRequest();
-            var turns = await context.ReadAsync(scope, "thread/turns/list", new { threadId = id, limit = 1, sortDirection = "desc", itemsView = "summary" }, ct).ConfigureAwait(false);
+            var turns = await context.ReadBackgroundAsync(scope, "thread/turns/list", new { threadId = id, limit = 1, sortDirection = "desc", itemsView = "summary" }, ct).ConfigureAwait(false);
             // Read runtime after the turn summary. A following verification reads
             // both again; neither history nor a catalog hint proves current idle.
-            var metadata = await context.ReadAsync(scope, "thread/read", new { threadId = id, includeTurns = false }, ct).ConfigureAwait(false);
+            var metadata = await context.ReadBackgroundAsync(scope, "thread/read", new { threadId = id, includeTurns = false }, ct).ConfigureAwait(false);
             context.Check(scope);
             var state = Parse(id, turns, metadata);
             if (desktop is null || state.Runtime != "unloaded" || state.TurnId is null) return state;
@@ -58,7 +58,7 @@ public sealed class NativePushReader(NativeSourceContext context, INativeReadOwn
         }, async (id, runningTurn, finalTurn, ct) =>
         {
             const int limit = 8;
-            var result = await context.ReadAsync(scope, "thread/turns/list", new { threadId = id, limit, sortDirection = "desc", itemsView = "summary" }, ct).ConfigureAwait(false);
+            var result = await context.ReadBackgroundAsync(scope, "thread/turns/list", new { threadId = id, limit, sortDirection = "desc", itemsView = "summary" }, ct).ConfigureAwait(false);
             context.Check(scope);
             return CompletedSequence(result, runningTurn, finalTurn, limit);
         });

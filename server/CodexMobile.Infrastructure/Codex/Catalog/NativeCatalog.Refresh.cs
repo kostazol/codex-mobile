@@ -87,10 +87,15 @@ public sealed partial class NativeCatalog
 
     private void Enqueue(Change change, bool retire)
     {
-        if (retire) Interlocked.Increment(ref catalogBarrier);
+        if (retire)
+        {
+            Interlocked.Increment(ref catalogBarrier);
+            context.RecordCatalogReset("membership");
+        }
         if (changes.Writer.TryWrite(change)) return;
         Interlocked.Exchange(ref overflow, 1);
         Interlocked.Increment(ref catalogBarrier);
+        context.RecordCatalogReset("overflow");
     }
 
     public void ThreadChanged(string epoch, string id)
@@ -140,7 +145,7 @@ public sealed partial class NativeCatalog
             while (!ct.IsCancellationRequested)
             {
                 await Task.WhenAny(tick, incoming).ConfigureAwait(false);
-                var scope = Volatile.Read(ref activeScope);
+                var scope = Volatile.Read(ref activeScope)?.AsBackground();
                 var signaled = incoming.IsCompleted;
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 var reverted = new HashSet<string>(StringComparer.Ordinal);

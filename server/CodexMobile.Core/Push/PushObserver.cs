@@ -171,7 +171,7 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
             monitor.Refresh();
             failureReason = PushDiagnosticReason.CatalogFailure;
             if (source is not IThreadCatalogSource catalog) throw new InvalidOperationException("Push observation requires the chat catalog.");
-            var page = await catalog.ThreadsAsync(current, null, new ThreadFilter(), CancellationToken.None).ConfigureAwait(false);
+            var page = await catalog.ObserveHeadAsync(current, CancellationToken.None).ConfigureAwait(false);
             failureReason = PushDiagnosticReason.IdentityFailure;
             if (!await SourceCurrent(current).ConfigureAwait(false)) return;
             failureReason = PushDiagnosticReason.SubscriptionFailure;

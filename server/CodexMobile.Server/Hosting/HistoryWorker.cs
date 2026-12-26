@@ -44,7 +44,7 @@ public sealed class HistoryWorker(ServerSettings settings, SourceBoundary bounda
         try
         {
             var current = await boundary.EnsureAsync(ct).ConfigureAwait(false);
-            if (source is IThreadCatalogSource catalog) await catalog.ThreadsAsync(current, null, new ThreadFilter(), ct).ConfigureAwait(false);
+            if (source is IThreadCatalogSource catalog) await catalog.ObserveHeadAsync(current, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch { failures.Record("seed"); }

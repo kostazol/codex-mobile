@@ -80,6 +80,7 @@ public sealed partial class NativeCatalog
     private async Task SynchronizeAsync(NativeReadScope scope, HashSet<string>? ids, CancellationToken ct, int invalidations = 0)
     {
         if (!Enabled) return;
+        scope = scope.AsBackground();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         limit.CancelAfter(TimeSpan.FromSeconds(35));
         await synchronizer.WaitAsync(limit.Token).ConfigureAwait(false);
@@ -114,6 +115,7 @@ public sealed partial class NativeCatalog
             {
                 // A delta cannot establish a changed project namespace.
                 Interlocked.Increment(ref catalogBarrier);
+                context.RecordCatalogReset("namespace");
                 RequestScan(scope);
                 return;
             }

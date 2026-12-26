@@ -11,6 +11,7 @@ public interface IProjectCatalogSource
 public interface IThreadCatalogSource
 {
     void ObserveCatalog(string expectedEpoch) { }
+    Task<ThreadPage> ObserveHeadAsync(string epoch, CancellationToken ct) => ThreadsAsync(epoch, null, new ThreadFilter(), ct);
     Task<ThreadPage> LookupAsync(string expectedEpoch, string[] ids, CancellationToken ct) =>
         Task.FromException<ThreadPage>(new ApiFault(501, "not_supported", "Chat lookup is unavailable on this PC."));
     Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken);

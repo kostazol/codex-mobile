@@ -41,13 +41,14 @@ public sealed partial class NativeRpc
 
     private async Task<NativeAccountObservation> ReadLocalCodexLbAsync(Connection connection, CancellationToken cancellationToken)
     {
-        var before = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken).ConfigureAwait(false));
-        var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken).ConfigureAwait(false);
+        var before = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.IdentityRead).ConfigureAwait(false));
+        // Once the first route was observed, an incomplete comparison must fail closed.
+        var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false);
         if (CodexLbField(account, "requiresOpenaiAuth").ValueKind != JsonValueKind.False ||
             CodexLbField(account, "account").ValueKind != JsonValueKind.Null) throw CodexLbUnavailable();
         // Both calls read current config separately. Reject a changed route
         // observed around the account read before publishing an identity.
-        var after = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken).ConfigureAwait(false));
+        var after = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false));
         if (before != after) throw ApiFault.SourceChanged();
 
         var host = localCodexLb!.HostIdentity();

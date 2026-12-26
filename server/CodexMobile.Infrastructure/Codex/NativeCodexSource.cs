@@ -27,6 +27,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
 {
     private readonly object disposalGate = new();
     private NativeSourceContext HookContext => context;
+    public NativeLoadSnapshot NativeLoad => context.Load;
     private Task? disposal;
     public NativeStoredContext? StoredContext { private get; init; }
     public IScheduledTasks? Scheduler { get; init; }
@@ -100,6 +101,8 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public void ObserveCatalog(string expectedEpoch) => catalog?.ObserveCatalog(expectedEpoch);
     public Task<ThreadPage> LookupAsync(string expectedEpoch, string[] ids, CancellationToken ct) =>
         catalog?.LookupAsync(expectedEpoch, ids, ct) ?? Task.FromException<ThreadPage>(new ApiFault(501, "not_supported", "Chat lookup is unavailable."));
+    public Task<ThreadPage> ObserveHeadAsync(string epoch, CancellationToken ct) =>
+        catalog?.ObserveHeadAsync(epoch, ct) ?? ThreadsAsync(epoch, null, new ThreadFilter(), ct);
     public Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken) => catalog?.ThreadsAsync(expectedEpoch, cursor, filter, cancellationToken)
         ?? Task.FromException<ThreadPage>(new ApiFault(503, "migration_incomplete", "The chat catalog has not been composed for this migration candidate."));
     public Task<ThreadPage> SearchThreadsAsync(string expectedEpoch, string deviceId, string? cursor, ThreadFilter filter, string query, CancellationToken cancellationToken) =>
@@ -116,6 +119,8 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public Task<TimelinePage> EventsAsync(string id, string turnId, string epoch, string? cursor, string? completedRevision, CancellationToken ct) =>
         timeline?.EventsAsync(id, turnId, epoch, cursor, completedRevision, ct)
         ?? Task.FromException<TimelinePage>(new ApiFault(501, "not_supported", "Update the PC backend to view ordered turn events."));
+    public Task<HistoryPage> ObserveTailAsync(string id, string epoch, CancellationToken ct) =>
+        history?.ObserveTailAsync(id, epoch, ct) ?? HistoryAsync(id, epoch, null, false, ct);
     public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) => history?.HistoryAsync(id, epoch, cursor, summaryOnly, ct)
         ?? Task.FromException<HistoryPage>(new ApiFault(503, "migration_incomplete", "The history reader has not been composed for this migration candidate."));
     public async Task<ThreadWorkingDirectoryPage> WorkingDirectoryAsync(string id, string epoch, CancellationToken ct)

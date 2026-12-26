@@ -1,5 +1,16 @@
 # Local operation
 
+## Native read capacity, 2026-12-26
+
+Bridge 0.11.134 shares four background RPC permits across observation,
+catalog reconciliation, push and history warm-up. Account checks have a
+reserve and local saturation cannot retire a verified index. The isolated
+catalog load test completed 312 requests without errors after the change.
+Android remains at 0.11.133. No publication requested. Use
+`node scripts/mobile.mjs validation run --base 1568106d` for the server
+change. See `.local/rpc-load-1226` for private measurements, validation
+and installation status.
+
 ## First-page recovery, 2026-12-26
 
 The first installed-server timing series encountered one transient

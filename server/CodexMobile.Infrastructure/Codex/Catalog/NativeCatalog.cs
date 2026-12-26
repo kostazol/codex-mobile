@@ -42,6 +42,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             if (closed || scope.Version < sourceVersion) throw ApiFault.SourceChanged();
             if (scope.Version != sourceVersion)
             {
+                if (index is not null) context.RecordCatalogReset("source");
                 sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); searches.Clear();
                 index = null; lastScan = null; failedScan = null;
                 visible.Clear(); demandAt = null;
@@ -58,9 +59,14 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         var page = await projects.ProjectsAsync(scope, cursor, query, cancellationToken).ConfigureAwait(false);
         await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false); return page;
     }
-    public async Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken)
+    public Task<ThreadPage> ObserveHeadAsync(string epoch, CancellationToken ct) =>
+        ThreadsAsync(context.Capture(epoch).AsBackground(), null, new ThreadFilter(), ct);
+
+    public Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken) =>
+        ThreadsAsync(context.Capture(expectedEpoch), cursor, filter, cancellationToken);
+
+    private async Task<ThreadPage> ThreadsAsync(NativeReadScope scope, string? cursor, ThreadFilter filter, CancellationToken cancellationToken)
     {
-        var scope = context.Capture(expectedEpoch);
         try { return await ReadPageAsync(scope, cursor, filter, cancellationToken).ConfigureAwait(false); }
         catch (ApiFault error) when (Enabled && cursor is null && error.Code is "project_snapshot_expired" or "source_changed")
         {
@@ -102,7 +108,8 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         try
         {
             ThreadSummary[] priority, recent; string? next;
-            var local = await IndexedPageAsync(scope, filter, cursor).ConfigureAwait(false);
+            var observation = (observations as SessionThreadObservations)?.BeginCatalogRead();
+            var local = await IndexedPageAsync(scope, filter, cursor, observation).ConfigureAwait(false);
             if (local is not null)
             {
                 (priority, recent, next) = (local.Priority, local.Recent, local.Next);
@@ -110,7 +117,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             else if (filter.ProjectId is not null || filter.Projectless)
             {
                 var result = await projects.FilteredAsync(scope, filter, cursor, CatalogObservations(), lifetime.Token).ConfigureAwait(false);
-                priority = []; recent = await RefreshFilteredAsync(scope, result.Recent).ConfigureAwait(false); next = result.NextCursor;
+                priority = []; recent = await RefreshFilteredAsync(scope, result.Recent, observation).ConfigureAwait(false); next = result.NextCursor;
             }
             else
             {
@@ -193,12 +200,15 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             {
                 if (!Current(scope, selected)) throw ApiFault.SourceChanged();
                 if (local is not null && CurrentCatalog(scope)?.Revision != local.View.Revision) throw ExpiredCatalog();
-                if (cache.Count >= 8) cache.Remove(cache.Keys.First()); cache[key] = (page, clock.GetTimestamp());
-                // Separate read-only acquisition never delays the catalog reply.
-                if (workers.Count < 16)
+                // Shared sessions already supplied this page's native activity.
+                // Only independent Desktop follows need separate acquisition.
+                if (observations is SessionThreadObservations sessions)
+                    sessions.ObserveCatalog(recent, scope.Version, observation!);
+                else if (workers.Count < 16)
                 {
                     var tracking = Task.Run(() => Track(scope, selected, recent)); workers.Add(tracking); Observe(tracking);
                 }
+                if (cache.Count >= 8) cache.Remove(cache.Keys.First()); cache[key] = (page, clock.GetTimestamp());
             }
             return page;
         }
@@ -233,7 +243,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         if (refreshProjects)
         {
             projects.Invalidate(scope);
-            if (Enabled) { Interlocked.Increment(ref catalogBarrier); RequestScan(scope); }
+            if (Enabled)
+            {
+                Interlocked.Increment(ref catalogBarrier);
+                context.RecordCatalogReset("projects");
+                RequestScan(scope);
+            }
         }
         else projects.InvalidateMetadata(scope);
     }

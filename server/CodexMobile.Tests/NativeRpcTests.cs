@@ -254,8 +254,48 @@ public sealed class NativeRpcTests
         var reads = Enumerable.Range(0, 16).Select(_ => rpc.ReadAsync("thread/list", new { }, canceled.Token)).ToArray();
         for (var index = 0; index < 16; index++) await transport.Next("thread/list", ct);
         Assert.Equal("source_busy", (await Assert.ThrowsAsync<ApiFault>(() => rpc.ReadAsync("thread/list", new { }, ct))).Code);
+        for (var attempt = 0; attempt < 32; ++attempt)
+            Assert.Equal("source_busy", (await Assert.ThrowsAsync<ApiFault>(() => rpc.ReadAsync("account/read", new { }, ct))).Code);
+        var saturated = rpc.Load;
+        Assert.Equal(16, saturated.PeakOrdinary);
+        Assert.Equal(33L, saturated.Counters["ordinary.rejected"]);
+        Assert.Equal(32, saturated.Events.Length);
+        Assert.All(saturated.Events, item =>
+        {
+            Assert.Equal("ordinary.rejected", item.Reason);
+            Assert.Equal(16, item.Ordinary);
+            Assert.Equal(0, item.Reserved);
+        });
         canceled.Cancel(); foreach (var read in reads) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        Assert.Equal(0, rpc.Load.Ordinary);
         var after = rpc.ReadAsync("thread/list", new { }, ct); var request = await transport.Next("thread/list", ct); transport.Reply(request, new { data = Array.Empty<object>() }); await after;
+    }
+
+    [Fact]
+    public async Task BackgroundMethodsSharePermitsAndQueuedCancellationDoesNotConsumeCapacity()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = new FixtureRpcFactory();
+        await using var rpc = new NativeRpc(factory, new RpcClock());
+        await rpc.StartAsync(ct);
+        var transport = factory.Connections.Single();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var calls = Enumerable.Range(0, 4).Select(_ => rpc.ReadBackgroundAsync("thread/read", new { }, cancel.Token)).ToArray();
+        for (var i = 0; i < calls.Length; ++i) await transport.Next("thread/read", ct);
+        var queued = rpc.ReadBackgroundAsync("thread/turns/list", new { }, cancel.Token);
+        Assert.False(queued.IsCompleted);
+        var interactive = rpc.ReadAsync("thread/list", new { }, ct);
+        var request = await transport.Next("thread/list", ct);
+        var load = rpc.Load;
+        Assert.Equal(1L, load.Counters["background.wait"]);
+        Assert.Equal(4, load.PeakBackground);
+        Assert.Equal(5, load.Ordinary);
+        transport.Reply(request, new { data = Array.Empty<object>() });
+        await interactive;
+        cancel.Cancel();
+        foreach (var call in calls.Append(queued)) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        Assert.Equal(0, rpc.Load.Background);
+        Assert.Equal(0, rpc.Load.Ordinary);
     }
 
     [Fact]

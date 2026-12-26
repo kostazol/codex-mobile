@@ -365,6 +365,16 @@ chats separately from its compact recent-chat switcher.
   without previews, messages or live activity. A restart head is rechecked
   against the current account and marked as refreshing.
 
+#### Scenario: Concurrent folders overlap with background observation
+- **WHEN** catalog, activity and push reads overlap on a shared native source
+- **THEN** the server reuses observed phases within the page, bounds background
+  work across readers and reserves capacity for account verification.
+- **AND** if a read-only account check is refused locally twice for lack of
+  capacity, that request fails with retryable `503 source_busy`. The server
+  preserves the last verified generation for independently verified requests.
+- **AND** an account change, disconnection or failed authentication still
+  retires the old source. A login command cannot be replayed by this retry.
+
 #### Scenario: An older chat changes while the phone displays a folder
 - **WHEN** the current server publishes a changed generation
 - **THEN** Android refreshes the visible scope using fresh cursors, preserves

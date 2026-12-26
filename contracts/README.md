@@ -264,6 +264,12 @@ by `scripts/mobile.ps1 storage-status`, with `CODEX_MOBILE_STATE` selecting the
 private state just as for the existing administration commands.
 
 `GET /internal/readiness` uses the same loopback administrator boundary.
+For a native source, the optional `nativeLoad` object gives RPC limits,
+current occupancy, ordinary and background peaks, and process-local counters
+for rejected calls, background waits, identity retries and source or catalog
+invalidation. Its `events` array keeps the latest 32 rejections, retries and
+state transitions in chronological order with the Unix time in milliseconds,
+a fixed reason and occupancy. No thread, account or request data is included.
 
 `POST /internal/codex-hooks` accepts a closed passive metadata object from the
 project hook transport. Its fields are `event`, `projectRoot`, `cwd`, `threadId`,
@@ -1217,6 +1223,11 @@ returns `409 project_snapshot_expired`. Refresh from the head with fresh cursors
 On a retryable `409 source_changed` while reading the first page, Android can
 issue one fresh GET for the same PC and filters without the earlier revision.
 Cancellation stops this retry. It never replays a continuation or a command.
+
+If the server cannot admit a read-only identity check locally even after
+one retry, that caller receives retryable `503 source_busy`. The current
+generation remains available to independently verified requests. A changed
+account or connection still invalidates outstanding reads.
 
 Nonblank `GET /v1/threads?q=<fragment>` searches conversation titles, resolved
 project names and verified scheduled-task labels case-insensitively. The

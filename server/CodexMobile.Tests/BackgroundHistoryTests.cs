@@ -7,6 +7,7 @@ using CodexMobile.Core.Catalog;
 using CodexMobile.Core.History;
 using CodexMobile.Core.Storage;
 using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Server.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -215,6 +216,90 @@ public sealed class BackgroundHistoryTests
                 Assert.Equal(step.GetProperty("unwatched").EnumerateArray().Select(x => x.GetString()).Order(), peer.Unwatched.Order());
             }
         }
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ThirtyTwoActiveTailsShareTheBackgroundBudgetAndLeaveForegroundHistoryAvailable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        await using var source = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            history: new NativeHistory(peer.Context, peer.Clock));
+        await using var index = new LazyHistoryIndex(source, source, source, peer.Clock);
+        var epoch = await source.IdentityAsync(ct);
+        var version = source.CaptureSnapshot(epoch).Version;
+        var sessions = Assert.IsType<SessionThreadObservations>(peer.Observations);
+        var ids = Enumerable.Range(0, 32).Select(i => $"active-{i}").ToArray();
+        foreach (var id in ids)
+            sessions.Update(JsonSerializer.SerializeToElement(new { id, status = new { type = "active" } }), version);
+
+        var held = Channel.CreateUnbounded<JsonElement>();
+        var empty = new { data = Array.Empty<object>(), nextCursor = (string?)null };
+        var started = 0;
+        peer.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/turns/list" &&
+                request.GetProperty("params").GetProperty("threadId").GetString() != "foreground" &&
+                Interlocked.Increment(ref started) <= 4) held.Writer.TryWrite(request);
+            else stream.Reply(request, empty);
+        };
+        var pass = index.MaintainAsync(epoch, ct);
+        var pending = new List<JsonElement>();
+        Task<JsonElement> observer;
+        try
+        {
+            for (var i = 0; i < 4; i++) pending.Add(await held.Reader.ReadAsync(ct));
+            Assert.Equal(4, index.CacheEntries);
+            Assert.Equal(4, source.NativeLoad.Background);
+            observer = peer.Rpc.ReadBackgroundAsync("thread/list", new { }, ct);
+            Assert.Equal(1L, source.NativeLoad.Counters["background.wait"]);
+            var page = await index.HistoryAsync("foreground", epoch, null, ct);
+            Assert.Equal("foreground", page.ThreadId);
+            Assert.False(observer.IsCompleted);
+            Assert.False(pass.IsCompleted);
+        }
+        finally
+        {
+            foreach (var request in pending) peer.Stream.Reply(request, empty);
+        }
+        await Task.WhenAll(pass, observer).WaitAsync(ct);
+        Assert.Equal(32, index.CacheEntries);
+        Assert.Equal(0, source.NativeLoad.Background);
+        Assert.Equal(4, source.NativeLoad.PeakBackground);
+        Assert.Equal(ids.Append("foreground").Order(), peer.Requests
+            .Where(request => request.GetProperty("method").GetString() == "thread/turns/list")
+            .Select(request => request.GetProperty("params").GetProperty("threadId").GetString()!).Order());
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task QueuedWarmupsDoNotReopenOldObservationsAfterReconnect()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer
+        {
+            Observations = Enumerable.Range(0, 32).Select(i =>
+                new ThreadSummary($"old-{i}", "Chat", 0, "running", false, null)).ToArray()
+        };
+        var entered = Channel.CreateUnbounded<string>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        peer.History = async (id, _, token) =>
+        {
+            entered.Writer.TryWrite(id);
+            await release.Task.WaitAsync(token);
+            return LazyHistoryPeer.Page(id);
+        };
+        await using var index = peer.CreateIndex();
+        var pass = index.MaintainAsync(peer.Epoch, ct);
+        try
+        {
+            for (var i = 0; i < 4; i++) await entered.Reader.ReadAsync(ct);
+            Assert.Equal(4, peer.HistoryCalls);
+            peer.Version++;
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() => pass)).Code);
+        Assert.Equal(4, peer.HistoryCalls);
+        Assert.Empty(peer.Unwatched);
     }
 
     [Fact(Timeout = 30000)]

@@ -694,6 +694,69 @@ public sealed partial class NativeCatalogTests
         Assert.NotEqual(running.Revision, completed.Revision); AssertMetadataOnlyCatalog(peer);
     }
 
+    [Fact]
+    public async Task OnlyAnObservedPhaseCanReplaceActivityAndNewerUpdatesWin()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var version = peer.Context.Capture(epoch).Version;
+        var sessions = Assert.IsType<SessionThreadObservations>(peer.Observations);
+        ThreadSummary[] unknown = [new("chat", "Title", 1, "unknown", false, null)];
+        var slow = sessions.BeginCatalogRead();
+        sessions.Update(JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = "active" } }), version);
+        sessions.ObserveCatalog(unknown, version, slow);
+        Assert.Equal("running", Assert.Single(sessions.Observed()).Phase);
+        var missed = sessions.BeginCatalogRead();
+        missed.Missing.Add("chat");
+        sessions.ObserveCatalog(unknown, version, missed);
+        Assert.Equal("running", Assert.Single(sessions.Observed()).Phase);
+        sessions.ObserveCatalog(unknown, version, sessions.BeginCatalogRead());
+        Assert.Equal("unknown", Assert.Single(sessions.Observed()).Phase);
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SupersededSessionReadsCannotCrossAccountsOrOverwriteAVisiblePage(bool switchAccount)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer { HoldThreads = true };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var version = peer.Context.Capture(epoch).Version;
+        var sessions = Assert.IsType<SessionThreadObservations>(peer.Observations);
+        var rows = Enumerable.Range(0, 32).Select(i => new ThreadSummary($"chat-{i}", $"Title {i}", 1, "idle", false, null)).ToArray();
+        foreach (var row in rows) sessions.Track(row, version);
+        var pending = new List<JsonElement>();
+        for (var i = 0; i < NativeRpc.BackgroundLimit; i++) pending.Add(await peer.HeldThreads.Reader.ReadAsync(ct));
+        Assert.Equal(epoch, await peer.Source.IdentityAsync(ct));
+        Assert.False(peer.HeldThreads.Reader.TryRead(out _));
+
+        // Wait for the actual pending workers, including queued admissions.
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var gate = typeof(SessionThreadObservations).GetField("gate", flags)!.GetValue(sessions)!;
+        Task[] workers;
+        lock (gate) workers = ((HashSet<Task>)typeof(SessionThreadObservations).GetField("workers", flags)!.GetValue(sessions)!).ToArray();
+        Assert.Equal(32, workers.Length);
+        if (switchAccount)
+        {
+            peer.AccountId = "workspace-two";
+            Assert.NotEqual(epoch, await peer.Source.IdentityAsync(ct));
+            Assert.Equal("source_changed", Assert.Throws<ApiFault>(() => sessions.ObserveCatalog(rows, version, sessions.BeginCatalogRead())).Code);
+        }
+        else sessions.ObserveCatalog(rows, version, sessions.BeginCatalogRead());
+        peer.HoldThreads = false;
+        foreach (var request in pending)
+        {
+            var id = request.GetProperty("params").GetProperty("threadId").GetString();
+            peer.Stream.Reply(request, new { thread = new { id, status = new { type = "active" } } });
+        }
+        await Task.WhenAll(workers).WaitAsync(ct);
+        Assert.Equal(NativeRpc.BackgroundLimit, peer.Requests.Count(request => request.GetProperty("method").GetString() == "thread/read"));
+        if (switchAccount) Assert.Empty(sessions.Observed());
+        else Assert.Equal(rows, sessions.Observed());
+    }
+
     [Theory(Timeout = 30000)]
     [InlineData(true, false, "idle", "active", "idle")]
     [InlineData(false, false, "notLoaded", "notLoaded", "unknown")]
@@ -724,6 +787,8 @@ public sealed partial class NativeCatalogTests
         Assert.Equal(id, settled.Id);
         Assert.Equal(expectedPhase, settled.Phase);
         Assert.Equal("p1", settled.ProjectId);
+        Assert.Equal(expectedPhase, Assert.Single(observations.Observed(), row => row.Id == id).Phase);
+        Assert.Equal(loaded || filtered ? 1 : 0, peer.Calls("thread/read"));
         if (!filtered)
         {
             var recent = Assert.Single(peer.Native.Requests, request => request.GetProperty("method").GetString() == "thread/list");

@@ -5,12 +5,14 @@ using CodexMobile.Core.Storage;
 using CodexMobile.Core;
 using System.Text.Json.Serialization;
 using CodexMobile.Core.Commands;
+using CodexMobile.Infrastructure.Codex;
 
 namespace CodexMobile.Server.Hosting;
 
 public sealed record ReadinessReport(int ApiVersion, bool Ready, string Source, string Storage,
     string StorageScope, Dictionary<string, long> BackgroundFailures, SourceHealth Connection,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Migration = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Migration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeLoadSnapshot? NativeLoad = null);
 
 /// <summary>Coalesced read-only PC probe; individual caller cancellation cannot cancel another probe waiter.</summary>
 public sealed class ReadinessProbe(ICodexSource source, DeviceAuthorization authorization,
@@ -43,7 +45,8 @@ public sealed class ReadinessProbe(ICodexSource source, DeviceAuthorization auth
         bool ready; lock (gate) ready = production && !closed && commands.IsOpen && sourceStatus == "ready" && storageReady;
         // Production reports operational health, not proof of migration acceptance.
         // Preview retains its explicit incomplete gate. Handoff acceptance is separate.
-        return new(1, ready, sourceStatus, storageReady ? "ready" : "unavailable", "metadata-indexes", failures.Snapshot(), source.Health, production ? null : "incomplete");
+        return new(1, ready, sourceStatus, storageReady ? "ready" : "unavailable", "metadata-indexes", failures.Snapshot(),
+            source.Health, production ? null : "incomplete", (source as NativeCodexSource)?.NativeLoad);
     }
     public ValueTask DisposeAsync()
     { lock (gate) { closed = true; return new(disposal ??= Drain()); } }

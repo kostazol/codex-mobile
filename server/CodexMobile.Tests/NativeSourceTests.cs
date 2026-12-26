@@ -155,6 +155,88 @@ public sealed class NativeSourceTests
     }
 
     [Fact(Timeout = 30000)]
+    public async Task BusyAccountAdmissionRefusesTheReadWithoutRetiringTheVerifiedSnapshot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer { HoldThreads = true };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var scope = peer.Context.Capture(epoch);
+        var snapshot = peer.Source.CaptureSnapshot(epoch);
+
+        using var load = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var readers = Enumerable.Range(0, 16).Select(i => peer.Rpc.ReadAsync("thread/read",
+            new { threadId = $"held-{i}", includeTurns = false }, load.Token)).ToArray();
+        try
+        {
+            foreach (var _ in readers) await peer.HeldThreads.Reader.ReadAsync(ct);
+            // Identity must still reach the source with every ordinary slot occupied.
+            await peer.Context.RequireAsync(scope, ct);
+            snapshot.RequireCurrent();
+            Assert.Equal(0L, peer.Rpc.Load.Counters.GetValueOrDefault("identity.rejected"));
+
+            var reply = peer.Stream.OnSend!;
+            var held = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            peer.Stream.OnSend = request => held.TrySetResult(request);
+            var reserved = peer.Rpc.ReadAccountAsync(load.Token);
+            var accountRead = await held.Task.WaitAsync(ct);
+            peer.Stream.OnSend = reply;
+            Assert.Equal("account/read", accountRead.GetProperty("method").GetString());
+
+            var fault = await Assert.ThrowsAsync<ApiFault>(() => peer.Context.RequireAsync(scope, ct));
+            Assert.Equal(503, fault.Status);
+            Assert.Equal("source_busy", fault.Code);
+            Assert.True(fault.Retryable);
+            snapshot.RequireCurrent();
+            var counters = peer.Rpc.Load.Counters;
+            Assert.Equal(2L, counters.GetValueOrDefault("identity.rejected"));
+            Assert.Equal(1L, counters.GetValueOrDefault("identity.retry"));
+            Assert.Equal(0L, counters.GetValueOrDefault("source.identityFailure"));
+
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var waiting = peer.Context.RequireAsync(scope, cancel.Token);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            snapshot.RequireCurrent();
+
+            reply(accountRead);
+            await reserved;
+            await peer.Context.RequireAsync(scope, ct);
+            Assert.Equal(snapshot.Version, peer.Source.CaptureSnapshot(epoch).Version);
+            Assert.Single(peer.Factory.Connections);
+            Assert.Equal(1L, peer.Rpc.Load.Counters.GetValueOrDefault("source.initial"));
+
+            // A real workspace change must still invalidate the old read under the same load.
+            peer.AccountId = "workspace-two";
+            Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() => peer.Context.RequireAsync(scope, ct))).Code);
+            Assert.Equal("source_changed", Assert.Throws<ApiFault>(snapshot.RequireCurrent).Code);
+            Assert.Equal(1L, peer.Rpc.Load.Counters.GetValueOrDefault("source.account"));
+        }
+        finally
+        {
+            load.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(readers));
+        }
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task MissingAccountStillRetiresTheVerifiedSnapshot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var snapshot = peer.Source.CaptureSnapshot(epoch);
+        peer.AccountOverride = JsonSerializer.SerializeToElement(new { account = (object?)null });
+        var fault = await Assert.ThrowsAsync<ApiFault>(() => peer.Source.IdentityAsync(ct));
+        Assert.Equal("codex_account_missing", fault.Code);
+        Assert.Equal(1L, peer.Rpc.Load.Counters.GetValueOrDefault("source.identityFailure"));
+        Assert.Equal(0L, peer.Rpc.Load.Counters.GetValueOrDefault("identity.retry"));
+        Assert.Equal("source_changed", Assert.Throws<ApiFault>(snapshot.RequireCurrent).Code);
+        peer.AccountOverride = null;
+        Assert.Equal(epoch, await peer.Source.IdentityAsync(ct));
+        Assert.Equal("source_changed", Assert.Throws<ApiFault>(snapshot.RequireCurrent).Code);
+    }
+
+    [Fact(Timeout = 30000)]
     public async Task DisconnectRejectsOldNativeScopeAndNeverReadsItsReplacement()
     {
         var ct = TestContext.Current.CancellationToken; await using var peer = new NativeSourcePeer(); var epoch = await peer.Source.IdentityAsync(ct); var scope = peer.Context.Capture(epoch);

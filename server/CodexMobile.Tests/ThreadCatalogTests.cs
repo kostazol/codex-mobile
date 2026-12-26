@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using CodexMobile.Core;
+using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Catalog;
 using Xunit;
 
@@ -11,8 +12,9 @@ public sealed class ThreadCatalogTests
     private static JsonElement Thread(string id, string? project = "p1", int time = 100, string? name = null) =>
         JsonSerializer.SerializeToElement(new { id, source = "appServer", name = name ?? id, projectId = project, updatedAt = time, createdAt = 1 });
 
-    private static CatalogPeer Create(string root, Action? changed = null) =>
-        new(new CatalogState(root), cache: new(new(root), () => new(1, "server", "epoch"), "shared",
+    private static CatalogPeer Create(string root, Action? changed = null, bool shared = false) =>
+        new(new CatalogState(root), shared ? rpc => new SessionThreadObservations(rpc) : null,
+            cache: new(new(root), () => new(1, "server", "epoch"), "shared",
             changed ?? (() => { }), () => { }) { EnableCatalog = true })
         { Threads = [Thread("target", time: 200), Thread("second", null)] };
 
@@ -31,6 +33,81 @@ public sealed class ThreadCatalogTests
             Assert.True(input.TryGetProperty("currentAccountOnly", out var account) && account.GetBoolean());
             Assert.False(input.GetProperty("archived").GetBoolean());
         });
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task SharedCatalogReadsEachPhaseOncePerPageAndRefreshesItForTheNextFolder()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = Create(root.Root, shared: true);
+        peer.Threads = Enumerable.Range(0, 11).Select(i => Thread($"chat-{i}", time: 200 - i)).ToArray();
+        peer.Loaded = ["chat-0", "chat-1", "chat-2"];
+        var running = "chat-1";
+        peer.Native.ThreadForId = id => JsonSerializer.SerializeToElement(new
+        {
+            id, source = "appServer", name = id, updatedAt = 200,
+            status = new { type = id == running ? "active" : id == "chat-2" ? "notLoaded" : "idle", activeFlags = new[] { "waitingOnApproval" } }
+        });
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        await peer.Native.PublishUsageAsync(JsonSerializer.SerializeToElement(new
+        {
+            modelContextWindow = 200000, last = new { totalTokens = 42000 }
+        }), "chat-0");
+        var page = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Equal("current", page.CatalogState);
+        var priority = Assert.Single(page.Priority);
+        Assert.Equal(("chat-1", "waiting"), (priority.Id, priority.Phase));
+        Assert.Equal(peer.Threads.Where((_, i) => i != 1).Select(row => row.GetProperty("id").GetString()!), page.Recent.Select(row => row.Id));
+        Assert.Equal("idle", page.Recent[0].Phase);
+        Assert.Equal("unknown", page.Recent[1].Phase);
+        Assert.Equal(11, peer.Calls("thread/read"));
+        Assert.Equal(page.Recent.Select(row => (row.Id, row.Phase)), peer.Native.Observations.Observed().Select(row => (row.Id, row.Phase)));
+
+        running = "chat-0";
+        var folder = await peer.Source.ThreadsAsync(epoch, null, new("p1"), ct);
+        Assert.Empty(folder.Priority);
+        Assert.Equal(10, folder.Recent.Length);
+        Assert.Equal("waiting", folder.Recent[0].Phase);
+        Assert.Equal("idle", folder.Recent[1].Phase);
+        Assert.Equal(21, peer.Calls("thread/read"));
+        var current = Assert.Single(peer.Native.Observations.Observed(), row => row.Id == "chat-0");
+        Assert.Equal("waiting", current.Phase);
+        var version = peer.Native.Context.Capture(epoch).Version;
+        Assert.Equal(42000L, (await peer.Native.Observations.ContextAsync(current, version, ct))?.TotalTokens);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ConcurrentFoldersShareMetadataCapacityWithoutDroppingVisiblePhases()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = Create(root.Root, shared: true);
+        var projects = Enumerable.Range(1, 6).Select(i => $"p{i}").ToArray();
+        peer.Projects = projects.Select(id => JsonSerializer.SerializeToElement(new { id, name = id })).ToArray();
+        peer.Threads = projects.SelectMany(id => Enumerable.Range(0, 10).Select(i => Thread($"{id}-{i}", id, 100 - i))).ToArray();
+        static JsonElement Idle(string id) => JsonSerializer.SerializeToElement(new { id, status = new { type = "idle" } });
+        peer.Native.ThreadForId = Idle;
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+
+        peer.Native.HoldThreads = true;
+        var pages = projects.Select(id => peer.Source.ThreadsAsync(epoch, null, new(id), ct)).ToArray();
+        var pending = new List<JsonElement>();
+        for (var i = 0; i < 8; i++) pending.Add(await peer.Native.HeldThreads.Reader.ReadAsync(ct));
+        Assert.Equal(epoch, await peer.Source.IdentityAsync(ct));
+        Assert.Equal(8, peer.Calls("thread/read"));
+        peer.Native.HoldThreads = false;
+        foreach (var request in pending)
+            peer.Native.Stream.Reply(request, new { thread = Idle(request.GetProperty("params").GetProperty("threadId").GetString()!) });
+        var result = await Task.WhenAll(pages);
+        Assert.All(result, page =>
+        {
+            Assert.Equal(10, page.Recent.Length);
+            Assert.All(page.Recent, row => Assert.Equal("idle", row.Phase));
+        });
+        Assert.Equal(60, peer.Calls("thread/read"));
     }
 
     [Fact(Timeout = 15000)]

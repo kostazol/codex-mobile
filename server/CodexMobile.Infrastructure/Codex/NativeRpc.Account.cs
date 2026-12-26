@@ -21,9 +21,11 @@ public sealed partial class NativeRpc
         await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SynchronizeAccountAsync(Connection connection, CancellationToken cancellationToken)
+    // All waiters must know whether this check involved credentials, including
+    // a token refresh that leaves the on-disk account revision unchanged.
+    private async Task<bool> SynchronizeAccountAsync(Connection connection, CancellationToken cancellationToken)
     {
-        Task task;
+        Task<bool> task;
         lock (lifecycle)
         {
             AssertCurrent(connection);
@@ -34,11 +36,11 @@ public sealed partial class NativeRpc
             }
             task = connection.AccountSync;
         }
-        try { await task.WaitAsync(cancellationToken).ConfigureAwait(false); }
+        try { return await task.WaitAsync(cancellationToken).ConfigureAwait(false); }
         finally { lock (lifecycle) if (ReferenceEquals(connection.AccountSync, task) && task.IsCompleted) connection.AccountSync = null; }
     }
 
-    private async Task SynchronizeAccountCoreAsync(Connection connection)
+    private async Task<bool> SynchronizeAccountCoreAsync(Connection connection)
     {
         var source = localAccount!.Source;
         try
@@ -47,17 +49,17 @@ public sealed partial class NativeRpc
             var stamp = await source.RevisionAsync(connection.Abort.Token).ConfigureAwait(false);
             AssertCurrent(connection);
             var refresh = stamp == connection.AccountRevision && clock.GetUtcNow().ToUnixTimeMilliseconds() >= connection.RefreshAfter;
-            if (stamp == connection.AccountRevision && !refresh) return;
+            if (stamp == connection.AccountRevision && !refresh) return false;
             var snapshot = await source.CredentialsAsync(refresh, connection.Abort.Token).ConfigureAwait(false);
             var credential = NativeLogin.Validate(snapshot.Value, clock);
             AssertCurrent(connection);
-            var currentAuth = await DispatchAsync(connection, "getAuthStatus", new { includeToken = true, refreshToken = false }, false, connection.Abort.Token).ConfigureAwait(false);
+            var currentAuth = await DispatchAsync(connection, "getAuthStatus", new { includeToken = true, refreshToken = false }, false, connection.Abort.Token, admission: Admission.Identity).ConfigureAwait(false);
             if (await source.RevisionAsync(connection.Abort.Token).ConfigureAwait(false) != snapshot.Revision) throw LocalAccountSource.SourceChanged();
             AssertCurrent(connection);
             if (!currentAuth.TryGetProperty("authToken", out var token) || token.ValueKind != JsonValueKind.String || token.GetString() != credential.AccessToken)
             {
-                await DispatchAsync(connection, "account/login/start", LoginParameters(credential, true), true, connection.Abort.Token).ConfigureAwait(false);
-                var confirmed = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, connection.Abort.Token).ConfigureAwait(false);
+                await DispatchAsync(connection, "account/login/start", LoginParameters(credential, true), true, connection.Abort.Token, admission: Admission.Identity).ConfigureAwait(false);
+                var confirmed = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, connection.Abort.Token, admission: Admission.Identity).ConfigureAwait(false);
                 if (!confirmed.TryGetProperty("workspaceRouting", out var routing) || routing.ValueKind != JsonValueKind.Object ||
                     !routing.TryGetProperty("chatgptAccountId", out var selected) || selected.ValueKind != JsonValueKind.String || selected.GetString() != credential.ChatgptAccountId)
                     throw LocalAccountSource.AuthUnavailable();
@@ -69,6 +71,7 @@ public sealed partial class NativeRpc
                 connection.AccountRevision = snapshot.Revision;
                 connection.RefreshAfter = credential.ExpiresAtMilliseconds - 60000;
             }
+            return true;
         }
         catch (OperationCanceledException) when (connection.Abort.IsCancellationRequested) { throw Unavailable(); }
         finally
@@ -165,8 +168,11 @@ public sealed partial class NativeRpc
     {
         var connection = await ConnectedAsync(cancellationToken).ConfigureAwait(false);
         if (localCodexLb is not null) return await ReadLocalCodexLbAsync(connection, cancellationToken).ConfigureAwait(false);
-        if (localAccount is not null && mode == NativeRpcMode.Shared) await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
-        var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken).ConfigureAwait(false);
+        var synchronized = localAccount is not null && mode == NativeRpcMode.Shared &&
+            await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
+        // A transition of the managed credentials must complete its own confirmation.
+        var admission = synchronized ? Admission.Identity : Admission.IdentityRead;
+        var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: admission).ConfigureAwait(false);
         if (localAccount is not null && await localAccount.Source.RevisionAsync(cancellationToken).ConfigureAwait(false) != connection.AccountRevision) throw LocalAccountSource.SourceChanged();
         AssertCurrent(connection);
         var selectedAccount = AccountIdentity(account);
