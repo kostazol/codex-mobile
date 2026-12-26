@@ -17,6 +17,27 @@ import org.junit.rules.TemporaryFolder
 class NewChatDraftCoordinatorTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun oversizedFirstMessageNeverCreatesAChatOrOverwritesTheSavedDraft() = runTest {
+        val fixture = Fixture()
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        val id = requireNotNull(drafts.state.value.activeId)
+        val pasted = "a".repeat(15_999) + "\uD83C\uDF0D"
+        drafts.updateText("Keep this")
+        drafts.updateText(pasted)
+        drafts.selectModelAndEffort()
+        assertEquals(pasted, drafts.state.value.editorText)
+        drafts.submit(); runCurrent()
+        assertTrue(fixture.homePeer.creations.isEmpty() && fixture.homePeer.messages.isEmpty())
+        drafts.close(); runCurrent()
+        assertEquals("Keep this", fixture.disk.saved.newChatDrafts.getValue(id).text)
+        drafts.resume(id); runCurrent()
+        drafts.updateText(pasted)
+        drafts.updateText(pasted.drop(1))
+        drafts.submit(); runCurrent()
+        assertEquals(pasted.drop(1), fixture.homePeer.messages.single().text)
+    }
+
     private fun NewChatDraftCoordinator.selectModelAndEffort(model: String = "model-a", effort: String = "high") {
         selectModel(model)
         selectEffort(effort)

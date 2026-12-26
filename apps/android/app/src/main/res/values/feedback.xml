@@ -8,7 +8,7 @@
     <string name="goal_exit_mode">Exit goal mode</string>
     <string name="goal_dictate">Dictate a goal</string>
     <string name="goal_dictation_send">Send goal</string>
-    <string name="goal_create_unavailable">This connection cannot create goals. Update the PC server.</string>
+    <string name="goal_create_unavailable">To create goals, update the Codex Mobile server on your computer.</string>
     <string name="goal_mode_description">Describe an ongoing objective in the message editor</string>
     <string name="goal_load_retry">Retry loading</string>
     <string name="goal_replace_title">Replace current goal?</string>
@@ -28,7 +28,7 @@
     <string name="goal_remove_action">Remove goal</string>
     <string name="goal_edit_action">Edit goal</string>
     <string name="goal_edit_resumes">Saving the objective resumes the goal. Pausing a goal does not interrupt the current command.</string>
-    <string name="goal_connection_unavailable">Open Codex Desktop on your PC to resume or change the goal. This connection only supports viewing goals in the mobile app due to an implementation limitation.</string>
+    <string name="goal_connection_unavailable">You can only view this goal here. Open Codex Desktop on your computer to resume or change it.</string>
     <string name="goal_tools_disabled">Goal tools are disabled in this chat.</string>
     <string name="goal_tools_unverified">Could not check whether goal tools are enabled in this chat. Try again.</string>
     <string name="goal_removed">The goal has been removed.</string>

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Package the mobile API as a console preview for Apple silicon and let Android
+Package the mobile API with a graphical app and CLI for Apple silicon and let Android
 pair it as an additional server through the existing HTTPS API.
 
 ## Requirements
@@ -42,3 +42,34 @@ SHALL use trusted HTTPS and the same one-time enrollment API as Windows.
 - **WHEN** the local launcher issues an enrollment code for a ready native source
 - **THEN** the phone can enroll over the existing mobile API and access that source
 - **AND** the proxy keeps local administration routes private.
+
+### Requirement: Graphical server and phone controls
+
+Both distributions SHALL include the same English and Russian Mac application
+alongside the existing launcher. Installation on the current startup volume
+SHALL offer a shortcut in Applications without replacing an existing entry.
+
+#### Scenario: An owner starts or inspects the server
+
+- **WHEN** the owner opens the app
+- **THEN** it checks the existing listener and distinguishes native source and
+  storage readiness from production admission
+- **AND** only an explicit start launches a server. Closing the window keeps
+  its server running. Stop requires confirmation and only targets the process
+  started by this window.
+
+#### Scenario: A phone connects from a QR code
+
+- **WHEN** the operator provides a trusted HTTPS origin and the route checks
+  and local readiness succeed
+- **THEN** the app renders a QR code locally and can copy the same one-use
+  Android invitation as Windows, valid for at most five minutes
+- **AND** it removes expired invitations from the window and clears its own
+  unchanged clipboard entry. Secrets stay out of process arguments and logs.
+
+#### Scenario: The owner revokes a specific phone
+
+- **WHEN** the owner confirms the selected phone's name and ID
+- **THEN** the app checks that ID against the current local list and submits
+  one revoke request. It reports success only after acknowledgement and a
+  fresh list without that ID. An uncertain outcome prompts a list refresh.

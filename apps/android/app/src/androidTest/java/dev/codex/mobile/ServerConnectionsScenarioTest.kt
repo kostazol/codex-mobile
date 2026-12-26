@@ -357,6 +357,7 @@ class ServerConnectionsScenarioTest {
         compose.onNodeWithTag("server-input").assertDoesNotExist()
         compose.onNodeWithTag("secret-input").assertDoesNotExist()
         compose.onNodeWithTag("pair-button").assertDoesNotExist()
+        compose.onNodeWithTag("pair-qr-scan").performScrollTo().assertIsDisplayed().assertIsEnabled()
         if (pasteLink) {
             val clip = checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
             val previous = compose.runOnIdle { clip.primaryClip }

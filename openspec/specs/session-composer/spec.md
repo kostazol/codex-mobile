@@ -148,7 +148,8 @@ turn and use `thread/sample` on loaded chats.
 - **GIVEN** the selected chat is idle, its latest turn completed, and the composer is empty
 - **WHEN** the user changes the suggested text in the message field
 - **THEN** the edited text becomes the local draft for that chat
-- **AND** the close action can clear the draft created from the suggestion
+- **AND** the close action asks for confirmation before clearing the edited draft
+- **AND** dismissing the confirmation preserves the edited text and does not send anything
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
 #### Scenario: Send directly from the suggestion
@@ -1237,6 +1238,15 @@ and dispatch through feature action interfaces. Their projections SHALL retain
 source eligibility, original queued settings, independent drafts, active voice
 locks and explicit failure/review recovery. Thin compatibility entry points MAY
 delegate old source signatures to those same projections without new policy.
+
+#### Scenario: An edit exceeds the local draft limit
+- **WHEN** a message, first message or queue edit exceeds 16,000 UTF-16 code
+  units or contains an incomplete surrogate pair
+- **THEN** the full edit remains available in the active field with a warning
+  that leaving loses the unsaved changes and an explicit copy action
+- **AND** no shortened text replaces the previous saved draft or queue item
+- **AND** the invalid edit cannot create a chat, start a message, enter the
+  queue or update an item. Correcting it restores the ordinary action checks.
 
 #### Scenario: The shared editor changes intent
 - **WHEN** a queued message or goal uses the editor while a main draft exists

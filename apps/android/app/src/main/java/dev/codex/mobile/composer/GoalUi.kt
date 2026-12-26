@@ -36,7 +36,7 @@ internal val GoalUiState.canBeginGoalComposer
         ?: if (unavailable) stringResource(R.string.goal_connection_unavailable) else null
 }
 
-@Composable internal fun GoalUiState.errorMessage(): String? = goalCapabilityMessage(goalErrorCode) ?: goalError
+@Composable internal fun GoalUiState.errorMessage(): String? = goalCapabilityMessage(goalErrorCode) ?: goalError?.let { userErrorText(it) }
 
 internal interface GoalUiActions {
     fun openGoal()

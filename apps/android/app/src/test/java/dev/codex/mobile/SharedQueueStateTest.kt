@@ -1,6 +1,7 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +46,61 @@ internal class SharedQueueApi : MobileApi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharedQueueStateTest {
+    @Test fun oversizedTextStaysEditableButCannotReplaceTheSavedDraftOrReachThePc() = runTest {
+        val api = SharedQueueApi()
+        val caps = sharedQueueCaps.copy(composer = true, commands = true)
+        val sent = mutableListOf<MessageRequest>()
+        val peer = object : MobileApi by api {
+            override suspend fun identity(token: String) = Identity(1, "test-server", "test-account", caps)
+            override suspend fun composer(token: String, id: String) = ComposerOptions(canSend = true)
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                sent += body
+                return CommandResult(body.operationId, "accepted", "send")
+            }
+        }
+        val store = SharedQueueStore().apply { value = value.copy(session = queueSession().copy(capabilities = caps)) }
+        val c = MobileController({ peer }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.refreshComposer(); runCurrent()
+        val exact = "a".repeat(15_998) + "\uD83C\uDF0D"
+        val pasted = "X$exact"
+        c.draft("Before paste")
+        for (invalid in listOf(pasted, "a".repeat(15_999) + '\uD83C', "\uDF0D")) {
+            c.draft(invalid)
+            assertEquals(invalid, c.state.value.draft)
+            c.send(); c.sendNow(); runCurrent()
+            assertTrue(sent.isEmpty())
+            assertFalse(c.state.value.pendingSend)
+        }
+        c.background(); advanceTimeBy(200); runCurrent()
+        val restored = MobileController({ peer }, store, backgroundScope) { 1000 }
+        runCurrent(); restored.foreground(); runCurrent()
+        assertEquals("Before paste", restored.state.value.draft)
+        restored.draft(exact)
+        restored.send(); runCurrent()
+        assertEquals(exact, sent.single().text)
+        restored.background()
+    }
+
+    @Test fun oversizedQueueEditDoesNotChangeTheItemOrTheIndependentDraft() = runTest {
+        val api = SharedQueueApi()
+        val c = MobileController({ api }, SharedQueueStore(), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.beginQueueEdit("desktop-item")
+        val pasted = "a".repeat(15_999) + "\uD83C\uDF0D"
+        c.queueEditText(pasted)
+        assertEquals(pasted, c.state.value.queueEdit?.text)
+        assertFalse(c.state.value.queueEditCanSave)
+        c.saveQueueEdit(); runCurrent()
+        assertTrue(api.mutations.isEmpty())
+        c.queueEditText(pasted.drop(1))
+        assertTrue(c.state.value.queueEditCanSave)
+        c.saveQueueEdit(); runCurrent()
+        assertEquals(pasted.drop(1), api.mutations.single().text)
+        assertEquals("Unrelated draft", c.state.value.draft)
+        c.background()
+    }
+
     @Test fun queuedActionReturnsWhenCurrentNativeRowAcquiresSendAuthority() = runTest {
         val api = SharedQueueApi()
         val capabilities = sharedQueueCaps.copy(composer = true)

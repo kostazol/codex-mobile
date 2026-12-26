@@ -73,6 +73,10 @@ import androidx.core.view.WindowInsetsCompat
         predictionDraft && state.draft.isNotEmpty() && queueEdit == null && goalEditor == null &&
             state.recordedDictation == null && (showPrediction || (focused && imeVisible))
     val editorText = queueEdit?.text ?: goalEditor?.text ?: prediction?.text ?: state.draft
+    val draftProblem = remember(editorText, goalEditor != null, prediction != null) {
+        if (goalEditor == null && prediction == null) editorText.draftProblem() else null
+    }
+    var confirmClear by remember(state.connection, state.selectedId, state.draft, queueEdit?.contextId, goalEditor?.contextId) { mutableStateOf(false) }
     // Keep one mounted field and two bounded editing values. Opening a queued
     // message starts at its end; closing it restores the independent draft caret.
     var draftValue by remember(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf(TextFieldValue(state.draft)) }
@@ -165,7 +169,7 @@ import androidx.core.view.WindowInsetsCompat
     val locked = state.sending || state.continuingInterruptedTurn || state.settings.settingsBusy || state.pendingSend || state.pendingStop || state.commandUncertain || goalEditor != null && (state.goal.goalBusy || state.goal.goalPending)
     val editLocked = queueEdit != null && (state.queueUi.queueMutating || state.queueUi.pendingQueueMutation || state.queueUi.queueMutationUncertain)
     val editable = !locked && state.recordedDictation == null && queueEdit == null
-    val dictationEnabled = !locked && !editLocked && state.recordedDictation == null && (queueEdit == null || state.queueUi.queueEditError == null)
+    val dictationEnabled = draftProblem == null && !locked && !editLocked && state.recordedDictation == null && (queueEdit == null || state.queueUi.queueEditError == null)
     val dictation = rememberRecordedDictationActions(state.dictation, controller.dictationUiActions, dictationEnabled)
     val recordingTarget = DictationTarget(state.selectedId.orEmpty(), queueItemId = queueEdit?.itemId, queueEditContextId = queueEdit?.contextId)
     val recording = state.recordedDictation?.takeIf { it.target == recordingTarget }
@@ -173,7 +177,7 @@ import androidx.core.view.WindowInsetsCompat
     val editorEditable = !locked && !editLocked && (state.recordedDictation == null || recording?.canEditDraft == true)
     val unavailableSelectedPlugins = queueEdit == null && goalEditor == null && options?.pluginsAvailable == false && state.selectedPluginIds.isNotEmpty()
     val hasPayload = if (goalEditor != null) goalEditor.text.isNotBlank() else state.draft.isNotBlank() || state.attachments.isNotEmpty()
-    val canSend = !state.continuingInterruptedTurn && when {
+    val canSend = draftProblem == null && !state.continuingInterruptedTurn && when {
         queueEdit != null -> state.queueUi.queueEditCanSave
         goalEditor != null -> state.goal.goalComposerCanSubmit && !locked
         prediction != null -> state.predictionCanSend && !locked
@@ -236,7 +240,7 @@ import androidx.core.view.WindowInsetsCompat
         if (message != null) {
             if (state.commandUncertain) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(userErrorText(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                     TextButton(onClick = { reviewedOperationId = state.pendingCommand?.operationId }, modifier = Modifier.testTag("delivery-reviewed")) { Text(stringResource(R.string.ui_conversation_reviewed)) }
                 }
             } else ErrorCard(message, {
@@ -278,7 +282,7 @@ import androidx.core.view.WindowInsetsCompat
                         Text(stringResource(R.string.ui_editing_queue), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         TextButton(onClick = controller.queueActions::cancelQueueEdit, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-edit-cancel")) { Text(stringResource(R.string.ui_cancel)) }
                     }
-                    state.queueUi.queueEditError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-error")) }
+                    state.queueUi.queueEditError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-error")) }
                     if (queueEdit.item.attachments.isNotEmpty() || queueEdit.item.message.pluginIds.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(queueEdit.item.attachments, key = { "file-${it.id}" }) { file ->
                             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 240.dp).testTag("queue-edit-attachment-${file.id}").semantics(mergeDescendants = true) {}) {
@@ -304,7 +308,7 @@ import androidx.core.view.WindowInsetsCompat
                     }
                 }
                 if (unavailableSelectedPlugins) {
-                    Text(options?.pluginsUnavailableReason ?: stringResource(R.string.ui_plugins_send_note),
+                    Text(options?.pluginsUnavailableReason?.let { userErrorText(it) } ?: stringResource(R.string.ui_plugins_send_note),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("selected-plugins-unavailable"))
                     TextButton(onClick = controller::refreshComposer, enabled = !state.settings.composerBusy, modifier = Modifier.testTag("composer-plugins-retry")) { Text(stringResource(R.string.ui_retry_plugins)) }
                 }
@@ -321,7 +325,7 @@ import androidx.core.view.WindowInsetsCompat
                                     if (attachment.uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else ChatIcon(ChatGlyph.File, modifier = Modifier.size(18.dp), tint = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                     Column(Modifier.weight(1f, false)) {
                                         Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                        Text(if (attachment.uploading) stringResource(R.string.ui_uploading_size, attachmentSize(attachment.uploadedBytes)) else attachment.error ?: attachmentSize(attachment.size), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(if (attachment.uploading) stringResource(R.string.ui_uploading_size, attachmentSize(attachment.uploadedBytes)) else attachment.error?.let { userErrorText(it) } ?: attachmentSize(attachment.size), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (attachment.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 if (attachment.error != null && attachment.expiresAt == null) TextButton(onClick = { controller.retryAttachment(attachment.id) }, enabled = editable, modifier = Modifier.testTag("retry-attachment-${attachment.id}")) { Text(stringResource(R.string.ui_retry)) }
@@ -330,6 +334,7 @@ import androidx.core.view.WindowInsetsCompat
                         }
                     }
                 }
+                if (draftProblem != null) DraftLimitNotice(editorText, draftProblem)
                 if (recording?.phase == "error") RecordedDictationControls(recording, controller.dictationUiActions, goal = goalEditor != null)
                 ComposerControlLayout(expanded = expanded, leading = {
                     Row {
@@ -355,7 +360,7 @@ import androidx.core.view.WindowInsetsCompat
                                 }
                             }
                         }, enabled = (editorEditable && predictionPreview == null) || replacingEditor,
-                            maxLines = if (expanded) 6 else 1,
+                            maxLines = if (!expanded) 1 else if (draftProblem != null) 3 else 6,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp)
@@ -391,16 +396,15 @@ import androidx.core.view.WindowInsetsCompat
                         }
                         if (showPredictionClear) Box(Modifier.align(Alignment.TopEnd).testTag("composer-prediction")) {
                             IconButton(enabled = editorEditable, modifier = Modifier.testTag("composer-prediction-dismiss"), onClick = {
-                                if (prediction != null) controller.dismissPrediction(prediction)
-                                else {
-                                    predictionDraft = false
-                                    draftValue = TextFieldValue()
-                                    controller.draft("")
+                                if (prediction != null) {
+                                    controller.dismissPrediction(prediction)
+                                    keyboard?.hide()
+                                    focusManager.clearFocus()
+                                } else {
+                                    confirmClear = true
                                 }
-                                keyboard?.hide()
-                                focusManager.clearFocus()
                             }) {
-                                ChatIcon(ChatGlyph.Close, stringResource(R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(18.dp))
+                                ChatIcon(ChatGlyph.Close, stringResource(if (prediction == null) R.string.draft_clear else R.string.ui_dismiss_composer_prediction), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -482,7 +486,7 @@ import androidx.core.view.WindowInsetsCompat
                         val unavailableGoal = goalCapabilityMessage(state.goal.currentPage?.unavailableCode)
                         if (state.goal.canBeginGoalComposer || goalEditor != null || unavailableGoal != null) {
                             OptionRow(stringResource(R.string.chat_goal), unavailableGoal ?: stringResource(R.string.goal_mode_description),
-                                goalEditor != null, "composer-goal", enabled = editable && !state.isSubagent && !state.goal.goalPending &&
+                                goalEditor != null, "composer-goal", enabled = draftProblem == null && editable && !state.isSubagent && !state.goal.goalPending &&
                                     !state.goal.goalBusy && (goalEditor != null || state.goal.canBeginGoalComposer)) {
                                 sheet = null
                                 if (goalEditor != null) controller.goalActions.cancelGoalComposer() else controller.goalActions.beginGoalComposer()
@@ -531,7 +535,7 @@ import androidx.core.view.WindowInsetsCompat
                 }
                 else -> {
                     if (options?.pluginsAvailable == false) {
-                        item { Text(options.pluginsUnavailableReason ?: stringResource(R.string.ui_plugins_load_failed), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        item { Text(options.pluginsUnavailableReason?.let { userErrorText(it) } ?: stringResource(R.string.ui_plugins_load_failed), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                         item { TextButton(onClick = controller::refreshComposer, enabled = !state.settings.composerBusy, modifier = Modifier.testTag("plugins-retry")) { Text(stringResource(R.string.ui_retry_plugins)) } }
                         items(state.selectedPluginIds, key = { "unavailable-$it" }) { id ->
                             OptionRow(id.substringBefore('@'), stringResource(R.string.ui_plugins_selected_remove), true, "plugin-$id", multiple = true, enabled = editable) { controller.togglePlugin(id) }
@@ -545,6 +549,26 @@ import androidx.core.view.WindowInsetsCompat
             }
         }
     }
+    if (confirmClear && predictionDraft && editorEditable) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text(stringResource(R.string.draft_clear_title)) },
+        text = { Text(stringResource(R.string.draft_clear_body)) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClear = false
+                predictionDraft = false
+                draftValue = TextFieldValue()
+                controller.draft("")
+                keyboard?.hide()
+                focusManager.clearFocus()
+            }, modifier = Modifier.testTag("draft-clear-confirm")) { Text(stringResource(R.string.draft_clear)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClear = false }, modifier = Modifier.testTag("draft-clear-cancel")) {
+                Text(stringResource(R.string.draft_keep_editing))
+            }
+        },
+    )
     val reviewed = state.pendingCommand?.takeIf { it.uncertain && it.operationId == reviewedOperationId }
     if (reviewed != null) AlertDialog(onDismissRequest = { reviewedOperationId = null }, title = { Text(stringResource(R.string.ui_command_check_title)) }, text = { Text(stringResource(R.string.ui_command_review_note)) },
         confirmButton = { TextButton(onClick = { controller.confirmDeliveryReviewed(state.selectedId, reviewed); reviewedOperationId = null }, modifier = Modifier.testTag("delivery-reviewed-confirm")) { Text(stringResource(R.string.ui_conversation_reviewed)) } }, dismissButton = { TextButton(onClick = { reviewedOperationId = null }) { Text(stringResource(R.string.ui_cancel)) } })
@@ -659,7 +683,7 @@ import androidx.core.view.WindowInsetsCompat
                     if (!knownSpeed) DropdownMenuItem(text = { Text(stringResource(R.string.composer_settings_refresh)) }, onClick = controller::connectComposer, enabled = !state.composerBusy && !state.settingsBusy, modifier = Modifier.testTag("speed-refresh"))
                 }
                 if (models.isEmpty()) {
-                    Text(if (state.composerBusy) stringResource(R.string.ui_models_loading) else if (state.composerErrorIsLoad) state.composerError ?: stringResource(R.string.ui_models_failed) else stringResource(R.string.ui_models_empty),
+                    Text(if (state.composerBusy) stringResource(R.string.ui_models_loading) else if (state.composerErrorIsLoad) state.composerError?.let { userErrorText(it) } ?: stringResource(R.string.ui_models_failed) else stringResource(R.string.ui_models_empty),
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
                     DropdownMenuItem(text = { Text(stringResource(R.string.ui_retry)) }, onClick = controller::refreshComposer, enabled = !state.composerBusy, modifier = Modifier.testTag("model-retry"))
                 }

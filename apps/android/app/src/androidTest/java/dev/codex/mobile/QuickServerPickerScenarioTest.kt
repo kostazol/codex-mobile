@@ -70,7 +70,7 @@ class QuickServerPickerScenarioTest {
 
             override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
                 assertEquals(session.accessToken, token)
-                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
+                if (offline) throw ApiFailure(0, "Synthetic PC is unavailable")
                 return if (cursor == null) Reply(ChatPage(1, listOf(shared).filter { active }, listOf(recent),
                     nextCursor = "older-page-$key", revision = "catalog-$key", observedAt = 3, activityCoverage = "complete"))
                 else {
@@ -83,9 +83,11 @@ class QuickServerPickerScenarioTest {
             override suspend fun searchChats(token: String, query: String, projectId: String?, projectless: Boolean,
                 cursor: String?): ChatPage {
                 assertEquals(session.accessToken, token)
+                if (query == "Unmatched") return ChatPage(1, emptyList(), emptyList(), revision = "empty-$key",
+                    observedAt = 3, activityCoverage = "observed", searchCoverage = "complete")
                 assertEquals("graylog", query.lowercase())
                 searches.incrementAndGet()
-                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
+                if (offline) throw ApiFailure(0, "Synthetic PC is unavailable")
                 if (projectless) searchProjectless.set(true)
                 val page = ChatPage(1, emptyList(), emptyList(), nextCursor = "find-graylog-$key", revision = "search-$key",
                     observedAt = 3, activityCoverage = "observed", searchCoverage = "partial")
@@ -97,7 +99,7 @@ class QuickServerPickerScenarioTest {
 
             override suspend fun projects(token: String, cursor: String?, revision: String?, query: String?): Reply<ProjectPage> {
                 assertEquals(session.accessToken, token)
-                if (offline) throw ApiFailure(503, "Synthetic PC is unavailable")
+                if (offline) throw ApiFailure(0, "Synthetic PC is unavailable")
                 val id = if (projectMoved.get()) "project-$key" else "old-project-$key"
                 return Reply(ProjectPage(1, listOf(Project(id, "Project on $key")), revision = "projects-$id", observedAt = 3))
             }
@@ -226,6 +228,7 @@ class QuickServerPickerScenarioTest {
             assertEquals(2, last.searches.get())
             assertCurrent(controller, first)
             click("feed-search-local")
+            checkEmptySearch(R.string.feed_no_matches_folder)
             click("quick-search-close")
             click("overview-back")
             click("overview-back")
@@ -311,6 +314,7 @@ class QuickServerPickerScenarioTest {
             assertEquals(2, first.searches.get())
             click("feed-search-local")
             compose.onNodeWithTag("quick-chat-${first.origin}-${first.archivedMatch.id}").assertDoesNotExist()
+            checkEmptySearch(R.string.feed_no_matches_pc)
             click("quick-search-close")
             waitForTag(first.activeRow)
             click(first.activeRow)
@@ -373,6 +377,18 @@ class QuickServerPickerScenarioTest {
         assertEquals(SHARED, state.selectedId)
         assertEquals("Draft on ${pc.key}", state.draft)
         assertEquals(pc.historyRevision, state.history?.revision)
+    }
+
+    private fun checkEmptySearch(expected: Int) {
+        compose.onNodeWithTag("quick-chat-search").performTextReplacement("Unmatched")
+        val local = compose.activity.getString(R.string.ui_chats_no_matches)
+        val remote = compose.activity.getString(expected)
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(local)).fetchSemanticsNodes().isNotEmpty() }
+        click("feed-search-remote")
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(remote)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(remote).assertIsDisplayed()
+        compose.onNodeWithText(local).assertDoesNotExist()
+        click("feed-search-local")
     }
 
     private fun waitForTag(tag: String) = compose.waitUntil(5000) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }

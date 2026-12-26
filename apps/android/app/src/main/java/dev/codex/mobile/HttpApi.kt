@@ -87,10 +87,10 @@ private fun desktopRequiredAction(value: JsonElement?): String? =
     (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == "adapt_pc_server" }
 
 internal fun transportFailure(error: IOException): ApiFailure = ApiFailure(0, when (error) {
-    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "The PC server request timed out. Retry after checking its connection. Your draft has been kept."
-    is java.net.UnknownHostException -> "The server address could not be resolved. Check the network and server address. Your draft has been kept."
-    is javax.net.ssl.SSLException -> "A secure connection to the PC server could not be established. Check the server certificate and phone clock. Your draft has been kept."
-    else -> "Connection unavailable. Your draft has been kept."
+    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> FAILURE_TIMEOUT
+    is java.net.UnknownHostException -> FAILURE_DNS
+    is javax.net.ssl.SSLException -> FAILURE_TLS
+    else -> FAILURE_OFFLINE
 }, !permanentTransportFailure(error))
 
 private fun permanentTransportFailure(error: IOException): Boolean {

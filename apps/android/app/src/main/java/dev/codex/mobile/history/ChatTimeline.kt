@@ -163,7 +163,7 @@ private fun groupLoading(row: ConversationRow, window: HistoryGroupUiState) =
     Column(Modifier.fillMaxWidth().padding(start = 18.dp)) {
         if (window.error != null) {
             if (!LocalConversationRecovery.current) {
-            Text(window.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(userErrorText(window.error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { if (!window.hasPage) anchor(group.key); controller.loadHistoryGroup(turnId, group, older = window.failedOlder, retry = true) }, modifier = Modifier.testTag("history-group-retry-${group.id}")) { Text(stringResource(R.string.history_group_retry)) }
             }
         } else if (window.hasOlder) TextButton(onClick = { controller.loadHistoryGroup(turnId, group, older = true) }, enabled = !window.busy && !window.olderBusy, modifier = Modifier.testTag("history-group-older-${group.id}")) { Text(stringResource(R.string.history_group_earlier)) }

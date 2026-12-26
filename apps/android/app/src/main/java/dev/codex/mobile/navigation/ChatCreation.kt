@@ -20,7 +20,7 @@ import androidx.compose.ui.window.DialogProperties
                     creation.busy -> { Text(stringResource(R.string.new_chat_creating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     creation.created != null -> Text(creation.created.project.orEmpty())
                     else -> {
-                        creation.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        creation.error?.let { Text(userErrorText(it), color = MaterialTheme.colorScheme.error) }
                         if (creation.uncertain) Text(stringResource(R.string.new_chat_uncertain))
                     }
                 }

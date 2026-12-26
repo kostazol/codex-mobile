@@ -1874,11 +1874,37 @@ class StateTest {
         val c = MobileController({ FakeApi() }, store, backgroundScope) { 1000 }; runCurrent(); c.logout(); runCurrent()
         assertNull(c.state.value.session); assertNull(c.state.value.history); assertTrue(store.value.snapshots.isEmpty()); assertTrue(store.value.drafts.isEmpty()); assertEquals("", store.value.serverUrl); assertFalse(store.value.keepAwake)
     }
+    @Test fun networkReplacementKeepsTheOpenPanelForTheSameSelection() = runTest {
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+        val detail = DetailApi()
+        val c = MobileController({ detail }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.openActivityDetail("chat-01-35", "source-tool"); runCurrent()
+        val target = c.state.value.activityDetailTarget
+        assertNotNull(target)
+        c.networkAvailable(); runCurrent()
+        assertEquals(target, c.state.value.activityDetailTarget)
+        assertEquals("Synthetic command output source-tool", c.state.value.activityDetail!!.output)
+        c.background()
+
+        val agents = SubagentsApi()
+        val other = MobileController({ agents }, MemoryStore(store.value), backgroundScope) { 1000 }
+        runCurrent(); other.foreground(); runCurrent(); other.openSubagents(); runCurrent()
+        assertTrue(other.state.value.subagentsVisible)
+        other.networkAvailable(); runCurrent()
+        assertTrue(other.state.value.subagentsVisible)
+        other.background()
+    }
     @Test fun networkReplacementRevalidatesCurrentTailOnlyWhileVisible() = runTest {
         val api = FakeApi(); val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
         val c = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent(); c.foreground(); runCurrent()
         c.older(); advanceTimeBy(40); runCurrent(); assertEquals(20, c.state.value.history!!.turns.size)
-        c.networkAvailable(); runCurrent(); assertEquals(10, c.state.value.history!!.turns.size); assertEquals(1, api.olderReads)
+        val before = c.state.value.history!!.turns.map { it.id }
+        val previousReads = api.reads
+        c.networkAvailable(); runCurrent()
+        assertTrue(api.reads > previousReads)
+        assertEquals(before, c.state.value.history!!.turns.map { it.id })
+        assertEquals(1, api.olderReads)
         c.background(); val reads = api.reads; c.networkAvailable(); runCurrent(); assertEquals(reads, api.reads)
     }
     @Test fun schemaTtlAndBoundsAreEnforced() {

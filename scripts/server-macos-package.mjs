@@ -8,17 +8,30 @@ import { featureSourceDigest } from './feature-inventory.mjs';
 import { git } from './impact-util.mjs';
 import { assertReleasePath, assertReleaseTree } from './release-paths.mjs';
 import { stageServerRuntime } from './server-package.mjs';
-import { buildMacInstaller } from './macos-installer.mjs';
+import { buildMacInstaller, executableFiles } from './macos-installer.mjs';
 import { isMacServerBuildVersion, macServerBuildReceipt, macServerName, writeMacServerReceipt } from './delivery-macos.mjs';
 
 const runtime = 'osx-arm64';
-const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server']);
+const contents = 'Codex Mobile.app/Contents';
 const payloadFiles = new Map([
   ['start.sh', 'scripts/macos-server/start.sh'],
+  [contents + '/MacOS/CodexMobile', 'scripts/macos-server/launch.sh'],
+  [contents + '/Resources/Bridge.js', 'scripts/macos-server/Bridge.js'],
   ['README.md', 'docs/macos-server.md'],
   ['LICENSE.md', 'LICENSE.md'],
   ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'],
 ]);
+
+async function stageMacLaunchers(payload, version) {
+  if (!isMacServerBuildVersion(version)) throw Error('Invalid macOS app version.');
+  for (const [file, input] of payloadFiles) {
+    const destination = path.join(payload, file);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await copyFile(path.join(root, input), destination);
+  }
+  const plist = await readFile(path.join(root, 'scripts/macos-server/Info.plist'), 'utf8');
+  await writeFile(path.join(payload, contents, 'Info.plist'), plist.replaceAll('__VERSION__', version.split('-')[0]), { flag: 'wx' });
+}
 
 // USTAR records give the macOS launchers Unix permissions even when built on Windows.
 const tarBlock = 512;
@@ -119,7 +132,7 @@ export async function packageMacServer(args) {
     const frameworks = await requireExternalDotnet(target);
     for (const binary of [executable, path.join(target, 'libe_sqlite3.dylib')])
       await requireArm64MachO(binary);
-    for (const [file, input] of payloadFiles) await copyFile(path.join(root, input), path.join(payload, file));
+    await stageMacLaunchers(payload, version);
     await writeFile(path.join(payload, 'build.json'), JSON.stringify({ version, runtime, source, sourceInputs, frameworks }, null, 2) + '\n', { flag: 'wx' });
     await assertReleaseTree(payload);
     await mkdir(output);

@@ -299,6 +299,23 @@ class ComposerPredictionScenarioTest {
         compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
     }
 
+    @Test fun oversizedPasteCanBeCopiedOrCorrectedBeforeSending() = withConversation {
+        val pasted = "a".repeat(15_999) + "\uD83C\uDF0D"
+        editor().performTextReplacement("Last saved text")
+        compose.waitUntil(5000) { store.value.drafts["reference-chat"] == "Last saved text" }
+        editor().performTextReplacement(pasted)
+        assertEquals(pasted, draftText())
+        compose.onNodeWithTag("draft-limit-warning").assertIsDisplayed()
+        compose.onNodeWithTag("draft-copy-all").assertIsEnabled().assertIsDisplayed()
+        compose.onNodeWithTag("send-message").assertIsNotEnabled()
+        compose.onNodeWithTag("voice-input").assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
+        editor().performTextReplacement("Corrected text")
+        compose.onNodeWithTag("draft-limit-warning").assertDoesNotExist()
+        compose.onNodeWithTag("send-message").assertIsEnabled()
+        compose.waitUntil(5000) { store.value.drafts["reference-chat"] == "Corrected text" }
+    }
+
     @Test fun tappingPredictionInsertsEditableDraftWithoutSending() = withConversation {
         finishTurn()
         waitForTag("composer-prediction")
@@ -317,6 +334,11 @@ class ComposerPredictionScenarioTest {
         compose.waitUntil(5000) { store.value.drafts["reference-chat"] == "Review my edited request." }
         compose.runOnIdle { assertNull(controller.state.value.composerUi().prediction) }
         compose.onNodeWithTag("composer-prediction-dismiss").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("draft-clear-cancel").assertIsDisplayed().performClick()
+        field.assertTextEquals("Review my edited request.")
+        compose.runOnIdle { assertEquals("Review my edited request.", store.value.drafts["reference-chat"]) }
+        compose.onNodeWithTag("composer-prediction-dismiss").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("draft-clear-confirm").assertIsDisplayed().performClick()
         assertEquals("", draftText())
         compose.waitUntil(5000) { store.value.drafts["reference-chat"].orEmpty().isEmpty() }
         compose.runOnIdle {

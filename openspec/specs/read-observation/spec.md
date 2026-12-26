@@ -129,6 +129,15 @@ readers SHALL retain their independent ownership and existing display policy.
 - **THEN** recovery remains explicit and neither insecure transport nor an
   unbounded automatic invalid-response loop is introduced.
 
+#### Scenario: The visible phone changes network
+
+- **WHEN** the default network changes while a chat is visible
+- **THEN** replace the read loop, validate the identity and merge the latest
+  page into the current history. Keep older pages, open command details, the
+  agent list and reviewed drafts for the same selection. An actual account
+  change or revoked connection still enforces the existing privacy boundary.
+- **AND** a background network callback starts no reads.
+
 #### Scenario: A loop is replaced before dispatch
 - **WHEN** foreground, navigation, background or owner cancellation retires a loop
   before its first coroutine event runs

@@ -1,15 +1,53 @@
 # Codex Mobile server for macOS
 
-This console preview targets Apple silicon Macs with macOS 15 or later. Open
-the `.pkg` in macOS Installer. It places the launcher at
-`/usr/local/libexec/codex-mobile/start.sh`. The locally built installer is
-unsigned and has no Apple notarization. Installation and native launch on a
-Mac remain unverified. For portable use, extract the `.tar.gz` into its own
-directory and run `start.sh` there.
+This preview includes a Mac window and a command-line launcher. It targets
+Apple silicon Macs with macOS 15 or later. The installer and app are unsigned
+and have no Apple notarization. Installation, the window, QR scanning and
+native launch still need verification on a Mac. Keep the Mac's existing
+security policy in place if installation or launch is refused.
 
 The server uses an existing local Codex App Server daemon and a signed-in
 Codex CLI profile. Shared operation with an ordinary Codex Desktop session
 remains unverified on macOS.
+
+## Open Codex Mobile
+
+1. Install the two runtimes below and check the existing signed-in Codex
+   profile and daemon. Install the Android APK before creating an invitation.
+2. Open the `.pkg` in Installer, then open **Applications → Codex Mobile**.
+   The installer adds a shortcut only if the name is free on the current
+   startup volume. If the name is taken or the shortcut is missing, press
+   **Shift-Command-G** in Finder, enter `/usr/local/libexec/codex-mobile`
+   and open **Codex Mobile.app** there. For portable use, extract the entire
+   `.tar.gz` into its own folder and open the app in that folder. Keep it
+   next to `start.sh`. Drag it to the Dock for easy access.
+3. Click **Start** and wait for **Mac is ready**. The window uses the
+   current macOS account and the same settings as the launcher. Finder
+   does not inherit custom Terminal variables. For a custom profile, run
+   `"./Codex Mobile.app/Contents/MacOS/CodexMobile"` in the
+   directory containing `start.sh`.
+4. Configure the [phone address](#connect-android) if needed. Enter it
+   and click **Create QR code**. On Android tap **Scan QR code** in Codex Mobile,
+   check the address and confirm. Alternatively, click **Copy link** and
+   transfer it privately to the phone. On an already paired phone use
+   **Settings → Computers → Add a computer**. Check the Mac's chats load.
+   Do not include the invitation in screenshots, messages to support or logs.
+5. Click **Refresh** to see paired phones. To remove one, choose the phone
+   by name and ID, then confirm **Revoke access**. A new invitation is
+   required to reconnect it. If the result is unclear, refresh the list.
+
+The one-use link expires within five minutes. **Hide code** removes it from
+the window and clears the app's copy from the local clipboard if unchanged.
+Hiding does not invalidate a link that has already been copied elsewhere.
+The app renders QR codes locally using Core Image and uses the system's
+JavaScript for Automation and AppKit. No extra GUI SDK is needed.
+
+Keep the Mac awake while using the phone. Closing the window while its
+server runs minimizes it to the Dock. Finish mobile work before choosing
+**Stop**, then quit the app. A server started in Terminal stays under
+Terminal's control. The window can show its status and manage phones but
+cannot stop that process. Installing the app does not set up login items,
+start a listener or change the Codex daemon.
 
 ## Install the runtime
 
@@ -99,7 +137,7 @@ Confirm that the origin routes to this Mac before generating a pairing code.
 ./start.sh pair https://mac.example.com
 ```
 
-On Android open **Settings → Add server → Manually**, then enter the HTTPS
+On Android open **Settings → Computers → Add a computer → Manually**, then enter the HTTPS
 address and the one-use code within five minutes. Open the Mac connection and
 check that its chats load. Keep the enrollment code out of screenshots and
 support logs.

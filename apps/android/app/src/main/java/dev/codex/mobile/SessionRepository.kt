@@ -136,7 +136,7 @@ internal class SessionRepository(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (generation == expected) pairing(false, error.message ?: "Pairing failed.")
+                if (generation == expected) pairing(false, pairingFailureMessage(error))
             } finally {
                 if (pairJob == currentCoroutineContext()[Job]) pairJob = null
             }

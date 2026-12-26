@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
             if (state.goalBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (page != null && page.goal == null) Text(stringResource(R.string.goal_empty))
             state.unavailableMessage()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            page?.editUnavailableReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            page?.editUnavailableReason?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall) }
             state.errorMessage()?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("goal-error")) }
             if (state.goalPending) {
                 Text(stringResource(R.string.goal_pending_review), style = MaterialTheme.typography.bodySmall)

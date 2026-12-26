@@ -193,7 +193,7 @@ class ComposerFeedbackScenarioTest {
             compose.onNodeWithTag("goal-edit").assertIsNotEnabled()
             compose.onNodeWithTag("goal-remove").assertIsNotEnabled()
             compose.onNodeWithTag("goal-refresh").assertDoesNotExist()
-            compose.onNodeWithText("Open Codex Desktop on your PC to resume or change the goal. This connection only supports viewing goals in the mobile app due to an implementation limitation.").assertIsDisplayed()
+            compose.onNodeWithText("You can only view this goal here. Open Codex Desktop on your computer to resume or change it.").assertIsDisplayed()
             compose.onNodeWithText("Close").performClick()
             compose.runOnIdle { f.controller.select(null) }
             compose.onNodeWithTag("chat-goal").assertDoesNotExist()

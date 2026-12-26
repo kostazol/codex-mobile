@@ -231,18 +231,19 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         }
         val pasteModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("pair-link-paste")
         if (pasted == null) {
-            Button(onClick = pasteLink, enabled = enabled, modifier = pasteModifier) {
+            if (!invalidLink) Text(stringResource(R.string.servers_pair_link_hint),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PairingScanner(enabled, ::importLink)
+            OutlinedButton(onClick = pasteLink, enabled = enabled, modifier = pasteModifier) {
                 Text(stringResource(R.string.servers_paste_pairing_link))
             }
-            if (!invalidLink) Text(stringResource(R.string.servers_pair_link_hint),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.ui_https_server), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(pasted.origin, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pair-link-origin"))
             }
-            OutlinedButton(onClick = pasteLink, enabled = enabled, modifier = pasteModifier) {
+            OutlinedButton(onClick = { invitation = null }, enabled = enabled, modifier = pasteModifier) {
                 Text(stringResource(R.string.servers_replace_pairing_link))
             }
         }
@@ -267,7 +268,7 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         invalidLink -> stringResource(R.string.servers_invalid_pairing_link)
         state.pairServerAlreadyActive -> stringResource(R.string.servers_already_active)
         state.serverSwitchError != null -> stringResource(R.string.servers_switch_failed)
-        else -> state.pairError
+        else -> state.pairError?.let { userErrorText(it) }
     }
     if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("pair-error"))
     cleanup()

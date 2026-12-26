@@ -98,7 +98,7 @@ import kotlinx.coroutines.withContext
                     }
                     val error = media?.error.takeUnless { LocalConversationRecovery.current } ?: attachment.unavailableReason.takeIf { !attachment.canOpen }
                         ?: decoded?.exceptionOrNull()?.let { stringResource(R.string.ui_image_open_original) }
-                    if (error != null) Text(error, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (error != null) Text(userErrorText(error), Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 }
@@ -220,7 +220,7 @@ private data class PlainAttachmentContent(val rows: AttachmentTextRows?, val tru
                         }
                     }
                 }
-                openError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("message-media-open-error")) }
+                openError?.let { Text(userErrorText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("message-media-open-error")) }
                 if ((body == null || visualizationFailed) && media?.busy != true && downloadRequired == null) OutlinedButton(onClick = { controller.retryMessageMedia(target.turnId, target.messageId, target.attachmentId) },
                     enabled = attachment.canOpen && state.mediaActive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("message-media-retry")) { Text(stringResource(R.string.ui_retry_loading)) }
                 if (canPreviewHtml && !showingHtml) {

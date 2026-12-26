@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
             TextButton(onClick = controller::openSubagents, modifier = Modifier.heightIn(min = 48.dp).testTag("inline-subagents-all").semantics { contentDescription = allSubagentsLabel }) { Text(stringResource(R.string.ui_all)) }
         }
         if (activity.participantsTruncated) Text(stringResource(R.string.ui_more_participants_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp).testTag("inline-subagents-truncated"))
-        if (!state.subagentsVisible && !LocalConversationRecovery.current) state.subagentsError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("inline-subagents-error")) }
+        if (!state.subagentsVisible && !LocalConversationRecovery.current) state.subagentsError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("inline-subagents-error")) }
     }
 }
 

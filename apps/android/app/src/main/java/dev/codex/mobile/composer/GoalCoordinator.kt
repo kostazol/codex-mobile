@@ -96,6 +96,7 @@ internal class GoalCoordinator(
     fun openGoal() { if (context().threadId != null) { view = view.copy(goalVisible = true); refreshGoal() } }
     fun closeGoal() { view = view.copy(goalVisible = false) }
     fun beginGoalComposer(edit: Boolean, messageDraft: String) {
+        if (!edit && messageDraft.draftProblem() != null) return
         val current = view; val id = context().threadId ?: return
         if (context().isSubagent || context().queueEditing || current.goalBusy || (storage.pendingGoal(id) != null) || context().commandPending) return
         val page = current.goalPage?.takeIf { it.threadId == id }

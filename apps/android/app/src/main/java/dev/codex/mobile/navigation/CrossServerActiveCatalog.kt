@@ -15,13 +15,34 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class CrossServerActiveStatus { Loading, Available, Unavailable }
 
+enum class FeedProblem { Offline, Busy, Revoked, IdentityChanged, Access, Unavailable, Unsupported, Incomplete }
+
+internal fun Exception.feedProblem(search: Boolean = false): FeedProblem {
+    val failure = this as? ApiFailure
+    return when {
+        this is java.io.IOException || failure?.status == 0 -> FeedProblem.Offline
+        failure?.code == "device_revoked" -> FeedProblem.Revoked
+        failure?.code == "server_identity_changed" -> FeedProblem.IdentityChanged
+        failure?.code == "pairing_unavailable" || failure?.status in setOf(401, 403) -> FeedProblem.Access
+        failure?.code in setOf("thread_search_incomplete", "thread_search_expired") -> FeedProblem.Incomplete
+        failure?.code == "source_busy" || failure?.status == 429 -> FeedProblem.Busy
+        search && (failure?.status == 501 || failure?.status == 400 && failure.code == "invalid_request") -> FeedProblem.Unsupported
+        failure?.status in setOf(502, 503, 504) -> FeedProblem.Unavailable
+        search -> FeedProblem.Incomplete
+        else -> FeedProblem.Unavailable
+    }
+}
+
+internal data class FeedRead(val page: ChatPage?, val problem: FeedProblem? = null)
+
 data class CrossServerActiveSource(
     val origin: String,
     val chats: List<Chat> = emptyList(),
     val status: CrossServerActiveStatus = CrossServerActiveStatus.Loading,
     val activityCoverage: String? = null,
     val recent: List<Chat> = emptyList(),
-    val refreshing: Boolean = false
+    val refreshing: Boolean = false,
+    val problem: FeedProblem? = if (status == CrossServerActiveStatus.Unavailable) FeedProblem.Offline else null
 )
 
 internal data class QuickServerChatRows(val active: List<Pair<String, Chat>>, val recent: List<Pair<String, Chat>>)
@@ -61,25 +82,25 @@ internal class CrossServerActiveCatalog(private val read: suspend (String) -> Ch
     fun beginRead(): Long = sequence.incrementAndGet()
     fun publish(key: FeedConnection, request: Long, page: ChatPage) { live.tryEmit(Update(key, request, page)) }
 
-    suspend fun observe(connections: List<FeedConnection>, updated: (FeedConnection, ChatPage?) -> Unit) = coroutineScope {
+    suspend fun observe(connections: List<FeedConnection>, updated: (FeedConnection, FeedRead) -> Unit) = coroutineScope {
         val keys = connections.associateBy(FeedConnection::origin)
         val last = mutableMapOf<FeedConnection, Long>()
-        fun apply(key: FeedConnection, request: Long, page: ChatPage?) {
+        fun apply(key: FeedConnection, request: Long, page: FeedRead) {
             if (request <= (last[key] ?: 0L)) return
             last[key] = request
             updated(key, page)
         }
         launch(start = CoroutineStart.UNDISPATCHED) {
-            live.collect { if (keys[it.key.origin] == it.key) apply(it.key, it.request, it.page) }
+            live.collect { if (keys[it.key.origin] == it.key) apply(it.key, it.request, FeedRead(it.page)) }
         }
         poll(keys.keys, continuous = true) { origin, request, page -> apply(keys.getValue(origin), request, page) }
     }
 
     suspend fun refresh(origins: List<String>, updated: (CrossServerActiveSource) -> Unit) =
-        poll(origins, continuous = false) { origin, _, page -> updated(page.asFeedSource(origin)) }
+        poll(origins, continuous = false) { origin, _, result -> updated(result.asSource(origin)) }
 
     private suspend fun poll(origins: Collection<String>, continuous: Boolean,
-        updated: (String, Long, ChatPage?) -> Unit) = coroutineScope {
+        updated: (String, Long, FeedRead) -> Unit) = coroutineScope {
         for (origin in origins.distinct()) {
             launch {
                 do {
@@ -92,14 +113,16 @@ internal class CrossServerActiveCatalog(private val read: suspend (String) -> Ch
         }
     }
 
-    private suspend fun readOrigin(origin: String): ChatPage? = try {
-        withTimeoutOrNull(10_000L) { read(origin) }
+    private suspend fun readOrigin(origin: String): FeedRead = try {
+        withTimeoutOrNull(10_000L) { FeedRead(read(origin)) } ?: FeedRead(null, FeedProblem.Offline)
     } catch (_: CancellationException) {
         // Losing one saved pairing during observation is local to that source.
         // Cancellation of the switcher itself must still stop all work.
         currentCoroutineContext().ensureActive()
-        null
-    } catch (_: Exception) {
-        null
+        FeedRead(null, FeedProblem.Access)
+    } catch (error: Exception) {
+        FeedRead(null, error.feedProblem())
     }
 }
+
+internal fun FeedRead.asSource(origin: String) = page.asFeedSource(origin).copy(problem = problem)

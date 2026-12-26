@@ -18,6 +18,16 @@ contains the full Apache License 2.0 text in `META-INF/LICENSE`.
 Codex Desktop, Codex App Server, build tools and dependencies follow the terms
 of their own distributions.
 
+## QR pairing
+
+The Android scanner uses [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded)
+and [ZXing Core](https://github.com/zxing/zxing) under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+The Windows dialog uses [QRCoder](https://github.com/codebude/QRCoder)
+under the [MIT license](https://github.com/codebude/QRCoder/blob/master/LICENSE.txt).
+Copyright © 2013-2025 Raffael Herrmann. Copyright © 2024-2025 Shane Krueger.
+All rights reserved.
+
 ## Frozen compatibility reference
 
 The [frozen test oracle](test-oracles/legacy-reference/README.md) keeps the

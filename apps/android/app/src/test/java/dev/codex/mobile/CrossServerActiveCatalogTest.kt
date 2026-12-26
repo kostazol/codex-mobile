@@ -16,6 +16,25 @@ import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CrossServerActiveCatalogTest {
+    @Test fun connectionErrorsKeepTheirCauseThroughTheCatalogAndSearch() = runTest {
+        val failures = mapOf(
+            "busy" to (ApiFailure(503, "load", code = "source_busy") to FeedProblem.Busy),
+            "revoked" to (ApiFailure(401, "device", code = "device_revoked") to FeedProblem.Revoked),
+            "changed" to (ApiFailure(401, "identity", code = "server_identity_changed") to FeedProblem.IdentityChanged),
+            "forbidden" to (ApiFailure(403, "denied") to FeedProblem.Access),
+            "auth" to (ApiFailure(503, "session", code = "pairing_unavailable") to FeedProblem.Access),
+            "offline" to (ApiFailure(0, "transport") to FeedProblem.Offline),
+            "unavailable" to (ApiFailure(503, "service") to FeedProblem.Unavailable)
+        )
+        val catalog = CrossServerActiveCatalog { throw failures.getValue(it).first }
+        val results = mutableMapOf<String, FeedProblem?>()
+        catalog.refresh(failures.keys.toList()) { results[it.origin] = it.problem }
+        assertEquals(failures.mapValues { it.value.second }, results)
+        failures.values.forEach { (failure, problem) -> assertEquals(problem, failure.feedProblem(search = true)) }
+        assertEquals(FeedProblem.Incomplete, ApiFailure(503, "partial", code = "thread_search_incomplete").feedProblem(true))
+        assertEquals(FeedProblem.Unsupported, ApiFailure(501, "legacy").feedProblem(true))
+    }
+
     @Test fun healthyPeersKeepRefreshingDuringOtherPeersTimeoutsAndStopWithTheFeed() = runTest {
         val fast = FeedConnection("fast", "a", "phone", "account")
         val slow = fast.copy(origin = "slow")
@@ -27,7 +46,7 @@ class CrossServerActiveCatalogTest {
         }
         val delivered = mutableListOf<Pair<String, Boolean>>()
         val observation = launch {
-            catalog.observe(listOf(fast, slow, fast)) { key, result -> delivered += key.origin to (result != null) }
+            catalog.observe(listOf(fast, slow, fast)) { key, result -> delivered += key.origin to (result.page != null) }
         }
         advanceTimeBy(5_001)
         assertEquals(2, calls.count { it == "fast" })
@@ -46,7 +65,7 @@ class CrossServerActiveCatalogTest {
         val pending = CompletableDeferred<ChatPage>()
         val catalog = CrossServerActiveCatalog { pending.await() }
         val delivered = mutableListOf<String?>()
-        val observation = launch { catalog.observe(listOf(key)) { _, result -> delivered += result?.revision } }
+        val observation = launch { catalog.observe(listOf(key)) { _, result -> delivered += result.page?.revision } }
         runCurrent()
         val first = page(emptyList(), emptyList(), "observed")
         catalog.publish(key.copy(accountEpoch = "retired"), catalog.beginRead(), first.copy(revision = "other"))

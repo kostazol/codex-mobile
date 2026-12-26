@@ -49,12 +49,12 @@ import androidx.compose.ui.unit.dp
         state.queueError?.takeUnless { LocalConversationRecovery.current }?.let { message ->
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(userErrorText(message), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
                     TextButton(onClick = controller::refreshQueue, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-retry")) { Text(stringResource(R.string.ui_retry)) }
                 }
             }
         }
-        state.queueMutationError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("queue-mutation-error")) }
+        state.queueMutationError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("queue-mutation-error")) }
         when {
             state.queueMutationUncertain -> TextButton(onClick = { reviewMutation = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-mutation-reviewed")) { Text(stringResource(R.string.ui_review_queue_change)) }
             state.pendingQueueMutation -> TextButton(onClick = controller::retryQueueMutation, enabled = !state.queueMutating, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-mutation-retry")) { Text(stringResource(R.string.ui_retry_queue_change)) }
@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.dp
                     val unavailable = when {
                         !item.canMutate -> stringResource(R.string.ui_queue_manage_in_desktop)
                         queueOnly && immediateState && !item.canSendNow -> stringResource(R.string.ui_queue_immediate_unavailable)
-                        !item.canSendNow -> item.sendNowUnavailableReason
+                        !item.canSendNow -> item.sendNowUnavailableReason?.let { userErrorText(it) }
                         else -> null
                     }
                     val description = listOf(protocolStateDescription(item.state), observedDescription(state.queueCurrent),
@@ -114,7 +114,7 @@ import androidx.compose.ui.unit.dp
                                     unavailable?.let {
                                         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.widthIn(max = 280.dp).padding(16.dp).testTag("queue-unavailable-${item.id}"))
                                     }
-                                    item.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 280.dp).padding(16.dp)) }
+                                    item.error?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.widthIn(max = 280.dp).padding(16.dp)) }
                                 }
                             }
                         }
@@ -130,7 +130,7 @@ import androidx.compose.ui.unit.dp
                         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.message.text.ifBlank { stringResource(R.string.ui_message_attachments) }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                item.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                item.error?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             }
                             if (item.canMutate && item.state != "dispatching") Box {
                                 IconButton(onClick = { menuId = "saved:${item.id}" }, modifier = Modifier.size(48.dp).testTag("queue-more-saved-${item.id}")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_saved_actions)) }

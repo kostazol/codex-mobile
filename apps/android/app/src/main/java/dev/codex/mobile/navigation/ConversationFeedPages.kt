@@ -20,12 +20,39 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
+@Composable internal fun FeedProblem.message(pc: String, search: Boolean = false): String = when (this) {
+    FeedProblem.Offline -> if (search) stringResource(R.string.feed_search_offline)
+        else stringResource(R.string.quick_servers_unavailable, pc)
+    FeedProblem.Busy -> stringResource(R.string.feed_busy, pc)
+    FeedProblem.Revoked -> stringResource(R.string.feed_revoked, pc)
+    FeedProblem.IdentityChanged -> stringResource(R.string.feed_identity_changed, pc)
+    FeedProblem.Access -> stringResource(R.string.feed_access, pc)
+    FeedProblem.Unavailable -> stringResource(R.string.feed_unavailable, pc)
+    FeedProblem.Unsupported -> stringResource(R.string.feed_search_unsupported)
+    FeedProblem.Incomplete -> if (search) stringResource(R.string.feed_search_incomplete)
+        else stringResource(R.string.quick_servers_browse_failed, pc)
+}
+
+@Composable private fun CatalogProblem(problem: FeedProblem, pc: String, openSettings: (() -> Unit)?,
+    search: Boolean = false, retry: (() -> Unit)? = null) {
+    val message = problem.message(pc, search)
+    when {
+        problem == FeedProblem.Revoked || problem == FeedProblem.IdentityChanged -> {
+            if (openSettings != null) ErrorCard(message, openSettings, actionLabel = stringResource(R.string.feed_settings))
+            else Text(message, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+        }
+        retry != null && problem != FeedProblem.Unsupported -> ErrorCard(message, retry)
+        else -> Text(message, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable internal fun Project.feedName(): String =
     if (id == PROJECTLESS_FILTER) stringResource(R.string.ui_no_project) else name
 
 @Composable internal fun ProjectFeed(
     state: ScreenState, controller: MobileController, projects: FeedProjects, connection: FeedConnection,
-    openFolder: (Project) -> Unit
+    openSettings: (() -> Unit)? = null, openFolder: (Project) -> Unit
 ) {
     val query = projects.query.trim()
     val page = remember(projects, connection, query) {
@@ -37,12 +64,12 @@ import kotlinx.coroutines.withTimeoutOrNull
         val request = page.fetch
         if (page.settledFetch == request) return@LaunchedEffect
         page.busy = true
-        page.error = false
+        page.error = null
         try {
             if (query.isNotBlank() && page.next == null) delay(240)
-            val result = checkNotNull(withTimeoutOrNull(8_000) {
+            val result = withTimeoutOrNull(8_000) {
                 controller.quickServerProjects(connection.origin, page.next, query)
-            })
+            } ?: throw java.net.SocketTimeoutException()
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) != connection || page.fetch != request) return@LaunchedEffect
             page.page = if (page.next == null) result else result.copy(
@@ -51,8 +78,10 @@ import kotlinx.coroutines.withTimeoutOrNull
             page.settledFetch = request
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            page.error = true
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(connection.origin) != connection || page.fetch != request) return@LaunchedEffect
+            page.error = error.feedProblem()
             page.settledFetch = request
         } finally {
             page.busy = false
@@ -64,12 +93,12 @@ import kotlinx.coroutines.withTimeoutOrNull
     val visible = visibleProjects(pins.value.filterNot { it.id in page.unavailablePins }, page.page, query)
     LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), state = page.scroll,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 88.dp)) {
-        if (page.error) item {
-            ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(connection.origin)), retry = {
+        page.error?.let { problem -> item {
+            CatalogProblem(problem, state.serverLabel(connection.origin), openSettings) {
                 page.next = null
                 page.fetch++
-            })
-        }
+            }
+        } }
         if (query.isEmpty() || explicitNoProject.contains(query, true)) item(key = "project-none") {
             ProjectFeedRow(Project(PROJECTLESS_FILTER, explicitNoProject), false, openFolder)
         }
@@ -80,13 +109,13 @@ import kotlinx.coroutines.withTimeoutOrNull
             }
         }
         if (page.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp)) }
-        if (page.page != null && visible.isEmpty() && !page.busy && !page.error) item {
+        if (page.page != null && visible.isEmpty() && !page.busy && page.error == null) item {
             Text(stringResource(if (query.isEmpty()) R.string.ui_projects_empty else R.string.ui_projects_no_matches),
                 Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         page.page?.nextCursor?.let { cursor ->
             item {
-                TextButton(onClick = { page.next = cursor; page.fetch++ }, enabled = !page.busy && !page.error,
+                TextButton(onClick = { page.next = cursor; page.fetch++ }, enabled = !page.busy && page.error == null,
                     modifier = Modifier.fillMaxWidth().testTag("project-more")) { Text(stringResource(R.string.ui_more_projects)) }
             }
         }
@@ -124,6 +153,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     firstPage: ChatPage?,
     openChat: (String, Chat) -> Unit,
     showTasks: (String, String) -> Unit,
+    openSettings: () -> Unit,
     older: () -> Unit,
     openProjects: () -> Unit,
     onFolderUnavailable: () -> Unit,
@@ -192,18 +222,19 @@ import kotlinx.coroutines.withTimeoutOrNull
         else groupChatRows(origin, selected?.priority.orEmpty(), selected?.recent.orEmpty())
     }
     val loading = if (origin == null) visibleSources.any { it.status == CrossServerActiveStatus.Loading }
-        else history?.busy == true || (page == null && history?.error != true)
+        else history?.busy == true || (page == null && history?.error == null)
     val refreshing = when {
         remote != null -> remote.page?.refreshing == true
         origin == null -> visibleSources.any { it.refreshing }
         else -> page?.refreshing == true
     }
-    if (remote == null && (page != null || retainedChat != null) &&
-        (history?.error == true || (activeCatalog && state.freshness == "Offline · saved view") ||
-            origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) {
+    // A failed transcript read says nothing about the health of the PC catalog.
+    val problem = history?.error ?: origin?.let(sources::get)?.problem.takeIf { folder == null }
+    val savedOffline = problem == FeedProblem.Offline && (page != null || retainedChat != null)
+    if (remote == null && savedOffline) {
         Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("feed-offline-status"))
-    } else if (refreshing && remote?.error == null) {
+    } else if (refreshing && remote?.error == null && (remote != null || problem == null)) {
         Text(stringResource(R.string.feed_catalog_refreshing), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("feed-catalog-refreshing"))
@@ -211,23 +242,19 @@ import kotlinx.coroutines.withTimeoutOrNull
     LazyColumn(modifier.fillMaxWidth().testTag(if (origins.size > 1) "quick-active-list" else "chat-list"), state = scroll.list,
         contentPadding = PaddingValues(bottom = 88.dp)) {
         if (origin == null) items(unavailable, key = { "offline-${it.origin}" }) { source ->
-            Text(stringResource(R.string.quick_servers_unavailable, state.serverLabel(source.origin)),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            CatalogProblem(source.problem ?: FeedProblem.Unavailable, state.serverLabel(source.origin), openSettings)
         }
-        if (remote == null && history?.error == true && origin != null) item {
-            ErrorCard(stringResource(R.string.quick_servers_browse_failed, state.serverLabel(origin)), retry = {
+        if (remote == null && problem != null && origin != null && history != null && (!savedOffline || history.error != null)) item {
+            CatalogProblem(problem, state.serverLabel(origin), openSettings) {
+                if (history.error == null) history.next = null
                 history.fetch++
-            })
-        }
-        if (remote?.error != null) item {
-            val message = when (remote.error) {
-                FeedSearchError.Offline -> R.string.feed_search_offline
-                FeedSearchError.Unsupported -> R.string.feed_search_unsupported
-                else -> R.string.feed_search_incomplete
             }
-            Text(stringResource(message), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        remote?.error?.let { failure -> item {
+            CatalogProblem(failure, state.serverLabel(remote.connection.origin), openSettings, search = true) {
+                input.remote = SearchFeedPage(remote.connection, remote.query)
+            }
+        } }
         if (remote == null) {
             draftRows(origin, folder?.id, query)
             if (query.isNotEmpty() && folder == null) item(key = "feed-matching-projects") {
@@ -253,10 +280,15 @@ import kotlinx.coroutines.withTimeoutOrNull
         }
         if (remote == null && loading) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         val exhausted = if (remote == null) {
-            !loading && history?.error != true && (origin != null || unavailable.size < visibleSources.size)
+            !loading && problem == null && (origin != null || unavailable.size < visibleSources.size)
         } else remote.page?.searchCoverage == "complete" && !remote.busy && remote.error == null
         if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted && !refreshing) item {
-            Text(stringResource(if (query.isEmpty()) R.string.ui_chats_empty else R.string.ui_chats_no_matches),
+            Text(stringResource(when {
+                remote != null && folder != null -> R.string.feed_no_matches_folder
+                remote != null -> R.string.feed_no_matches_pc
+                query.isEmpty() -> R.string.ui_chats_empty
+                else -> R.string.ui_chats_no_matches
+            }),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
         if (origin == null && remote == null && origins.isNotEmpty()) item {
@@ -266,7 +298,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         }
         if (remote == null && history != null && page?.nextCursor != null) item {
             TextButton(onClick = { history.next = page.nextCursor; history.fetch++ },
-                enabled = !history.busy && !history.error,
+                enabled = !history.busy && history.error == null,
                 modifier = Modifier.padding(horizontal = 12.dp).testTag("load-more-chats")) {
                 Text(stringResource(R.string.ui_more_chats))
             }
@@ -286,15 +318,15 @@ import kotlinx.coroutines.withTimeoutOrNull
         val request = history.fetch
         if (history.settledFetch == request) return@LaunchedEffect
         history.busy = true
-        history.error = false
+        history.error = null
         try {
-            val (first, page) = checkNotNull(withTimeoutOrNull(8_000) {
+            val (first, page) = withTimeoutOrNull(8_000) {
                 history.requestedPage { cursor ->
                     check(controller.browseConnection(connection.origin) == connection && history.fetch == request)
                     firstPage?.takeIf { folder == null && request == 0 }
                         ?: controller.quickServerChats(connection.origin, folder?.id, cursor)
                 }
-            })
+            } ?: throw java.net.SocketTimeoutException()
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) == connection && history.fetch == request) {
                 history.publishRequested(first, page, firstPage?.revision)
@@ -306,7 +338,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) != connection || history.fetch != request) return@LaunchedEffect
             if (history.restartExpiredPage(error)) return@LaunchedEffect
-            if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = true
+            if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = error.feedProblem()
             history.settledFetch = request
         } finally {
             history.busy = false
@@ -329,24 +361,16 @@ import kotlinx.coroutines.withTimeoutOrNull
             if (controller.browseConnection(remote.connection.origin) != remote.connection || remote.fetch != request)
                 return@LaunchedEffect
             remote.publishRequested(first, next, firstPage?.revision)
-            if (next.searchCoverage == "incomplete") remote.error = FeedSearchError.Incomplete
+            if (next.searchCoverage == "incomplete") remote.error = FeedProblem.Incomplete
             remote.settledFetch = request
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: ApiFailure) {
+        } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(remote.connection.origin) != remote.connection || remote.fetch != request)
                 return@LaunchedEffect
             if (remote.restartExpiredPage(error)) return@LaunchedEffect
-            remote.error = when {
-                error.status == 501 || error.status == 400 && error.code == "invalid_request" -> FeedSearchError.Unsupported
-                error.code in setOf("thread_search_incomplete", "thread_search_expired") -> FeedSearchError.Incomplete
-                error.status in setOf(0, 401, 403, 502, 503, 504) -> FeedSearchError.Offline
-                else -> FeedSearchError.Incomplete
-            }
-            remote.settledFetch = request
-        } catch (_: Exception) {
-            remote.error = FeedSearchError.Incomplete
+            remote.error = error.feedProblem(search = true)
             remote.settledFetch = request
         } finally {
             remote.busy = false

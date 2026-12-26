@@ -72,7 +72,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
     val synthesized = ScreenState(
         selectedId = draft.id,
         serverUrl = target.origin,
-        draft = draft.text,
+        draft = newChats.editorText,
         attachments = draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
         composer = (newChats.options ?: ComposerOptions()).copy(
             fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }

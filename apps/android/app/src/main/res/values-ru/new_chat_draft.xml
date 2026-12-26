@@ -4,7 +4,7 @@
     <string name="new_chat_placeholder">Спросите Codex</string>
     <string name="new_chat_choose_project">Выбрать проект</string>
     <string name="new_chat_choose_project_on_pc">Выбрать проект · %1$s</string>
-    <string name="new_chat_select_pc">Выбрать ПК</string>
+    <string name="new_chat_select_pc">Выбрать компьютер</string>
     <string name="new_chat_discard">Удалить черновик</string>
     <string name="new_chat_discard_confirm">Удалить этот черновик?</string>
     <string name="new_chat_draft_label">Черновик</string>

@@ -64,8 +64,11 @@ internal data class NewChatDraftState(
     val drafts: Map<String, NewChatDraft> = emptyMap(), val activeId: String? = null,
     val options: ComposerOptions? = null, val optionsBusy: Boolean = false, val busy: Boolean = false,
     val error: String? = null, val recording: RecordedDictationState? = null,
+    // Only the active editor holds an edit that cannot fit in the private store.
+    val unsavedText: String? = null,
 ) {
     val active get() = drafts[activeId]
+    val editorText get() = unsavedText ?: active?.text.orEmpty()
 }
 
 internal fun SavedState.newChatProfile(origin: String): SavedState? =

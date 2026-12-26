@@ -18,9 +18,9 @@ internal suspend fun MobileController.readSearchMatches(search: SearchFeedPage, 
     var cursor = from
     while (visited.add(cursor)) {
         check(browseConnection(search.connection.origin) == search.connection)
-        val page = checkNotNull(withTimeoutOrNull(12_000) {
+        val page = withTimeoutOrNull(12_000) {
             quickServerSearch(search.connection.origin, folderId, search.query, cursor)
-        })
+        } ?: throw java.net.SocketTimeoutException()
         if (page.nextCursor == null || page.priority.isNotEmpty() || page.recent.isNotEmpty()) return page
         cursor = page.nextCursor
     }
@@ -53,7 +53,7 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
     window: ProjectFeedPage, query: String, pins: MutableState<List<Project>>) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val request = window.fetch
-    val ready = !window.busy && !window.error && window.page != null && window.settledFetch == request
+    val ready = !window.busy && window.error == null && window.page != null && window.settledFetch == request
     LaunchedEffect(lifecycle, window, request, ready) {
         if (!ready) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -96,7 +96,8 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
     val request = window.fetch
     val search = window as? SearchFeedPage
     val ready = !window.busy && window.settledFetch == request &&
-        (window.page != null || window is ChatFeedPage || search?.error == FeedSearchError.Offline)
+        (window.page != null || window is ChatFeedPage ||
+            search?.error in setOf(FeedProblem.Offline, FeedProblem.Busy, FeedProblem.Unavailable, FeedProblem.Access))
     val projectId = folder?.project?.id
     LaunchedEffect(lifecycle, window, request, ready, scroll) {
         if (!ready) return@LaunchedEffect
@@ -123,9 +124,9 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                                 if (projectId != null && result.recent.any { it.projectId == null && !it.projectMembershipKnown }) {
                                     if (window is ChatFeedPage) {
                                         window.next = null
-                                        window.error = true
+                                        window.error = FeedProblem.Incomplete
                                     }
-                                    if (search != null) search.error = FeedSearchError.Incomplete
+                                    if (search != null) search.error = FeedProblem.Incomplete
                                 }
                             }
                         } catch (cancelled: CancellationException) {
@@ -185,8 +186,8 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                         if (refreshed != null && current()) {
                             val (first, updated) = refreshed
                             if (search != null)
-                                search.error = FeedSearchError.Incomplete.takeIf { updated.searchCoverage == "incomplete" }
-                            if (window is ChatFeedPage) window.error = false
+                                search.error = FeedProblem.Incomplete.takeIf { updated.searchCoverage == "incomplete" }
+                            if (window is ChatFeedPage) window.error = null
                             window.publishRefresh(first, updated, revision)
                             if (!first.refreshing && folder != null && projectId != PROJECTLESS_FILTER) {
                                 (first.priority + first.recent).find { it.projectId == projectId }?.project?.let {
@@ -198,7 +199,16 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                         throw cancelled
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
-                        if (current() && error.isProjectUnavailable()) closeFolder()
+                        if (!current()) break
+                        if (error.isProjectUnavailable()) closeFolder()
+                        else if (scoped) {
+                            // Keep the readable page and its exact connection while refreshing.
+                            if (search != null) search.error = error.feedProblem(search = true)
+                            else if (window is ChatFeedPage) {
+                                window.next = null
+                                window.error = error.feedProblem()
+                            }
+                        }
                     }
                 }
                 refresh = window.awaitRefreshSignal(revision, scoped) { head?.revision }

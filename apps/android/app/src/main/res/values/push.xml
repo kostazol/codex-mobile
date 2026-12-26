@@ -7,7 +7,7 @@
     <string name="push_open_chat">Tap to open Codex Mobile</string>
     <string name="push_chat_fallback">Chat · %1$s</string>
     <string name="push_settings_title">Notifications</string>
-    <string name="push_pc_delivery_title">Delivery from PC</string>
+    <string name="push_pc_delivery_title">Delivery from your computer</string>
     <string name="push_active_chat_pc">Active for chats</string>
     <string name="push_manage_pcs">Manage computers</string>
     <string name="push_no_pcs">Pair a computer to set up delivery.</string>
@@ -44,8 +44,8 @@
     <string name="push_profile_delivery_problem">Delivery problem reported</string>
     <string name="push_profile_test_failed">Test notification failed</string>
     <string name="push_profile_waiting">Waiting for confirmation</string>
-    <string name="push_unconfigured">Configure Push delivery on this PC.</string>
-    <string name="push_firebase_conflict">Another enabled PC uses different Firebase settings.</string>
+    <string name="push_unconfigured">Set up notification delivery on this computer.</string>
+    <string name="push_firebase_conflict">Another enabled computer uses different Firebase settings.</string>
     <string name="push_retry_status">Could not confirm delivery. Check your connection and retry.</string>
     <string name="push_ready">Delivery configured</string>
     <string name="push_waiting">Waiting for a verification notification…</string>
@@ -58,5 +58,5 @@
     <string name="push_status_unavailable">Could not check registration. The last known state is kept.</string>
     <string name="push_test_failed">Could not send the test notification. Try sending the test again.</string>
     <string name="push_channel_settings">%1$s settings</string>
-    <string name="push_delivery_problem">The PC reported a notification delivery problem. Receipt on this phone is not confirmed.</string>
+    <string name="push_delivery_problem">The computer reported a notification delivery problem. Receipt on this phone is not confirmed.</string>
 </resources>

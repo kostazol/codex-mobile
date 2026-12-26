@@ -45,13 +45,13 @@ internal class NewChatDraftCoordinator(
     fun start(target: NewChatDestination) {
         if (view.busy || view.active != null) return
         val draft = NewChatDraft(UUID.randomUUID().toString(), target, now())
-        view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, error = null)
+        view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, error = null, unsavedText = null)
         refresh()
     }
 
     fun resume(id: String) {
         if (view.busy || id !in storage.value.newChatDrafts) return
-        view = view.copy(activeId = id, drafts = storage.value.newChatDrafts, options = null, error = null)
+        view = view.copy(activeId = id, drafts = storage.value.newChatDrafts, options = null, error = null, unsavedText = null)
         refresh()
     }
 
@@ -66,7 +66,16 @@ internal class NewChatDraftCoordinator(
         }
     }
 
-    fun updateText(text: String) = edit { it.copy(text = text.take(16_000)) }
+    fun updateText(text: String) {
+        val current = view.active ?: return
+        if (view.busy || current.message != null || current.creation != null) return
+        if (text.draftProblem() != null) {
+            view = view.copy(unsavedText = text)
+            return
+        }
+        if (view.unsavedText != null) view = view.copy(unsavedText = null)
+        edit { it.copy(text = text) }
+    }
     fun selectModel(model: String) = edit { draft ->
         if (model == draft.selection.model) draft
         else view.options?.models?.find { it.id == model }?.defaultDraftChoice()?.let(draft::withModelChoice) ?: draft
@@ -277,7 +286,7 @@ internal class NewChatDraftCoordinator(
     fun submit() {
         val initial = view.active ?: return
         val target = initial.destination
-        if (view.busy || view.recording != null || !initial.hasPayload || target.projectFilter == null) return
+        if (view.busy || view.recording != null || view.unsavedText != null || !initial.hasPayload || target.projectFilter == null) return
         if (initial.message == null && initial.creation == null &&
             view.options?.supportsDraftChoice(initial.modelChoice) != true) return
         catalogJob?.cancel()

@@ -1,5 +1,17 @@
 # Local operation
 
+## Catalog recovery, drafts and QR pairing, 2026-12-26
+
+The Android 0.11.135 candidate keeps the visible history on network changes,
+protects unsaved oversized edits and shows localized failure recovery. A
+single invitation format serves Windows, Android and the Mac window. Camera
+access is optional. The Mac app is new in source and is absent from 0.11.134.
+Focused checks passed for Android JVM, the Windows dialog at 144 DPI in
+both languages, the C# catalog and the Mac launcher logic. Native camera
+capture and Apple silicon installation and launch still need device checks.
+Run `node scripts/mobile.mjs validation run` for current impact evidence.
+Keep local installation and publication separate.
+
 ## Windows validation and macOS delivery, 2026-12-26
 
 The Apple silicon console preview now accompanies Android and Windows in

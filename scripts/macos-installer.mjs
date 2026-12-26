@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, download, exists, root, run, win } from './bootstrap.mjs';
 import { assertReleasePath, assertReleaseTree } from './release-paths.mjs';
@@ -8,8 +8,10 @@ const identifier = 'dev.codex.mobile.server';
 const installLocation = '/usr/local/libexec/codex-mobile';
 const title = 'Codex Mobile Server';
 const minimumMacOS = '15.0';
-const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server']);
+export const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server', 'Codex Mobile.app/Contents/MacOS/CodexMobile']);
+export const executablePattern = '^(\\./)?(' + [...executableFiles].map(file => file.replaceAll('.', '\\.')).join('|') + ')$';
 const componentName = 'CodexMobileServerComponent.pkg';
+const postinstall = path.join(root, 'scripts/macos-server/postinstall.sh');
 
 function assertWorkChild(work, target) {
   const relative = path.relative(work, target);
@@ -69,13 +71,13 @@ async function verifyInstaller(packager, work, packagePath, version, expected) {
       || summary.signature?.signed !== false || summary.staple?.present !== false
       || component?.identifier !== identifier || component?.version !== version
       || component?.installLocation !== installLocation || component?.auth !== 'root'
-      || component?.scripts?.length !== 0 || component?.postinstallAction !== 'none'
+      || component?.scripts?.length !== 1 || component?.postinstallAction !== 'none'
       || distribution?.title !== title || distribution?.hostArchitectures?.join(',') !== 'arm64'
       || distribution?.allowedOSVersions?.join(',') !== minimumMacOS || distribution?.requireScripts !== 'false')
     throw Error('macOS installer metadata does not match the selected platform and payload.');
 
   const entries = (...args) => command('list', packagePath, ...args).trim().split(/\r?\n/).map(line => JSON.parse(line));
-  const allowedArchiveEntries = ['Distribution', componentName, ...['Bom', 'PackageInfo', 'Payload'].map(file => `${componentName}/${file}`)].sort();
+  const allowedArchiveEntries = ['Distribution', componentName, ...['Bom', 'PackageInfo', 'Payload', 'Scripts'].map(file => `${componentName}/${file}`)].sort();
   const archiveEntries = entries('--archive').map(entry => entry.entry).sort();
   if (archiveEntries.join('\n') !== allowedArchiveEntries.join('\n')) throw Error('Unexpected files inside the macOS installer archive.');
 
@@ -89,6 +91,12 @@ async function verifyInstaller(packager, work, packagePath, version, expected) {
     seen.add(name);
   }
   if ([...expected.keys()].some(name => !seen.has(name))) throw Error('macOS installer payload is incomplete.');
+
+  const scripts = await mkdtemp(path.join(work, 'installer-scripts-readback-'));
+  command('extract', packagePath, scripts, '--scripts');
+  await assertReleaseTree(scripts);
+  if ((await readdir(scripts)).join() !== 'postinstall' || await digest(path.join(scripts, 'postinstall')) !== await digest(postinstall))
+    throw Error('Unexpected macOS installation script.');
 
   const extracted = await mkdtemp(path.join(work, 'installer-readback-'));
   command('extract', packagePath, extracted, '--verify');
@@ -113,10 +121,13 @@ export async function buildMacInstaller(payload, packagePath, version, work) {
   const expected = await installerPayload(payload, { normalizeModes: true });
   if ([...executableFiles].some(file => expected.get(file)?.directory !== false)) throw Error('macOS installer launch files are missing.');
   const packager = await loadPackager(work);
+  const scripts = await mkdtemp(path.join(work, 'installer-scripts-'));
+  await copyFile(postinstall, path.join(scripts, 'postinstall'));
+  if (!win) await chmod(path.join(scripts, 'postinstall'), 0o755);
   const component = path.join(work, componentName);
   packagerCommand(packager, work, ['build', payload, component, '--identifier', identifier, '--version', packageVersion,
-    '--install-location', installLocation, '--ownership', 'recommended', '--xattrs', 'none',
-    '--executable', '^(\\./)?(start\\.sh|runtime/CodexMobile\\.Server)$']);
+    '--install-location', installLocation, '--ownership', 'recommended', '--xattrs', 'none', '--scripts', scripts,
+    '--executable', executablePattern]);
   packagerCommand(packager, work, ['product', packagePath, '--package', component, '--title', title,
     '--identifier', identifier, '--version', packageVersion, '--host-architectures', 'arm64', '--min-os-version', minimumMacOS]);
   await verifyInstaller(packager, work, packagePath, packageVersion, expected);

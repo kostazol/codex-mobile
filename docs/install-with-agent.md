@@ -115,6 +115,11 @@ Bridge to open the local enrollment UI for a new pairing.
 
 ## macOS Apple silicon
 
+For a package containing **Codex Mobile.app**, open **Applications → Codex
+Mobile** and click **Start**. Follow the [Mac window guide](macos-server.md)
+for portable installs, prerequisites and the Finder fallback. Keep the
+terminal commands below for older packages and command-line operation.
+
 Use **Codex Mobile Server 0.11.134** on a native Arm64
 terminal on macOS 15 or later. This is a local installer preview without
 Apple Developer ID signing or notarization. Confirm the attached checksum
@@ -194,8 +199,12 @@ From the phone's network, verify trusted HTTPS to the target computer.
 return 401. `GET /internal/readiness` should return 403 or 404 through the
 proxy. Keep the internal listener private.
 
-For a new connection, open **Settings → Add server** on Android and use the
-link or manual code shown by the selected server. For an update, open the
+For a new connection, install the phone app before issuing the five-minute
+invitation. With the new UI, open **Settings → Computers → Add computer** or
+use the initial pairing page. Scan the code displayed in **Phones → Add** on
+Windows or **Create QR code** on the Mac. Check the HTTPS address and confirm.
+For 0.11.134 or without camera access, paste the link or use **Manually** to
+enter the address and code. For an update, open the
 existing saved connection. Open its chat list and one chat, then confirm
 the previously saved Windows or Mac connection is still present. Report
 hostname, version and check outcomes without including secrets or chat

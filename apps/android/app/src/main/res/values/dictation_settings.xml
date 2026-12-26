@@ -2,14 +2,14 @@
     <string name="settings_general_tab">General</string>
     <string name="settings_dictation_tab">Dictation</string>
     <string name="dictation_providers_title">Audio transcription providers</string>
-    <string name="dictation_servers_refresh">Refresh PC provider list</string>
+    <string name="dictation_servers_refresh">Check dictation on saved computers</string>
     <string name="dictation_server_available">Dictation available · ChatGPT sign-in</string>
     <string name="dictation_server_legacy">Dictation available · sign-in status unknown</string>
     <string name="dictation_server_unavailable">ChatGPT dictation unavailable</string>
     <string name="dictation_server_unknown">Dictation status unknown</string>
     <string name="dictation_server_checking">Checking dictation…</string>
     <string name="dictation_provider_title">OpenAI-compatible provider</string>
-    <string name="dictation_provider_hint">The phone sends recordings to this address when every saved PC confirms that dictation is unavailable. You can use a Codex LB endpoint.</string>
+    <string name="dictation_provider_hint">The phone sends recordings to this address when every saved computer confirms that dictation is unavailable. You can use a Codex LB endpoint.</string>
     <string name="dictation_provider_endpoint">Provider address</string>
     <string name="dictation_provider_address_example">example.com</string>
     <string name="dictation_provider_address_help">Enter a domain or base URL. The app adds HTTPS and the transcription path as needed.</string>

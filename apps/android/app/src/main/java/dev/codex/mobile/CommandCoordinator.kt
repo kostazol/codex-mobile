@@ -212,6 +212,7 @@ internal class CommandCoordinator(
         if (explicitMessage != null && pending != null) return false
         if (options.queueOnly && (action == "send" && delivery != "queue" || pending == null && action == "stop")) return false
         if (pending?.uncertain == true) { error(uncertainCommandMessage(pending)); return false }
+        if (action == "send" && pending == null && explicitMessage == null && reading.draft.draftProblem() != null) return false
         if (pending != null && pending.action != action) { error("Confirm the previous command before starting another one."); return false }
         if (action == "send" && (pending?.message?.delivery ?: delivery.takeIf { pending == null }) == "queue" && reading.capabilities?.messageQueue != true) { error(QUEUE_UNAVAILABLE); return false }
         if (pending == null && ((action == "send" && !options.canSend) || (action == "stop" && !options.canStop))) { error(options.unavailableReason ?: "This action is unavailable for this conversation."); return false }

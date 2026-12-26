@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="desktop_compatibility_title">PC server changes are required</string>
-    <string name="desktop_compatibility_body">The PC server needs adaptation for this Desktop version. Some mobile actions are unavailable. Your draft is kept.</string>
+    <string name="desktop_compatibility_title">The Codex Mobile server needs changes</string>
+    <string name="desktop_compatibility_body">The Codex Mobile server needs changes for this version of Codex Desktop. Some mobile actions are unavailable. Your draft is kept.</string>
 </resources>

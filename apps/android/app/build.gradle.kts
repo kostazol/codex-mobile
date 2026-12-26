@@ -159,8 +159,8 @@ android {
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 147
-        versionName = "0.11.134"
+        versionCode = 148
+        versionName = "0.11.135"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -234,6 +234,8 @@ kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
     implementation("com.google.firebase:firebase-messaging:26.0.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // AndroidX Test bitmap capture requires SuspendToFutureAdapter (1.2.0).
     // Align the shared runtime: AGP consistently resolves tests against the app.

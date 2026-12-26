@@ -16,7 +16,7 @@
     <string name="edit_message_check_history">Refresh chat</string>
     <string name="edit_message_preview_unavailable">Could not verify that this message can be edited.</string>
     <string name="edit_message_refused">The chat changed or became busy. Check it again before saving.</string>
-    <string name="edit_message_uncertain">The PC did not confirm the edit. Refresh the chat to see what happened. Your corrected text is available here.</string>
-    <string name="edit_message_resend">The PC rolled back the conversation. Copy your corrected text and send it again when ready.</string>
+    <string name="edit_message_uncertain">The computer did not confirm the edit. Refresh the chat to see what happened. Your corrected text is available here.</string>
+    <string name="edit_message_resend">The computer rolled back the conversation. Copy your corrected text and send it again when ready.</string>
     <string name="edit_message_storage">Could not save your correction on this device.</string>
 </resources>

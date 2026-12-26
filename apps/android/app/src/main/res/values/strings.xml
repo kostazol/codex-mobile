@@ -25,7 +25,7 @@
     <string name="ui_composer_prediction_model_unavailable">The previous model or reasoning level is unavailable in this chat.</string>
     <string name="ui_composer_prediction_desktop_owner">Desktop handles sending in this chat.</string>
     <string name="ui_composer_prediction_chat_busy">Wait for the current chat action to finish.</string>
-    <string name="ui_composer_prediction_connection_unavailable">Bridge could not confirm that direct sending is available.</string>
+    <string name="ui_composer_prediction_connection_unavailable">The computer could not confirm that direct sending is available.</string>
     <string name="ui_composer_prediction_checking">Checking send availability…</string>
     <string name="ui_dismiss_composer_prediction">Dismiss suggested message</string>
     <string name="ui_expand_composer_prediction">Open suggested message</string>
@@ -102,7 +102,7 @@
     <string name="status_limits_title">Account limits</string>
     <string name="status_loading">Updating…</string>
     <string name="status_unavailable">Could not update status. Tap to retry.</string>
-    <string name="status_unknown">Not reported by the server</string>
+    <string name="status_unknown">No data from the computer yet</string>
     <string name="status_context_summary">Context: %1$s%% used</string>
     <string name="status_limit_summary">%1$s: %2$s%% left</string>
     <string name="status_quota_percent">%1$s%% left</string>
@@ -112,7 +112,7 @@
     <string name="status_tokens">%1$s / %2$s tokens</string>
     <string name="status_tokens_left">%1$s tokens remaining</string>
     <string name="status_window_size">Window: %1$s tokens</string>
-    <string name="status_context_note">Latest server measurement. Compaction can reduce context usage.</string>
+    <string name="status_context_note">Latest reading from your computer. Compaction can reduce context usage.</string>
     <string name="status_context_saved">Last saved measurement at %1$s. Compaction can reduce context usage.</string>
     <string name="status_scope_note">Context belongs to this chat; usage limits are shared by the account.</string>
     <string name="status_reset">Resets: %1$s</string>
@@ -138,6 +138,6 @@
     <string name="private_state_update_required">This version cannot open your local data. Update Codex Mobile to open it.</string>
     <string name="private_state_unreadable">Local data or its encryption key is unreadable. Contact support before resetting the app to preserve the saved data.</string>
     <string name="private_clear_failed">Local sign-out could not be saved. Your private view is hidden. Retry before connecting again.</string>
-    <string name="remote_logout_failed">The PC did not confirm sign-out. Retry when connected.</string>
+    <string name="remote_logout_failed">The computer did not confirm sign-out. Retry when connected.</string>
     <string name="logout_retry">Retry sign-out</string>
 </resources>

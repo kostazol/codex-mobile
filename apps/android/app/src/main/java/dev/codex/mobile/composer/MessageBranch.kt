@@ -18,7 +18,7 @@ internal fun canBranchMessage(state: ScreenState, turnId: String, message: Messa
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (branch.busy) { Text(stringResource(R.string.branch_creating)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else {
-                branch.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                branch.error?.let { Text(userErrorText(it), color = MaterialTheme.colorScheme.error) }
                 if (branch.uncertain) Text(stringResource(R.string.branch_uncertain))
             }
         } },

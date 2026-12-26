@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
         }
         if (permissionMenuOpen) ComposerSettingsPopup(onDismiss = { permissionMenuOpen = false }, scroll = scroll, tag = "permission-settings-menu", alignEnd = false) {
             if (queued != null) Text(stringResource(R.string.composer_permission_queued), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
-            else if (!known || observed?.canSelect != true) Text(observed?.unavailableReason ?: stringResource(R.string.composer_permission_unavailable),
+            else if (!known || observed?.canSelect != true) Text(observed?.unavailableReason?.let { userErrorText(it) } ?: stringResource(R.string.composer_permission_unavailable),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
             val rows = (listOfNotNull(current?.takeIf { it !in choices }, selected?.takeIf { it != current && it !in choices }) + choices).distinct()
             rows.forEach { value ->

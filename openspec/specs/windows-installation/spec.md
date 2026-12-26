@@ -458,11 +458,14 @@ one-use code to the user.
   available and validates HTTPS and the API boundary before generating a
   single-use code.
 - **AND** the dialog offers the address and code separately and a copyable
-  `codexmobile://pair` link containing both. The code and link expire after
-  five minutes and must stay private.
-- **AND** Android opens in **By link** mode with **Paste link** as the primary
-  action. A valid link reveals the HTTPS origin and the separate confirmation
-  action. **Manually** shows the address and code fields.
+  `codexmobile://pair` link containing both. Windows renders the same link as a
+  QR code in memory. An address change, expiry or dialog disposal clears the
+  preview. The code and link expire after five minutes and must stay private.
+- **AND** Android offers **Scan QR code**, **Paste link** and **Manually**.
+  Only scanning requests camera access. The scanner accepts the same strictly
+  validated invitation as paste and displays only its HTTPS address. A separate
+  confirmation is required before connecting. Camera denial leaves both
+  alternatives usable. A rejected scan never opens a URL or sends a request.
 
 #### Scenario: This PC cannot reach its own public address
 

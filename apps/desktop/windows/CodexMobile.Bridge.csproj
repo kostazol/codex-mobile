@@ -7,6 +7,7 @@
     <ApplicationIcon>Assets/codex-mobile.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../core/CodexMobile.Host.Core.csproj"/></ItemGroup>
+  <ItemGroup><PackageReference Include="QRCoder" Version="1.7.0" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Assets/codex-mobile.ico" LogicalName="CodexMobile.Bridge.Icon" /></ItemGroup>
   <ItemGroup><None Update="add-phone.version" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
 </Project>

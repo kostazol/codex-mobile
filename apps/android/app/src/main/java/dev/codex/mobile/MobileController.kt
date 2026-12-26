@@ -229,7 +229,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             val view = newChatDrafts.value
             val draft = view.active
             DictationContext(draft?.id, visible, draft != null, false, null,
-                view.busy || draft?.creation != null || draft?.message != null, draft?.text.orEmpty(), null, null, null,
+                view.busy || draft?.creation != null || draft?.message != null, view.editorText, null, null, null,
                 null, false, emptyMap(), emptySet(), false)
         },
         insert = { target, value -> if (newChatDrafts.value.activeId == target.threadId) newChatCoordinator.updateText(value) },
@@ -560,8 +560,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun pair(server: String, secret: String) {
         if (!canChangeServer()) return
         fun normalized(origin: String) = validateServerUrl(origin, BuildConfig.ALLOW_LOOPBACK_HTTP)
-        val origin = try { normalized(server) } catch (error: IllegalArgumentException) {
-            mutable.update { it.copy(pairError = error.message, pairServerAlreadyActive = false, serverSwitchError = null) }
+        val origin = try { normalized(server) } catch (_: IllegalArgumentException) {
+            mutable.update { it.copy(pairError = INVALID_COMPUTER_ADDRESS, pairServerAlreadyActive = false, serverSwitchError = null) }
             return
         }
         val existing = saved.serverOrigins().find { runCatching { normalized(it) }.getOrNull() == origin }
@@ -706,7 +706,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     internal suspend fun observeQuickServerActivity(connections: List<FeedConnection>,
-        updated: (FeedConnection, ChatPage?) -> Unit) = quickServerActivity.observe(connections) { connection, page ->
+        updated: (FeedConnection, FeedRead) -> Unit) = quickServerActivity.observe(connections) { connection, page ->
         if (browseConnection(connection.origin) == connection) updated(connection, page)
     }
 
@@ -1439,7 +1439,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun openActivityDetail(turnId: String, itemId: String) = observations.openDetail(turnId, itemId)
     fun retryActivityDetail() = observations.retryDetail()
     fun closeActivityDetail() = observations.closeDetail()
-    fun networkAvailable() { if (visible) { closeSubagents(); closeActivityDetail(); selectionGeneration++; status.clear(); observations.stop(); foreground() } }
+    fun networkAvailable() {
+        // Replace the transport and revalidate identity. A network change is not a new selection.
+        if (visible) foreground(preserveHistory = true)
+    }
     private fun rememberSelectedChat(page: ChatPage) {
         if (page.refreshing) return
         val summary = (page.priority + page.recent).find { it.id == state.value.selectedId } ?: return
@@ -1596,9 +1599,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (current.isSubagent || current.queueEdit != null || commands.isPending(id)) return
         if (current.goalEditor != null) { goals.editDraft(value); return }
         if (value.isNotEmpty()) current.composerPredictionTarget(manual = true)?.let(::dismissComposerPrediction)
-        saved = saved.copy(drafts = saved.drafts + (id to value.take(16_000)))
-        mutable.update { it.copy(draft = value.take(16_000), pendingPushPrediction = if (value.isEmpty()) it.pendingPushPrediction else null) }
-        scheduleSave()
+        // Keep the entire edit on screen. Never persist or dispatch a shortened prefix.
+        val fits = value.draftProblem() == null
+        if (fits) saved = saved.copy(drafts = saved.drafts + (id to value))
+        mutable.update { it.copy(draft = value, pendingPushPrediction = if (value.isEmpty()) it.pendingPushPrediction else null) }
+        if (fits) scheduleSave()
     }
     fun keepAwake(enabled: Boolean) { saved = saved.copy(keepAwake = enabled); mutable.value = mutable.value.copy(keepAwake = enabled); scheduleSave() }
     fun theme(value: String) { if (value !in setOf("dark", "light", "system")) return; saved = saved.copy(theme = value); mutable.value = mutable.value.copy(theme = value); scheduleSave() }

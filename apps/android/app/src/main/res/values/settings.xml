@@ -18,8 +18,8 @@
     <string name="settings_theme">Theme</string>
     <string name="settings_screen">Screen</string>
     <string name="settings_back">Back</string>
-    <string name="settings_disconnect">Disconnect this PC</string>
-    <string name="settings_disconnect_title">Disconnect this PC?</string>
+    <string name="settings_disconnect">Disconnect this computer</string>
+    <string name="settings_disconnect_title">Disconnect this computer?</string>
     <string name="settings_application">App settings</string>
     <string name="settings_connection_for_chats">%1$s · For chats</string>
     <string name="settings_connection_unknown">Connection unknown</string>
@@ -27,9 +27,9 @@
     <string name="settings_all_notifications">All notification settings</string>
     <string name="settings_delivery_from">Notifications from %1$s</string>
     <string name="settings_allow_notifications">Allow notifications in Android</string>
-    <string name="settings_notifications_count">%1$d of %2$d PCs</string>
+    <string name="settings_notifications_count">Enabled on %1$d of %2$d</string>
     <string name="settings_notifications_blocked">Blocked</string>
-    <string name="settings_no_computers">No PCs</string>
+    <string name="settings_no_computers">No computers</string>
     <string name="settings_loading">Loading…</string>
     <string name="settings_unknown">Unknown</string>
     <string name="settings_unavailable">Unavailable</string>
@@ -52,7 +52,7 @@
     <string name="settings_on">On</string>
     <string name="settings_off">Off</string>
     <plurals name="settings_pc_count">
-        <item quantity="one">%1$d PC</item>
-        <item quantity="other">%1$d PCs</item>
+        <item quantity="one">%1$d computer</item>
+        <item quantity="other">%1$d computers</item>
     </plurals>
 </resources>

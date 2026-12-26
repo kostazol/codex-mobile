@@ -1,20 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="servers_title">Серверы</string>
-    <string name="servers_add">Добавить сервер</string>
+    <string name="servers_title">Компьютеры</string>
+    <string name="servers_add">Добавить компьютер</string>
     <string name="servers_active">Активный</string>
     <string name="servers_rename_action">Переименовать %1$s</string>
-    <string name="servers_rename_title">Переименовать сервер</string>
-    <string name="servers_name">Имя сервера</string>
-    <string name="servers_name_hint">Если оставить поле пустым, будет показан адрес сервера.</string>
+    <string name="servers_rename_title">Переименовать компьютер</string>
+    <string name="servers_name">Имя компьютера</string>
+    <string name="servers_name_hint">Если оставить поле пустым, будет показан адрес компьютера.</string>
     <string name="servers_name_invalid">Введите одну строку длиной не более %1$d символов.</string>
-    <string name="servers_rename_failed">Не удалось сохранить имя сервера. Попробуйте ещё раз.</string>
-    <string name="servers_switch_failed">Не удалось переключить сервер. Попробуйте ещё раз.</string>
-    <string name="servers_already_active">Этот сервер уже активен.</string>
-    <string name="servers_pair_by_link">По ссылке</string>
+    <string name="servers_rename_failed">Не удалось сохранить имя компьютера. Попробуйте ещё раз.</string>
+    <string name="servers_switch_failed">Не удалось переключить компьютер. Попробуйте ещё раз.</string>
+    <string name="servers_already_active">Этот компьютер уже активен.</string>
+    <string name="servers_pair_by_link">QR или ссылка</string>
     <string name="servers_pair_manually">Вручную</string>
     <string name="servers_paste_pairing_link">Вставить ссылку</string>
-    <string name="servers_replace_pairing_link">Заменить ссылку</string>
-    <string name="servers_pair_link_hint">Скопируйте ссылку из Codex Mobile Bridge на ПК.</string>
-    <string name="servers_invalid_pairing_link">Скопируйте новую ссылку из Codex Mobile Bridge и вставьте её сюда.</string>
+    <string name="servers_replace_pairing_link">Другой код или ссылка</string>
+    <string name="servers_pair_link_hint">В Windows откройте Codex Mobile Bridge → «Телефоны» → «Добавить». На Mac откройте Codex Mobile. Нажмите «Создать QR-код» и отсканируйте его здесь в течение пяти минут.</string>
+    <string name="servers_invalid_pairing_link">Приглашение не подходит. Создайте на компьютере новый QR-код или вставьте новую ссылку.</string>
+    <string name="servers_scan">Сканировать QR-код</string>
+    <string name="servers_scan_hint">Наведите камеру на QR-код на экране компьютера</string>
+    <string name="servers_camera_unavailable">Камера недоступна. Разрешите доступ к камере или вставьте ссылку для подключения.</string>
 </resources>

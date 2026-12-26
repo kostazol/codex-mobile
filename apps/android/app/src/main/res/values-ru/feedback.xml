@@ -8,7 +8,7 @@
     <string name="goal_exit_mode">Выйти из режима цели</string>
     <string name="goal_dictate">Продиктовать цель</string>
     <string name="goal_dictation_send">Отправить цель</string>
-    <string name="goal_create_unavailable">Это подключение не поддерживает создание целей. Обновите сервер на ПК.</string>
+    <string name="goal_create_unavailable">Чтобы создавать цели, обновите сервер Codex Mobile на компьютере.</string>
     <string name="goal_mode_description">Опишите цель в обычном поле сообщения</string>
     <string name="goal_load_retry">Повторить загрузку</string>
     <string name="goal_replace_title">Заменить текущую цель?</string>
@@ -28,7 +28,7 @@
     <string name="goal_remove_action">Удалить цель</string>
     <string name="goal_edit_action">Изменить цель</string>
     <string name="goal_edit_resumes">Сохранение текста возобновляет цель. Пауза цели не прерывает текущую команду.</string>
-    <string name="goal_connection_unavailable">Откройте Codex Desktop на ПК, чтобы продолжить или изменить цель. В мобильном приложении для этого подключения доступен только просмотр целей — ограничение текущей реализации.</string>
+    <string name="goal_connection_unavailable">Цель здесь можно только посмотреть. Чтобы изменить её или продолжить работу, откройте Codex Desktop на компьютере.</string>
     <string name="goal_tools_disabled">В этом чате отключены инструменты для целей.</string>
     <string name="goal_tools_unverified">Не удалось проверить, включены ли инструменты для целей в этом чате. Попробуйте ещё раз.</string>
     <string name="goal_removed">Цель удалена.</string>

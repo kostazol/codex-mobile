@@ -4,7 +4,7 @@
     <string name="new_chat_placeholder">Ask Codex</string>
     <string name="new_chat_choose_project">Choose a project</string>
     <string name="new_chat_choose_project_on_pc">Choose a project · %1$s</string>
-    <string name="new_chat_select_pc">Choose a PC</string>
+    <string name="new_chat_select_pc">Choose a computer</string>
     <string name="new_chat_discard">Discard draft</string>
     <string name="new_chat_discard_confirm">Discard this draft?</string>
     <string name="new_chat_draft_label">Draft</string>

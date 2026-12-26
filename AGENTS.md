@@ -282,7 +282,7 @@ placeholders are insufficient. Follow the [release notes procedure](docs/test-va
 For `macos`, build from the clean admitted commit with
 `node scripts/mobile.mjs server-macos-package --version <version>`.
 Use the same numeric version as the stable tag. Describe the unsigned
-Apple silicon console preview and its runtime requirements in both languages.
+Apple silicon app preview and its runtime requirements in both languages.
 After current validation, run `deliver prepare --notes-file <workspace-md>`
 for artifact releases, including any required tag, Windows Setup receipt
 and `--macos-build artifacts/codex-mobile-server-<version>-macos-arm64/macos-build.json`

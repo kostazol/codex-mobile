@@ -104,6 +104,7 @@ controlled benchmark checks remain local when selected.
 | OpenSpec, TypeScript, Wrangler and test dependencies | [package manifest](../package.json) and [npm lock](../package-lock.json) |
 | JDK 17/21, Android SDK, API 36, build tools, ADB and API 35 emulator packages | [Android toolchain lock](../scripts/toolchain.lock.json) |
 | Gradle 8.13 and its verified wrapper | [wrapper properties](../apps/android/gradle/wrapper/gradle-wrapper.properties) and [toolchain lock](../scripts/toolchain.lock.json) |
+| Offline QR pairing | Android uses JourneyApps 4.3.0 and ZXing Core 3.5.3 (Gradle verification metadata). Windows uses QRCoder 1.7.0 (NuGet package locks). macOS uses the system Core Image framework. |
 | Android and instrumentation dependencies | [Gradle verification metadata](../apps/android/gradle/verification-metadata.xml) |
 | .NET SDK 10.0.405 and runtime 10.0.16 | [SDK selection](../global.json), [SDK/archive and runtime lock](../scripts/desktop-tools.lock.json), [NuGet sources](../NuGet.Config) and project package locks |
 | Gitleaks, Opengrep and pinned security rules | [security tool lock](../scripts/security-tools.lock.json) and [exception policy](../security/exception-policy.json) |

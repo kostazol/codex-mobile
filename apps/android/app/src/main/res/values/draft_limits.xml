@@ -1,0 +1,10 @@
+<resources>
+    <string name="draft_limit_exceeded">Shorten the message to 16,000 characters. These edits will be lost when you leave.</string>
+    <string name="draft_incomplete_character">Remove the incomplete character. These edits will be lost when you leave.</string>
+    <string name="draft_copy_all">Copy all</string>
+    <string name="draft_copy_failed">Could not copy the full text. Select a smaller part and copy it.</string>
+    <string name="draft_clear">Clear draft</string>
+    <string name="draft_clear_title">Clear your edited message?</string>
+    <string name="draft_clear_body">This will remove all the text you edited. You can keep editing instead.</string>
+    <string name="draft_keep_editing">Keep editing</string>
+</resources>

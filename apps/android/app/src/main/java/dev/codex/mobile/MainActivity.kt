@@ -747,6 +747,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable fun ErrorCard(message: String, retry: () -> Unit, modifier: Modifier = Modifier, actionLabel: String = stringResource(R.string.ui_retry)) {
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer); TextButton(onClick = retry) { Text(actionLabel) } }
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(userErrorText(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer); TextButton(onClick = retry) { Text(actionLabel) } }
     }
 }

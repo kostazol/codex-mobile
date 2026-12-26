@@ -3,5 +3,5 @@
     <string name="ui_continue_response">Продолжить ответ</string>
     <string name="ui_continuing_response">Ответ возобновляется</string>
     <string name="ui_continue_response_failed">Не удалось продолжить ответ. Попробуйте ещё раз.</string>
-    <string name="ui_continue_response_uncertain">ПК не подтвердил продолжение. Проверьте этот диалог на ПК.</string>
+    <string name="ui_continue_response_uncertain">Компьютер не подтвердил продолжение. Проверьте этот чат на компьютере.</string>
 </resources>

@@ -99,6 +99,19 @@ internal static class LayoutCheck
         var file = Path.Combine(dir, "test.json");
         var supervisor = new BackendSupervisor(settings, null!, null!);
         CultureInfo.CurrentUICulture = new CultureInfo(culture);
+        using (var phone = new AddPhoneDialog(settings, file) { Opacity = 0 })
+        {
+            phone.Show();
+            var syntheticCode = new string('x', 43);
+            Call(phone, "DisplayQr", $"codexmobile://pair?v=1&origin=https%3A%2F%2Fexample.org&secret={syntheticCode}");
+            var qr = (PictureBox)Get(phone, "qr");
+            if (!qr.Visible || qr.Image is not Bitmap bitmap || bitmap.Width < 120 ||
+                bitmap.Width > qr.Width || bitmap.Height > qr.Height ||
+                bitmap.GetPixel(0, 0).ToArgb() != Color.White.ToArgb())
+                throw new InvalidOperationException("The pairing QR code must fit and include a quiet zone.");
+            Call(phone, "ClearInvitation");
+            if (qr.Visible || qr.Image != null) throw new InvalidOperationException("Pairing image outlived invitation.");
+        }
         var desktopStartup = new SharedDesktopStartup(Path.Combine(dir, "test-startup"), Path.Combine(dir, "test-launcher"), _ => false);
         using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings),
             SystemIcons.Information, () => Task.CompletedTask, desktopStartup);

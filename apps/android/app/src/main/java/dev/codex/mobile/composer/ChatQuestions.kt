@@ -64,12 +64,12 @@ private val Question.isCommandApproval: Boolean
             modifier = Modifier.testTag("waiting-for-approval"))
         readError?.let { message ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(userErrorText(message), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = controller::refreshQuestions, modifier = Modifier.testTag("questions-retry")) { Text(stringResource(R.string.ui_retry)) }
             }
         }
         if (pending.isNotEmpty() && !state.questionsCurrent && state.questionsError == null) Text(stringResource(R.string.ui_saved_question), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        state.answerError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        state.answerError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         when {
             state.answerUncertain -> TextButton(onClick = { reviewDelivery = true }, modifier = Modifier.testTag("answer-reviewed")) { Text(stringResource(R.string.ui_answer_reviewed)) }
             state.pendingAnswer && !state.answering -> TextButton(onClick = controller::retryAnswer, modifier = Modifier.testTag("answer-retry")) { Text(stringResource(R.string.ui_retry_answer)) }
@@ -152,14 +152,14 @@ private val Question.isCommandApproval: Boolean
                                 "Open this chat in Codex Desktop before answering.",
                                 "Some source questions exceed the mobile limits. Answer them in Codex Desktop." ->
                                     stringResource(R.string.ui_question_answer_on_desktop)
-                                else -> reason
+                                else -> reason?.let { userErrorText(it) }
                             }
                             else -> null
                         }
                         availabilityNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        state.questionsError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        state.questionsError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                         if (!state.questionsCurrent || state.questionsError != null) TextButton(onClick = controller::refreshQuestions, enabled = !state.questionsBusy && !state.answering, modifier = Modifier.testTag("question-modal-refresh")) { Text(if (state.questionsBusy) stringResource(R.string.ui_refreshing) else stringResource(R.string.ui_refresh_questions)) }
-                        state.answerError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        state.answerError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             if (!question.isCommandApproval) {
                                 TextButton(onClick = {

@@ -8,6 +8,13 @@
     <string name="feed_results_folder">Entire folder</string>
     <string name="feed_loaded_results">Back to loaded chats</string>
     <string name="feed_catalog_refreshing">Updating chats…</string>
+    <string name="feed_busy">“%1$s” is busy. Try again shortly.</string>
+    <string name="feed_revoked">“%1$s” revoked access for this phone. Pair it again in Settings.</string>
+    <string name="feed_identity_changed">The connection to “%1$s” changed. Check the PC and pair it again in Settings.</string>
+    <string name="feed_access">Could not verify access to “%1$s”. Check sign-in on the PC and try again.</string>
+    <string name="feed_unavailable">Could not load data from “%1$s”. Try again shortly.</string>
+    <string name="feed_no_matches_pc">No matches in the full chat history on this PC.</string>
+    <string name="feed_no_matches_folder">No matches in this entire folder.</string>
     <string name="feed_search_offline">The PC is unavailable. You can still search loaded chats.</string>
     <string name="feed_search_unsupported">Update the PC server to search its full chat history.</string>
     <string name="feed_search_incomplete">The PC could not search its entire catalog. Some matches may be missing.</string>

@@ -129,6 +129,7 @@ public sealed class ThreadCatalogTests
         peer.Native.Clock.Now += TimeSpan.FromSeconds(75);
         var again = await peer.Source.ThreadsAsync(epoch, null, new("p1"), ct);
         Assert.Equal(page.Revision, again.Revision);
+        Assert.NotEqual(page.NextCursor, again.NextCursor);
         var older = await peer.Source.ThreadsAsync(epoch, page.NextCursor, new("p1"), ct);
         Assert.Equal("chat-10", older.Recent[0].Id);
         Assert.Equal(count, peer.Calls("thread/list"));
@@ -204,6 +205,47 @@ public sealed class ThreadCatalogTests
         var corrected = await peer.Source.ThreadsAsync(epoch, null, new("p1"), ct);
         Assert.Equal("current", corrected.CatalogState);
         Assert.Empty(corrected.Recent);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task OrdinaryEventsRespectFailedScanDelayAndRecoveryCoversEveryChangedThread()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var signals = Channel.CreateUnbounded<bool>();
+        await using var peer = Create(root.Root, () => signals.Writer.TryWrite(true));
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        peer.MetadataLoop = true;
+        await Assert.ThrowsAsync<ApiFault>(() => peer.Catalog.SynchronizeCatalogAsync(epoch, ct));
+        var attempts = peer.Calls("thread/list");
+        peer.MetadataLoop = false;
+        peer.Threads = [Thread("target", name: "After failure"), Thread("second", null, name: "Also changed")];
+        void Notify(string method, string id) =>
+            peer.Native.Stream.Feed(JsonSerializer.Serialize(new { method, @params = new { threadId = id } }));
+        while (signals.Reader.TryRead(out _)) { }
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(29);
+        Notify("thread/name/updated", "target");
+        Notify("turn/completed", "second");
+        // Wait for two sequential activity notifications. The second runs after
+        // the worker finishes the batch containing the ordinary changes.
+        for (var i = 0; i < 2; i++)
+        {
+            Notify("thread/queue/changed", "target");
+            await signals.Reader.ReadAsync(ct);
+        }
+        Assert.Equal(attempts, peer.Calls("thread/list"));
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(1);
+        Notify("thread/name/updated", "target");
+        while (await signals.Reader.ReadAsync(ct))
+        {
+            var page = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+            if (page.CatalogState != "current") continue;
+            Assert.Contains(page.Recent, row => row.Id == "target" && row.Title == "After failure");
+            Assert.Contains(page.Recent, row => row.Id == "second" && row.Title == "Also changed");
+            Assert.Equal(attempts + 1, peer.Calls("thread/list"));
+            break;
+        }
     }
 
     [Fact(Timeout = 15000)]

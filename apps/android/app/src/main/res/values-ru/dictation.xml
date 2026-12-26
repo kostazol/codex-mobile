@@ -20,7 +20,7 @@
     </plurals>
     <string name="voice_problem_permission">Нет доступа к микрофону. Разрешите его в настройках Android для диктовки.</string>
     <string name="voice_problem_permission_settings">Разрешите доступ к микрофону в настройках Android для записи диктовки.</string>
-    <string name="voice_problem_backend">Обновите сервер на ПК для диктовки. Черновик сохранён.</string>
+    <string name="voice_problem_backend">Для диктовки обновите сервер Codex Mobile на компьютере. Черновик сохранён.</string>
     <string name="voice_problem_restart">Перед повторной попыткой начните новую запись.</string>
     <string name="voice_problem_rate">Микрофон не поддерживает запись с частотой 16 кГц. Черновик сохранён.</string>
     <string name="voice_problem_microphone">Не удалось включить микрофон. Проверьте, не используется ли он другим приложением.</string>
@@ -36,15 +36,15 @@
     <string name="voice_problem_large">Расшифровка слишком велика для черновика чата. Исходный черновик сохранён.</string>
     <string name="voice_problem_no_speech">Речь не распознана. Запишите ещё раз, когда будете готовы.</string>
     <string name="voice_problem_busy">Другая запись уже расшифровывается. Повторите попытку после её завершения.</string>
-    <string name="voice_problem_auth">Обновите вход в ChatGPT на ПК и повторите диктовку.</string>
+    <string name="voice_problem_auth">Снова войдите в ChatGPT на компьютере и повторите диктовку.</string>
     <string name="voice_problem_routing">Диктовка недоступна для подключения этого рабочего пространства.</string>
     <string name="voice_problem_timeout">Время ожидания расшифровки истекло. Повторите эту запись явно.</string>
     <string name="voice_problem_cancelled">Диктовка отменена.</string>
     <string name="voice_problem_transcription">Не удалось расшифровать запись. Черновик сохранён.</string>
-    <string name="voice_problem_connection">Не удалось обновить подключение к ПК. Привязка и черновик сохранены.</string>
-    <string name="voice_problem_servers_unverified">Не удалось проверить часть сохранённых серверов. Проверьте подключение и повторите диктовку.</string>
-    <string name="voice_problem_dictation_server_connection">Подключение к серверу диктовки изменилось. Проверьте его в разделе «Настройки → Диктовка» и начните новую запись.</string>
-    <string name="voice_problem_provider_setup">На сохранённых серверах распознавание недоступно. Настройте Codex LB в разделе «Настройки → Диктовка».</string>
+    <string name="voice_problem_connection">Не удалось обновить подключение к компьютеру. Привязка и черновик сохранены.</string>
+    <string name="voice_problem_servers_unverified">Не удалось проверить все сохранённые компьютеры. Проверьте подключение и повторите диктовку.</string>
+    <string name="voice_problem_dictation_server_connection">Подключение к компьютеру для диктовки изменилось. Проверьте его в разделе «Настройки → Диктовка» и начните новую запись.</string>
+    <string name="voice_problem_provider_setup">На сохранённых компьютерах диктовка недоступна. Настройте Codex LB в разделе «Настройки → Диктовка».</string>
     <string name="voice_problem_provider_changed">Провайдер диктовки изменился. Начните новую запись, чтобы использовать новые настройки.</string>
     <string name="voice_problem_provider_key">Провайдер отклонил ключ API. Проверьте его в разделе «Настройки → Диктовка».</string>
     <string name="voice_problem_provider_endpoint">Эндпоинт провайдера недоступен. Проверьте его адрес в разделе «Настройки → Диктовка».</string>

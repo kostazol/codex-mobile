@@ -38,7 +38,7 @@ internal class ConversationFeedState {
     var folder by mutableStateOf<FeedFolder?>(null)
     val chats = FeedInput()
     val filterScroll = LazyListState()
-    val catalogs = mutableStateMapOf<FeedConnection, ChatPage?>()
+    val catalogs = mutableStateMapOf<FeedConnection, FeedRead>()
 
     fun retainConnections(active: Set<FeedConnection>) {
         catalogs.keys.retainAll(active)
@@ -142,7 +142,19 @@ internal open class FeedWindow {
     /** After expiry, rebuild up to the requested page with fresh cursors before replacing the list. */
     suspend fun requestedPage(read: suspend (String?) -> ChatPage): Pair<ChatPage, ChatPage> {
         val first = read(next)
-        val result = if (restarting) refreshScope(first, includeNext = true, read = read) else first
+        if (restarting) return first to refreshScope(first, includeNext = true, read = read)
+        // A changed generation can leave a retained tail beyond the five-page
+        // background budget. Skip overlapping pages on explicit continuation only.
+        val previous = page ?: return first to first
+        val start = next ?: return first to first
+        val shown = (previous.priority + previous.recent).mapTo(hashSetOf(), Chat::id)
+        val visited = hashSetOf(start)
+        var result = first
+        while (result.nextCursor != null && (result.priority + result.recent).all { it.id in shown }) {
+            val cursor = checkNotNull(result.nextCursor)
+            check(visited.size <= depth && visited.add(cursor))
+            result = appendChatFeed(result, read(cursor))
+        }
         return first to result
     }
 
@@ -156,18 +168,19 @@ internal open class FeedWindow {
         }
     }
 
-    /** A folder cursor identifies its full snapshot. Search cursors belong to one
-     * query execution. A fresh continuation must never be replaced by an old one. */
+    /** Indexed head revisions cover the whole catalog. Cursor bytes also include
+     * issuance time. Search cursors belong to one query execution. */
     suspend fun refreshScope(first: ChatPage, includeNext: Boolean = false, read: suspend (String) -> ChatPage): ChatPage {
         val previous = page ?: return first
         val target = if (includeNext) depth + 1 else depth
         if (target == 1 || first.nextCursor == null) return first
-        if (!includeNext && this is ChatFeedPage && first.nextCursor == firstCursor && first.revision == firstRevision)
+        if (!includeNext && this is ChatFeedPage && first.revision == firstRevision &&
+            (first.catalogState == "current" || first.nextCursor == firstCursor))
             return previous.refreshHead(first, continued = true)
         var prefix = first
         val visited = hashSetOf<String>()
         // Bound unattended network work even if many pages have been opened.
-        val budget = target.coerceAtMost(5)
+        val budget = if (includeNext) target else target.coerceAtMost(5)
         for (index in 1 until budget) {
             val cursor = prefix.nextCursor ?: return prefix
             check(visited.add(cursor))
@@ -185,6 +198,7 @@ internal open class FeedWindow {
             previous != null && (previous.priority.isNotEmpty() || previous.recent.isNotEmpty())) {
             page = previous.copy(catalogState = updated.catalogState, nextCursor = null)
             firstCursor = null
+            firstRevision = null
             return
         }
         page = updated
@@ -195,13 +209,13 @@ internal open class FeedWindow {
 }
 
 internal class ChatFeedPage : FeedWindow() {
-    var error by mutableStateOf(false)
+    var error by mutableStateOf<FeedProblem?>(null)
 }
 
 internal class ProjectFeedPage {
     var page by mutableStateOf<ProjectPage?>(null)
     var unavailablePins by mutableStateOf(emptySet<String>())
-    var error by mutableStateOf(false)
+    var error by mutableStateOf<FeedProblem?>(null)
     var next by mutableStateOf<String?>(null)
     var fetch by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
@@ -218,9 +232,8 @@ internal fun visibleProjects(pins: List<Project>, page: ProjectPage?, query: Str
     return (pinned + fresh.values).distinctBy(Project::id)
 }
 
-internal enum class FeedSearchError { Incomplete, Offline, Unsupported }
 internal class SearchFeedPage(val connection: FeedConnection, val query: String) : FeedWindow() {
-    var error by mutableStateOf<FeedSearchError?>(null)
+    var error by mutableStateOf<FeedProblem?>(null)
 }
 
 internal fun appendChatFeed(current: ChatPage?, page: ChatPage): ChatPage {

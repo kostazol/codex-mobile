@@ -61,7 +61,7 @@ import androidx.lifecycle.repeatOnLifecycle
         }
     }
     val sources = connections.filter { it in feed.catalogs }.associateTo(mutableMapOf()) {
-        it.origin to feed.catalogs[it].asFeedSource(it.origin)
+        it.origin to feed.catalogs.getValue(it).asSource(it.origin)
     }
     // The active catalog may already be available when the user enters Projects.
     if (sources[state.serverUrl] == null && state.catalogCurrent) {
@@ -117,13 +117,13 @@ import androidx.lifecycle.repeatOnLifecycle
                         }
                     }
                     if (projectPane != null && folder == null) {
-                        if (connection != null) ProjectFeed(state, controller, projectPane, connection) {
+                        if (connection != null) ProjectFeed(state, controller, projectPane, connection, openSettings) {
                             focus.clearFocus()
                             feed.folder = FeedFolder(connection, it)
                         }
                     } else {
                         ChatFeed(
-                            state, controller, input, sources, origins, connection, folder, connection?.let { feed.catalogs[it] },
+                            state, controller, input, sources, origins, connection, folder, connection?.let { feed.catalogs[it]?.page },
                             openChat = { pc, chat ->
                                 if (connections.any { it.origin == pc && it == controller.browseConnection(pc) }) {
                                     focus.clearFocus()
@@ -131,6 +131,7 @@ import androidx.lifecycle.repeatOnLifecycle
                                 }
                             },
                             showTasks = showTasks,
+                            openSettings = openSettings,
                             older = { feed.selected = newest() },
                             openProjects = { feed.openProjects(origin ?: newest(), origins, input.query) },
                             onFolderUnavailable = {
@@ -279,7 +280,8 @@ import androidx.lifecycle.repeatOnLifecycle
                     val alignLast = origin == selected && origin == state.savedServers.last()
                     Box(if (alignLast) Modifier.fillParentMaxWidth() else Modifier) {
                         PickerChip(state.serverLabel(origin), selected == origin, tag, { choose(origin) },
-                            Modifier.widthIn(max = chipWidth), ChatGlyph.Monitor, status)
+                            Modifier.widthIn(max = chipWidth), ChatGlyph.Monitor, status,
+                            problem = sources[origin]?.problem.takeIf { showStatus })
                     }
                 }
             }
@@ -294,14 +296,16 @@ import androidx.lifecycle.repeatOnLifecycle
     choose: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ChatGlyph? = null,
-    status: CrossServerActiveStatus? = null
+    status: CrossServerActiveStatus? = null,
+    problem: FeedProblem? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSurface else colors.secondary
     val description = when (status) {
         CrossServerActiveStatus.Available -> stringResource(R.string.quick_pc_available)
         CrossServerActiveStatus.Loading -> stringResource(R.string.quick_pc_checking)
-        CrossServerActiveStatus.Unavailable -> stringResource(R.string.quick_pc_offline)
+        CrossServerActiveStatus.Unavailable -> if (problem == null || problem == FeedProblem.Offline)
+            stringResource(R.string.quick_pc_offline) else problem.message(label)
         null -> null
     }
     Row(modifier.testTag(tag).clip(CircleShape)

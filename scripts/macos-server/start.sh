@@ -15,7 +15,7 @@ fail() {
 command=${1:-}
 case "$command" in
     ''|-h|--help) usage; exit 0 ;;
-    run|status) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
+    run|status|ui-run|ui-devices|ui-revoke|ui-pair) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
     pair) [[ $# == 2 ]] || { usage >&2; exit 2; } ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -27,8 +27,14 @@ port=${CODEX_MOBILE_PORT:-8790}
 [[ "$port" =~ ^[1-9][0-9]{3,4}$ && "$port" -ge 1024 && "$port" -le 65535 && "$port" != 8787 && "$port" != 8789 ]] ||
     fail 'Choose a CODEX_MOBILE_PORT from 1024 through 65535, excluding 8787 and 8789.'
 
-if [[ "$command" == run ]]; then
+if [[ "$command" == run || "$command" == ui-run ]]; then
     (( EUID != 0 )) || fail 'Run Codex Mobile from your user Terminal without sudo.'
+    if [[ "$command" == ui-run ]]; then
+        # Refuse a second copy even when an existing server is not ready yet.
+        if /usr/bin/nc -z -G 1 127.0.0.1 "$port" >/dev/null 2>&1; then
+            fail 'This port is already in use.'
+        fi
+    fi
     package=$(CDPATH= cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
     # Keep host configuration from the calling shell out of this loopback listener.
     dotnet_host=(
@@ -75,6 +81,8 @@ if [[ "$command" == run ]]; then
     cd -- "$package/runtime"
     [[ -f ./CodexMobile.Server.dll ]] || fail 'The packaged CodexMobile.Server.dll is missing.'
     printf 'Starting Codex Mobile on http://127.0.0.1:%s. Press Control-C to stop.\n' "$port"
+    # Keep only bounded launcher diagnostics in the GUI's private pipe.
+    if [[ "$command" == ui-run ]]; then exec >/dev/null 2>&1; fi
     exec "${dotnet_host[@]}" "$dotnet" ./CodexMobile.Server.dll \
         --Bff:DeploymentMode=Preview \
         "--Bff:Port=$port" \
@@ -105,10 +113,15 @@ admin_request() {
     token=$(json_field token string <<< "$descriptor") || fail 'The local administration record is invalid.'
     recorded_port=$(json_field port integer <<< "$descriptor") || fail 'The local administration record is invalid.'
     [[ "$token" =~ ^[0-9a-f]{64}$ && "$recorded_port" == "$port" ]] || fail 'The local administration record does not match this server.'
+    local headers="header = \"X-PC-Admin: $token\""
+    if [[ "$route" == revoke ]]; then
+        headers+=$'\nheader = "Content-Type: application/json"\n'
+        headers+="data = \"{\\\"deviceId\\\":\\\"$device_id\\\"}\""
+    fi
     # Pass the administration header on stdin so it is absent from process arguments.
     /usr/bin/curl -q --silent --show-error --noproxy '*' --proto '=http' --connect-timeout 2 --max-time 10 \
         --max-filesize 8192 --request "$method" --config - --write-out '\n%{http_code}' \
-        "http://127.0.0.1:$port/internal/$route" <<< "header = \"X-PC-Admin: $token\""
+        "http://127.0.0.1:$port/internal/$route" <<< "$headers"
 }
 
 if [[ "$command" == status ]]; then
@@ -120,7 +133,25 @@ if [[ "$command" == status ]]; then
     exit 0
 fi
 
-origin=${2%/}
+if [[ "$command" == ui-devices || "$command" == ui-revoke ]]; then
+    if [[ "$command" == ui-devices ]]; then
+        response=$(admin_request GET devices)
+    else
+        IFS= read -r device_id
+        [[ "$device_id" =~ ^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$ ]] || fail 'Invalid device ID.'
+        response=$(admin_request POST revoke)
+    fi
+    [[ "${response##*$'\n'}" == 200 ]] || fail 'Device operation unavailable.'
+    printf '%s\n' "${response%$'\n'*}"
+    exit 0
+fi
+
+if [[ "$command" == ui-pair ]]; then
+    IFS= read -r address
+    origin=${address%/}
+else
+    origin=${2%/}
+fi
 origin_pattern='^https://([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$'
 [[ "$origin" =~ $origin_pattern ]] || fail 'Enter the trusted HTTPS origin for this Mac, without a path or credentials.'
 check_origin() {
@@ -133,8 +164,20 @@ case "$(check_origin internal/readiness)" in
     *) fail 'Block /internal/ at the HTTPS proxy before pairing.' ;;
 esac
 
+if [[ "$command" == ui-pair ]]; then
+    readiness=$(admin_request GET readiness)
+    report=${readiness%$'\n'*}
+    [[ "${readiness##*$'\n'}" =~ ^(200|503)$ && $(json_field source string <<< "$report") == ready &&
+        $(json_field storage string <<< "$report") == ready ]] || fail 'Codex is not ready.'
+fi
 response=$(admin_request POST pair)
 [[ "${response##*$'\n'}" == 200 ]] || fail 'Could not issue a pairing code. Check ./start.sh status and the native Codex sign-in.'
 secret=$(json_field secret string <<< "${response%$'\n'*}") || fail 'The server returned an invalid pairing code.'
 [[ "$secret" =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'The server returned an invalid pairing code.'
+if [[ "$command" == ui-pair ]]; then
+    expiry=$(json_field expiresAt integer <<< "${response%$'\n'*}")
+    [[ "$expiry" =~ ^[0-9]{13}$ ]] || fail 'Invalid invitation expiry.'
+    printf '{"secret":"%s","expiresAt":%s}\n' "$secret" "$expiry"
+    exit 0
+fi
 printf 'Server address: %s\nOne-use pairing code (expires in five minutes): %s\n' "$origin" "$secret"

@@ -3,5 +3,5 @@
     <string name="ui_continue_response">Continue response</string>
     <string name="ui_continuing_response">Continuing response</string>
     <string name="ui_continue_response_failed">Could not continue the response. Try again.</string>
-    <string name="ui_continue_response_uncertain">The PC did not confirm continuation. Check the conversation on the PC.</string>
+    <string name="ui_continue_response_uncertain">Your computer did not confirm continuation. Check the conversation there.</string>
 </resources>

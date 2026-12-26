@@ -59,6 +59,14 @@ foreground resume SHALL retain their established destinations.
   originating scope, query, expansion and scroll. Activity updates never
   change the selected route.
 
+#### Scenario: Distinguish loaded results from a complete search
+- **WHEN** a chat has a saved project label without a confirmed project ID
+- **THEN** local project-name filtering ignores that label and still matches
+  the chat title and scheduled-task label independently.
+- **AND** an empty result names the loaded list, the whole PC or the whole
+  folder as appropriate. Only a complete, settled remote search can report
+  that the entire scope contains no matches.
+
 #### Scenario: Open Settings from Chats
 - **WHEN** the user opens Settings
 - **THEN** Notifications starts expanded. Another section collapses the
@@ -396,6 +404,26 @@ chats separately from its compact recent-chat switcher.
 - **AND** visible older rows, folders, searches, pins and the selected header
   reconcile within their original connection. A stale response cannot override
   a newer update. Refresh preserves the user's scroll position.
+
+#### Scenario: Continue a folder after opening more than five pages
+- **WHEN** the server reissues an indexed first-page cursor at the same
+  current revision after the user has read six pages
+- **THEN** the phone retains its position and the next tap loads page seven.
+- **AND** a changed generation uses fresh cursors. The five-page background
+  budget does not force the user to request already visible rows again.
+  Expiry permits one restart to the explicitly requested depth.
+
+#### Scenario: Recover a catalog independently of a transcript
+- **WHEN** the PC is busy, denies access or explicitly revokes a phone
+- **THEN** the feed and search identify the cause separately from a network
+  outage. Only confirmed revocation or a changed identity prompts pairing.
+- **AND** a failed history read alone cannot mark an available catalog offline.
+
+#### Scenario: Ordinary changes arrive during failed synchronization
+- **WHEN** a catalog synchronization has failed within the last 30 seconds
+- **THEN** routine metadata events wait for the next full scan. Activity
+  invalidations still work and membership changes and lost events immediately
+  fence older generations and keep their reconciliation path.
 
 #### Scenario: An ordinary Desktop is open alongside the shared Desktop
 - **WHEN** more than one local Desktop exposes an app-tools endpoint and the

@@ -7,6 +7,53 @@ import org.junit.Test
 class ConversationFeedStateTest {
     private val saved = listOf("office", "home", "spare")
 
+    private fun indexedPage(number: Int, issued: String, revision: String = "current"): ChatPage {
+        val rows = (1..10).map { (number - 1) * 10 + it }.map { chat("row-$it", 100L - it) }
+        return ChatPage(1, emptyList(), rows, "$issued-${number + 1}".takeIf { number < 7 },
+            revision, 1, "observed", catalogState = "current")
+    }
+
+    @Test fun changingOnlyTheIssueTimeDoesNotRewindADeepFolder() = runTest {
+        val folder = ChatFeedPage()
+        for (page in 1..6) folder.accept(indexedPage(page, "initial"), append = page > 1)
+        val head = indexedPage(1, "later")
+        val refreshed = folder.refreshScope(head) { error("Unchanged indexed generation") }
+        folder.publishRefresh(head, refreshed)
+        assertEquals(60, folder.page?.recent?.size)
+        folder.next = folder.page?.nextCursor
+        val (first, more) = folder.requestedPage { cursor ->
+            assertEquals("initial-7", cursor)
+            indexedPage(7, "initial")
+        }
+        folder.publishRequested(first, more, "current")
+        assertEquals((1..70).map { "row-$it" }, folder.page?.recent?.map(Chat::id))
+        assertNull(folder.page?.nextCursor)
+    }
+
+    @Test fun aChangedDeepWindowSkipsRetainedRowsOnTheNextTapAndRestartsAnExpiredCursor() = runTest {
+        for (expired in listOf(false, true)) {
+            val folder = ChatFeedPage()
+            for (page in 1..6) folder.accept(indexedPage(page, "old"), append = page > 1)
+            val requests = mutableListOf<String?>()
+            fun read(cursor: String?): ChatPage {
+                requests += cursor
+                return indexedPage(cursor?.substringAfter('-')?.toInt() ?: 1, "new", "updated")
+            }
+            if (!expired) {
+                val head = read(null)
+                folder.publishRefresh(head, folder.refreshScope(head) { read(it) })
+                assertEquals(5, requests.size)
+            }
+            folder.next = folder.page?.nextCursor
+            if (expired) assertTrue(folder.restartExpiredPage(ApiFailure(409, "Expired", code = "project_snapshot_expired")))
+            val (first, more) = folder.requestedPage { read(it) }
+            folder.publishRequested(first, more, "updated")
+            assertEquals(listOf(null, "new-2", "new-3", "new-4", "new-5", "new-6", "new-7"), requests)
+            assertEquals((1..70).map { "row-$it" }, folder.page?.recent?.map(Chat::id))
+            assertNull(folder.page?.nextCursor)
+        }
+    }
+
     @Test fun provisionalEmptyWindowKeepsRowsUntilAConfirmedSnapshotArrives() {
         val first = ChatPage(1, emptyList(), listOf(chat("kept", 1)), "old", "first", 1, "observed")
         val pending = first.copy(recent = emptyList(), revision = "checking", nextCursor = null, catalogState = "refreshing")

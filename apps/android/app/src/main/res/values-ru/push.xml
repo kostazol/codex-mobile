@@ -7,7 +7,7 @@
     <string name="push_open_chat">Нажмите, чтобы открыть Codex Mobile</string>
     <string name="push_chat_fallback">Чат · %1$s</string>
     <string name="push_settings_title">Уведомления</string>
-    <string name="push_pc_delivery_title">Доставка с ПК</string>
+    <string name="push_pc_delivery_title">Доставка с компьютера</string>
     <string name="push_active_chat_pc">Активен для чатов</string>
     <string name="push_manage_pcs">Управление компьютерами</string>
     <string name="push_no_pcs">Добавьте компьютер, чтобы настроить доставку.</string>
@@ -44,8 +44,8 @@
     <string name="push_profile_delivery_problem">Сбой доставки</string>
     <string name="push_profile_test_failed">Не удалось отправить тест</string>
     <string name="push_profile_waiting">Ждём подтверждения</string>
-    <string name="push_unconfigured">Настройте Push-доставку на этом ПК.</string>
-    <string name="push_firebase_conflict">На другом ПК с включёнными уведомлениями используются другие настройки Firebase.</string>
+    <string name="push_unconfigured">Настройте доставку уведомлений на этом компьютере.</string>
+    <string name="push_firebase_conflict">На другом компьютере с включёнными уведомлениями используются другие настройки Firebase.</string>
     <string name="push_retry_status">Не удалось подтвердить доставку. Проверьте соединение и повторите.</string>
     <string name="push_ready">Доставка настроена</string>
     <string name="push_waiting">Ожидаем проверочное уведомление…</string>
@@ -58,5 +58,5 @@
     <string name="push_status_unavailable">Не удалось проверить регистрацию. Сохранён последний известный статус.</string>
     <string name="push_test_failed">Не удалось отправить тестовое уведомление. Попробуйте отправить тест ещё раз.</string>
     <string name="push_channel_settings">Настройки: %1$s</string>
-    <string name="push_delivery_problem">На ПК произошёл сбой доставки уведомлений. Получение на этом телефоне не подтверждено.</string>
+    <string name="push_delivery_problem">Сбой доставки с компьютера. Получение уведомления на телефоне не подтверждено.</string>
 </resources>

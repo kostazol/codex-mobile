@@ -25,7 +25,7 @@
     <string name="ui_composer_prediction_model_unavailable">Модель или уровень размышлений предыдущего ответа недоступны в этом чате.</string>
     <string name="ui_composer_prediction_desktop_owner">Отправкой в этом чате управляет Desktop.</string>
     <string name="ui_composer_prediction_chat_busy">Дождитесь завершения текущего действия в чате.</string>
-    <string name="ui_composer_prediction_connection_unavailable">Bridge не подтвердил возможность прямой отправки.</string>
+    <string name="ui_composer_prediction_connection_unavailable">Компьютер не подтвердил возможность отправить предложение напрямую.</string>
     <string name="ui_composer_prediction_checking">Проверяем возможность отправки…</string>
     <string name="ui_dismiss_composer_prediction">Скрыть предложение</string>
     <string name="ui_expand_composer_prediction">Открыть предложенное сообщение</string>
@@ -104,7 +104,7 @@
     <string name="status_limits_title">Лимиты аккаунта</string>
     <string name="status_loading">Обновление…</string>
     <string name="status_unavailable">Не удалось обновить статус. Нажмите для повтора.</string>
-    <string name="status_unknown">Сервер пока не передал данные</string>
+    <string name="status_unknown">Компьютер пока не передал данные</string>
     <string name="status_context_summary">Контекст: использовано %1$s%%</string>
     <string name="status_limit_summary">%1$s: осталось %2$s%%</string>
     <string name="status_quota_percent">Осталось %1$s%%</string>
@@ -114,7 +114,7 @@
     <string name="status_tokens">%1$s / %2$s токенов</string>
     <string name="status_tokens_left">Осталось %1$s токенов</string>
     <string name="status_window_size">Окно: %1$s токенов</string>
-    <string name="status_context_note">Последний замер сервера. При сжатии истории контекст может уменьшаться.</string>
+    <string name="status_context_note">По последним данным с компьютера. При сжатии истории контекст может уменьшаться.</string>
     <string name="status_context_saved">Последний сохранённый замер от %1$s. При сжатии истории контекст может уменьшаться.</string>
     <string name="status_scope_note">Контекст относится к этому чату, а лимиты — ко всему аккаунту.</string>
     <string name="status_reset">Сброс: %1$s</string>
@@ -140,6 +140,6 @@
     <string name="private_state_update_required">Эта версия не может открыть локальные данные. Обновите Codex Mobile, чтобы открыть их.</string>
     <string name="private_state_unreadable">Не удалось прочитать локальные данные или ключ шифрования. Чтобы сохранить данные, обратитесь за помощью перед сбросом приложения.</string>
     <string name="private_clear_failed">Не удалось сохранить выход на телефоне. Личные данные скрыты. Повторите выход перед новым подключением.</string>
-    <string name="remote_logout_failed">ПК не подтвердил выход. Повторите при доступном подключении.</string>
+    <string name="remote_logout_failed">Компьютер не подтвердил выход. Повторите при доступном подключении.</string>
     <string name="logout_retry">Повторить выход</string>
 </resources>

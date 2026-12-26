@@ -179,7 +179,7 @@ internal class QueueCoordinator(
         val reading = context(); val edit = view.edit ?: return
         if (edit.threadId != reading.threadId || reading.isSubagent || view.pending || view.mutating) return
         if (reading.recording != null && !reading.recording.canEditDraft) return
-        view = view.copy(edit = edit.copy(text = text.take(16_000)))
+        view = view.copy(edit = edit.copy(text = text))
     }
     fun cancelEdit() {
         val edit = view.edit ?: return
@@ -188,6 +188,7 @@ internal class QueueCoordinator(
     }
     fun saveEdit() {
         val edit = view.edit ?: return; val reading = context()
+        if (edit.text.draftProblem() != null) return
         if ((edit.text.isBlank() && edit.item.attachments.isEmpty()) || queueEditProblem(view, reading.threadId, reading.isSubagent, reading.capabilities) != null || reading.recording != null || reading.pendingSend || reading.pendingStop || reading.commandRunning) return
         mutate("edit", edit.itemId, edit.text, fromEditor = true)
     }
@@ -209,7 +210,7 @@ internal class QueueCoordinator(
         if (action in setOf("send_now", "send_saved_now") && !item.canSendNow) { view = view.copy(mutationError = item.sendNowUnavailableReason ?: "Sending this queued message now is unavailable."); return }
         if (action == "edit" && !item.editable) { view = view.copy(mutationError = "This message contains content that cannot be edited here."); return }
         if (action == "move" && !page.hasCompleteOrder) { view = view.copy(mutationError = "The complete queue is needed before reordering."); return }
-        if (action == "edit" && (text == null || text.length > 16000 || (text.isBlank() && item.attachments.isEmpty()))) { view = view.copy(mutationError = "Enter queued text of up to 16,000 characters."); return }
+        if (action == "edit" && (text == null || text.draftProblem() != null || (text.isBlank() && item.attachments.isEmpty()))) { view = view.copy(mutationError = "Enter queued text of up to 16,000 characters."); return }
         if (action == "move" && (index == null || !page.items.canMoveQueueItem(page.items.indexOf(item), index))) return
         dispatch(id, PendingQueueMutation(QueueMutation(UUID.randomUUID().toString(), page.revision, action, itemId, text, index)))
     }

@@ -11,7 +11,7 @@ class ScheduledChatGroupsTest {
             automationId = "check", automationName = "Daily report")
         val waiting = active.copy(id = "waiting", phase = "waiting", queued = true, updatedAt = 5)
         val newest = active.copy(id = "latest", title = "Archive", updatedAt = 20, phase = "idle",
-            automationName = "Renamed report", project = "Photos")
+            automationName = "Renamed report", project = "Photos", projectId = "photos")
         val separate = newest.copy(id = "other", automationId = "other-task")
         val ordinary = newest.copy(id = "check", automationId = null, automationName = null)
         val blank = ordinary.copy(id = "blank", automationId = "  ")
@@ -36,6 +36,14 @@ class ScheduledChatGroupsTest {
         assertEquals(listOf(newest), filtered.recent.first().runs)
         assertEquals(listOf(waiting, active), groupChatRows("work", priority, recent, "DAILY").priority.single().runs)
         assertTrue(groupChatRows("work", priority, recent, "stale").recent.isEmpty())
+    }
+
+    @Test fun aSavedLabelAloneCannotMatchAProjectSearch() {
+        val saved = Chat("chat", "Notes", 1, "idle", project = "Photos")
+        assertTrue(groupChatRows("work", emptyList(), listOf(saved), "photos").recent.isEmpty())
+        assertTrue(saved.matchesCatalogQuery("notes"))
+        assertTrue(saved.copy(projectId = "p").matchesCatalogQuery("photos"))
+        assertTrue(saved.copy(automationName = "Weekly photos").matchesCatalogQuery("photos"))
     }
 
     @Test fun quickLimitCountsGroupsAfterFiltering() {

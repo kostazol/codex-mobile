@@ -11,7 +11,7 @@ internal data class GroupedChatRow(
 internal data class GroupedChatRows(val priority: List<GroupedChatRow>, val recent: List<GroupedChatRow>)
 
 internal fun Chat.matchesCatalogQuery(query: String): Boolean =
-    query.isBlank() || title.contains(query, true) || project?.contains(query, true) == true ||
+    query.isBlank() || title.contains(query, true) || (projectId != null && project?.contains(query, true) == true) ||
         automationName?.contains(query, true) == true
 
 internal fun groupChatRows(

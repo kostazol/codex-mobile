@@ -35,6 +35,8 @@ change the visual inventory or accept a new original baseline.
 | --- | --- | --- |
 | C01 | Empty idle editor | Shape, padding, placeholder, current model/effort, attachment/mic controls, disabled send behavior. |
 | C02 | Short and multiline draft | Expansion limit, scrolling, focus, keyboard, send target and retained draft. |
+| C06 | Oversized paste in chat, new chat or queue edit | Retain complete text in the editor, warn before leaving, offer copy, protect the last valid stored draft and block writes until corrected. Check an emoji across the local UTF-16 boundary. |
+| C07 | Clear an edited suggestion | The cross dismisses an untouched offer immediately. After editing, cancel retains the draft and only explicit confirmation clears it. Neither action sends a message. |
 | C03 | Active response, empty/drafted editor | Stop, Queue and immediate steering entry points; their exact meanings and transitions. |
 | C04 | Confirmed interrupted turn | User-requested Desktop-style Play in the empty editor, a continuation in the same chat with no duplicate input, and ordinary Send when a draft exists. |
 | M01 | Open model selector | Discovery path, current selection, model labels, groups/order, dismissal and Back. |

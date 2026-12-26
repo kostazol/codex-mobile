@@ -66,5 +66,7 @@ data class ScreenState(
         ?: (catalog?.priority.orEmpty() + catalog?.recent.orEmpty() + projectChats?.priority.orEmpty() + projectChats?.recent.orEmpty()).find { it.id == selectedId }
     val queueEditError: String? get() = queueEditProblem(QueueObservation(page = queue, busy = queueBusy, current = queueCurrent, error = queueError,
         mutating = queueMutating, pending = pendingQueueMutation, uncertain = queueMutationUncertain, mutationError = queueMutationError, edit = queueEdit), selectedId, isSubagent, session?.capabilities)
-    val queueEditCanSave: Boolean get() = queueEdit?.let { it.text.isNotBlank() || it.item.attachments.isNotEmpty() } == true && queueEditError == null && recordedDictation == null && !pendingSend && !pendingStop && !sending
+    val queueEditCanSave: Boolean get() = queueEdit?.let {
+        it.text.draftProblem() == null && (it.text.isNotBlank() || it.item.attachments.isNotEmpty())
+    } == true && queueEditError == null && recordedDictation == null && !pendingSend && !pendingStop && !sending
 }

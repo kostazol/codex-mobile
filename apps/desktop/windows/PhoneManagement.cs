@@ -276,7 +276,7 @@ internal sealed class PhoneManagement : UserControl
         showingHint = empty && validList && value.Length == 0;
         if (showingHint)
             value = snapshot.Phase == BridgePhase.Ready
-                ? UiText.Text("Select Add to create a pairing link.", "Нажмите «Добавить», чтобы создать ссылку для телефона.")
+                ? UiText.Text("Select Add to create a QR code.", "Нажмите «Добавить», чтобы создать QR-код.")
                 : UiText.Text("You can add a phone once Bridge is ready.", "Добавить телефон можно будет, когда Bridge будет готов.");
         var showTitle = empty && !stopping && !pending;
         emptyTitle.Visible = emptyIcon.Visible = showTitle;

@@ -201,6 +201,13 @@ public sealed partial class NativeCatalog
                     projects.Maintain();
                     if (Enabled && (full || lost || updated.Count != 0 || ScanDue()))
                     {
+                        // Failed synchronization already requires a full scan. During its
+                        // cooldown, coalesce ordinary per-thread hints into that scan.
+                        // Membership fences, overflow and explicit reconciliation stay immediate.
+                        if (!full && !lost && !membership)
+                        {
+                            lock (gate) if (failedScan.HasValue && !ScanDue()) continue;
+                        }
                         await SynchronizeAsync(scope, full || lost || updated.Count == 0 ? null : updated, ct, invalidations).ConfigureAwait(false);
                         // The synchronization already reconciled every requested ID.
                         continue;

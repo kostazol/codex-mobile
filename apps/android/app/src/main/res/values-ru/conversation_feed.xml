@@ -8,6 +8,13 @@
     <string name="feed_results_folder">Вся папка</string>
     <string name="feed_loaded_results">К загруженным</string>
     <string name="feed_catalog_refreshing">Обновляем список чатов…</string>
+    <string name="feed_busy">ПК «%1$s» занят. Повторите попытку чуть позже.</string>
+    <string name="feed_revoked">На ПК «%1$s» отозван доступ телефона. Подключите его заново в настройках.</string>
+    <string name="feed_identity_changed">Подключение к «%1$s» изменилось. Проверьте ПК и подключите его заново в настройках.</string>
+    <string name="feed_access">Не удалось проверить доступ к «%1$s». Проверьте вход на ПК и повторите попытку.</string>
+    <string name="feed_unavailable">Не удалось получить данные с ПК «%1$s». Повторите попытку чуть позже.</string>
+    <string name="feed_no_matches_pc">Во всей истории на этом ПК совпадений нет.</string>
+    <string name="feed_no_matches_folder">Во всей папке совпадений нет.</string>
     <string name="feed_search_offline">ПК недоступен. Поиск по загруженным чатам доступен.</string>
     <string name="feed_search_unsupported">Обновите сервер на ПК для поиска по всей истории.</string>
     <string name="feed_search_incomplete">ПК не смог проверить весь каталог. Часть результатов может отсутствовать.</string>

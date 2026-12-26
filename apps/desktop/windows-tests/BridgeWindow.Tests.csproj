@@ -7,6 +7,7 @@
     <StartupObject>LayoutCheck</StartupObject>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.7.0" />
     <ProjectReference Include="../core/CodexMobile.Host.Core.csproj" />
     <Compile Include="../windows/*.cs" Exclude="../windows/Program.cs" Link="Bridge/%(Filename)%(Extension)" />
   </ItemGroup>

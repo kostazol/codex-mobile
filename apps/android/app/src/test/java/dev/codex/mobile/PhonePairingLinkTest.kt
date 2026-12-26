@@ -9,6 +9,22 @@ import org.junit.Test
 class PhonePairingLinkTest {
     private val secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn-_A"
 
+    @Test fun offlineQrRoundTripUsesTheSameValidatorAsPaste() {
+        val writer = com.google.zxing.qrcode.QRCodeWriter()
+        fun read(input: String): PhonePairingLink? {
+            val qr = writer.encode(input, com.google.zxing.BarcodeFormat.QR_CODE, 240, 240)
+            val luminance = com.google.zxing.RGBLuminanceSource(240, 240,
+                IntArray(240 * 240) { if (qr[it % 240, it / 240]) 0 else 0xffffff })
+            val barcode = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(luminance))
+            return parsePhonePairingLink(com.google.zxing.qrcode.QRCodeReader().decode(barcode).text)
+        }
+        val link = read(linkFor("https://computer.example.org"))
+        assertEquals("https://computer.example.org", link?.origin)
+        assertEquals(secret, link?.secret)
+        assertNull(read("https://computer.example.org"))
+        assertNull(read(linkFor("http://computer.example.org")))
+    }
+
     @Test fun decodesWindowsLinkAndNormalizesOnlyTheHttpsOrigin() {
         val link = parsePhonePairingLink("  ${linkFor("https://Tester.Example.org:17208/")}  ")
         assertNotNull(link)

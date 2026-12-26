@@ -1,5 +1,25 @@
 # Architecture decisions
 
+## ADR 086 — Keep catalog progress and recovery scoped to the read
+
+The Bridge issues a new cursor timestamp even for an unchanged indexed
+generation. Comparing that cursor alone caused background refresh to
+replay pages and move deep folders back to the fifth continuation. Reuse
+the current indexed head revision for ordinary browsing. Keep the existing
+five-page automatic refresh budget. An explicit continuation can skip
+overlapping retained rows or rebuild the requested depth once after expiry.
+Always follow the new cursor chain when a generation or search changes.
+
+Carry the catalog failure from the saved PC to the feed, project list and
+search. Treat network failure, server load and authorization separately.
+An unrelated transcript failure no longer determines the catalog banner.
+Only explicit project IDs qualify labels for local search, consistent with
+the PC catalog. Name the searched scope on a confirmed empty result.
+
+After a failed scan the next synchronization must rebuild the full catalog.
+Coalesce routine metadata events during the 30-second retry delay. Preserve
+immediate membership invalidation, overflow recovery and source changes.
+
 ## ADR 085 — Separate account verification from catalog load
 
 Shared observations used to request the same chat metadata again after a

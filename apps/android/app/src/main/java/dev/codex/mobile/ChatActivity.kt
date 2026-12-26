@@ -94,7 +94,7 @@ import androidx.compose.ui.unit.dp
         }
         if (state.activityDetailBusy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("activity-detail-loading"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.activityDetailError?.takeUnless { LocalConversationRecovery.current }?.let { error ->
-            Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(userErrorText(error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (state.detailsSupported) TextButton(onClick = controller::retryActivityDetail, enabled = !state.activityDetailBusy, modifier = Modifier.testTag("activity-detail-retry")) { Text(stringResource(R.string.ui_retry)) }
         }
         if ((detail == null || !detail.available) && item.text.isNotBlank()) ActivityTextBlock(stringResource(R.string.ui_preview), item.text, "preview")

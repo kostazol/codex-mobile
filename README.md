@@ -24,8 +24,8 @@ You can ask a coding agent on your computer to install Codex Mobile and help con
 You need a Windows x64 PC with Codex Desktop and the .NET 10 runtimes. [Check the requirements](docs/windows-installer.md#install-prerequisites-separately)
 
 1. **On Windows**, run `CodexMobileSetup.exe`. It installs Bridge and adds it to the Start menu. Open **Codex Mobile Bridge** and choose **Start in shared mode**. If Codex Desktop is already open in ordinary mode, save your work before using **Restart in shared mode**. [Requirements and Windows setup](docs/windows-installer.md)
-2. **In Bridge**, open **Phones → Add**, check your HTTPS address and copy the one-time pairing link.
-3. **On Android**, install the APK. Open Codex Mobile, choose **Paste link** and confirm. Open a chat from your PC.
+2. Install the APK and open Codex Mobile on your phone. In Bridge, open **Phones → Add** and check the HTTPS address your phone can reach.
+3. Create a one-time link. On the phone, tap **Paste link**, check the address and confirm within five minutes. If both devices offer QR pairing, you can scan the code instead.
 
 ## See it in action
 
@@ -49,7 +49,7 @@ Get an Android notification when Codex finishes or needs your input, even with t
 - [Wiki sources](docs/wiki/Home.md) contain the quick start, benefits, architecture, troubleshooting, and related projects.
 - [Operations](docs/operations.md) covers pairing, networking, updates and recovery.
 - [Windows compatibility](docs/desktop-compatibility.md) lists tested Desktop and App Server combinations.
-- [macOS console preview](docs/macos-server.md) covers starting the Apple silicon server and pairing Android over HTTPS.
+- [macOS preview](docs/macos-server.md) covers starting the Apple silicon server and pairing Android over HTTPS.
 - [Capabilities](openspec/specs/) and the [API contract](contracts/README.md) describe what the Android app and Bridge support.
 
 ## Develop locally

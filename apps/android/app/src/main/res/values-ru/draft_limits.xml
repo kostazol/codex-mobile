@@ -1,0 +1,10 @@
+<resources>
+    <string name="draft_limit_exceeded">Сократите сообщение до 16 000 знаков. При выходе правки потеряются.</string>
+    <string name="draft_incomplete_character">Удалите неполный символ. При выходе правки потеряются.</string>
+    <string name="draft_copy_all">Скопировать всё</string>
+    <string name="draft_copy_failed">Не удалось скопировать весь текст. Выделите и скопируйте часть.</string>
+    <string name="draft_clear">Очистить черновик</string>
+    <string name="draft_clear_title">Очистить изменённое сообщение?</string>
+    <string name="draft_clear_body">Весь текст с вашими правками будет удалён.</string>
+    <string name="draft_keep_editing">Продолжить ввод</string>
+</resources>
