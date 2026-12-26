@@ -8,12 +8,17 @@ the same manual review path. After checking the chat and queue, unlock to
 edit the draft and files without submitting them. Retrying a retryable
 request requires separate confirmation. Keep Bridge 0.11.135 running.
 
-The three new state cases failed before the fix. The focused run passed
-20 tests and compiled the device scenarios. Run
-`node scripts/mobile.mjs validation run --base 5ab964cc` for the final
-localized assertions, signed APK and emulator checks. The recovery tests
-use synthetic peers. No personal chat replay, device install, publication
-or original-app fidelity claim is part of this check.
+Three state cases reproduced the issue before the fix. Commit `252bf56b`
+passed impact validation against `5ab964cc` including security, 682 JVM
+tests and 126 selected Android cases plus composer, queue and question
+checks. The emulator restored a retryable command, cancelled both dialogs,
+then unlocked the saved text and file without sending. The signed
+`artifacts/codex-mobile-0.11.136.apk` matches the admitted SHA-256
+`25b6f239f7d63a389993fa4396fa8c70d0cf6c0c1389d782ec4777682a76adba`
+and the signing identity of 0.11.134 and 0.11.135. This used synthetic
+peers. Physical upgrade and the original attachment delivery remain
+unverified. No live replay, server update or publication. Run
+`node scripts/mobile.mjs validation status` to inspect the recorded result.
 
 ## Catalog recovery, drafts and QR pairing, 2026-12-27
 
