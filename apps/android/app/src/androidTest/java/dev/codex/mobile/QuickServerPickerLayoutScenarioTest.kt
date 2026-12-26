@@ -233,7 +233,7 @@ class QuickServerPickerLayoutScenarioTest {
         val recent = listOf(
             Chat("quick-servers-recent", "Recent change", stamp(today), "idle", project = "Notes"),
             Chat("later", "Second project", stamp(LocalDate.of(year, 8, 1)), "idle", project = "Mobile"),
-            Chat("earlier", "First project", stamp(LocalDate.of(year, 7, 1)), "idle", project = "Web")
+            Chat("earlier", "First project", stamp(LocalDate.of(year, 7, 1)), "idle", project = "Web", projectId = "web-project")
         )
         val state = ScreenState(catalogCurrent = true, catalog = ChatPage(1, listOf(active), recent,
             revision = "light", observedAt = stamp(today), activityCoverage = "complete"))
