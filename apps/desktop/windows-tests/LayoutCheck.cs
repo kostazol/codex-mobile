@@ -87,6 +87,121 @@ internal static class LayoutCheck
         }
     }
 
+    private static void CheckPhonePairing(string culture, bool capture)
+    {
+        const string example = "https://mobile.example.org";
+        var syntheticCode = new string('x', 43);
+        BridgePairingInvitation Invitation(int seconds, bool local = false) =>
+            (BridgePairingInvitation)Activator.CreateInstance(typeof(BridgePairingInvitation), Flags, null,
+                [example, syntheticCode, DateTimeOffset.UtcNow.AddSeconds(seconds), local], null)!;
+        var issued = Invitation(300);
+        int requests = 0;
+        var copies = new List<string>();
+        Task<BridgePairingInvitation> Issue(string address, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (BridgePairingClient.NormalizeOrigin(address) != example) throw new InvalidOperationException();
+            requests++;
+            return Task.FromResult(issued);
+        }
+        using (var phone = new AddPhoneDialog(example, Issue, copies.Add) { Opacity = 0 })
+        {
+            // Exercise both themes without changing any Windows preferences.
+            typeof(BridgeUi).GetProperty("Dark", BindingFlags.Static | BindingFlags.NonPublic)!
+                .SetValue(null, culture == "ru-RU");
+            phone.Show();
+            var origin = (TextBox)Get(phone, "origin");
+            var generate = (Button)Get(phone, "generate");
+            void CheckPhone(string stage)
+            {
+                phone.PerformLayout();
+                Application.DoEvents();
+                Console.WriteLine($"{culture} phone {stage} at {phone.DeviceDpi} DPI: {phone.ClientSize}");
+                if (capture)
+                {
+                    using var bmp = new Bitmap(phone.ClientSize.Width, phone.ClientSize.Height);
+                    foreach (Control child in phone.Controls)
+                        if (child.Visible) child.DrawToBitmap(bmp, child.Bounds);
+                    bmp.Save(Path.Combine(AppContext.BaseDirectory, $"phone-{culture}-{stage}-{phone.DeviceDpi}.png"));
+                }
+                foreach (var button in Descendants(phone).OfType<Button>().Where(b => b.Visible))
+                {
+                    var text = TextRenderer.MeasureText(button.Text, button.Font);
+                    if (text.Width > button.Width || text.Height > button.Height)
+                        throw new InvalidOperationException($"Clipped pairing label {button.Text}");
+                    if (phone.VerticalScroll.Visible) phone.ScrollControlIntoView(button);
+                    var bounds = button.RectangleToScreen(button.ClientRectangle);
+                    for (var parent = button.Parent; parent != null; parent = parent.Parent)
+                        if (!parent.RectangleToScreen(parent.ClientRectangle).Contains(bounds))
+                            throw new InvalidOperationException($"Clipped pairing button {button.Text} in {parent.GetType().Name}");
+                }
+            }
+            CheckPhone("start");
+            if (generate.Top < origin.Parent!.Bottom || generate.Width < origin.Width || phone.BackColor != BridgeUi.Surface ||
+                generate.ForeColor != BridgeUi.OnAccent)
+                throw new InvalidOperationException("The primary QR action must be directly below the address in the Bridge theme.");
+            if (phone.AcceptButton != generate || !generate.Visible || !generate.Enabled ||
+                Descendants(phone).OfType<Button>().Count(b => b.Visible) != 1)
+                throw new InvalidOperationException("Creating a QR code must be the only initial action.");
+            if (requests != 0 || phone.ActiveControl != generate || origin.Text != example)
+                throw new InvalidOperationException("The saved address must lead to the focused QR action without issuing a secret.");
+            generate.PerformClick();
+            CheckPhone("scan");
+            var qr = (PictureBox)Get(phone, "qr");
+            if (!qr.Visible || qr.Image is not Bitmap bitmap || bitmap.Width < 120 ||
+                bitmap.Width > qr.Width || bitmap.Height > qr.Height ||
+                bitmap.GetPixel(0, 0).ToArgb() != Color.White.ToArgb())
+                throw new InvalidOperationException("The pairing QR code must fit and include a quiet zone.");
+            var alternative = (Button)Get(phone, "alternative");
+            var link = (Button)Get(phone, "copyLink");
+            var copyCode = (Button)Get(phone, "copyCode");
+            var showCode = (CheckBox)Get(phone, "showCode");
+            var code = (TextBox)Get(phone, "code");
+            if (generate.Visible || link.Visible || copyCode.Visible || code.Visible || !alternative.Visible ||
+                ((Label)Get(phone, "countdown")).Text.Length == 0 || phone.AcceptButton != null)
+                throw new InvalidOperationException("Manual actions compete with the QR code.");
+            var compactHeight = phone.LogicalToDeviceUnits(400);
+            Call(phone, "ArrangePage", phone.ClientSize.Width, compactHeight);
+            if (alternative.Bottom > compactHeight || qr.Bottom > alternative.Top)
+                throw new InvalidOperationException("The QR code and alternative must fit a compact screen.");
+            alternative.PerformClick();
+            CheckPhone("manual");
+            if (qr.Visible || !code.Visible || !code.UseSystemPasswordChar)
+                throw new InvalidOperationException("The manual code must initially be masked.");
+            showCode.Checked = true;
+            link.PerformClick();
+            copyCode.PerformClick();
+            if (code.UseSystemPasswordChar || !copies.SequenceEqual([issued.Link, syntheticCode]))
+                throw new InvalidOperationException("The manual actions must use the active invitation.");
+            alternative.PerformClick();
+            if (!qr.Visible || !code.UseSystemPasswordChar || requests != 1)
+                throw new InvalidOperationException("Switching methods must reuse the invitation and hide the code.");
+            origin.Text = "";
+            if (qr.Visible || qr.Image != null) throw new InvalidOperationException("Pairing image outlived invitation.");
+            if (generate.Enabled || code.TextLength != 0) throw new InvalidOperationException("An empty address retained the invitation.");
+            origin.Text = "http://localhost";
+            generate.PerformClick();
+            CheckPhone("error");
+            if (qr.Visible || requests != 1 || !((Label)Get(phone, "status")).Text.Contains("HTTPS"))
+                throw new InvalidOperationException("An invalid origin needs HTTPS guidance.");
+            origin.Text = example;
+            issued = Invitation(300, local: true);
+            generate.PerformClick();
+            CheckPhone("local");
+            if (!((Label)Get(phone, "status")).Visible)
+                throw new InvalidOperationException("The local-only HTTPS check must be explained.");
+            alternative.PerformClick();
+            Set(phone, "invitation", Invitation(-1));
+            link.PerformClick();
+            if (copies.Count != 2 || qr.Image != null || code.TextLength > 0 || !generate.Visible)
+                throw new InvalidOperationException("An expired invitation must never reach the clipboard.");
+            generate.PerformClick();
+            phone.Close();
+            if (qr.Image != null || Get(phone, "invitation") != null)
+                throw new InvalidOperationException("The pairing window retained a secret after closing.");
+        }
+    }
+
     private static void Exercise(string culture, bool capture, bool visible = false)
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "sandbox");
@@ -99,19 +214,14 @@ internal static class LayoutCheck
         var file = Path.Combine(dir, "test.json");
         var supervisor = new BackendSupervisor(settings, null!, null!);
         CultureInfo.CurrentUICulture = new CultureInfo(culture);
-        using (var phone = new AddPhoneDialog(settings, file) { Opacity = 0 })
+        using (var empty = new AddPhoneDialog(settings, file) { Opacity = 0 })
         {
-            phone.Show();
-            var syntheticCode = new string('x', 43);
-            Call(phone, "DisplayQr", $"codexmobile://pair?v=1&origin=https%3A%2F%2Fexample.org&secret={syntheticCode}");
-            var qr = (PictureBox)Get(phone, "qr");
-            if (!qr.Visible || qr.Image is not Bitmap bitmap || bitmap.Width < 120 ||
-                bitmap.Width > qr.Width || bitmap.Height > qr.Height ||
-                bitmap.GetPixel(0, 0).ToArgb() != Color.White.ToArgb())
-                throw new InvalidOperationException("The pairing QR code must fit and include a quiet zone.");
-            Call(phone, "ClearInvitation");
-            if (qr.Visible || qr.Image != null) throw new InvalidOperationException("Pairing image outlived invitation.");
+            empty.Show();
+            if (((Button)Get(empty, "generate")).Enabled || !((TextBox)Get(empty, "origin")).Focused)
+                throw new InvalidOperationException("An unconfigured computer must prompt for its address.");
         }
+        try { CheckPhonePairing(culture, capture); }
+        finally { BridgeUi.ReadTheme(); }
         var desktopStartup = new SharedDesktopStartup(Path.Combine(dir, "test-startup"), Path.Combine(dir, "test-launcher"), _ => false);
         using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings),
             SystemIcons.Information, () => Task.CompletedTask, desktopStartup);
@@ -274,5 +384,14 @@ internal static class LayoutCheck
         }
         finally { File.Delete(path); }
         form.Hide();
+    }
+
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
     }
 }

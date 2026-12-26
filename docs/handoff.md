@@ -1,5 +1,15 @@
 # Local operation
 
+## Windows phone pairing layout, 2026-12-27
+
+The previous fixed rows clipped buttons at 144 DPI. The Bridge dialog now
+places one primary QR action below the address. The scan and manual pages
+share the same five-minute invitation. The Windows layout fixture uses
+synthetic invitations and an isolated clipboard sink. For this change run
+`node scripts/mobile.mjs validation run --base 434bd46a`. Before local
+Setup, verify the retained launcher, the running App Server and a quiet
+handoff for mobile sends. Do not issue a real invitation to inspect layout.
+
 ## Interrupted delivery in an existing chat, 2026-12-27
 
 Android 0.11.136 (149) treats a shutdown reply as an uncertain send and

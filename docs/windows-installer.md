@@ -24,11 +24,13 @@ requests elevation separately.
    `chatgpt-desktop.exe`, and passes its local gateway address to Desktop.
 4. Connect the PC to a trusted HTTPS address as described below, then open
    **Phones > Add** in the Bridge window or **Pair Codex Mobile** on the Windows
-   desktop. The dialog uses the phone HTTPS address saved by Setup. Generate
-   a five-minute, one-use code and copy the pairing link. In Android, open the
-   pairing form or **Settings > Add server**. In **By link** mode, tap
-   **Paste link**, check the HTTPS address and confirm pairing. Choose
-   **Manually** to enter the address and code separately.
+   desktop. Check the saved address and click **Create QR code**. On Android,
+   open Codex Mobile and tap **Scan QR code**. Check the address and confirm.
+
+The code works once for five minutes. Keep it private. Without a camera,
+choose **Connect without a camera** below the QR code on Windows. Copy the
+link to your phone and tap **Paste link**, or choose **Manually** on the
+phone and enter the address and one-time code.
 
 ## Start shared Desktop at Windows sign-in
 

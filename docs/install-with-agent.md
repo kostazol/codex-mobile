@@ -201,10 +201,12 @@ proxy. Keep the internal listener private.
 
 For a new connection, install the phone app before issuing the five-minute
 invitation. With the new UI, open **Settings → Computers → Add computer** or
-use the initial pairing page. Scan the code displayed in **Phones → Add** on
-Windows or **Create QR code** on the Mac. Check the HTTPS address and confirm.
-For 0.11.134 or without camera access, paste the link or use **Manually** to
-enter the address and code. For an update, open the
+use the initial pairing page. Open **Phones → Add** on Windows. On Windows or
+Mac, check the address and choose **Create QR code**. Scan it on the phone
+and confirm the HTTPS address. On Windows, **Connect without a camera**
+below the QR code reveals the link and manual code. For Android 0.11.134
+or without camera access, paste the link or use **Manually** to enter the
+address and code. For an update, open the
 existing saved connection. Open its chat list and one chat, then confirm
 the previously saved Windows or Mac connection is still present. Report
 hostname, version and check outcomes without including secrets or chat

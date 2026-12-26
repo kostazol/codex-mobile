@@ -467,6 +467,18 @@ one-use code to the user.
   confirmation is required before connecting. Camera denial leaves both
   alternatives usable. A rejected scan never opens a URL or sends a request.
 
+#### Scenario: The Windows pairing window opens at a scaled display size
+
+- **WHEN** the user opens the pairing window in English or Russian
+- **THEN** the window uses the Bridge theme. **Create QR code** is the only
+  initial action beside the editable address. It is fully visible at 100%
+  and 150% scaling and gets focus when the address is already present.
+- **AND** opening the dialog does not issue an invitation. After creation,
+  the QR code and remaining time appear. **Connect without a camera** shows
+  the link action and a masked one-time code for the same invitation.
+- **AND** switching methods covers the manual code again. Address changes,
+  expiry and close clear the invitation and prevent copying a stale secret.
+
 #### Scenario: This PC cannot reach its own public address
 
 - **WHEN** DNS or the first TCP connection to the configured phone origin

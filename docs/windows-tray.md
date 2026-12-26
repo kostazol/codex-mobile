@@ -47,11 +47,12 @@ owner. **Restart Bridge** in **Connection** restarts the server separately.
 
 ### Phones
 
-Choose **Add** to open the pairing dialog. It checks the routes at the HTTPS
-address saved by Setup before requesting a one-use code from Bridge. Copy
-the pairing link to Android or enter the address and code separately. Both
-the link and code expire in five minutes. Refresh the list if pairing finishes
-after the dialog closes.
+Choose **Add**, check the address and select **Create QR code**. Bridge
+checks the HTTPS routes before issuing the invitation. In Codex Mobile on
+Android, tap **Scan QR code** and confirm the address. For a link or manual
+code, select **Connect without a camera** on Windows. The same invitation
+works once for five minutes. Refresh the list if pairing finishes after
+the dialog closes.
 
 Each row represents an access grant. Use the short ID to distinguish devices
 with the same name. Select a row to expand it and copy its full ID. The arrow
