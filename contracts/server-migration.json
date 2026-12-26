@@ -1077,7 +1077,11 @@
         "jvm: dev.codex.mobile.MessageReceiptStateTest / failedReceiptSaveKeepsTheFenceThenPreservesNewerDraftAndFiles",
         "jvm: dev.codex.mobile.MessageReceiptStateTest / aLateReceiptCannotSettleAReplacementAfterManualReviewOrPairing",
         "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / chatRefreshSettlesTheExactSavedReceiptAndPreservesTheNewerDraft",
-        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / staleRetryControlCannotSendTheNewerDraftAfterReceipt"
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / staleRetryControlCannotSendTheNewerDraftAfterReceipt",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / serverClosingOnFirstSendChecksTheExactAttachmentRequestAndRequiresReviewWhenMissing",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / serverClosingOnRetryChecksForAcceptanceEvenAfterARecentMissingReceipt",
+        "jvm: dev.codex.mobile.MessageReceiptStateTest / explicitReviewOfRestoredRetryableSendRequiresTheCurrentReservationAndKeepsTheDraft",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending"
       ]
     },
     {

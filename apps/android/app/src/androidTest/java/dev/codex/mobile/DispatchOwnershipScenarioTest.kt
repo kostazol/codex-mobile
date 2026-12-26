@@ -166,4 +166,60 @@ class DispatchOwnershipScenarioTest {
     }
     @Test fun chatRefreshSettlesTheExactSavedReceiptAndPreservesTheNewerDraft() = runBlocking { verifyRestoredReceipt(true) }
     @Test fun staleRetryControlCannotSendTheNewerDraftAfterReceipt() = runBlocking { verifyRestoredReceipt(false) }
+
+    @Test fun reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending() = runBlocking {
+        val peer = Peer("review", false)
+        val disk = store("review", peer)
+        val file = Attachment("ba92a88e-4318-43b1-b7b3-743c0fef9dd7", "notes.txt", "text/plain", 5L, Long.MAX_VALUE)
+        val original = MessageRequest("e8b86872-8c46-417f-b5f1-0abdece4d647", "Keep this draft",
+            attachmentIds = listOf(file.id), delivery = "queue")
+        val pending = PendingCommand(original.operationId, "send", original, uncertain = false)
+        disk.save(disk.load().copy(
+            drafts = mapOf("shared-chat" to original.text),
+            attachments = mapOf("shared-chat" to listOf(file)),
+            pendingCommands = mapOf("shared-chat" to pending)
+        ))
+        val read = CompletableDeferred<MessageRequest>()
+        peer.readReceipt = { read.complete(it); null }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peer }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.openRetainedChat()
+            compose.runOnIdle { controller.foreground() }
+            compose.waitUntil(5000) { read.isCompleted && controller.state.value.composer?.canSend == true }
+            assertEquals(original, read.await())
+            val editor = compose.onNodeWithTag("draft-input")
+            val review = compose.onNodeWithTag("delivery-reviewed")
+            val confirm = compose.onNodeWithTag("delivery-reviewed-confirm")
+            val cancel = compose.onNodeWithText(compose.activity.getString(R.string.ui_cancel))
+            editor.assertIsNotEnabled()
+            compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+            compose.onNodeWithTag("delivery-retry-confirm").assertIsDisplayed()
+            cancel.assertIsEnabled().performClick()
+            assertTrue(peer.sends.isEmpty())
+            review.assertIsDisplayed().assertIsEnabled().performClick()
+            confirm.assertIsDisplayed()
+            cancel.assertIsEnabled().performClick()
+            confirm.assertDoesNotExist()
+            editor.assertIsNotEnabled()
+            assertEquals(pending, controller.state.value.pendingCommand)
+            assertEquals(pending, disk.load().pendingCommands["shared-chat"])
+
+            review.assertIsEnabled().performClick()
+            confirm.assertIsEnabled().performClick()
+            compose.waitUntil(5000) { !controller.state.value.pendingSend }
+            editor.assertIsEnabled().assertTextEquals(original.text)
+            compose.onNodeWithTag("remove-attachment-${file.id}").assertIsEnabled()
+            compose.onNodeWithTag("send-message").assertIsEnabled()
+            withTimeout(5000) { while (disk.load().pendingCommands["shared-chat"] != null) delay(50) }
+            val saved = disk.load()
+            assertEquals(original.text, saved.drafts["shared-chat"])
+            assertEquals(listOf(file), saved.attachments["shared-chat"])
+            assertTrue(peer.sends.isEmpty())
+            assertTrue(peer.changes.isEmpty())
+        } catch (failure: Throwable) { runCatching { captureFailure("review", controller) }; throw failure }
+        finally { peer.release.complete(Unit); compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin() }
+    }
 }

@@ -132,6 +132,103 @@ class MessageReceiptStateTest {
         } finally { c.background(); runCurrent() }
     }
 
+    @Test fun serverClosingOnFirstSendChecksTheExactAttachmentRequestAndRequiresReviewWhenMissing() = runTest {
+        val receipts = mutableListOf<MessageRequest>()
+        val api = object : WriteBoundaryApi(writeSession("old")) {
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                sends += body
+                throw ApiFailure(503, "The PC backend is stopping. Try again after it starts.", true, "server_closing")
+            }
+            override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? {
+                assertEquals(thread, id)
+                receipts += body
+                return null
+            }
+        }
+        val initial = saved(api, command = null)
+        val disk = WriteBoundaryStore(initial)
+        val c = MobileController({ api }, disk, backgroundScope) { 1000 + testScheduler.currentTime }
+        try {
+            runCurrent(); c.foreground(); runCurrent()
+            c.send(); runCurrent()
+            val sent = api.sends.single()
+            assertEquals(listOf(submittedFile.id, newerFile.id), sent.attachmentIds)
+            val reserved = requireNotNull(c.state.value.pendingCommand)
+            assertTrue(reserved.uncertain)
+            assertEquals(sent, reserved.message)
+            assertEquals(reserved, disk.value.pendingCommands[thread])
+            assertEquals(listOf(sent), receipts)
+            assertTrue(c.state.value.commandUncertain)
+            assertEquals(R.string.failure_uncertain_queue, failureResource(requireNotNull(c.state.value.composerError)))
+            c.retryCommand(thread, reserved); c.send(); c.sendNow(); c.draft("Replacement"); runCurrent()
+            assertEquals(listOf(sent), api.sends)
+            assertTrue(c.state.value.pendingSend)
+            assertEquals(message.text, c.state.value.draft)
+            c.confirmDeliveryReviewed(thread, reserved)
+            advanceTimeBy(121); runCurrent()
+            assertFalse(c.state.value.pendingSend)
+            assertNull(disk.value.pendingCommands[thread])
+            assertEquals(initial.drafts, disk.value.drafts)
+            assertEquals(initial.attachments, disk.value.attachments)
+            assertEquals(listOf(sent), api.sends)
+        } finally { c.background(); runCurrent() }
+    }
+
+    @Test fun serverClosingOnRetryChecksForAcceptanceEvenAfterARecentMissingReceipt() = runTest {
+        val receipts = mutableListOf<MessageRequest>()
+        val api = object : WriteBoundaryApi(writeSession("old")) {
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                sends += body
+                throw ApiFailure(503, "Stopping", true, "server_closing")
+            }
+            override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? {
+                assertEquals(thread, id)
+                receipts += body
+                return if (sends.isEmpty()) null else CommandResult(body.operationId, "accepted", "queue")
+            }
+        }
+        val disk = WriteBoundaryStore(saved(api, pending.copy(uncertain = false)))
+        val c = MobileController({ api }, disk, backgroundScope) { 1000 + testScheduler.currentTime }
+        try {
+            runCurrent(); c.foreground(); runCurrent()
+            assertEquals(listOf(message), receipts)
+            c.retryCommand(thread, c.state.value.pendingCommand); runCurrent()
+            assertEquals(listOf(message), api.sends)
+            assertEquals(listOf(message, message), receipts)
+            assertNull(disk.value.pendingCommands[thread])
+            assertFalse(c.state.value.pendingSend)
+            assertFalse(c.state.value.commandUncertain)
+            assertEquals("", c.state.value.draft)
+            assertEquals(listOf(newerFile), disk.value.attachments[thread])
+        } finally { c.background(); runCurrent() }
+    }
+
+    @Test fun explicitReviewOfRestoredRetryableSendRequiresTheCurrentReservationAndKeepsTheDraft() = runTest {
+        val api = WriteBoundaryApi(writeSession("old"))
+        val initial = saved(api, pending.copy(uncertain = false))
+        val disk = WriteBoundaryStore(initial)
+        val c = MobileController({ api }, disk, backgroundScope) { 1000 + testScheduler.currentTime }
+        try {
+            runCurrent(); c.foreground(); runCurrent()
+            val restored = requireNotNull(c.state.value.pendingCommand)
+            assertFalse(restored.uncertain)
+            assertEquals(R.string.failure_uncertain_queue, failureResource(requireNotNull(c.state.value.composerError)))
+            c.confirmDeliveryReviewed("other-chat", restored)
+            c.confirmDeliveryReviewed(thread, restored.copy())
+            assertSame(restored, c.state.value.pendingCommand)
+            c.confirmDeliveryReviewed(thread, restored)
+            advanceTimeBy(121); runCurrent()
+            assertNull(c.state.value.pendingCommand)
+            assertFalse(c.state.value.pendingSend)
+            assertNull(disk.value.pendingCommands[thread])
+            assertEquals(initial.drafts, disk.value.drafts)
+            assertEquals(initial.attachments, disk.value.attachments)
+            assertTrue(api.sends.isEmpty())
+            c.draft("Editable again")
+            assertEquals("Editable again", c.state.value.draft)
+        } finally { c.background(); runCurrent() }
+    }
+
     @Test fun receiptReadsTimeOutAndWaitForTheSameOperationInterval() = runTest {
         val starts = mutableListOf<Long>()
         var active = 0

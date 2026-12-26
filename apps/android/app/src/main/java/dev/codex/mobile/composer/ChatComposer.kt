@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
+private enum class DeliveryChoice { Review, Retry }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ChatComposer(
     state: ComposerUiState,
@@ -60,7 +62,10 @@ import androidx.core.view.WindowInsetsCompat
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
-    var reviewedOperationId by rememberSaveable(state.connection.origin, state.connection.accountEpoch, state.selectedId) { mutableStateOf<String?>(null) }
+    val reviewable = state.pendingCommand?.takeIf { !state.sending && it.canReviewDelivery }
+    var deliveryChoice by remember(state.connection.origin, state.connection.accountEpoch, state.selectedId, reviewable) {
+        mutableStateOf<DeliveryChoice?>(null)
+    }
     var focused by remember { mutableStateOf(false) }
     val editorFocus = remember { FocusRequester() }
     val queueEdit = state.queueUi.queueEdit
@@ -237,21 +242,26 @@ import androidx.core.view.WindowInsetsCompat
         val message = state.settings.composerError
             ?.takeIf { queueEdit == null && (!LocalConversationRecovery.current || !state.settings.composerErrorIsLoad || state.pendingSend || state.pendingStop || state.commandUncertain) }
             ?.let { if (state.settings.composerHandoffWaiting) stringResource(R.string.ui_composer_desktop_handoff_waiting) else it }
-        if (message != null) {
-            if (state.commandUncertain) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(userErrorText(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                    TextButton(onClick = { reviewedOperationId = state.pendingCommand?.operationId }, modifier = Modifier.testTag("delivery-reviewed")) { Text(stringResource(R.string.ui_conversation_reviewed)) }
+        if (reviewable != null && queueEdit == null) {
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 12.dp)) {
+                    Text(userErrorText(message ?: uncertainCommandMessage(reviewable)),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    TextButton(onClick = { deliveryChoice = DeliveryChoice.Review }, modifier = Modifier.testTag("delivery-reviewed")) {
+                        Text(stringResource(R.string.ui_conversation_reviewed))
+                    }
                 }
-            } else ErrorCard(message, {
+            }
+        } else if (message != null) {
+            ErrorCard(message, {
                 when {
-                    state.pendingSend || state.pendingStop -> controller.retryCommand(state.selectedId, state.pendingCommand)
+                    state.pendingStop -> controller.retryCommand(state.selectedId, state.pendingCommand)
                     state.settings.composerErrorIsLoad -> controller.refreshComposer()
                     else -> controller.composerError(null)
                 }
             }, actionLabel = stringResource(when {
                 state.settings.composerHandoffWaiting -> R.string.ui_refresh
-                state.pendingSend || state.pendingStop || state.settings.composerErrorIsLoad -> R.string.ui_retry
+                state.pendingStop || state.settings.composerErrorIsLoad -> R.string.ui_retry
                 else -> R.string.ui_dismiss
             }))
         } else if (queueOnly && options?.canSend == false && hasPayload && editable && goalEditor == null && !state.isSubagent && !state.settings.composerBusy) {
@@ -427,7 +437,7 @@ import androidx.core.view.WindowInsetsCompat
                             keyboard?.hide()
                             when {
                                 queueEdit != null -> controller.queueActions.saveQueueEdit()
-                                state.pendingSend -> { if (controller.retryCommand(state.selectedId, state.pendingCommand)) onSend() }
+                                state.pendingSend -> deliveryChoice = DeliveryChoice.Retry
                                 prediction != null -> {
                                     if (controller.sendPrediction(prediction)) {
                                         focusManager.clearFocus()
@@ -442,7 +452,17 @@ import androidx.core.view.WindowInsetsCompat
                             }
                         }, enabled = canSend, modifier = Modifier.testTag("send-message")) {
                             if (state.sending || (queueEdit != null && state.queueUi.queueMutating) || goalEditor != null && state.goal.goalBusy) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                            else ComposerIcon(if (queueEdit != null) ChatGlyph.Check else ChatGlyph.Send, if (queueEdit != null) stringResource(R.string.ui_save_queue) else if (goalEditor != null) stringResource(if (goalEditor.action == "edit") R.string.goal_save else R.string.goal_create_action) else if (state.pendingSend) stringResource(R.string.ui_retry_send) else if (prediction != null) stringResource(R.string.ui_send_composer_prediction) else stringResource(R.string.ui_send_message), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            else ComposerIcon(when {
+                                queueEdit != null -> ChatGlyph.Check
+                                state.pendingSend && !state.commandUncertain -> ChatGlyph.Retry
+                                else -> ChatGlyph.Send
+                            }, stringResource(when {
+                                queueEdit != null -> R.string.ui_save_queue
+                                goalEditor != null -> if (goalEditor.action == "edit") R.string.goal_save else R.string.goal_create_action
+                                state.pendingSend && !state.commandUncertain -> R.string.ui_retry_send
+                                prediction != null -> R.string.ui_send_composer_prediction
+                                else -> R.string.ui_send_message
+                            }), tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }, settings = { Row(verticalAlignment = Alignment.CenterVertically) {
@@ -569,9 +589,49 @@ import androidx.core.view.WindowInsetsCompat
             }
         },
     )
-    val reviewed = state.pendingCommand?.takeIf { it.uncertain && it.operationId == reviewedOperationId }
-    if (reviewed != null) AlertDialog(onDismissRequest = { reviewedOperationId = null }, title = { Text(stringResource(R.string.ui_command_check_title)) }, text = { Text(stringResource(R.string.ui_command_review_note)) },
-        confirmButton = { TextButton(onClick = { controller.confirmDeliveryReviewed(state.selectedId, reviewed); reviewedOperationId = null }, modifier = Modifier.testTag("delivery-reviewed-confirm")) { Text(stringResource(R.string.ui_conversation_reviewed)) } }, dismissButton = { TextButton(onClick = { reviewedOperationId = null }) { Text(stringResource(R.string.ui_cancel)) } })
+    if (reviewable != null) deliveryChoice?.let { choice ->
+        DeliveryConfirmation(choice, reviewable, dismiss = { deliveryChoice = null }) {
+            deliveryChoice = null
+            when (choice) {
+                DeliveryChoice.Review -> controller.confirmDeliveryReviewed(state.selectedId, reviewable)
+                DeliveryChoice.Retry -> if (controller.retryCommand(state.selectedId, reviewable)) onSend()
+            }
+        }
+    }
+}
+
+@Composable private fun DeliveryConfirmation(
+    choice: DeliveryChoice, pending: PendingCommand, dismiss: () -> Unit, confirm: () -> Unit,
+) {
+    val retry = choice == DeliveryChoice.Retry
+    val send = pending.action == "send"
+    if (retry && (!send || pending.uncertain)) return
+    val title = when {
+        retry -> R.string.ui_retry_send
+        send -> R.string.ui_unlock_draft_title
+        else -> R.string.ui_command_check_title
+    }
+    val note = when {
+        retry -> R.string.ui_retry_send_note
+        send -> R.string.ui_unlock_draft_note
+        else -> R.string.ui_command_review_note
+    }
+    val action = when {
+        retry -> R.string.ui_retry_send
+        send -> R.string.ui_unlock_draft
+        else -> R.string.ui_conversation_reviewed
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(note)) },
+        confirmButton = {
+            TextButton(onClick = confirm, modifier = Modifier.testTag(if (retry) "delivery-retry-confirm" else "delivery-reviewed-confirm")) {
+                Text(stringResource(action))
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_cancel)) } },
+    )
 }
 
 /** A 36dp visual circle inside a full 48dp accessible touch target. */

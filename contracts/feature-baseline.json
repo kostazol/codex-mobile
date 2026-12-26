@@ -1535,6 +1535,26 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
           "test": "staleRetryControlCannotSendTheNewerDraftAfterReceipt"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "serverClosingOnFirstSendChecksTheExactAttachmentRequestAndRequiresReviewWhenMissing"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "serverClosingOnRetryChecksForAcceptanceEvenAfterARecentMissingReceipt"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageReceiptStateTest",
+          "test": "explicitReviewOfRestoredRetryableSendRequiresTheCurrentReservationAndKeepsTheDraft"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending"
         }
       ]
     },

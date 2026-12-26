@@ -29,6 +29,10 @@ internal fun uncertainCommandMessage(command: PendingCommand?): String = if (com
     "Queue submission is uncertain. Check the Mobile queue and the conversation on your PC before adding it again."
     else "Delivery is uncertain. Check this conversation on the PC before sending again."
 
+// Older installations persisted a retryable send without its HTTP error.
+// Manual review must remain possible even when that error cannot be recovered.
+internal val PendingCommand.canReviewDelivery get() = uncertain || action == "send"
+
 internal interface CommandStorage {
     fun pendingCommand(threadId: String?): PendingCommand?
     val pendingCommandCount: Int
@@ -82,7 +86,7 @@ internal class CommandCoordinator(
     fun isPending(threadId: String?) = storage.pendingCommand(threadId) != null
     fun pending(threadId: String?) = storage.pendingCommand(threadId)
     fun recoveryMessage(threadId: String?): String? = storage.pendingCommand(threadId)?.let {
-        if (it.uncertain) uncertainCommandMessage(it) else "The last command needs confirmation. Retry checks the same operation without sending it twice."
+        if (it.canReviewDelivery) uncertainCommandMessage(it) else "The last command needs confirmation. Retry checks the same operation without sending it twice."
     }
     fun select() {
         val id = context().threadId
@@ -188,8 +192,7 @@ internal class CommandCoordinator(
         // A drawn Retry control can outlive the reservation when a receipt
         // arrives. Only an explicit new Send may submit the current draft.
         if (pending == null || !matchesReservation(id, pending)) return false
-        submit(pending.action, "queue".takeIf { pending.action == "send" })
-        return true
+        return submit(pending.action, "queue".takeIf { pending.action == "send" }, explicitMessage = null)
     }
 
     fun submit(action: String, delivery: String? = null) {
@@ -245,7 +248,7 @@ internal class CommandCoordinator(
         error(null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var sendStarted = false
-            var transportLost = false
+            var checkReceiptFor: PendingCommand? = null
             try {
                 persistLatest()
                 if (requestOwner !== owner) return@launch
@@ -277,9 +280,18 @@ internal class CommandCoordinator(
                 // consult a receipt left by the newer Bridge.
                 val unsupportedPredictionRetry = pending?.message?.delivery == "prediction" &&
                     failure is ApiFailure && failure.status == 400 && failure.code == "invalid_request"
+                // Shutdown can reject a retry before reading a previous acceptance.
+                // It can also be the journal's stored refusal. Never replay to find out.
+                val interruptedSend = sendStarted && failure is ApiFailure &&
+                    failure.status == 503 && failure.code == "server_closing"
                 if (failure is ApiFailure) {
-                    transportLost = sendStarted && failure.status == 0
-                    if (unsupportedPredictionRetry) storage.markCommandUncertain(id, next)
+                    if (sendStarted && failure.status == 0) checkReceiptFor = next
+                    if (interruptedSend) {
+                        storage.markCommandUncertain(id, next)
+                        checkReceiptFor = storage.pendingCommand(id)
+                        // A read before this attempt cannot confirm its outcome.
+                        requestOwner.receiptReads.remove(operation)
+                    } else if (unsupportedPredictionRetry) storage.markCommandUncertain(id, next)
                     else if (failure.isMessagePreDispatchRefusal()) storage.removeCommand(id, operation)
                     else if (failure.status == 409) storage.markCommandUncertain(id, next)
                     try { persistLatest() } catch (saveFailure: Exception) {
@@ -292,14 +304,14 @@ internal class CommandCoordinator(
                         compatibilityCommand = action to next.message?.delivery
                         view = view.copy(compatibilityIssue = it)
                     }
-                    error(if (unsupportedPredictionRetry) uncertainCommandMessage(next)
+                    error(if (interruptedSend || unsupportedPredictionRetry) uncertainCommandMessage(next)
                         else failure.message ?: "The command could not be confirmed. Retry checks the same operation.")
                 }
             } finally {
                 if (requestOwner.jobs[id] == currentCoroutineContext()[Job]) requestOwner.jobs.remove(id)
                 if (requestOwner === owner && context().threadId == id) {
                     synchronize(restoring = false)
-                    if (transportLost && currentCoroutineContext().isActive && storage.pendingCommand(id) === next)
+                    if (checkReceiptFor != null && currentCoroutineContext().isActive && storage.pendingCommand(id) === checkReceiptFor)
                         reconcileMessageReceipt(id)
                 }
             }
@@ -308,7 +320,7 @@ internal class CommandCoordinator(
         return true
     }
     fun confirmReviewed(id: String? = context().threadId, pending: PendingCommand? = storage.pendingCommand(id)) {
-        if (id == null || pending?.uncertain != true || !matchesReservation(id, pending) ||
+        if (id == null || pending?.canReviewDelivery != true || !matchesReservation(id, pending) ||
             isRunning(id) || settlingReceiptThreadId == id) return
         storage.removeCommand(id, pending.operationId)
         view = view.copy(pendingSend = false, pendingStop = false, uncertain = false, pending = null)

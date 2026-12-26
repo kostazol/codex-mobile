@@ -689,6 +689,24 @@ The BFF MUST preserve uncertain operation records and MUST NOT silently redispat
 - **AND** a missing source binding, mismatched intent, uncommitted or uncertain
   receipt, lost connection, or changed local session keeps the pending state.
 
+#### Scenario: Shutdown interrupts a send in an existing chat
+- **WHEN** an initial send or its explicit retry returns HTTP 503 with
+  `server_closing`
+- **THEN** Android retains the exact request as uncertain. The visible chat
+  checks the receipt without sending the message again. A refusal during
+  shutdown does not establish whether an earlier attempt reached the queue.
+- **AND** only a matching accepted receipt settles the command automatically.
+
+#### Scenario: A saved send has no conclusive receipt after an update
+- **WHEN** a send is no longer running, including a retryable send restored
+  without its original error
+- **THEN** the user can check the conversation and queue and explicitly
+  unlock the draft. This releases only the displayed reservation and keeps
+  text and attachments. Cancel leaves the reservation intact.
+- **AND** review never submits or cancels remote work. A retryable send has a
+  separate confirmation for resubmitting its original request. An uncertain
+  send cannot be retried.
+
 #### Scenario: A retry control survives after the receipt settles its send
 - **WHEN** a displayed retry action runs after its displayed command has settled
 - **THEN** Android keeps the current draft and sends no new message.

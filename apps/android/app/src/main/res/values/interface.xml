@@ -111,6 +111,10 @@
     <string name="ui_summary_shortened">Summary preview shortened.</string>
     <string name="ui_switch_chat">Switch chat</string>
     <string name="ui_answer_review_note">The answer may already have reached your computer. Check the conversation before allowing another answer. Your draft will be kept.</string>
+    <string name="ui_unlock_draft_title">Unlock this draft?</string>
+    <string name="ui_unlock_draft">Unlock</string>
+    <string name="ui_unlock_draft_note">Your text and attachments will stay in the editor. Nothing will be sent. If the message is already in the chat or queue, remove the parts you already sent from the draft.</string>
+    <string name="ui_retry_send_note">The app will retry the original request with the same text and attachments. If the message is already in the chat or queue, tap Cancel, then I checked the conversation.</string>
     <string name="ui_command_review_note">Your computer may have received the command. Check the conversation and queue before sending again. Your draft will be kept.</string>
     <string name="ui_saved_messages_note">These saved messages will stay here until you choose an action.</string>
     <string name="ui_queue_remove_note">This message may already have reached the conversation. Check it first. Removing this queue entry will not retract a delivered message.</string>
