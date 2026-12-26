@@ -189,7 +189,11 @@ class ApplicationOwnershipScenarioTest {
         val answers = CopyOnWriteArrayList<AnswerRequest>()
         override suspend fun pair(secret: String, operationId: String) = session
         override suspend fun refresh(token: String, operationId: String) = session
-        override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, capabilities)
+        val identityReads = AtomicInteger()
+        override suspend fun identity(token: String): Identity {
+            identityReads.incrementAndGet()
+            return Identity(1, session.serverId, session.accountEpoch, capabilities)
+        }
         override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("shared-chat", "Synthetic application work", 1, "idle"), Chat("other", "Other synthetic work", 1, "idle")), revision = "catalog", observedAt = 1000, activityCoverage = "complete"))
         override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id, emptyList(), revision = "history", observedAt = 1000))
         override suspend fun composer(token: String, id: String) = ComposerOptions(models = listOf(ComposerModel("model-a", "Synthetic model", efforts = listOf("low"), defaultEffort = "low")), selectedModel = "model-a", selectedEffort = "low", canSend = true)
@@ -291,14 +295,17 @@ class ApplicationOwnershipScenarioTest {
             withTimeout(5000) { while (disk.load().drafts["shared-chat"] != "Retained application draft") delay(20) }
             compose.runOnIdle { vm.controller.openSessionStatus() }
             compose.onNodeWithTag("session-status-sheet").assertIsDisplayed()
+            val reads = peer.identityReads.get()
             compose.runOnIdle { available.get().invoke() }
-            compose.waitUntil(5000) { !vm.state.value.sessionStatusVisible }
-            compose.runOnIdle { vm.controller.openSessionStatus() }
+            compose.waitUntil(5000) { peer.identityReads.get() > reads }
+            assertTrue(vm.state.value.sessionStatusVisible)
             compose.onNodeWithTag("session-status-sheet").assertIsDisplayed()
             compose.runOnIdle { models.clear() }; withTimeout(5000) { owned.get()!!.join() }
             assertEquals(1, closes.get())
+            val retiredReads = peer.identityReads.get()
             compose.runOnIdle { available.get().invoke() }
             compose.onNodeWithTag("session-status-sheet").assertIsDisplayed()
+            assertEquals(retiredReads, peer.identityReads.get())
             assertTrue(vm.state.value.sessionStatusVisible); assertEquals("Retained application draft", vm.state.value.draft)
             assertEquals("Retained application draft", disk.load().drafts["shared-chat"]); assertEquals(0, mainIo.get())
             capture("viewmodel-retired", c, false)
