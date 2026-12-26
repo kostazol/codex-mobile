@@ -2,13 +2,21 @@
 
 ## Windows phone pairing layout, 2026-12-27
 
-The previous fixed rows clipped buttons at 144 DPI. The Bridge dialog now
-places one primary QR action below the address. The scan and manual pages
-share the same five-minute invitation. The Windows layout fixture uses
-synthetic invitations and an isolated clipboard sink. For this change run
-`node scripts/mobile.mjs validation run --base 434bd46a`. Before local
-Setup, verify the retained launcher, the running App Server and a quiet
-handoff for mobile sends. Do not issue a real invitation to inspect layout.
+The old fixed rows clipped buttons at 144 DPI. The Bridge dialog now places
+one primary QR action below the address. Scanning and manual entry share
+one five-minute invitation. Commit `6ece06fd` passed impact validation
+against `434bd46a`, including security. The layout fixture covered English
+and Russian at 96 and 144 DPI with synthetic invitations and an isolated
+clipboard. See `artifacts/phone-pairing-0.11.136` for screenshots.
+
+Windows Setup installed Bridge 0.11.136 locally. The installed pairing window
+at 144 DPI showed one enabled QR action fully inside the window. Verified
+backup and rollback files, pairing, protected startup, seven retained processes,
+HTTP boundaries and authenticated catalog access. The temporary device was
+revoked. Keep `.local/phone-layout/activation` for installation and readback
+receipts. No publication or Android or macOS update. A physical phone scan
+and live message delivery were not tested. Run
+`node scripts/mobile.mjs validation status` for the recorded checks.
 
 ## Interrupted delivery in an existing chat, 2026-12-27
 
@@ -16,7 +24,8 @@ Android 0.11.136 (149) treats a shutdown reply as an uncertain send and
 checks the exact receipt. A saved send without its original error now has
 the same manual review path. After checking the chat and queue, unlock to
 edit the draft and files without submitting them. Retrying a retryable
-request requires separate confirmation. Keep Bridge 0.11.135 running.
+request requires separate confirmation. The Android fix kept the existing
+Bridge 0.11.135 contract.
 
 Three state cases reproduced the issue before the fix. Commit `252bf56b`
 passed impact validation against `5ab964cc` including security, 682 JVM
