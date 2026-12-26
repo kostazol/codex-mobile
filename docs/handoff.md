@@ -1,16 +1,25 @@
 # Local operation
 
-## Catalog recovery, drafts and QR pairing, 2026-12-26
+## Catalog recovery, drafts and QR pairing, 2026-12-27
 
 The Android 0.11.135 candidate keeps the visible history on network changes,
 protects unsaved oversized edits and shows localized failure recovery. A
 single invitation format serves Windows, Android and the Mac window. Camera
 access is optional. The Mac app is new in source and is absent from 0.11.134.
-Focused checks passed for Android JVM, the Windows dialog at 144 DPI in
-both languages, the C# catalog and the Mac launcher logic. Native camera
-capture and Apple silicon installation and launch still need device checks.
-Run `node scripts/mobile.mjs validation run` for current impact evidence.
-Keep local installation and publication separate.
+
+Commit `79fad564` passed the impact plan and security checks. The signed
+APK (148) matches the admitted bytes. Setup installed Windows Bridge
+0.11.135 locally with backup, startup supervision, pairing, Desktop and
+the managed App Server preserved. The public route checks and authenticated
+catalog read passed. The temporary client was revoked. Keep the installation
+and readback receipts in `.local/pairing-135/activation`. The current App
+Server is 0.180.0, beyond the 0.179.0 qualification. Live sends and queue
+consumption remain unverified. No release was published.
+
+Mac launcher logic passed its fixture checks. Packaging, installation,
+launch on Apple silicon and scanning from a physical phone remain unverified.
+Run `node scripts/mobile.mjs validation status` for the application check
+and `node scripts/mobile.mjs validation plan --base 79fad564` for later edits.
 
 ## Windows validation and macOS delivery, 2026-12-26
 
