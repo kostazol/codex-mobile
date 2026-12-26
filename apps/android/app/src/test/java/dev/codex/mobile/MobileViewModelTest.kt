@@ -23,10 +23,16 @@ import org.junit.Test
 private class ViewModelDependencies(private val disk: PrivateStore) : ControllerDependencies {
     var creations = 0
     var preparations = 0
+    var identityReads = 0
     var prepare: suspend () -> Unit = {}
     override fun create(scope: CoroutineScope): MobileController {
         creations++
-        return MobileController({ WriteBoundaryApi(writeSession("vm")) }, disk, scope)
+        return MobileController({ object : WriteBoundaryApi(writeSession("vm")) {
+            override suspend fun identity(token: String): Identity {
+                identityReads++
+                return super.identity(token)
+            }
+        } }, disk, scope)
     }
     override suspend fun prepare() { preparations++; prepare.invoke() }
 }
@@ -63,10 +69,15 @@ class MobileViewModelTest {
             first.controller.foreground(); runCurrent(); first.controller.openSessionStatus(); runCurrent()
             assertTrue(first.state.value.sessionStatusVisible)
             val subscription = network.subscriptions.single()
-            subscription.available(); runCurrent(); assertFalse(first.state.value.sessionStatusVisible)
-            first.controller.openSessionStatus(); runCurrent(); assertTrue(first.state.value.sessionStatusVisible)
-            store.clear(); store.clear(); assertEquals(1, subscription.closes)
+            val before = dependencies.identityReads
             subscription.available(); runCurrent()
+            assertEquals(before + 1, dependencies.identityReads)
+            assertTrue("A new network keeps the current status panel open", first.state.value.sessionStatusVisible)
+            store.clear(); store.clear(); assertEquals(1, subscription.closes)
+            val cleared = first.state.value
+            subscription.available(); runCurrent()
+            assertSame(cleared, first.state.value)
+            assertEquals(before + 1, dependencies.identityReads)
             assertTrue("An already queued old callback cannot mutate cleared UI state", first.state.value.sessionStatusVisible)
         } finally { store.clear(); runCurrent(); Dispatchers.resetMain() }
     }
