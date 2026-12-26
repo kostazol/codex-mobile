@@ -165,6 +165,108 @@ public sealed class ProjectCacheTests
         Assert.Equal(2, history.Reads);
     }
 
+    private sealed class PartialHistory(bool missing, bool delayed = false) : IDesktopThreadActivityTool
+    {
+        public int FullReads;
+        public int TargetedReads;
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<string?> PhaseAsync(string threadId, string turnId, CancellationToken ct) => throw new NotSupportedException();
+        public async Task<DesktopProjectSnapshot> ProjectHistoryForAsync(string threadId, string turnId, IReadOnlySet<string> wanted,
+            int maxPages, CancellationToken ct)
+        {
+            Assert.Equal("target", Assert.Single(wanted));
+            TargetedReads++;
+            var assignments = new Dictionary<string, string>();
+            if (!missing) assignments["target"] = delayed ? "p2" : "p1";
+            Started.TrySetResult();
+            if (delayed) await Release.Task.WaitAsync(ct);
+            return new([], assignments) { Complete = false };
+        }
+        public Task<DesktopProjectSnapshot> ProjectHistoryAsync(string threadId, string turnId, CancellationToken ct)
+        {
+            FullReads++;
+            return Task.FromResult(new DesktopProjectSnapshot([], new Dictionary<string, string> { ["target"] = "p1", ["other"] = "p1" }));
+        }
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task LateTitleSearchCannotReplaceNewerFullDesktopMembership()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var history = new PartialHistory(false, delayed: true);
+        await using var peer = Make(root.Root, history);
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var pending = peer.Source.SearchThreadsAsync(epoch, "device", null, new(), "target", ct);
+        await history.Started.Task.WaitAsync(ct);
+        try
+        {
+            var fresh = await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "One", ct);
+            Assert.Equal("p1", Assert.Single(fresh.Recent).ProjectId);
+        }
+        finally { history.Release.TrySetResult(); }
+        Assert.Equal("p1", Assert.Single((await pending).Recent).ProjectId);
+        var again = await peer.Source.SearchThreadsAsync(epoch, "device", null, new(), "target", ct);
+        Assert.Equal("p1", Assert.Single(again.Recent).ProjectId);
+        Assert.Equal(1, history.TargetedReads);
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ColdTitleSearchStopsAtExactDesktopEvidenceWithoutPublishingAPartialFolder(bool missing)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var history = new PartialHistory(missing);
+        await using var peer = Make(root.Root, history);
+        peer.Threads = [Row(), Row("other")];
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var result = await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "target", ct);
+        Assert.Equal(1, history.TargetedReads);
+        Assert.Equal(0, history.FullReads);
+        if (missing)
+        {
+            Assert.Empty(result.Recent);
+            Assert.Equal("incomplete", result.SearchCoverage);
+        }
+        else
+        {
+            Assert.Equal("target", Assert.Single(result.Recent).Id);
+            Assert.Equal("complete", result.SearchCoverage);
+            await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "target", ct);
+            Assert.Equal(1, history.TargetedReads);
+        }
+        var folder = await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "One", ct);
+        Assert.Equal(1, history.FullReads);
+        Assert.Equal(new[] { "target", "other" }, folder.Recent.Select(row => row.Id));
+        Assert.Equal("complete", folder.SearchCoverage);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task SearchDoesNotRescanDesktopForUnrelatedRowsWhenTheTitleHasVerifiedMembership()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var history = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string> { ["target"] = "p1" })
+            { IncompleteHistory = true };
+        await using var peer = Make(root.Root, history);
+        var epoch = await peer.Source.IdentityAsync(ct);
+        peer.Catalog.ObserveCatalog(epoch);
+        Assert.Equal("p1", (await Read(peer)).ProjectId);
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(16);
+        peer.Threads = [Row(), Row("unrelated")];
+        var reads = history.Callers.Count;
+        var result = await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "target", ct);
+        Assert.Equal("target", Assert.Single(result.Recent).Id);
+        Assert.Equal("complete", result.SearchCoverage);
+        Assert.Equal(reads, history.Callers.Count);
+        var byName = await peer.Source.SearchThreadsAsync(epoch, "device", null, new("p1"), "One", ct);
+        Assert.Equal("incomplete", byName.SearchCoverage);
+        Assert.True(history.Callers.Count > reads);
+    }
+
     [Fact(Timeout = 15000)]
     public async Task WarmRowsAvoidDesktopAndOrdinaryPageInvalidationPreservesMembership()
     {

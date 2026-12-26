@@ -216,7 +216,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     }
 
     private async Task<DesktopProjectSnapshot?> DesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct,
-        bool allowRefresh = true)
+        bool allowRefresh = true, IReadOnlySet<string>? wanted = null)
     {
         if (projectAssignments is null || seeds.Length == 0) return null;
         var key = Prepare(scope);
@@ -227,7 +227,9 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
             if (desktopMembership is { } cached && Fresh(cached.At, cached.History is not null ? 60 : 2))
                 return cached.History;
             if (!allowRefresh) return null;
-            task = desktopMembershipPending ??= Start(() => ReadDesktopHistoryAsync(scope, key, seeds));
+            if (desktopMembershipPending is not null) task = desktopMembershipPending;
+            else if (wanted is not null) task = Start(() => ReadDesktopHistoryAsync(scope, key, seeds, wanted, ct));
+            else task = desktopMembershipPending = Start(() => ReadDesktopHistoryAsync(scope, key, seeds));
         }
         var value = await task.WaitAsync(ct).ConfigureAwait(false);
         context.Check(scope);
@@ -254,19 +256,22 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         return assignment;
     }
 
-    private async Task<DesktopMembership> ReadDesktopHistoryAsync(NativeReadScope scope, Key key, string[] seeds)
+    private async Task<DesktopMembership> ReadDesktopHistoryAsync(NativeReadScope scope, Key key, string[] seeds,
+        IReadOnlySet<string>? wanted = null, CancellationToken ct = default)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, ct);
         // Leave headroom for the native catalog and Android's eight-second folder deadline.
         deadline.CancelAfter(TimeSpan.FromMilliseconds(6500));
         try
         {
             DesktopProjectSnapshot? history;
-            try { history = await LookupDesktopHistoryAsync(scope, seeds, deadline.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !lifetime.IsCancellationRequested) { history = null; }
+            try { history = await LookupDesktopHistoryAsync(scope, seeds, wanted, deadline.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested) { history = null; }
             catch (ApiFault error) when (DesktopMembershipUnavailable(error)) { history = null; }
             context.Check(scope);
             var value = new DesktopMembership(history, clock.GetTimestamp());
+            // Targeted reads belong only to their caller. Resolve caches verified IDs individually.
+            if (wanted is not null) return value;
             lock (gate)
             {
                 if (!Current(key)) throw ApiFault.SourceChanged();
@@ -274,11 +279,12 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
                 return desktopMembership = value;
             }
         }
-        finally { lock (gate) if (Current(key)) desktopMembershipPending = null; }
+        finally { lock (gate) if (wanted is null && Current(key)) desktopMembershipPending = null; }
     }
     private static bool DesktopMembershipUnavailable(ApiFault error) => error.Code is "desktop_projects_unavailable" or
         "desktop_project_history_incomplete" or "desktop_unavailable" or "codex_unavailable" or "source_busy" or "codex_read_failed";
-    private async Task<DesktopProjectSnapshot?> LookupDesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct)
+    private async Task<DesktopProjectSnapshot?> LookupDesktopHistoryAsync(NativeReadScope scope, string[] seeds,
+        IReadOnlySet<string>? wanted, CancellationToken ct)
     {
         foreach (var id in seeds)
         {
@@ -286,7 +292,9 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
             {
                 var turn = await NativeThreadReads.LatestCatalogTurnAsync(context, scope, id, ct).ConfigureAwait(false);
                 if (turn is null) continue;
-                var history = await projectAssignments!.ProjectHistoryAsync(id, turn, ct).ConfigureAwait(false);
+                var history = wanted is null
+                    ? await projectAssignments!.ProjectHistoryAsync(id, turn, ct).ConfigureAwait(false)
+                    : await projectAssignments!.ProjectHistoryForAsync(id, turn, wanted, DesktopProjectTools.ProjectHistoryPageBudget, ct).ConfigureAwait(false);
                 context.Check(scope);
                 return history;
             }

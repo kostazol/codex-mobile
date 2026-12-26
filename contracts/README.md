@@ -1209,16 +1209,22 @@ Nonblank `GET /v1/threads?q=<fragment>` searches conversation titles, resolved
 project names and verified scheduled-task labels case-insensitively. The
 fragment is limited to 160 characters. Search scans bounded native metadata
 pages and includes matching priority conversations without fetching a
-transcript. Each response contains at most ten distinct matches. A request
-can return no matches with a continuation while it scans older metadata.
+transcript. Each response contains at most ten distinct matches. Once a
+source page yields a match, the server can return it immediately with a
+continuation for any buffered matches and older pages. A request can also
+return no matches with a continuation while it scans older metadata.
 The optional `projectId` and `projectless=true` filters retain their exact
-membership semantics.
+membership semantics. The project cache supplies membership evidence only.
+Search reads current-account interactive metadata to establish which chats
+are visible. A targeted Desktop read may confirm individual matches but
+cannot establish a complete folder or prove that an unseen chat is projectless.
 
 Search responses include `searchCoverage`. A `partial` page has a
 `nextCursor`. A `complete` page has exhausted the source. An `incomplete`
 page means source coverage or membership could not be established. It has no
-continuation and can contain verified matches. An unavailable source can
-return an HTTP error. The search cursor binds the authenticated device,
+continuation and can contain verified matches. A timeout before the first
+source page can return `503 thread_search_incomplete`. An unavailable source
+can also return an HTTP error. The search cursor binds the authenticated device,
 source and account, exact project filter and normalized fragment. It expires
 on source change or after five inactive minutes. The immediately preceding
 continuation can be retried after a lost response. An expired or mismatched

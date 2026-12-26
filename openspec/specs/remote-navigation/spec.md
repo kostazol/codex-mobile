@@ -43,6 +43,11 @@ foreground resume SHALL retain their established destinations.
   keyboard searches that scope with independent continuation and no transcript
   reads. The phone distinguishes incomplete, unsupported and offline results
   and reports zero results only after exhaustion.
+- **AND** the server returns verified matches from the first matching page
+  without waiting for older pages to fill ten slots. Continuations preserve
+  any buffered matches and scan the remaining current-account interactive
+  chats. A missing project assignment for an unrelated chat does not delay a
+  title or task match when no eligible project name can match the query.
 - **AND** edits, clearing, cancellation and scope changes prevent late remote
   replies from replacing loaded matches. Opening a result selects its saved
   connection and exact chat. Back restores its results and list position.

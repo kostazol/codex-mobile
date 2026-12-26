@@ -1,5 +1,18 @@
 # Local operation
 
+## Catalog search latency, 2026-12-26
+
+Bridge search uses the indexed interactive defaults with current-account
+filtering and returns a continuation as soon as it finds matches. Sparse
+title and task searches check only missing relevant project assignments.
+Full folder evidence stays separate. The installed App Server returned the
+same set of eligible IDs with both filters. A blocked first page reproduced
+the retryable timeout in a controlled test. The original HTTP 503 did not
+retain its error code. See `.local/search-1226` for private measurements and
+installation evidence when available. Run
+`node scripts/mobile.mjs validation run --base 92199458` for the server change.
+Android is unchanged. No publication was requested.
+
 ## Project refresh and retention, 2026-12-26
 
 The Bridge caches read-only membership separately from pending operations,

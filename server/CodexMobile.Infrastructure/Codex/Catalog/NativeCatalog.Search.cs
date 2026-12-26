@@ -93,7 +93,8 @@ public sealed partial class NativeCatalog
             var seeds = search.Seeds;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(9), clock);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(linked.Token, timeout.Token);
-            for (var batch = 0; state.HasMore && buffered.Count < SearchPageSize && batch < NativePagesPerRequest; batch++)
+            // Return verified hits immediately. Only empty batches need to scan ahead.
+            for (var batch = 0; state.HasMore && buffered.Count == 0 && batch < NativePagesPerRequest; batch++)
             {
                 try
                 {
@@ -116,17 +117,19 @@ public sealed partial class NativeCatalog
                     }
                     var nextSeeds = seeds.Concat(native.Where(Interactive).Select(ThreadId)).Distinct(StringComparer.Ordinal).Take(3).ToArray();
                     var rows = Project(native, external, loadedPhases);
-                    var membership = await projects.SearchMembershipAsync(scope, search.Filter, rows, native, nextSeeds, membershipRevision, budget.Token).ConfigureAwait(false);
+                    var (decorated, taskCoverage) = Scheduler is null ? (rows, true)
+                        : await Scheduler.DecorateForSearchAsync(scope.Epoch, rows, budget.Token).ConfigureAwait(false);
+                    var names = native.ToDictionary(ThreadId, row => CatalogCodec.Text(CatalogCodec.Field(row, "name")), StringComparer.Ordinal);
+                    bool Matches(ThreadSummary row) => MatchesSearch(row, names[row.Id], search.Term);
+                    var membership = await projects.SearchMembershipAsync(scope, search.Filter, decorated, native, nextSeeds,
+                        membershipRevision, search.Term, Matches, budget.Token).ConfigureAwait(false);
                     if (ChangedRevision(state.ProjectRevision, membership.Revision) || ChangedRevision(state.DesktopRevision, membership.DesktopRevision) ||
                         membership.Revision is null && (search.Filter.ProjectId is not null || search.Filter.Projectless))
                     {
                         state = state with { HasMore = false, Complete = false };
                         break;
                     }
-                    var (decorated, taskCoverage) = Scheduler is null ? (membership.Rows, true)
-                        : await Scheduler.DecorateForSearchAsync(scope.Epoch, membership.Rows, budget.Token).ConfigureAwait(false);
-                    var names = native.ToDictionary(ThreadId, row => CatalogCodec.Text(CatalogCodec.Field(row, "name")), StringComparer.Ordinal);
-                    var matches = decorated.Where(row => MatchesSearch(row, names[row.Id], search.Term));
+                    var matches = membership.Rows.Where(Matches);
                     if (first) matches = matches.OrderByDescending(HasPriority);
                     foreach (var row in matches)
                         if (!search.Seen.Contains(row.Id) && seen.Add(row.Id)) buffered.Add(new(row, first && HasPriority(row)));
@@ -210,8 +213,9 @@ public sealed partial class NativeCatalog
         var input = new Dictionary<string, object?>
         {
             ["limit"] = NativeSearchPageSize, ["sortKey"] = "updated_at", ["sortDirection"] = "desc",
-            ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = true,
-            ["sourceKinds"] = new[] { "cli", "vscode", "appServer" }
+            // The default interactive source set uses the fast indexed path with account filtering.
+            // Explicit sourceKinds makes App Server 0.180 scan the same catalog much more slowly.
+            ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = true
         };
         if (cursor is not null) input["cursor"] = cursor;
         var page = await context.ReadAsync(scope, "thread/list", input, ct).ConfigureAwait(false);
@@ -224,7 +228,8 @@ public sealed partial class NativeCatalog
     }
 
     private static bool SearchVisible(JsonElement row) => !Child(row) && !UsageProjection.Truthy(CatalogCodec.Field(row, "archived")) &&
-        !UsageProjection.Truthy(CatalogCodec.Field(row, "ephemeral"));
+        !UsageProjection.Truthy(CatalogCodec.Field(row, "ephemeral")) &&
+        (CatalogCodec.Field(row, "source").ValueKind == JsonValueKind.Undefined || Interactive(row));
 
     private static string ThreadId(JsonElement row) => CatalogCodec.Thread(row).Id;
     private static bool ChangedRevision(string? previous, string? current) => previous is not null && current is not null && current != previous;

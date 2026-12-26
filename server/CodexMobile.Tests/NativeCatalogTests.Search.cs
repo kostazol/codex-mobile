@@ -10,6 +10,61 @@ namespace CodexMobile.Tests;
 public sealed partial class NativeCatalogTests
 {
     [Fact(Timeout = 30000)]
+    public async Task ThreadSearchUsesIndexedInteractiveDefaultsAndDoesNotWaitForOlderPagesAfterAMatch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(directory.Root))
+        {
+            Threads = [Thread("needle-one"), .. Enumerable.Range(1, 99).Select(i => Thread($"other-{i}")), Thread("needle-two")]
+        };
+        var send = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            // Reproduce a slow explicit source-kind query exceeding the first page budget.
+            if (request.GetProperty("method").GetString() == "thread/list" &&
+                request.GetProperty("params").TryGetProperty("sourceKinds", out _)) return;
+            send(stream, request);
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var page = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new("p1"), "needle", ct);
+        Assert.Equal("needle-one", Assert.Single(page.Recent).Id);
+        Assert.Equal("partial", page.SearchCoverage);
+        Assert.NotNull(page.NextCursor);
+        Assert.Equal(1, peer.Calls("thread/list"));
+        var more = await peer.Source.SearchThreadsAsync(epoch, "phone", page.NextCursor, new("p1"), "needle", ct);
+        Assert.Equal("needle-two", Assert.Single(more.Recent).Id);
+        Assert.Equal("complete", more.SearchCoverage);
+        Assert.All(peer.Native.Requests.Where(request => request.GetProperty("method").GetString() == "thread/list"), request =>
+        {
+            var input = request.GetProperty("params");
+            Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+            Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
+            Assert.False(input.GetProperty("archived").GetBoolean());
+            Assert.False(input.TryGetProperty("sourceKinds", out _));
+        });
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchRejectsNonInteractiveOriginsAndMatchesFullNamesBeforeClipping()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        static JsonElement Row(string id, object source) => JsonSerializer.SerializeToElement(new
+            { id, source, name = new string('x', 170) + "needle", projectId = "p1", updatedAt = 123 });
+        await using var peer = new CatalogPeer(new CatalogState(root.Root))
+        {
+            Threads = [Row("cli", "cli"), Row("editor", "vscode"), Row("server", "appServer"),
+                Row("unknown", "unknown"), Row("script", "exec"), Row("agent", new { subAgent = "review" }),
+                Row("custom", new { custom = "other" })]
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var results = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new("p1"), "NEEDLE", ct);
+        Assert.Equal(new[] { "cli", "editor", "server" }, results.Recent.Select(row => row.Id));
+        Assert.Equal("complete", results.SearchCoverage);
+    }
+
+    [Fact(Timeout = 30000)]
     public async Task ThreadSearchFindsOldMatchesAcrossEmptyNativePagesAndContinuesPastMetadataSnapshot()
     {
         var ct = TestContext.Current.CancellationToken;

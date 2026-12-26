@@ -33,10 +33,12 @@ public sealed partial class NativeProjectIndex
         lock (gate)
         {
             if (!Current(key)) throw ApiFault.SourceChanged();
-            return rows.Any(row => NeedsDesktopAssignment(source, row.Id, row.Native) &&
-                (!Verified(row.Id) || known.GetValueOrDefault(row.Id)?.Source != "desktop"));
+            return rows.Any(row => NeedsHistory(source, row.Id, row.Native));
         }
     }
+
+    private bool NeedsHistory(CatalogMembership source, string id, string? native) =>
+        NeedsDesktopAssignment(source, id, native) && (!Verified(id) || known.GetValueOrDefault(id)?.Source != "desktop");
 
     internal void Maintain()
     {

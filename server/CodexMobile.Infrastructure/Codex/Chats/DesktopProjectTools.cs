@@ -56,7 +56,7 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
     public const int MaximumFrameBytes = 1024 * 1024;
     private const int HistoryPageLimit = 50;
     private const int HistoryPageBudget = 3;
-    private const int ProjectHistoryPageBudget = 20;
+    internal const int ProjectHistoryPageBudget = 20;
     private static ApiFault Unavailable() => new(503, "desktop_projects_unavailable", "Open Codex Desktop to synchronize this chat's project.", true);
     private static ApiFault Unknown() => new(504, "desktop_project_outcome_unknown", "The Desktop project update could not be confirmed. It will be checked without sending it again.");
     private static ApiFault ArchiveUnknown() => new(504, "command_outcome_unknown", "The Desktop archive operation could not be confirmed. Refresh the chat list before another operation.");
