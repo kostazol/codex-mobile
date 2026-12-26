@@ -34,12 +34,13 @@ internal sealed class AnswerFixtureSource : ICodexSource, IQuestionAnswerSource
 
 public sealed class QuestionAnswerTests
 {
-    [Fact(Timeout = 60000)]
-    public async Task AnswerHttpNormalizationAndOrderedJournalHashMatchActualLegacyRoutes()
+    [Theory(Timeout = 60000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task AnswerHttpNormalizationAndOrderedJournalHashMatchActualLegacyRoutes(int batch)
     {
         var ct = TestContext.Current.CancellationToken; var directory = Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES")!;
         using var rows = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(directory, "answer-http-cases.json"), ct)); Assert.Equal(15, rows.RootElement.GetArrayLength());
-        foreach (var row in rows.RootElement.EnumerateArray())
+        foreach (var row in HttpFixtureBatches.Rows(rows.RootElement, batch))
         {
             var source = new AnswerFixtureSource(); await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
             using var content = new StringContent(row.GetProperty("raw").Deserialize<string>(ApiJson.Wire)!, Encoding.UTF8, "application/json"); using var response = await client.PostAsync("/v1/threads/chat/questions/respond", content, ct);

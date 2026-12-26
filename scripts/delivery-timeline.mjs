@@ -1,7 +1,8 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';import path from 'node:path';import {randomUUID} from 'node:crypto';import {hash,stable} from './impact-util.mjs';import {safeImpactDirectory} from './impact-proof.mjs';import {assertReleasePath} from './release-paths.mjs';
 const ensure=(ok,message)=>{if(!ok)throw Error(message);};
 const inside=(root,value)=>{const target=path.resolve(root,value),relative=path.relative(root,target);ensure(relative&&relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative),'Delivery evidence escaped workspace');return target;};
-const validTargets=targets=>Array.isArray(targets)&&targets.length>0&&new Set(targets).size===targets.length&&targets.every(x=>['apk','bridge','source','server'].includes(x));
+const artifactTargets=['apk','bridge','macos'];
+const validTargets=targets=>Array.isArray(targets)&&targets.length>0&&new Set(targets).size===targets.length&&targets.every(x=>artifactTargets.includes(x)||x==='source'||x==='server');
 const folder=async root=>{const d=path.join(await safeImpactDirectory(root),'requests');await mkdir(d,{recursive:true});return d;};
 async function save(root,r,{activate=false}={}){const dir=await folder(root);await writeFile(path.join(dir,r.id+'.json'),stable(r));if(activate)await writeFile(path.join(dir,'active.json'),stable({id:r.id}));return r;}
 export async function readDeliveryRequest(root,id){const dir=await folder(root);if(!id)try{id=JSON.parse(await readFile(path.join(dir,'active.json'),'utf8')).id;}catch(e){if(e.code==='ENOENT')return null;throw e;}ensure(/^[a-f0-9-]{36}$/.test(id),'Invalid delivery request ID');return JSON.parse(await readFile(path.join(dir,id+'.json'),'utf8'));}
@@ -15,24 +16,39 @@ export async function bindDeliveryCandidate(root,candidate,{requestId,targets}={
   if(previousNotes!==nextNotes&&stable(previousAssets)===stable(nextAssets)){
    // A release description change invalidates publication, not an already
    // verified activation or source commit with identical source/asset bytes.
-   delete r.completions.apk;
-   delete r.completions.bridge;
+   for(const target of artifactTargets)delete r.completions[target];
   }else r.completions={};
   r.readyAt=null;
  }
  r.candidate=candidate;
  r.events.push({type:'candidate-bound',at:new Date().toISOString(),source:candidate.source,apkSha256:candidate.apkSha256??null,
-  ...(candidate.bridgeSha256?{bridgeSha256:candidate.bridgeSha256}:{}),...(candidate.notesSha256?{notesSha256:candidate.notesSha256}:{})});
+  ...(candidate.bridgeSha256?{bridgeSha256:candidate.bridgeSha256}:{}),...(candidate.macosSha256?{macosSha256:candidate.macosSha256}:{}),
+  ...(candidate.notesSha256?{notesSha256:candidate.notesSha256}:{})});
  return save(root,r);
 }
 export async function recordDeliveryEvent(root,event,requestId){const r=await readDeliveryRequest(root,requestId);if(!r||r.readyAt)return;r.events.push({...event,at:new Date().toISOString()});await save(root,r);}
-export function deliveryTiming(r,now=Date.now()){const end=r.readyAt?Date.parse(r.readyAt):now,elapsedMs=Math.max(0,end-Date.parse(r.requestedAt));return {requestId:r.id,requestedAt:r.requestedAt,startBasis:r.startBasis,readyAt:r.readyAt,elapsedMs,requestToReadyMs:r.readyAt&&r.startBasis!=='prepare-fallback'?elapsedMs:null,prepareFallbackToReadyMs:r.readyAt&&r.startBasis==='prepare-fallback'?elapsedMs:null,pendingTargets:r.targets.filter(x=>!r.completions[x]),deliveryCommandMs:r.completions.apk?.deliveryCommandMs??r.completions.bridge?.deliveryCommandMs??r.completions.source?.deliveryCommandMs??r.events.findLast(x=>x.type==='published-readback')?.deliveryCommandMs??null};}
+export function deliveryTiming(r,now=Date.now()){const end=r.readyAt?Date.parse(r.readyAt):now,elapsedMs=Math.max(0,end-Date.parse(r.requestedAt));return {requestId:r.id,requestedAt:r.requestedAt,startBasis:r.startBasis,readyAt:r.readyAt,elapsedMs,requestToReadyMs:r.readyAt&&r.startBasis!=='prepare-fallback'?elapsedMs:null,prepareFallbackToReadyMs:r.readyAt&&r.startBasis==='prepare-fallback'?elapsedMs:null,pendingTargets:r.targets.filter(x=>!r.completions[x]),deliveryCommandMs:r.completions.apk?.deliveryCommandMs??r.completions.bridge?.deliveryCommandMs??r.completions.macos?.deliveryCommandMs??r.completions.source?.deliveryCommandMs??r.events.findLast(x=>x.type==='published-readback')?.deliveryCommandMs??null};}
 function requirePublicationNotes(candidate,target,result) {
- if((target==='apk'||target==='bridge')&&candidate.notesSha256)
+ if(artifactTargets.includes(target)&&candidate.notesSha256)
   ensure(result.notesSha256===candidate.notesSha256,'Release description readback differs from frozen notes');
 }
-export async function completeDeliveryTarget(root,id,target,result,{now=Date.now()}={}){const r=await readDeliveryRequest(root,id);ensure(r?.candidate&&r.targets.includes(target),'Unexpected delivery target');ensure(result.passed===true&&result.source===r.candidate.source,'Target readback does not match frozen source');ensure(result.finishedAt&&Date.parse(result.finishedAt)>=Date.parse(r.requestedAt)&&Date.parse(result.finishedAt)<=now+5000,'Stale or future target readback');if(target==='apk')ensure(result.apkSha256===r.candidate.apkSha256,'APK target differs from frozen bytes');if(target==='bridge')ensure(/^[a-f0-9]{64}$/.test(result.bridgeSha256??'')&&result.bridgeSha256===r.candidate.bridgeSha256,'Bridge target differs from frozen bytes');requirePublicationNotes(r.candidate,target,result);if(r.readyAt)return deliveryTiming(r,now);r.completions[target]={...result,recordedAt:new Date(now).toISOString()};r.events.push({type:'target-ready',target,at:new Date(now).toISOString()});if(r.targets.every(x=>r.completions[x]))r.readyAt=new Date(now).toISOString();await save(root,r);return deliveryTiming(r,now);}
-/** Record APK/source publication even when the owner only requested server activation. */
+export async function completeDeliveryTarget(root,id,target,result,{now=Date.now()}={}){
+ const r=await readDeliveryRequest(root,id);
+ ensure(r?.candidate&&r.targets.includes(target),'Unexpected delivery target');
+ ensure(result.passed===true&&result.source===r.candidate.source,'Target readback does not match frozen source');
+ ensure(result.finishedAt&&Date.parse(result.finishedAt)>=Date.parse(r.requestedAt)&&Date.parse(result.finishedAt)<=now+5000,'Stale or future target readback');
+ if(target==='apk')ensure(result.apkSha256===r.candidate.apkSha256,'APK target differs from frozen bytes');
+ if(target==='bridge')ensure(/^[a-f0-9]{64}$/.test(result.bridgeSha256??'')&&result.bridgeSha256===r.candidate.bridgeSha256,'Bridge target differs from frozen bytes');
+ if(target==='macos')ensure(/^[a-f0-9]{64}$/.test(result.macosSha256??'')&&result.macosSha256===r.candidate.macosSha256,'macOS target differs from frozen bytes');
+ requirePublicationNotes(r.candidate,target,result);
+ if(r.readyAt)return deliveryTiming(r,now);
+ r.completions[target]={...result,recordedAt:new Date(now).toISOString()};
+ r.events.push({type:'target-ready',target,at:new Date(now).toISOString()});
+ if(r.targets.every(x=>r.completions[x]))r.readyAt=new Date(now).toISOString();
+ await save(root,r);
+ return deliveryTiming(r,now);
+}
+/** Keep publication evidence separate from installed server activation. */
 export async function recordPublishedDelivery(root,id,target,result){
  const r=await readDeliveryRequest(root,id);ensure(r?.candidate&&result.passed===true&&result.source===r.candidate.source,'Published source does not match request');
  if(r.targets.includes(target))return completeDeliveryTarget(root,id,target,result);

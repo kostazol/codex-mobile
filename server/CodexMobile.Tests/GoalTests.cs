@@ -225,11 +225,12 @@ public sealed class GoalTests
         rows.RootElement.GetProperty("native").EnumerateArray().First(value =>
             value.GetProperty("route").GetString() == "session" && value.GetProperty("config").GetProperty("name").GetString() == action);
 
-    [Fact(Timeout = 60000)]
-    public async Task GoalHttpMatchesActualFastifyValidationOrderedHashesAndKnownOrUncertainReplay()
+    [Theory(Timeout = 60000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task GoalHttpMatchesActualFastifyValidationOrderedHashesAndKnownOrUncertainReplay(int batch)
     {
         var ct = TestContext.Current.CancellationToken; using var data = await Cases(ct); var rows = data.RootElement.GetProperty("http"); Assert.Equal(30, rows.GetArrayLength());
-        foreach (var row in rows.EnumerateArray())
+        foreach (var row in HttpFixtureBatches.Rows(rows, batch))
         {
             var config = row.GetProperty("config"); var source = new GoalHttpSource(config.TryGetProperty("error", out var error) ? error.GetString() : null); await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
             async Task<HttpResponseMessage> Post() => await client.PostAsync("/v1/threads/chat/goal", new StringContent(row.GetProperty("raw").Deserialize<string>(ApiJson.Wire)!, Encoding.UTF8, "application/json"), ct);

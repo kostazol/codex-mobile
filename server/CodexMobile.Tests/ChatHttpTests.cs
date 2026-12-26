@@ -69,13 +69,14 @@ public sealed class ChatHttpTests
 {
     private static JsonElement Json(string value) { using var doc = JsonDocument.Parse(value, new JsonDocumentOptions { MaxDepth = 128 }); return doc.RootElement.Clone(); }
     private static void Same(JsonElement expected, JsonElement actual, string label) => Assert.True(JsonNode.DeepEquals(LegacyJson.Own(expected), LegacyJson.Own(actual)), label + ": expected " + LegacyJson.Stringify(expected)[..Math.Min(300, LegacyJson.Stringify(expected).Length)] + "; actual " + LegacyJson.Stringify(actual)[..Math.Min(300, LegacyJson.Stringify(actual).Length)]);
-    [Fact(Timeout = 120000)]
-    public async Task MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages()
+    [Theory(Timeout = 120000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages(int batch)
     {
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = TestContext.Current.CancellationToken };
         using var cases = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES")!, "chat-api-cases.json"), parallel.CancellationToken), new JsonDocumentOptions { MaxDepth = 128 });
         Assert.True(cases.RootElement.GetArrayLength() >= 80);
-        await Parallel.ForEachAsync(cases.RootElement.EnumerateArray(), parallel, async (row, ct) =>
+        await Parallel.ForEachAsync(HttpFixtureBatches.Rows(cases.RootElement, batch), parallel, async (row, ct) =>
         {
             var config = row.GetProperty("config"); var name = row.GetProperty("name").GetString()!; var kind = config.GetProperty("kind").GetString();
             var source = new ChatFixtureSource { Error = config.TryGetProperty("error", out var error) ? error.GetString() : null, EnqueueAction = config.TryGetProperty("enqueueAction", out var action) ? action.GetString() : null };

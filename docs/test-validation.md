@@ -89,9 +89,9 @@ select `GoalTests` even when the test file itself is unchanged.
    downloads and verifies draft assets and checks the prepared description before
    publishing. Neither step starts a
    build, functional suite or benchmark. Expired security requires a separate check.
-   An explicit request for `bridge` or `bridge,server` publishes the Windows
-   installer assets. An APK selected by validation remains in the admission
-   record. Include the `apk` target to publish both. Asset publication also
+   Use `bridge` for Windows Setup, `macos` for the Apple silicon server or
+   `bridge,macos` for a shared server release. A server package release
+   includes an admitted APK only when the request includes `apk`. Asset publication also
    pushes the exact admitted source commit to the configured repository's
    `main` and creates the matching tag. The owner's request to publish the
    current fix or release covers all of those standard delivery steps.
@@ -134,8 +134,8 @@ source and package.
 
 Every published stable release and preview needs a user-facing description. Review
 the last published release carrying each requested artifact, its exact tag,
-the new source diff and the current validation receipt. For a joint APK and
-Windows Bridge release, account for the differences from each artifact's
+the new source diff and the current validation receipt. For a joint
+release, account for the differences from each artifact's
 previous release independently. Cover the shipped changes, even when some
 source changes were distributed earlier for another platform. Keep existing
 substantive descriptions when auditing historical releases.
@@ -177,9 +177,9 @@ published body against those notes. On an existing published release with an
 edited description, reconcile the difference before retrying. Do not silently
 replace a substantive published description with a generated summary.
 
-For another owner-authorized platform release such as a macOS installer,
-follow the same content and remote-description verification requirements even
-when its packaging and publication use another maintained entry point.
+For a release with macOS, explain that the Apple silicon console server is
+a preview. Mention macOS 15+, both Arm64 .NET 10 runtimes and the unsigned,
+unnotarized installer in both languages.
 
 For source-only publication, `deliver prepare` creates no release tag or
 description.
@@ -202,7 +202,26 @@ identity. Android and Bridge must recognize normal version tags alongside
 historical preview tags. Verify the advertised version, release type, the
 public download links and the matching asset bytes.
 For standalone artifact releases, choose an unused stable version. Publish
-matching APK and Setup versions jointly when both are ready for release.
+matching versions jointly when the owner requests multiple platforms.
+
+### Joint Android and server release
+
+Start the request with `node scripts/mobile.mjs deliver begin --targets apk,bridge,macos`.
+After validating the clean source and obtaining the Windows Setup receipt,
+use the same plain version for the Mac package, APK and Windows installer.
+
+```powershell
+node scripts/mobile.mjs server-macos-package --version $version
+$macReceipt = "artifacts/codex-mobile-server-$version-macos-arm64/macos-build.json"
+node scripts/mobile.mjs deliver prepare --tag "v$version" --notes-file $notesFile --bridge-setup $setupReceipt --macos-build $macReceipt
+node scripts/mobile.mjs deliver publish --confirm-owner-publication
+```
+
+The local Mac receipt binds the clean commit and source inputs to the
+`.pkg`, portable `.tar.gz` and both SHA-256 files. Keep it local. The draft
+must contain exactly nine matching assets for the full request. A missing
+receipt, different source or altered file blocks publication. The stable
+tag identifies the release version. Mac runtime support remains a preview.
 
 ## Freeze the candidate
 
@@ -231,9 +250,20 @@ suite runs alongside JVM/lint. Other Node checks and all APK/native stages stay
 sequential. The parent waits for both workers and verifies their reports
 independently. Failure or interruption blocks later stages, and a successful
 peer remains reusable on retry. Hosted CI retains sequential stages.
-The broad Windows plan gives the C# foundation its own stage and runs Windows
-startup journeys serially. This reduces competition for temporary state files
-and leaves individual server test deadlines in place.
+Local Windows plans give the C# foundation its own stage even for a narrow
+selection because the migration suite runs every C# case. Windows startup
+journeys run serially. On Windows, `server-test`, the standalone impact
+worker and the Node foundation use xUnit `--max-threads 4`. This limits
+competing HTTP server fixtures and temporary state writes. The service keeps
+its normal processor count. On Windows, xUnit starts the large Desktop queue
+admission and shared question route collections early so other workers can
+run the shorter collections alongside them. Six large HTTP fixture sets run as four ranges
+each. Each range retains the original xUnit deadline and keeps requests,
+replays and journal checks for a case together. The foundation requires all
+four ranges in the TRX. Its Windows process guard allows ten minutes for
+restore, build, the full suite and the report. When investigating timeouts,
+compare overlapping test intervals in the TRX reports and check which stages
+ran alongside the failing tests.
 
 Use `--upgrade-from <previous.apk> --baseline-test-apk <matching-tests.apk>` when
 checking an upgrade. Baseline APKs must have the established signing identity.
@@ -429,11 +459,12 @@ node scripts/mobile.mjs deliver begin --targets apk,server --requested-at 2026-1
 node scripts/mobile.mjs deliver status
 ```
 
-Use only requested targets (apk, source or server); omit --requested-at only when
-the original timestamp is unavailable. Begin resumes an open request with the
-same targets; --new-request explicitly starts a different request. Prepare binds
-the frozen source/APK and resets obsolete target completions if the candidate
-changes. Publish records APK/source readiness after remote byte/source readback.
+Use only requested targets (`apk`, `bridge`, `macos`, `source` or `server`).
+Omit `--requested-at` only when the original timestamp is unavailable.
+Begin resumes an open request with the same targets. Use `--new-request`
+to start a different request. Prepare binds the frozen source and assets
+and resets obsolete target completions if the candidate changes. Publish
+records readiness for each artifact after remote byte and source readback.
 A separate server-ready --evidence <workspace-json> records a server readback with
 schema 1, kind server-delivery-readback, requestId, source, passed, checkedAt,
 permanentPairingPreserved and checks {health:200, unauthenticatedSession:401,

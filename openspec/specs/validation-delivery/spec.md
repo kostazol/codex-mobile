@@ -165,12 +165,26 @@ explicitly requested controlled benchmark checks pending for local completion.
   checksum. The `bridge` delivery target records verified GitHub publication and
   the `server` target requires its own installed activation readback.
 
+#### Scenario: Publish the Apple silicon server alone or with other platforms
+
+- **WHEN** a publication request includes the `macos` target
+- **THEN** preparation requires a local macOS Arm64 build receipt matching
+  the clean admitted commit, source inputs and numeric release version.
+  It freezes the installer, portable archive and both checksum files.
+- **AND** the publisher verifies each requested artifact in the draft before
+  publication. A joint Android, Windows and macOS release contains nine
+  assets. An explicit platform subset retains its own asset set. An omitted or
+  changed Mac package blocks a requested Mac release.
+- **AND** verified Mac downloads complete the `macos` target independently
+  of installed server activation.
+
 #### Scenario: An artifact release needs a complete description
 
-- **WHEN** an agent prepares a new APK or Bridge artifact release
+- **WHEN** an agent prepares a new APK, Bridge or macOS artifact release
 - **THEN** preparation requires substantive Russian and English release notes
-  describing the shipped versions, actual changes and verified validation
-  scope, with relevant limitations. The notes account for the last release
+  describing the shipped versions, actual changes, installation requirements
+  and relevant limitations. Validation results stay in the admission and
+  handoff. The notes account for the last release
   of each requested artifact and are frozen by digest alongside the assets.
 - **AND** missing, placeholder or generic validation-only notes prevent
   preparation. Publication verifies the exact description before making the
@@ -364,6 +378,18 @@ and functional execution.
   validator waits for both and preserves each successful worker's own reports.
   A failed or interrupted pair prevents later stages and admission. Matching
   successful work remains available for retry.
+
+#### Scenario: Windows server fixtures share a bounded test runner
+
+- **WHEN** Windows runs a full or filtered C# suite through the impact worker,
+  the Node migration foundation or `server-test`
+- **THEN** xUnit uses at most four parallel collection workers. Class filters
+  and application processor counts stay unchanged. Runner argument changes
+  invalidate affected execution evidence.
+- **AND** the migration foundation requires every range of the goal, speed,
+  answer, retry, chat and lifecycle HTTP cases. Each range retains the
+  original xUnit timeout. The outer Windows process guard accounts for
+  restore, build, bounded concurrency and report generation.
 
 #### Scenario: Renew security over unchanged APK and tests
 

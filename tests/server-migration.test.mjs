@@ -7,6 +7,7 @@ import { root } from '../scripts/bootstrap.mjs';
 import { pinnedDotnet, dotnetEnvironment } from '../scripts/dotnet-sdk.mjs';
 import { legacyRoutes, cutoverProblems, additionalRoutes } from '../scripts/server-inventory.mjs';
 import { prepareLegacyReceiptFixtures, verifyCSharpReceiptFixtures, removeSuccessfulLegacyReceiptFixtures } from '../scripts/server-fixtures.mjs';
+import { serverTestArguments } from '../scripts/server-test-arguments.mjs';
 import { catalogCaseData } from '../scripts/catalog-case-data.mjs';
 import { impactDirectory } from '../scripts/impact-proof.mjs';
 import { assertReleasePath } from '../scripts/release-paths.mjs';
@@ -109,7 +110,13 @@ test('C# core and contracts remain independent of HTTP Windows and Node hosts', 
   assert.doesNotMatch(runner, /from ['"]\.\/desktop\.mjs/);
 });
 
-test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: 750000 }, async context => {
+// The Windows process includes restore, build, every collection at bounded
+// concurrency and TRX flushing. Its guard must outlast the suite, independently
+// of the much shorter xUnit deadlines on individual HTTP cases.
+const serverSuiteMs = process.platform === 'win32' ? 600000 : 420000;
+const fixtureGenerationMs = 180000, reverseReaderMs = 120000;
+const foundationMs = fixtureGenerationMs + serverSuiteMs + reverseReaderMs + 30000;
+test('C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery', { timeout: foundationMs }, async context => {
   const dotnet = await pinnedDotnet();
   const impactRun = process.env.CODEX_MOBILE_IMPACT_TRX_RUN;
   let directory = path.join(root, 'artifacts/server-tests');
@@ -120,21 +127,18 @@ test('C# foundation preserves permanent pairing isolated state source fences and
     assert.deepEqual(await readdir(directory), [], 'C# foundation needs an empty owned report directory.');
   }
   let fixtures;
-  // Generation, the unchanged bounded native runner, and reverse readers are
+  // Generation, the bounded native runner and reverse readers are
   // independent gates. The parent retains every existing assertion/name while
   // the generation phase can complete a fresh corpus after a storage retry.
-  await context.test('prepare the complete unchanged legacy compatibility corpus', { timeout: 180000 }, async () => {
+  await context.test('prepare the complete unchanged legacy compatibility corpus', { timeout: fixtureGenerationMs }, async () => {
     fixtures = await prepareLegacyReceiptFixtures({ compile: !impactRun && !process.env.CODEX_MOBILE_FEATURE_RUN });
   });
   assert.ok(fixtures, 'Legacy fixture preparation did not complete.');
   let checked = false;
-  // The complete aggregate also includes build and report flushing. Bound the
-  // Windows test host's concurrency to reduce contention on fixture storage.
-  const testEnvironment = { ...dotnetEnvironment(dotnet), CODEX_MOBILE_RECEIPT_FIXTURES: fixtures,
-    ...(process.platform === 'win32' ? { DOTNET_PROCESSOR_COUNT: '4' } : {}) };
-  await context.test('run every mandatory C# journey with no failed or skipped result', { timeout: 430000 }, async () => {
-  const result = spawnSync(dotnet, ['test', '--project', 'server/CodexMobile.Tests/CodexMobile.Tests.csproj', '-c', 'Release', '--report-trx', '--results-directory=' + directory], {
-    cwd: root, env: testEnvironment, encoding: 'utf8', windowsHide: true, timeout: 420000, maxBuffer: 4 * 1024 * 1024
+  const testEnvironment = { ...dotnetEnvironment(dotnet), CODEX_MOBILE_RECEIPT_FIXTURES: fixtures };
+  await context.test('run every mandatory C# journey with no failed or skipped result', { timeout: serverSuiteMs + 10000 }, async () => {
+  const result = spawnSync(dotnet, serverTestArguments(directory), {
+    cwd: root, env: testEnvironment, encoding: 'utf8', windowsHide: true, timeout: serverSuiteMs, maxBuffer: 4 * 1024 * 1024
   });
   // Synthetic runner diagnostics stay private. A pre-TRX build/host failure
   // must not be hidden behind an older successful report or erased on retry.
@@ -143,6 +147,7 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   assert.equal(result.status, 0, 'C# foundation checks failed; run server-test for synthetic diagnostics.');
   const report = await readFile(path.join(directory, 'CodexMobile.Tests_net10.0_x64.trx'), 'utf8');
   const required = [
+    'HttpFixtureBatchesCoverEveryRowOnceInOriginalOrder',
     'AuthorizationAndPrivateHostRoutesMatchActualLegacyWireReplayRevocationAndPermanentKeys',
     'ActualLegacyIssuedPhoneKeysSurviveCSharpRefreshAndReturnToTheLegacyReader',
     'ProductionRequiresTheExactExplicitTargetAndKeepsOtherStateGuards',
@@ -546,6 +551,19 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   const results = [...report.matchAll(/<UnitTestResult\b[^>]*>/g)].map(match => match[0]);
   for (const name of required) assert.ok(results.some(row => row.includes(name) && row.includes('outcome="Passed"')), 'A required C# journey did not pass: ' + name);
   assert.ok(results.length >= 734); assert.ok(results.every(row => row.includes('outcome="Passed"')));
+  for (const name of [
+    'GoalHttpMatchesActualFastifyValidationOrderedHashesAndKnownOrUncertainReplay',
+    'SpeedHttpCoercionUnknownFieldsAndOrderedJournalHashMatchActualLegacyRoute',
+    'RetryHttpMatchesActualLegacyCoercionAndOperationIdentity',
+    'AnswerHttpNormalizationAndOrderedJournalHashMatchActualLegacyRoutes',
+    'MessageQueueAndStopHttpMatchActualFastifyCoercionOrderedIntentsModesReceiptsAndPages',
+    'ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery',
+  ]) {
+    const batches = results.filter(row => row.includes(name));
+    assert.equal(batches.length, 4, 'Incomplete HTTP fixture coverage: ' + name);
+    for (let batch = 0; batch < 4; batch++)
+      assert.ok(batches.some(row => row.includes('(batch: ' + batch + ')')), 'Missing HTTP fixture batch ' + batch + ' for ' + name);
+  }
   assert.equal(results.filter(row => row.includes('RelayGatewayRejectsMissingOrAmbiguousClientAddresses')).length, 7);
   assert.equal(results.filter(row => row.includes('RelayGatewayInvalidPrivateKeysRefuseStartupBeforeOpeningState')).length, 5);
   assert.equal(results.filter(row => row.includes('RequestSourceAndGenerationAreCapturedBeforeAnyBodyParsing')).length, 4);
@@ -582,7 +600,7 @@ test('C# foundation preserves permanent pairing isolated state source fences and
   });
   assert.ok(checked, 'The mandatory C# runtime gate did not complete.');
   let verified = false;
-  await context.test('verify all legacy reverse readers and exact public client fixtures without redispatch', { timeout: 120000 }, async () => {
+  await context.test('verify all legacy reverse readers and exact public client fixtures without redispatch', { timeout: reverseReaderMs }, async () => {
     const bridge = await verifyCSharpReceiptFixtures(fixtures);
     assert.equal(bridge.commands, 280); assert.equal(bridge.branches, 280); assert.equal(bridge.dispatches, 0);
     verified = true;

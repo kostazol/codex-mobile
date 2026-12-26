@@ -30,11 +30,12 @@ internal sealed class ComposerFixtureSource : ICodexSource, IComposerSpeedSource
 
 public sealed class ComposerControlHttpTests
 {
-    [Fact(Timeout = 60000)]
-    public async Task SpeedHttpCoercionUnknownFieldsAndOrderedJournalHashMatchActualLegacyRoute()
+    [Theory(Timeout = 60000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task SpeedHttpCoercionUnknownFieldsAndOrderedJournalHashMatchActualLegacyRoute(int batch)
     {
         var ct = TestContext.Current.CancellationToken; using var rows = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES")!, "composer-control-http-cases.json"), ct)); Assert.Equal(22, rows.RootElement.GetArrayLength());
-        foreach (var row in rows.RootElement.EnumerateArray())
+        foreach (var row in HttpFixtureBatches.Rows(rows.RootElement, batch))
         {
             var source = new ComposerFixtureSource(); await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
             using var content = new StringContent(row.GetProperty("raw").Deserialize<string>(ApiJson.Wire)!, Encoding.UTF8, "application/json"); using var response = await client.PostAsync("/v1/threads/chat/composer/speed", content, ct);

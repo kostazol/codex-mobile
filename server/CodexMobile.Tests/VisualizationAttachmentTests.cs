@@ -11,6 +11,8 @@ using CodexMobile.Core.History;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.History;
 using CodexMobile.Server.Hosting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -46,7 +48,7 @@ public sealed class VisualizationAttachmentTests
         await File.WriteAllBytesAsync(file, bytes, ct);
 
         await using var native = new NativeSourcePeer();
-        await using var server = Serve(native, workspace, home, Item(Before + "\n\n" + Marker(file) + "\n\n" + After));
+        await using var server = Serve(native, workspace, home, Item(Before + "\n\n" + Marker(file) + "\n\n" + After), out var downloaded);
         using var anonymous = server.CreateClient();
         var (phone, _) = await server.Phone();
         using var client = phone;
@@ -70,11 +72,30 @@ public sealed class VisualizationAttachmentTests
         Assert.DoesNotContain("\uE200", message.Text);
 
         var attachmentRoute = $"{threadRoute}/{TurnId}/items/{ItemId}/attachments/{attachment.Id}";
-        await CheckHtml(anonymous, client, attachmentRoute, bytes, file, home, ct);
+        await CheckHtml(anonymous, client, attachmentRoute, bytes, file, home, downloaded, ct);
     }
 
-    private static ServerFixture Serve(NativeSourcePeer native, string workspace, string home, JsonElement item)
+    // The test client can read the final byte before the endpoint releases its file
+    // handle. Wait for the successful transfer to return before replacing the file.
+    private sealed class DownloadCompletion(TaskCompletionSource completed) : IStartupFilter
     {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, continuation) =>
+            {
+                await continuation(context);
+                if (context.Response.StatusCode == 200 &&
+                    context.Request.Path.Value?.EndsWith("/download", StringComparison.Ordinal) == true)
+                    completed.TrySetResult();
+            });
+            next(app);
+        };
+    }
+
+    private static ServerFixture Serve(NativeSourcePeer native, string workspace, string home, JsonElement item, out Task downloaded)
+    {
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        downloaded = completed.Task;
         native.ThreadForId = id => JsonSerializer.SerializeToElement(new { id, cwd = workspace });
         native.ExtraSend = (stream, request) =>
         {
@@ -93,6 +114,7 @@ public sealed class VisualizationAttachmentTests
         };
         var server = new ServerFixture
         {
+            ConfigureServices = services => services.AddSingleton<IStartupFilter>(new DownloadCompletion(completed)),
             SourceFactory = provider =>
             {
                 var settings = provider.GetRequiredService<ServerSettings>();
@@ -111,7 +133,7 @@ public sealed class VisualizationAttachmentTests
     }
 
     private static async Task CheckHtml(HttpClient anonymous, HttpClient client, string attachmentRoute, byte[] bytes,
-        string file, string home, CancellationToken ct)
+        string file, string home, Task downloaded, CancellationToken ct)
     {
         using var denied = await anonymous.GetAsync(attachmentRoute + "/download", ct);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
@@ -136,6 +158,7 @@ public sealed class VisualizationAttachmentTests
         Assert.True(download.Headers.CacheControl?.NoStore);
         await using (var body = await download.Content.ReadAsStreamAsync(ct))
             Assert.Equal(SHA256.HashData(bytes), await SHA256.HashDataAsync(body, ct));
+        await downloaded.WaitAsync(ct);
 
         var protectedFile = Path.Combine(home, "private.html");
         await File.WriteAllTextAsync(protectedFile, "Private file outside the visualization root", ct);
@@ -160,7 +183,7 @@ public sealed class VisualizationAttachmentTests
         await File.WriteAllBytesAsync(file, bytes, ct);
         var text = Marker(Path.Combine(root, Name)) + "\n\n1. [Overview](" + target + ")";
         await using var native = new NativeSourcePeer();
-        await using var server = Serve(native, workspace, home, Item(text));
+        await using var server = Serve(native, workspace, home, Item(text), out var downloaded);
         using var anonymous = server.CreateClient();
         var (phone, _) = await server.Phone();
         using var client = phone;
@@ -181,6 +204,7 @@ public sealed class VisualizationAttachmentTests
         Assert.Equal(new AttachmentDownloadMetadata("overview.png", bytes.Length),
             await client.GetFromJsonAsync<AttachmentDownloadMetadata>(route + "/metadata", ApiJson.Wire, ct));
         Assert.Equal(bytes, await client.GetByteArrayAsync(route + "/download", ct));
+        await downloaded.WaitAsync(ct);
         using var wrong = await client.GetAsync(route.Replace(ThreadId, OtherThreadId, StringComparison.Ordinal), ct);
         Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
         await File.WriteAllTextAsync(file, "Not an image", ct);

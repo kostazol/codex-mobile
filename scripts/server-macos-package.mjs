@@ -9,6 +9,7 @@ import { git } from './impact-util.mjs';
 import { assertReleasePath, assertReleaseTree } from './release-paths.mjs';
 import { stageServerRuntime } from './server-package.mjs';
 import { buildMacInstaller } from './macos-installer.mjs';
+import { isMacServerBuildVersion, macServerBuildReceipt, macServerName, writeMacServerReceipt } from './delivery-macos.mjs';
 
 const runtime = 'osx-arm64';
 const executableFiles = new Set(['start.sh', 'runtime/CodexMobile.Server']);
@@ -93,10 +94,9 @@ async function requireExternalDotnet(directory) {
 
 export async function packageMacServer(args) {
   const [flag, version] = args;
-  if (args.length !== 2 || flag !== '--version' || version.length > 35
-      || !/^\d+\.\d+\.\d+(?:-macos-preview\.\d+)?$/.test(version))
+  if (args.length !== 2 || flag !== '--version' || !isMacServerBuildVersion(version))
     throw Error('Use server-macos-package --version x.y.z or x.y.z-macos-preview.N.');
-  const name = `codex-mobile-server-${version}-macos-arm64`;
+  const name = macServerName(version);
   const archiveName = name + '.tar.gz';
   const packageName = name + '.pkg';
   const artifacts = path.join(root, 'artifacts');
@@ -112,6 +112,8 @@ export async function packageMacServer(args) {
     const output = path.join(work, 'output');
     const target = path.join(payload, 'runtime');
     const source = git(root, ['rev-parse', 'HEAD']).trim();
+    const clean = () => !git(root, ['status', '--porcelain', '--untracked-files=all']).trim();
+    const initiallyClean = clean();
     const sourceInputs = await featureSourceDigest(root);
     const executable = await stageServerRuntime(target, { runtime, selfContained: false });
     const frameworks = await requireExternalDotnet(target);
@@ -128,16 +130,16 @@ export async function packageMacServer(args) {
     if (git(root, ['rev-parse', 'HEAD']).trim() !== source || await featureSourceDigest(root) !== sourceInputs)
       throw Error('Source changed during macOS packaging. Rebuild against frozen inputs.');
     const sha256 = await digest(archive);
-    const checksumName = archiveName + '.sha256';
-    await writeFile(path.join(output, checksumName), `${sha256}  ${archiveName}\n`, { flag: 'wx' });
     const installerSha256 = installedPackage.sha256;
-    await writeFile(path.join(output, packageName + '.sha256'), `${installerSha256}  ${packageName}\n`, { flag: 'wx' });
+    const sourceClean = initiallyClean && clean();
+    await writeMacServerReceipt(output, { version, runtime, source, sourceInputs, sourceClean }, installerSha256, sha256);
     await mkdir(artifacts, { recursive: true });
     await assertReleasePath(destination);
     if (await exists(destination)) throw Error('Refusing to overwrite an existing macOS release.');
     await rename(output, destination);
-    return { version, runtime, source, sourceInputs, archive: path.join(destination, archiveName),
-      checksum: path.join(destination, checksumName), sha256, installer: path.join(destination, packageName),
+    return { version, runtime, source, sourceInputs, sourceClean, buildReceipt: path.join(destination, macServerBuildReceipt),
+      archive: path.join(destination, archiveName), checksum: path.join(destination, archiveName + '.sha256'),
+      sha256, installer: path.join(destination, packageName),
       installerChecksum: path.join(destination, packageName + '.sha256'), installerSha256,
       installerIdentifier: installedPackage.identifier, installerReceiptVersion: installedPackage.packageVersion };
   } finally {

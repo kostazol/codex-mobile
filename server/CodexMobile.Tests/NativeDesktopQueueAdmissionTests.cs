@@ -22,6 +22,7 @@ using Xunit;
 
 namespace CodexMobile.Tests;
 
+[Collection(nameof(NativeDesktopQueueAdmissionTests))]
 public sealed class NativeDesktopQueueAdmissionTests
 {
     private sealed class SeparateDesktop : IDesktopThreadActivityTool, IDesktopQueueWake

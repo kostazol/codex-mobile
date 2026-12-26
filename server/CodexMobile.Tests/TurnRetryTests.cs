@@ -79,12 +79,13 @@ public sealed class TurnRetryTests
         Assert.Contains("not_supported", await response.Content.ReadAsStringAsync(ct));
     }
 
-    [Fact(Timeout = 60000)]
-    public async Task RetryHttpMatchesActualLegacyCoercionAndOperationIdentity()
+    [Theory(Timeout = 60000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task RetryHttpMatchesActualLegacyCoercionAndOperationIdentity(int batch)
     {
         var ct = TestContext.Current.CancellationToken; var directory = Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES")!;
         using var fixtures = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(directory, "retry-http-cases.json"), ct)); Assert.Equal(11, fixtures.RootElement.GetArrayLength());
-        foreach (var row in fixtures.RootElement.EnumerateArray())
+        foreach (var row in HttpFixtureBatches.Rows(fixtures.RootElement, batch))
         {
             var source = new RetryFixtureSource(); await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
             using var content = new StringContent(row.GetProperty("raw").GetString()!, Encoding.UTF8, "application/json"); using var response = await client.PostAsync("/v1/threads/chat/retry-turn", content, ct);

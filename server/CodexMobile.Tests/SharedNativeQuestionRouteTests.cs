@@ -9,6 +9,7 @@ using Xunit;
 
 namespace CodexMobile.Tests;
 
+[Collection(nameof(SharedNativeQuestionRouteTests))]
 public sealed class SharedNativeQuestionRouteTests
 {
     private const string QuestionsRoute = "/v1/threads/fixture/questions";

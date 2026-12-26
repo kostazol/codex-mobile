@@ -6,6 +6,7 @@ import { assertOwnedRun } from '../impact-acceptance-host.mjs';
 import { executeAsync } from '../impact-command.mjs';
 import { assertReleasePath } from '../release-paths.mjs';
 import { prepareLegacyReceiptFixtures, removeSuccessfulLegacyReceiptFixtures } from '../server-fixtures.mjs';
+import { serverTestArguments } from '../server-test-arguments.mjs';
 import { pinnedDotnet, dotnetEnvironment } from '../dotnet-sdk.mjs';
 
 const worker = fileURLToPath(import.meta.url);
@@ -49,8 +50,7 @@ async function runWorker(directory, classes) {
     const dotnet = await pinnedDotnet();
     requireRunning();
     const env = { ...dotnetEnvironment(dotnet), CODEX_MOBILE_RECEIPT_FIXTURES: fixtures };
-    const filters = classes.includes('*') ? [] : ['--filter-class', ...classes.map(name => 'CodexMobile.Tests.' + name)];
-    runCommand(dotnet, ['test', '--project', 'server/CodexMobile.Tests/CodexMobile.Tests.csproj', '-c', 'Release', '--report-trx', '--results-directory=' + results, ...filters], { cwd: workspace, env });
+    runCommand(dotnet, serverTestArguments(results, { classes }), { cwd: workspace, env });
     const reports = await reportNames(results);
     requireRunning();
     if (reports.length) await removeSuccessfulLegacyReceiptFixtures(fixtures);

@@ -126,14 +126,15 @@ public sealed class ChatLifecycleTests
             Assert.DoesNotContain(peer.Native.Requests, value => value.GetProperty("method").GetString() is "turn/start" or "thread/resume" or "thread/goal/set");
         }
     }
-    [Fact(Timeout = 120000)]
-    public async Task ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery()
+    [Theory(Timeout = 120000)]
+    [ClassData(typeof(HttpFixtureBatches))]
+    public async Task ChatLifecycleHttpMatchesActualFastifyCoercionDomainErrorsOrderedHashesAndRecovery(int batch)
     {
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = TestContext.Current.CancellationToken };
         using var data = await Cases(parallel.CancellationToken);
         var rows = data.RootElement.GetProperty("http");
         Assert.Equal(80, rows.GetArrayLength());
-        await Parallel.ForEachAsync(rows.EnumerateArray(), parallel, async (row, ct) =>
+        await Parallel.ForEachAsync(HttpFixtureBatches.Rows(rows, batch), parallel, async (row, ct) =>
         {
             var config = row.GetProperty("config"); var error = config.TryGetProperty("error", out var failure) ? failure.GetString() : null; var source = new LifecycleHttpSource(error); await using var server = new ServerFixture { OverrideSource = source }; var (phone, _) = await server.Phone(); using var client = phone;
             var kind = row.GetProperty("kind").GetString(); var path = kind == "create" ? "/v1/threads" : "/v1/threads/chat/" + (kind == "rename" ? "name" : "branch");

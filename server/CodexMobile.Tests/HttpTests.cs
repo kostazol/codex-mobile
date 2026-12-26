@@ -113,8 +113,43 @@ internal sealed class ServerFixture : WebApplicationFactory<Program>
     }
 }
 
+// Each legacy HTTP vector creates an isolated host, pairs a phone and writes
+// state. Keep dependent requests together, but report independent ranges
+// separately so a slow machine does not spend one timeout on dozens of hosts.
+public sealed class HttpFixtureBatches : TheoryData<int>
+{
+    private const int CountOfBatches = 4;
+
+    public HttpFixtureBatches() : base(Enumerable.Range(0, CountOfBatches)) { }
+
+    public static IEnumerable<JsonElement> Rows(JsonElement rows, int batch)
+    {
+        Assert.InRange(batch, 0, CountOfBatches - 1);
+        var count = rows.GetArrayLength();
+        var start = count * batch / CountOfBatches;
+        var end = count * (batch + 1) / CountOfBatches;
+        Assert.True(start < end);
+        return rows.EnumerateArray().Skip(start).Take(end - start);
+    }
+}
+
 public sealed class HttpTests
 {
+    [Fact]
+    public void HttpFixtureBatchesCoverEveryRowOnceInOriginalOrder()
+    {
+        // Include evenly divisible sizes and every possible remainder.
+        foreach (var count in new[] { 4, 5, 6, 7, 11, 15, 22, 30, 80, 83 })
+        {
+            var expected = Enumerable.Range(0, count).ToArray();
+            var rows = JsonSerializer.SerializeToElement(expected);
+            var actual = Enumerable.Range(0, 4)
+                .SelectMany(batch => HttpFixtureBatches.Rows(rows, batch))
+                .Select(row => row.GetInt32());
+            Assert.Equal(expected, actual);
+        }
+    }
+
     [Fact]
     public async Task HttpHostUsesPresenceAwareThreadProjectContracts()
     {

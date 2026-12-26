@@ -115,7 +115,7 @@ Bridge to open the local enrollment UI for a new pairing.
 
 ## macOS Apple silicon
 
-Use **Codex Mobile Server 0.11.121-macos-preview.2** on a native Arm64
+Use **Codex Mobile Server 0.11.134** on a native Arm64
 terminal on macOS 15 or later. This is a local installer preview without
 Apple Developer ID signing or notarization. Confirm the attached checksum
 matches in the download directory. `pkgutil --check-signature` reports the
@@ -123,8 +123,13 @@ expected unsigned status for this specific preview. Report any installer
 policy refusal to the owner and leave the Mac's policy in place.
 [Apple installer signing checks](https://developer.apple.com/documentation/security/resolving-common-notarization-issues)
 
+[Installer](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-server-0.11.134-macos-arm64.pkg) ·
+[Installer checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-server-0.11.134-macos-arm64.pkg.sha256) ·
+[Portable archive](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-server-0.11.134-macos-arm64.tar.gz) ·
+[Archive checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.134/codex-mobile-server-0.11.134-macos-arm64.tar.gz.sha256)
+
 ```bash
-pkg=codex-mobile-server-0.11.121-macos-preview.2-macos-arm64.pkg
+pkg=codex-mobile-server-0.11.134-macos-arm64.pkg
 shasum -a 256 -c "$pkg.sha256"
 pkgutil --check-signature "$pkg"
 ```
@@ -144,7 +149,7 @@ sudo /usr/sbin/installer -pkg "$pkg" -target /
 pkgutil --pkg-info dev.codex.mobile.server
 ```
 
-For this preview, expect receipt version `0.11.121.2`. Check
+For this preview, expect receipt version `0.11.134`. Check
 `/usr/local/libexec/codex-mobile/build.json` for the installed build identity.
 
 Run the installed launcher as the ordinary user who owns the signed-in

@@ -1,5 +1,5 @@
 import {beginDeliveryRequest,bindDeliveryCandidate,readDeliveryRequest,recordDeliveryEvent,recordPublishedDelivery,recordServerDelivery,deliveryTiming} from './delivery-timeline.mjs';
-import {readFile,writeFile,mkdir,copyFile,lstat} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,lstat} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {hash,stable,git} from './impact-util.mjs';
@@ -10,6 +10,7 @@ import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
 import {requireCurrentSecurityReceipt} from './security.mjs';
 import {assertReleasePath} from './release-paths.mjs';
 import {defaultBridgeReleaseTag,freezeBridgeSetup,isBridgeReleaseTag,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
+import {defaultMacReleaseTag,freezeMacServer,verifyFrozenMacServer} from './delivery-macos.mjs';
 import {readDeliveryConfig} from './delivery-config.mjs';
 import {freezeReleaseNotes,readFrozenReleaseNotes} from './delivery-notes.mjs';
 const ensure=(ok,message)=>{if(!ok)throw Error(message);};
@@ -17,8 +18,34 @@ function requirePublicApk(config,distribution) {
  if(!config.private&&distribution)ensure(distribution.ownerPushConfigured===false,
   'Public APK release requires proof of a neutral bundled Push configuration');
 }
-function distributionForPublication(distribution,request) {
- return request?.targets.includes('bridge')&&!request.targets.includes('apk')?null:distribution;
+function distributionForPublication(distribution,targets) {
+ return targets&&!targets.includes('apk')?null:distribution;
+}
+function requireArtifactTargets(targets,distribution,bridge,macos) {
+ if(!targets)return;
+ ensure(targets.includes('macos')===Boolean(macos),'The macOS build must match the requested targets. Provide --macos-build for the macos target');
+ ensure(targets.includes('bridge')===Boolean(bridge),'The Windows installer must match the requested targets. Provide --bridge-setup for the bridge target');
+ ensure(targets.includes('apk')===Boolean(distribution),'The APK must match the requested targets');
+}
+async function freezeApk(root,directory,{versionName,sha256}) {
+ const name='codex-mobile-'+versionName+'.apk';
+ const destination=path.join(directory,'delivery',sha256);
+ const protect=file=>assertReleasePath(file,[path.join(root,'.local/bff')]);
+ await protect(destination);
+ await mkdir(destination,{recursive:true});
+ const apk=await readFile(path.join(root,distributionPaths.apk));
+ ensure(hash(apk)===sha256,'APK changed during delivery preparation');
+ const file=path.join(destination,name);
+ for(const [target,bytes] of [[file,apk],[file+'.sha256',Buffer.from(sha256+'  '+name+'\n')]]){
+  await protect(target);
+  try {await writeFile(target,bytes,{flag:'wx'});}
+  catch(error){
+   if(error.code!=='EEXIST')throw error;
+   await protect(target);
+   ensure((await readFile(target)).equals(bytes),'Existing frozen APK or checksum differs');
+  }
+ }
+ return {file:path.relative(root,file).replaceAll('\\','/'),name,sha256};
 }
 function artifactPrerelease(tag,distribution) {
  ensure(isBridgeReleaseTag(tag),'Invalid or missing release tag');
@@ -51,29 +78,37 @@ export async function validateDeliveryCandidate(root,admission,{inspect=inspectD
   await security(acceptedSecurity);return actual;
  }await security(acceptedSecurity);return null;
 }
-export async function prepareDelivery(root,{tag,bridgeSetup,notesFile}={},
+export async function prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile}={},
  {admit=admitImpactValidation,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
  const admission=await admit(root),admittedDistribution=await validate(root,admission);
  const config=await readDeliveryConfig(root,{requireRepository:true});
  const active=await readDeliveryRequest(root);
  const pending=active?.readyAt?null:active;
- const distribution=distributionForPublication(admittedDistribution,pending);
+ // A standalone macOS build receipt does not request publication of an APK used by validation.
+ const targets=pending?.targets??(macosBuild?['macos',...(bridgeSetup?['bridge']:[])]:undefined);
+ const distribution=distributionForPublication(admittedDistribution,targets);
  requirePublicApk(config,distribution);
- ensure(!pending?.targets.includes('bridge')||bridgeSetup,'Provide the Windows installer build receipt with --bridge-setup');
+ requireArtifactTargets(targets,distribution,bridgeSetup,macosBuild);
+ const hasArtifacts=distribution||bridgeSetup||macosBuild;
  if(distribution)tag??='v'+distribution.versionName;
  else if(bridgeSetup)tag??=await defaultBridgeReleaseTag(root,bridgeSetup);
- if(distribution||bridgeSetup)artifactPrerelease(tag,distribution);
+ else if(macosBuild)tag??=await defaultMacReleaseTag(root,macosBuild);
+ if(hasArtifacts)artifactPrerelease(tag,distribution);
  else ensure(!tag&&!notesFile,'Source-only delivery does not create a release tag or release notes');
  const directory=await safeImpactDirectory(root),admissionBytes=stable(admission),admissionSha256=hash(admissionBytes);
- const notes=distribution||bridgeSetup?await freezeReleaseNotes(root,notesFile,admission.proofs.map(item=>item.stage)):null;
+ const notes=hasArtifacts?await freezeReleaseNotes(root,notesFile,admission.proofs.map(item=>item.stage)):null;
  const source=repositoryGit(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
- const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,{source,sourceSha256,tag,repository:config.repository,private:config.private}):null;
+ const release={source,sourceSha256,tag,repository:config.repository,private:config.private};
+ const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,release):null;
+ const macos=macosBuild?await freezeMacServer(root,directory,macosBuild,release):null;
  const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
  await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
- let asset=null;if(distribution){const file='codex-mobile-'+distribution.versionName+'.apk',destination=path.join(directory,'delivery',distribution.sha256);await assertReleasePath(destination,[path.join(root,'.local/bff')]);await mkdir(destination,{recursive:true});await copyFile(path.join(root,distributionPaths.apk),path.join(destination,file));await writeFile(path.join(destination,file+'.sha256'),distribution.sha256+'  '+file+'\n');asset={file:path.relative(root,path.join(destination,file)).replaceAll('\\','/'),name:file,sha256:distribution.sha256};}
- const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,...(bridge?{bridgeSha256:bridge.sha256}:{}),...(notes?{notesSha256:notes.sha256}:{})},
-  {requestId:pending?.id,targets:bridge?[...(distribution?['apk']:[]),'bridge']:undefined});
- const plan={requestId:request.id,schema:1,kind:'delivery-plan',repository:config.repository,private:config.private,source,sourceSha256,admission:{file:admissionFile,sha256:admissionSha256},distribution,asset,...(bridge?{bridge}:{}),...(notes?{notes}:{}),tag:tag??null};
+ const asset=distribution?await freezeApk(root,directory,distribution):null;
+ const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,
+  ...(bridge?{bridgeSha256:bridge.sha256}:{}),...(macos?{macosSha256:macos.sha256}:{}),...(notes?{notesSha256:notes.sha256}:{})},
+  {requestId:pending?.id,targets:targets??(bridge?[...(distribution?['apk']:[]),'bridge']:undefined)});
+ const plan={requestId:request.id,schema:1,kind:'delivery-plan',...release,tag:tag??null,admission:{file:admissionFile,sha256:admissionSha256},
+  distribution,asset,...(bridge?{bridge}:{}),...(macos?{macos}:{}),...(notes?{notes}:{})};
  await writeFile(path.join(directory,'delivery-plan.json'),stable(plan));return plan;
 }
 function github(root,args) {
@@ -86,6 +121,9 @@ function github(root,args) {
 export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git}={}) {
  ensure(ownerAuthorized===true,'Owner publication authorization is required');
  const uploadStarted=Date.now();
+ const active=await readDeliveryRequest(root);
+ if(active?.targets.includes('macos')||plan.macos)
+  ensure(active&&active.id===plan.requestId,'macOS delivery plan differs from the active request');
  await recordDeliveryEvent(root,{type:'publish-started'},plan.requestId);
  const directory=await safeImpactDirectory(root),raw=await readFile(path.join(root,plan.admission.file));
  ensure(hash(raw)===plan.admission.sha256,'Delivery admission changed');const admission=JSON.parse(raw);
@@ -93,18 +131,27 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  ensure(!repositoryGit(root,['status','--porcelain']).trim()&&repositoryGit(root,['rev-parse','HEAD']).trim()===plan.source,'Commit and freeze the accepted source before publication');
  const config=await readDeliveryConfig(root,{requireRepository:true});ensure(plan.private===config.private&&plan.repository===config.repository,'Delivery channel changed');
  const request=plan.requestId?await readDeliveryRequest(root,plan.requestId):null;
- const distribution=distributionForPublication(admittedDistribution,request);
+ const distribution=distributionForPublication(admittedDistribution,request?.targets);
  requirePublicApk(config,distribution);
  ensure(distribution?plan.distribution?.sha256===distribution.sha256:!plan.distribution&&!plan.asset,
   'Delivery plan APK differs from the requested publication');
- const prerelease=distribution||plan.bridge?artifactPrerelease(plan.tag,distribution):false;
+ requireArtifactTargets(request?.targets,distribution,plan.bridge,plan.macos);
+ const hasArtifacts=distribution||plan.bridge||plan.macos;
+ const prerelease=hasArtifacts?artifactPrerelease(plan.tag,distribution):false;
  if(plan.bridge||request?.targets.includes('bridge')){
   const candidate=request?.candidate;
   ensure(plan.bridge&&candidate?.source===plan.source&&candidate.sourceSha256===admission.sourceSha256
    &&candidate.bridgeSha256===plan.bridge.sha256&&candidate.apkSha256===(distribution?.sha256??null),
    'Bridge publication differs from its frozen request');
  }
- const notes=distribution||plan.bridge?await readFrozenReleaseNotes(root,plan.notes,admission.proofs.map(item=>item.stage)):null;
+ if(plan.macos||request?.candidate?.macosSha256){
+  const candidate=request?.candidate;
+  ensure(plan.macos&&candidate?.source===plan.source&&candidate.sourceSha256===admission.sourceSha256
+   &&plan.sourceSha256===admission.sourceSha256&&candidate.macosSha256===plan.macos.sha256
+   &&candidate.apkSha256===(distribution?.sha256??null),'macOS publication differs from its frozen request');
+ }
+ const macAssets=plan.macos?await verifyFrozenMacServer(root,directory,plan.macos,plan):[];
+ const notes=hasArtifacts?await readFrozenReleaseNotes(root,plan.notes,admission.proofs.map(item=>item.stage)):null;
  ensure(notes||!plan.notes,'Source-only delivery does not create release notes');
  if(notes)ensure(request?.candidate?.notesSha256===plan.notes.sha256,'Release notes differ from the frozen delivery request; run deliver prepare');
  const repository=JSON.parse(remote(root,['repo','view',plan.repository,'--json','nameWithOwner,visibility,url']));
@@ -132,8 +179,10 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
    {file:plan.asset.file+'.sha256',name:plan.asset.name+'.sha256',sha256:hash(checksum),sizeBytes:checksum.length});
  }
  if(plan.bridge)assets.push(...(await verifyFrozenBridgeSetup(root,directory,plan.bridge,plan)).map(asset=>({...asset,requireDigest:true})));
+ assets.push(...macAssets.map(asset=>({...asset,requireDigest:true})));
  if(assets.length){
-  const title=distribution?'Codex Mobile '+distribution.versionName:'Codex Mobile Bridge '+plan.tag.slice(1);
+  const product=plan.macos?(plan.bridge?'Codex Mobile Server':'Codex Mobile Server for macOS'):'Codex Mobile Bridge';
+  const title=distribution?'Codex Mobile '+distribution.versionName:product+' '+plan.tag.slice(1);
   const check=()=>{
    const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','tagName,isDraft,isPrerelease,name,assets,url,body']));
    ensure(value.tagName===plan.tag&&value.isPrerelease===prerelease,'Remote release channel differs from the release tag');
@@ -189,27 +238,36 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
   }
  }else repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);
  ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===plan.source,'Published source readback differs');
- const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',source:plan.source,tag:plan.tag,...(release?{isPrerelease:release.isPrerelease}:{}),apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:plan.bridge.assets.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}))}:{}),...(notes?{notesSha256:plan.notes.sha256}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
+ const publicAssets=items=>items.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}));
+ const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',
+  source:plan.source,tag:plan.tag,...(release?{isPrerelease:release.isPrerelease}:{}),
+  apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,
+  ...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:publicAssets(plan.bridge.assets)}:{}),
+  ...(plan.macos?{macosSha256:plan.macos.sha256,macosAssets:publicAssets(macAssets)}:{}),
+  ...(notes?{notesSha256:plan.notes.sha256}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
  const bytes=stable(result),sha256=hash(bytes),file=impactDirectory+'/deliveries/'+sha256+'.json';await mkdir(path.dirname(path.join(root,file)),{recursive:true});await writeFile(path.join(root,file),bytes,{flag:'wx'});
  await writeFile(path.join(directory,'published-baseline.json'),stable({...result,delivery:{file,sha256}}));
  if(plan.requestId){
   let timing;
-  if(distribution||!plan.bridge)timing=await recordPublishedDelivery(root,plan.requestId,distribution?'apk':'source',result);
+  if(distribution)timing=await recordPublishedDelivery(root,plan.requestId,'apk',result);
+  if(!hasArtifacts||request?.targets.includes('source'))timing=await recordPublishedDelivery(root,plan.requestId,'source',result);
   if(plan.bridge)timing=await recordPublishedDelivery(root,plan.requestId,'bridge',result);
+  if(plan.macos)timing=await recordPublishedDelivery(root,plan.requestId,'macos',result);
   result.timing=timing;
  }
  return result;
 }
 export async function deliveryCommand(root,args){
- const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup,notesFile;
+ const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup,macosBuild,notesFile;
  const take=i=>{const value=rest[i];ensure(value&&!value.startsWith('--'),'Missing delivery argument');return value;};
- for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--notes-file')notesFile=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
+ for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--macos-build')macosBuild=take(++i);else if(rest[i]==='--notes-file')notesFile=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
  ensure(!bridgeSetup||action==='prepare','--bridge-setup belongs to deliver prepare');
+ ensure(!macosBuild||action==='prepare','--macos-build belongs to deliver prepare');
  ensure(!notesFile||action==='prepare','--notes-file belongs to deliver prepare');
  if(action==='begin'){ensure(!ownerAuthorized&&!tag&&!evidence,'Begin only records the owner request');console.log(JSON.stringify(await beginDeliveryRequest(root,{targets,requestedAt,newRequest}),null,2));return;}
  if(action==='status'){const request=await readDeliveryRequest(root);console.log(JSON.stringify(request?deliveryTiming(request):{requestStartKnown:false},null,2));return;}
  if(action==='server-ready'){ensure(evidence&&!ownerAuthorized,'Provide server readback evidence');const request=await readDeliveryRequest(root);console.log(JSON.stringify(await recordServerDelivery(root,request?.id,evidence),null,2));return;}
  ensure(!targets&&!requestedAt&&!newRequest&&!evidence,'Request options belong to deliver begin');
- if(action==='prepare'){ensure(!ownerAuthorized,'Prepare does not publish');console.log(JSON.stringify(await prepareDelivery(root,{tag,bridgeSetup,notesFile}),null,2));return;}
+ if(action==='prepare'){ensure(!ownerAuthorized,'Prepare does not publish');console.log(JSON.stringify(await prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile}),null,2));return;}
  ensure(action==='publish'&&!tag,'Use deliver begin, prepare, then publish --confirm-owner-publication');const plan=await readJson(path.join(root,impactDirectory,'delivery-plan.json'));console.log(JSON.stringify(await publishDelivery(root,plan,{ownerAuthorized}),null,2));
 }

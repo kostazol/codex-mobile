@@ -26,9 +26,9 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const pairFoundation=localJvm&&hasFoundation&&!plan.checks.desktop;
  const pairServer=localJvm&&!hasFoundation&&plan.checks.csharp.length>0;
  if(hasFoundation) {
-  // The full Windows C# foundation owns a large corpus of synchronous disk
-  // writes. Keep it separate from other Node suites that start servers or write fixtures.
-  const isolateFoundation=pairFoundation||process.platform==='win32'&&plan.broadServer;
+  // The migration suite launches every C# case even when a narrow plan requests
+  // proof for only a few classes. Avoid competing local Windows fixture writers.
+  const isolateFoundation=pairFoundation||process.platform==='win32'&&(!ci||plan.broadServer);
   push('node-csharp','node',{files:isolateFoundation?[foundation]:nodeFiles,csharpClasses:csharpClasses.length?csharpClasses:['*']});
   if(pairFoundation)push('jvm-lint','jvm',{classes:jvmClasses});
   if(isolateFoundation){

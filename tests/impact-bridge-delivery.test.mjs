@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
 } from '../scripts/delivery-bridge.mjs';
-import { prepareDelivery, publishDelivery } from '../scripts/delivery.mjs';
+import { macServerBuildReceipt, macServerName, writeMacServerReceipt } from '../scripts/delivery-macos.mjs';
+import { deliveryCommand, prepareDelivery, publishDelivery } from '../scripts/delivery.mjs';
 import { freezeReleaseNotes } from '../scripts/delivery-notes.mjs';
 import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
 import { beginDeliveryRequest, bindDeliveryCandidate, completeDeliveryTarget, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
@@ -161,7 +162,7 @@ function syntheticGit({ alreadyTagged = false, releaseTag = tag } = {}) {
   return { invoke, pushes };
 }
 
-function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag } = {}) {
+function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag } = {}) {
   const assets = new Map();
   const calls = [];
   let draft = true;
@@ -187,7 +188,7 @@ function syntheticRelease({ corrupt = false, visibility = 'PRIVATE', nameWithOwn
           assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
       case 'download':
         for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
-          corrupt && name === bridgeSetupName ? Buffer.alloc(bytes.length) : bytes);
+          corrupt && name === corruptAsset ? Buffer.alloc(bytes.length) : bytes);
         if (changesBodyOnDownload) body = 'changed concurrently';
         return '';
       case 'edit':
@@ -271,6 +272,164 @@ test('joint delivery defaults to a stable latest release and promotes the unchan
   assert.equal(retry.isPrerelease, false);
   assert.equal(remote.calls.filter(call => call === 'create').length, 1);
   assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
+});
+
+async function macPublicationFixture(t, targets) {
+  const version = '0.11.99';
+  const releaseTag = 'v' + version;
+  const { root, directory, receiptPath, receipt } = await setupFixture(t, releaseTag);
+  const channel = { schema: 1, repository, private: false };
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify(channel));
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, updateChannel: channel, ownerPushConfigured: false, sourcePathsNormalized: true }));
+  await writeFile(path.join(directory, 'published-baseline.json'), JSON.stringify({ apkSha256: '0'.repeat(64), versionCode: 98 }));
+  const apk = Buffer.from('synthetic admitted APK');
+  const apkPath = path.join(root, distributionPaths.apk);
+  await mkdir(path.dirname(apkPath), { recursive: true });
+  await writeFile(apkPath, apk);
+  const distribution = { versionName: version, versionCode: 99, sha256: hash(apk), ownerPushConfigured: false };
+  const admission = { sourceSha256, distribution, proofs: [{ stage: 'synthetic' }] };
+  const name = macServerName(version);
+  const build = path.join(root, 'artifacts', name);
+  const installer = Buffer.from('synthetic installer');
+  const archive = Buffer.from('synthetic archive');
+  await mkdir(build);
+  await writeFile(path.join(build, name + '.pkg'), installer);
+  await writeFile(path.join(build, name + '.tar.gz'), archive);
+  await writeMacServerReceipt(build, { version, source, sourceInputs: sourceSha256, sourceClean: true, runtime: 'osx-arm64' },
+    hash(installer), hash(archive));
+  const macosBuild = path.join(build, macServerBuildReceipt);
+  const input = { macosBuild, notesFile: await writeNotes(root), ...(targets.includes('bridge') ? { bridgeSetup: receiptPath } : {}) };
+  const git = syntheticGit({ releaseTag });
+  const validate = async (_, accepted) => accepted.distribution;
+  const preparation = { admit: async () => admission, validate, repositoryGit: git.invoke };
+  const request = await beginDeliveryRequest(root, { targets });
+  const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC' });
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  return { root, name, releaseTag, request, input, preparation, options, remote, git, receiptPath };
+}
+
+test('stable Android, Windows and macOS publication freezes and verifies all nine assets and can be retried', async t => {
+  const { root, name, releaseTag, request, input, preparation, options, remote } =
+    await macPublicationFixture(t, ['apk', 'bridge', 'macos']);
+  await assert.rejects(() => prepareDelivery(root, { ...input, macosBuild: undefined }, preparation), /--macos-build/);
+  await assert.rejects(() => prepareDelivery(root, { ...input, bridgeSetup: undefined }, preparation), /--bridge-setup/);
+  await assert.rejects(() => prepareDelivery(root, input, { ...preparation, validate: async () => null }), /APK/);
+  const plan = await prepareDelivery(root, input, preparation);
+  assert.equal(plan.tag, releaseTag);
+  assert.equal(plan.requestId, request.id);
+  assert.equal((await readDeliveryRequest(root)).candidate.macosSha256, plan.macos.sha256);
+  const result = await publishDelivery(root, plan, options);
+  assert.deepEqual(remote.channel(), { prerelease: false, latest: true, title: 'Codex Mobile 0.11.99' });
+  const macNames = ['.pkg', '.pkg.sha256', '.tar.gz', '.tar.gz.sha256'].map(suffix => name + suffix);
+  assert.deepEqual([...remote.assets.keys()], [plan.asset.name, plan.asset.name + '.sha256',
+    bridgeSetupName, bridgeSetupName + '.sha256', bridgeReleaseManifest, ...macNames]);
+  assert.deepEqual(result.macosAssets, macNames.map(name => ({ name, sha256: hash(remote.assets.get(name)), sizeBytes: remote.assets.get(name).length })));
+  assert.equal(result.macosSha256, plan.macos.sha256);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.equal((await readDeliveryRequest(root)).completions.macos.macosSha256, plan.macos.sha256);
+  const retry = syntheticGit({ alreadyTagged: true, releaseTag });
+  await publishDelivery(root, plan, { ...options, repositoryGit: retry.invoke });
+  assert.equal(remote.calls.filter(call => call === 'create').length, 1);
+  assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
+  remote.assets.delete(name + '.pkg.sha256');
+  await assert.rejects(() => publishDelivery(root, plan, options), /Remote release assets differ/);
+});
+
+test('joint preparation refuses to replace a linked APK checksum when repeated', async t => {
+  const { root, input, preparation } = await macPublicationFixture(t, ['apk', 'bridge', 'macos']);
+  const first = await prepareDelivery(root, input, preparation);
+  const again = await prepareDelivery(root, input, preparation);
+  assert.deepEqual(again.asset, first.asset);
+  const sidecar = path.join(root, first.asset.file + '.sha256');
+  const other = path.join(root, 'keep');
+  await writeFile(other, 'unchanged');
+  await rm(sidecar);
+  await link(other, sidecar);
+  await assert.rejects(() => prepareDelivery(root, input, preparation), /linked files/);
+  assert.equal(await readFile(other, 'utf8'), 'unchanged');
+});
+
+test('shared server publication ships Windows and macOS without adding the APK used by validation', async t => {
+  const { root, name, input, preparation, options, remote } = await macPublicationFixture(t, ['bridge', 'macos']);
+  const plan = await prepareDelivery(root, input, preparation);
+  assert.equal(plan.distribution, null);
+  const result = await publishDelivery(root, plan, options);
+  assert.deepEqual([...remote.assets.keys()], [bridgeSetupName, bridgeSetupName + '.sha256', bridgeReleaseManifest,
+    name + '.pkg', name + '.pkg.sha256', name + '.tar.gz', name + '.tar.gz.sha256']);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.equal(result.versionCode, 98);
+});
+
+test('macOS-only publication keeps the admitted APK private and retains the published Android baseline', async t => {
+  const { root, releaseTag, input, preparation, options, remote, receiptPath } = await macPublicationFixture(t, ['macos']);
+  await assert.rejects(() => prepareDelivery(root, { ...input, bridgeSetup: receiptPath }, preparation), /Windows installer must match the requested targets/);
+  await assert.rejects(() => prepareDelivery(root, { ...input, macosBuild: undefined }, preparation), /--macos-build/);
+  const plan = await prepareDelivery(root, input, preparation);
+  assert.equal(plan.tag, releaseTag);
+  assert.equal(plan.distribution, null);
+  assert.equal(plan.asset, null);
+  assert.equal(plan.bridge, undefined);
+  const result = await publishDelivery(root, plan, options);
+  assert.deepEqual([...remote.assets.keys()], plan.macos.assets.map(asset => asset.name));
+  assert.equal(remote.assets.size, 4);
+  assert.deepEqual(remote.channel(), { prerelease: false, latest: true, title: 'Codex Mobile Server for macOS 0.11.99' });
+  assert.equal(result.apkSha256, '0'.repeat(64));
+  assert.equal(result.versionCode, 98);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.equal(result.timing.deliveryCommandMs, result.deliveryCommandMs);
+  assert.deepEqual(Object.keys((await readDeliveryRequest(root)).completions), ['macos']);
+});
+
+test('validation artifacts and extra receipts cannot expand a source-only publication', async t => {
+  const { root, receiptPath, preparation, options, remote } = await macPublicationFixture(t, ['source']);
+  await assert.rejects(() => prepareDelivery(root, { bridgeSetup: receiptPath }, preparation), /Windows installer must match/);
+  const plan = await prepareDelivery(root, {}, preparation);
+  assert.equal(plan.tag, null);
+  assert.equal(plan.distribution, null);
+  await publishDelivery(root, plan, options);
+  assert.deepEqual(remote.calls, ['view']);
+  assert.equal(remote.assets.size, 0);
+});
+
+test('macOS receipts cannot expand an existing request or be supplied at publication time', async t => {
+  const { root, input, preparation } = await macPublicationFixture(t, ['apk', 'bridge']);
+  await assert.rejects(() => prepareDelivery(root, { ...input, macosBuild: undefined }, { ...preparation, validate: async () => null }), /APK must match/);
+  await assert.rejects(() => prepareDelivery(root, input, preparation), /requested targets/);
+  await assert.rejects(() => deliveryCommand(root, ['publish', '--macos-build', input.macosBuild]), /belongs to deliver prepare/);
+});
+
+test('missing or changed macOS plans, files and checksums block publication before any push', async t => {
+  const { root, input, preparation, options, remote, git } = await macPublicationFixture(t, ['macos']);
+  const plan = await prepareDelivery(root, input, preparation);
+  const { macos } = plan;
+  await assert.rejects(() => publishDelivery(root, { ...plan, requestId: undefined, macos: undefined }, options), /active request/);
+  await assert.rejects(() => publishDelivery(root, { ...plan, macos: undefined }, options), /requested targets/);
+  await assert.rejects(() => publishDelivery(root, { ...plan, macos: { ...macos, sha256: hash('other') } }, options), /frozen request/);
+  await assert.rejects(() => publishDelivery(root, { ...plan, macos: { ...macos, assets: macos.assets.slice(1) } }, options), /macOS/);
+  for (const asset of macos.assets) {
+    const file = path.join(root, asset.file);
+    const original = await readFile(file);
+    await writeFile(file, Buffer.alloc(original.length));
+    await assert.rejects(() => publishDelivery(root, plan, options), /macOS asset changed/);
+    await writeFile(file, original);
+  }
+  assert.deepEqual(git.pushes, []);
+  assert.deepEqual(remote.calls, []);
+});
+
+test('a corrupt macOS archive download leaves the draft unpublished and server readiness independent', async t => {
+  const { root, name, releaseTag, input, preparation, options } = await macPublicationFixture(t, ['macos', 'server']);
+  const plan = await prepareDelivery(root, input, preparation);
+  const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC', corrupt: true, corruptAsset: name + '.tar.gz' });
+  const publication = { ...options, remote: remote.invoke };
+  await assert.rejects(() => publishDelivery(root, plan, publication), /Downloaded release differs/);
+  assert.ok(remote.draft());
+  assert.deepEqual((await readDeliveryRequest(root)).completions, {});
+  remote.stopCorrupting();
+  const result = await publishDelivery(root, plan, { ...publication, repositoryGit: syntheticGit({ releaseTag, alreadyTagged: true }).invoke });
+  assert.deepEqual(result.timing.pendingTargets, ['server']);
+  assert.equal(result.timing.readyAt, null);
 });
 
 test('Bridge-only delivery defaults to the stable Setup version and requires an explicit experimental tag', async t => {
@@ -361,12 +520,12 @@ test('missing or modified frozen notes prevent source push and release operation
 
 test('changing only release notes retains server and source readiness and requires matching asset readback', async t => {
   const { root } = await setupFixture(t);
-  const request = await beginDeliveryRequest(root, { targets: ['apk', 'bridge', 'server', 'source'] });
-  const candidate = { source, sourceSha256, apkSha256: hash('apk'), bridgeSha256: hash('bridge'), notesSha256: hash('first notes') };
+  const request = await beginDeliveryRequest(root, { targets: ['apk', 'bridge', 'macos', 'server', 'source'] });
+  const candidate = { source, sourceSha256, apkSha256: hash('apk'), bridgeSha256: hash('bridge'), macosSha256: hash('macos'), notesSha256: hash('first notes') };
   await bindDeliveryCandidate(root, candidate);
   const result = { passed: true, source, finishedAt: new Date().toISOString(), apkSha256: candidate.apkSha256, bridgeSha256: candidate.bridgeSha256,
-    notesSha256: candidate.notesSha256 };
-  for (const target of ['apk', 'bridge', 'server']) await completeDeliveryTarget(root, request.id, target, result);
+    macosSha256: candidate.macosSha256, notesSha256: candidate.notesSha256 };
+  for (const target of ['apk', 'bridge', 'macos', 'server']) await completeDeliveryTarget(root, request.id, target, result);
   const previous = await readDeliveryRequest(root, request.id);
   const revised = { ...candidate, notesSha256: hash('revised notes') };
   await bindDeliveryCandidate(root, revised, { requestId: request.id });
@@ -378,6 +537,8 @@ test('changing only release notes retains server and source readiness and requir
   assert.deepEqual(Object.keys(current.completions).sort(), ['server', 'source']);
   await assert.rejects(() => completeDeliveryTarget(root, request.id, 'apk', { ...result, notesSha256: revised.notesSha256 }), /description readback differs/);
   await assert.rejects(() => completeDeliveryTarget(root, request.id, 'bridge', { ...result, notesSha256: revised.notesSha256 }), /description readback differs/);
+  await assert.rejects(() => completeDeliveryTarget(root, request.id, 'macos', { ...result, notesSha256: revised.notesSha256 }), /description readback differs/);
+  await assert.rejects(() => completeDeliveryTarget(root, request.id, 'macos', { ...result, macosSha256: hash('other') }), /macOS target differs/);
   await completeDeliveryTarget(root, request.id, 'apk', result);
   await bindDeliveryCandidate(root, { ...candidate, sourceSha256: hash('changed source') }, { requestId: request.id });
   assert.deepEqual((await readDeliveryRequest(root, request.id)).completions, {});

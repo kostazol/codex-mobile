@@ -4,6 +4,7 @@ import path from 'node:path';
 import { root, run, exists } from './bootstrap.mjs';
 import { pinnedDotnet, dotnetEnvironment } from './dotnet-sdk.mjs';
 import { legacyRoutes, cutoverProblems } from './server-inventory.mjs';
+import { serverTestArguments } from './server-test-arguments.mjs';
 
 const home = path.join(root, 'server');
 export async function serverCommand(command, args = []) {
@@ -102,7 +103,8 @@ export async function serverCommand(command, args = []) {
   if (command === 'test') {
     const { prepareLegacyReceiptFixtures, verifyCSharpReceiptFixtures, removeSuccessfulLegacyReceiptFixtures } = await import('./server-fixtures.mjs');
     const fixtures = await prepareLegacyReceiptFixtures();
-    run(dotnet, ['test', '--project', 'CodexMobile.Tests/CodexMobile.Tests.csproj', '-c', 'Release', '--report-trx', '--results-directory=' + path.join(root, 'artifacts/server-tests')], { cwd: home, env: { ...env, CODEX_MOBILE_RECEIPT_FIXTURES: fixtures } });
+    const testArgs = serverTestArguments(path.join(root, 'artifacts/server-tests'), { project: 'CodexMobile.Tests/CodexMobile.Tests.csproj' });
+    run(dotnet, testArgs, { cwd: home, env: { ...env, CODEX_MOBILE_RECEIPT_FIXTURES: fixtures } });
     console.log('Legacy/C# receipt bridge: ' + JSON.stringify(await verifyCSharpReceiptFixtures(fixtures)));
     await removeSuccessfulLegacyReceiptFixtures(fixtures);
     return;

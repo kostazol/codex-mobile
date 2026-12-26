@@ -1,5 +1,23 @@
 # Local operation
 
+## Windows validation and macOS delivery, 2026-12-26
+
+The Apple silicon console preview now accompanies Android and Windows in
+`v0.11.134`. The four additional files came from the existing tag. Anonymous
+downloads matched all nine assets and the bilingual description matched the
+published release. The macOS installer is unsigned and unnotarized. Installation
+and native operation on a Mac remain unverified. For the next joint release
+use `node scripts/mobile.mjs deliver begin --targets apk,bridge,macos`.
+
+The first Windows run capped at four collections still timed out in the
+30-host Goal loop and took 510 seconds overall. The six HTTP loops now have
+four separately reported ranges each. All 24 ranges, the coverage and
+attachment checks and 45 targeted delivery and scheduling tests passed.
+The longest collections start early and the full Windows .NET process
+has a 600-second guard. Run `node scripts/mobile.mjs validation run --base b1365029`
+for the final candidate. Keep the diagnostics and publication readback in
+`.local/macos-admission-134`. No client or production server changes.
+
 ## Joint stable release 0.11.134, 2026-12-26
 
 Android 0.11.134 (147) and Windows Bridge 0.11.134 include the catalog

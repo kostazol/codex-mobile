@@ -6,12 +6,54 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fixture,put,fakeStage,validationHooks} from './impact-fixture.mjs';
 import {hash,createImpactPlan} from '../scripts/impact-plan.mjs';
 import {validateProof,readJson} from '../scripts/impact-proof.mjs';
-import {runImpactValidation as runRealValidation,admitImpactValidation as admitRealValidation,impactStages} from '../scripts/impact-validation.mjs';
+import {runImpactValidation as runRealValidation,admitImpactValidation as admitRealValidation,impactStages,stageExecutionKey} from '../scripts/impact-validation.mjs';
+import {serverTestArguments} from '../scripts/server-test-arguments.mjs';
 
 const runImpactValidation=(root,plan,options={})=>runRealValidation(root,plan,{...validationHooks,...options});
 const admitImpactValidation=(root,options={})=>admitRealValidation(root,{...validationHooks,...options});
 
 const foundation='tests/server-migration.test.mjs',otherNode='tests/impact-plan.test.mjs';
+test('Windows bounds xUnit collection workers for full and filtered server tests without changing coverage',()=>{
+ const project='server/CodexMobile.Tests/CodexMobile.Tests.csproj';
+ const expected=['test','--project',project,'-c','Release','--report-trx','--results-directory=run directory'];
+ const classes=['GoalTests','ChatLifecycleTests'];
+ const filters=['--filter-class','CodexMobile.Tests.GoalTests','CodexMobile.Tests.ChatLifecycleTests'];
+ for(const platform of ['win32','darwin','linux']){
+  const args=platform==='win32'?[...expected,'--max-threads','4']:expected;
+  assert.deepEqual(serverTestArguments('run directory',{platform}),args);
+  assert.deepEqual(serverTestArguments('run directory',{platform,classes:['*']}),args);
+  assert.deepEqual(serverTestArguments('run directory',{platform,classes}),[...args,...filters]);
+  const localProject='CodexMobile.Tests/CodexMobile.Tests.csproj';
+  assert.deepEqual(serverTestArguments('run directory',{platform,project:localProject}),args.with(2,localProject));
+ }
+});
+
+test('changes to the server test arguments invalidate both standalone and foundation execution evidence',()=>fixture(async root=>{
+ const helper='scripts/server-test-arguments.mjs';
+ for(const file of [helper,'scripts/impact-executors/server.mjs',foundation])
+  await put(root,file,await readFile(new URL('../'+file,import.meta.url)));
+ const keys=()=>Promise.all([
+  stageExecutionKey(root,{kind:'server',classes:['GoalTests']}),
+  stageExecutionKey(root,{kind:'node',files:[foundation],csharpClasses:['*']}),
+  stageExecutionKey(root,{kind:'node',files:[otherNode]}),
+ ]);
+ const before=await keys();
+ await put(root,helper,'export function serverTestArguments() { return []; }');
+ const after=await keys();
+ assert.notEqual(after[0],before[0]);
+ assert.notEqual(after[1],before[1]);
+ assert.equal(after[2],before[2]);
+}));
+
+test('local Windows plans isolate a full foundation run even for a narrow selection without JVM',async()=>{
+ const plan={broadServer:false,checks:{node:[foundation,otherNode],csharp:['GoalTests'],nativeDotnet:[]},targets:{client:false},modules:[]};
+ const stages=(await impactStages(process.cwd(),plan)).filter(stage=>stage.kind==='node');
+ assert.deepEqual(stages.map(stage=>[stage.id,stage.files]),process.platform==='win32'
+  ? [['node-csharp',[foundation]],['node',[otherNode]]]
+  : [['node-csharp',[foundation,otherNode]]]);
+ assert.deepEqual(stages[0].csharpClasses,['GoalTests']);
+});
+
 async function pairedValidationPlan(root,{standalone=false}={}){
  if(!standalone)await put(root,foundation,'synthetic foundation');
  const node=standalone?[otherNode]:[foundation,otherNode];
