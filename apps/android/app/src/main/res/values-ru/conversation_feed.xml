@@ -7,6 +7,7 @@
     <string name="feed_results_pc">Вся история · %1$s</string>
     <string name="feed_results_folder">Вся папка</string>
     <string name="feed_loaded_results">К загруженным</string>
+    <string name="feed_catalog_refreshing">Обновляем список чатов…</string>
     <string name="feed_search_offline">ПК недоступен. Поиск по загруженным чатам доступен.</string>
     <string name="feed_search_unsupported">Обновите сервер на ПК для поиска по всей истории.</string>
     <string name="feed_search_incomplete">ПК не смог проверить весь каталог. Часть результатов может отсутствовать.</string>

@@ -7,6 +7,82 @@ import org.junit.Test
 class ConversationFeedStateTest {
     private val saved = listOf("office", "home", "spare")
 
+    @Test fun provisionalEmptyWindowKeepsRowsUntilAConfirmedSnapshotArrives() {
+        val first = ChatPage(1, emptyList(), listOf(chat("kept", 1)), "old", "first", 1, "observed")
+        val pending = first.copy(recent = emptyList(), revision = "checking", nextCursor = null, catalogState = "refreshing")
+        val current = pending.copy(revision = "done", catalogState = "current")
+        assertTrue(pending.asFeedSource("office").refreshing)
+        assertFalse(current.asFeedSource("home").refreshing)
+        assertEquals(first, first.reconcileRows(listOf("kept"), pending, null, null))
+        val folder = ChatFeedPage()
+        folder.accept(first, append = false)
+        folder.publishRefresh(pending, pending)
+        assertTrue(requireNotNull(folder.page).refreshing)
+        assertEquals(first.recent, folder.page?.recent)
+        assertNull(folder.page?.nextCursor)
+        folder.publishRefresh(current, current)
+        assertEquals(current, folder.page)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun liveCatalogChangesDuringPagingWakeTheScopeOnceAndNeverPollItsOwnRevision() = runTest {
+        val first = ChatPage(1, emptyList(), listOf(chat("first", 1)), "second", "query-revision", 1, "observed",
+            searchCoverage = "partial", catalogState = "refreshing")
+        val search = SearchFeedPage(FeedConnection("office", "server", "phone", "epoch"), "chat")
+        search.accept(first, append = false, source = "all-before")
+        val last = first.copy(recent = listOf(chat("last", 0)), nextCursor = null, searchCoverage = "complete")
+        search.next = "second"
+        search.publishRequested(last, last, "all-after")
+        assertTrue(search.awaitRefreshSignal(search.sourceRevision, scoped = true) { "all-after" })
+        assertEquals(500L, testScheduler.currentTime)
+        assertTrue(search.awaitRefreshSignal("all-after", scoped = true) { "all-after" })
+        assertEquals(5_500L, testScheduler.currentTime)
+        val ready = last.copy(revision = "new-query-revision", catalogState = "current")
+        search.publishRefresh(ready, ready, "all-after")
+        assertTrue(search.awaitRefreshSignal(search.sourceRevision, scoped = true) { "all-after" })
+        assertEquals(35_500L, testScheduler.currentTime)
+    }
+
+    @Test fun expiredChatAndSearchCursorsRebuildTheRequestedDepthOnlyOnce() = runTest {
+        for (window in listOf(ChatFeedPage(), SearchFeedPage(FeedConnection("office", "server", "phone", "epoch"), "chat"))) {
+            val search = window is SearchFeedPage
+            val old = ChatPage(1, emptyList(), listOf(chat("removed", 1)), "expired", "cached", 1, "observed",
+                searchCoverage = "partial".takeIf { search }, catalogState = "refreshing")
+            window.accept(old, append = false, source = "old-head")
+            window.next = old.nextCursor
+            val code = if (search) "thread_search_expired" else "project_snapshot_expired"
+            val error = ApiFailure(409, "Expired", code = code)
+            assertFalse(window.restartExpiredPage(ApiFailure(409, "Other", code = "source_changed")))
+            assertTrue(window.restartExpiredPage(error))
+            val calls = mutableListOf<String?>()
+            val fresh = old.copy(recent = listOf(chat("first", 4)), nextCursor = "fresh-second", catalogState = "current")
+            val (first, rows) = window.requestedPage { cursor ->
+                calls.add(cursor)
+                if (cursor == null) fresh else fresh.copy(recent = listOf(chat("second", 3)), nextCursor = "fresh-third")
+            }
+            assertEquals(listOf(null, "fresh-second"), calls)
+            assertEquals(old, window.page)
+            window.publishRequested(first, rows, "new-head")
+            assertEquals(listOf("first", "second"), window.page?.recent?.map(Chat::id))
+            assertEquals("fresh-third", window.page?.nextCursor)
+            assertFalse(requireNotNull(window.page).refreshing)
+            assertFalse(window.restartExpiredPage(error))
+            assertTrue(window.continued)
+        }
+    }
+
+    @Test fun exactLookupCannotDropAFullTitleMatchBeyondTheClippedSummary() {
+        val clipped = chat("found", 5).copy(title = "Я".repeat(80))
+        val remote = ChatPage(1, emptyList(), listOf(clipped), null, "match", 1, "observed", "complete")
+        val latest = clipped.copy(projectId = "renamed", project = "Updated", phase = "unknown")
+        val lookup = remote.copy(recent = listOf(latest), searchCoverage = null)
+        val updated = remote.reconcileRows(listOf("found"), lookup, null, "full name suffix")
+        assertEquals("Updated", updated.recent.single().project)
+        assertEquals("idle", updated.recent.single().phase)
+        assertTrue(remote.reconcileRows(listOf("found"), lookup, "old", "full name suffix").recent.isEmpty())
+        assertTrue(remote.reconcileRows(listOf("found"), lookup.copy(recent = emptyList()), null, "full name suffix").recent.isEmpty())
+    }
+
     @Test fun aMoveIntoAnExhaustedFolderAppearsBelowTheUnchangedFirstTenRows() = runTest {
         val folder = ChatFeedPage()
         val first = ChatPage(1, emptyList(), (1..10).map { chat("row-$it", 100L - it) },

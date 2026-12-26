@@ -8,10 +8,15 @@ namespace CodexMobile.Infrastructure.Persistence;
 
 public sealed record CachedProject(string Id, string Name, string? Alias, long VerifiedAt);
 public sealed record CachedMembership(string ThreadId, string? ProjectId, string Source, long VerifiedAt, long SeenAt);
-public sealed record CachedProjectState(CachedProject[] Projects, CachedMembership[] Assignments);
+public sealed record CachedThread(string Id, string? Name, double CreatedAt, double UpdatedAt, string? NativeProjectId,
+    bool NativeNone, string Source, string? AutomationName);
+public sealed record CachedProjectState(CachedProject[] Projects, CachedMembership[] Assignments)
+{
+    public CachedThread[] Threads { get; init; } = [];
+}
 
 /// <summary>Disposable read evidence. The catalog worker serializes all access under the Bridge state lease.</summary>
-public sealed class SqliteProjectCache(string stateDirectory)
+public sealed partial class SqliteProjectCache(string stateDirectory)
 {
     internal const string FileName = "project-membership-cache.sqlite";
     private static readonly string[] Suffixes = ["", "-journal", "-wal", "-shm"];
@@ -40,20 +45,25 @@ public sealed class SqliteProjectCache(string stateDirectory)
         CREATE INDEX membership_project ON memberships(project);
         CREATE INDEX membership_age ON memberships(seen);
         """;
-    private static readonly string[] Definitions = Schema.ReplaceLineEndings("\n").Split(';',
+    private static readonly string[] LegacyDefinitions = SplitSchema(Schema);
+    private static readonly string[] Definitions = [.. LegacyDefinitions, .. SplitSchema(ThreadSchema)];
+    private static string[] SplitSchema(string sql) => sql.ReplaceLineEndings("\n").Split(';',
         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public CachedProjectState Load(string scope, long now) => Access(scope, now, create: false, read: true, null, [], []);
 
     /// <summary>A null catalog leaves projects untouched. A complete replacement cascades retired IDs.</summary>
     public void Apply(string scope, CachedProject[]? projects, CachedMembership[] upserts, string[] removed, long now,
-        CachedProject[]? fallbackProjects = null)
+        CachedProject[]? fallbackProjects = null, CachedThread[]? threads = null, string[]? deleted = null)
     {
+        deleted ??= [];
         if ((projects ?? fallbackProjects) is { } catalog && (catalog.Length > MaxProjects || !catalog.All(Valid) ||
             catalog.DistinctBy(p => p.Id).Count() != catalog.Length) ||
-            !upserts.All(Valid) || !removed.All(NativeReadJson.Identifier))
+            !upserts.All(Valid) || !removed.All(NativeReadJson.Identifier) || !deleted.All(NativeReadJson.Identifier))
             throw new InvalidDataException("Invalid project cache batch.");
-        _ = Access(scope, now, projects is { Length: > 0 } || upserts.Length != 0, false, projects, upserts, removed, fallbackProjects);
+        if (threads is not null) threads = PrepareThreads(threads, deleted);
+        _ = Access(scope, now, projects is { Length: > 0 } || upserts.Length != 0 || threads is { Length: > 0 },
+            false, projects, upserts, removed, fallbackProjects, threads, deleted);
     }
 
     private static bool Valid(CachedProject p) => NativeReadJson.Identifier(p.Id) && p.VerifiedAt >= 0 &&
@@ -74,13 +84,16 @@ public sealed class SqliteProjectCache(string stateDirectory)
     }
 
     private CachedProjectState Access(string scope, long now, bool create, bool read, CachedProject[]? projects,
-        CachedMembership[] upserts, string[] removed, CachedProject[]? fallbackProjects = null)
+        CachedMembership[] upserts, string[] removed, CachedProject[]? fallbackProjects = null,
+        CachedThread[]? threads = null, string[]? deleted = null)
     {
         if (scope.Length != 64 || !scope.All(char.IsAsciiHexDigitLower) || now < 0)
             throw new InvalidDataException("Invalid project cache scope or time.");
         var root = PrivateDirectory.Normalize(stateDirectory);
         var file = Path.Combine(root, FileName);
-        for (var attempt = 0; ; attempt++)
+        var recovered = false;
+        var discardCatalogs = false;
+        while (true)
         {
             CheckFiles(root, file);
             if (!File.Exists(file) && !create) return new([], []);
@@ -102,14 +115,16 @@ public sealed class SqliteProjectCache(string stateDirectory)
                 command.Transaction = transaction;
                 var cutoff = now - Retention;
                 Execute(command, "DELETE FROM memberships WHERE seen <= $0; DELETE FROM profiles WHERE touched <= $0", cutoff);
+                if (discardCatalogs) Execute(command, "DELETE FROM thread_catalogs");
+                else Execute(command, "DELETE FROM thread_catalogs WHERE seen <= $0", cutoff);
                 if (create)
                     Execute(command, """
                         INSERT INTO profiles(digest,touched) VALUES($0,$1)
-                        ON CONFLICT(digest) DO UPDATE SET touched=excluded.touched;
+                        ON CONFLICT(digest) DO UPDATE SET touched=excluded.touched WHERE touched <= $3;
                         DELETE FROM profiles WHERE profile IN (
                             SELECT profile FROM profiles WHERE digest<>$0 ORDER BY touched DESC, profile DESC LIMIT -1 OFFSET $2
                         )
-                        """, scope, now, MaxProfiles - 1);
+                        """, scope, now, MaxProfiles - 1, projects is not null || upserts.Length > 0 ? now : now - Day);
                 var result = new CachedProjectState([], []);
                 if (Scalar(command, "SELECT profile FROM profiles WHERE digest=$0", scope) is long profile)
                 {
@@ -122,14 +137,27 @@ public sealed class SqliteProjectCache(string stateDirectory)
                     if (removed.Length > 0)
                         Execute(command, "DELETE FROM memberships WHERE profile=$0 AND thread IN (SELECT value FROM json_each($1))",
                             profile, JsonSerializer.Serialize(removed));
+                    if (threads is not null) ReplaceThreads(command, profile, threads, now);
+                    else if (deleted is { Length: > 0 }) DeleteThreads(command, profile, deleted);
                     if (read) result = Read(command, profile);
                 }
                 handle.RequireSameObject();
-                transaction.Commit();
+                // Every access has a private, unpooled connection. A scan that changed
+                // no rows can release its lock without committing an empty write.
+                if (Scalar(command, "SELECT total_changes()") is 0L) transaction.Rollback();
+                else transaction.Commit();
                 return result;
             }
-            catch (Exception error) when (attempt == 0 && error is DamagedCache or SqliteException { SqliteErrorCode: 11 or 26 })
+            catch (SqliteException error) when (error.SqliteErrorCode == 13 && !read && !discardCatalogs)
             {
+                // SQLITE_FULL rolls back the transaction. Retry membership changes without optional
+                // title hints, first in the affected profile only, then across profiles if necessary.
+                if (threads is { Length: > 0 }) threads = [];
+                else discardCatalogs = true;
+            }
+            catch (Exception error) when (!recovered && error is DamagedCache or SqliteException { SqliteErrorCode: 11 or 26 })
+            {
+                recovered = true;
                 // Only confirmed corruption / NOTADB. Busy, disk-full, permissions and path errors preserve the last commit.
                 CheckFiles(root, file);
                 foreach (var suffix in Suffixes)
@@ -147,24 +175,26 @@ public sealed class SqliteProjectCache(string stateDirectory)
         if (Scalar(command, "PRAGMA application_id") is 0L && Scalar(command, "SELECT count(*) FROM sqlite_schema") is 0L)
         {
             Execute(command, $"PRAGMA page_size={PageSize}; PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=DELETE");
-            Execute(command, $"BEGIN; {Schema} PRAGMA application_id={ApplicationId}; PRAGMA user_version=1; COMMIT");
+            Execute(command, $"BEGIN; {Schema} {ThreadSchema} PRAGMA application_id={ApplicationId}; PRAGMA user_version=2; COMMIT");
         }
         if (Scalar(command, "PRAGMA application_id") is not ApplicationId)
             throw new IOException("Unrecognized database in the project cache location.");
-        if (Scalar(command, "PRAGMA user_version") is not 1L || Scalar(command, "PRAGMA page_size") is not PageSize ||
+        var version = Scalar(command, "PRAGMA user_version");
+        if (version is not (1L or 2L) || Scalar(command, "PRAGMA page_size") is not PageSize ||
             Scalar(command, "PRAGMA auto_vacuum") is not 1L || Scalar(command, "PRAGMA journal_mode") is not "delete" ||
             Scalar(command, $"PRAGMA max_page_count={Pages}") is not Pages ||
-            !SchemaMatches(command) ||
-            read && (Scalar(command, "PRAGMA quick_check(1)") is not "ok" || Scalar(command, "PRAGMA foreign_key_check") is not null))
+            !SchemaMatches(command, version is 1L) ||
+            (read || version is 1L) && (Scalar(command, "PRAGMA quick_check(1)") is not "ok" || Scalar(command, "PRAGMA foreign_key_check") is not null))
             throw new DamagedCache();
+        if (version is 1L) Execute(command, $"BEGIN; {ThreadSchema} PRAGMA user_version=2; COMMIT");
     }
 
-    private static bool SchemaMatches(SqliteCommand command)
+    private static bool SchemaMatches(SqliteCommand command, bool legacy)
     {
         // Check the owned definitions before queries rely on constraints, joins and cascades.
         Bind(command, "SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL ORDER BY rowid");
         using var reader = command.ExecuteReader();
-        foreach (var definition in Definitions)
+        foreach (var definition in legacy ? LegacyDefinitions : Definitions)
             if (!reader.Read() || reader.GetString(0).ReplaceLineEndings("\n") != definition) return false;
         return !reader.Read();
     }
@@ -231,7 +261,7 @@ public sealed class SqliteProjectCache(string stateDirectory)
                 if (!Valid(row) || reader.IsDBNull(1) != reader.IsDBNull(5) || rows.Count >= MaxThreads) throw new DamagedCache();
                 rows.Add(row);
             }
-        return new(projects.ToArray(), rows.ToArray());
+        return new(projects.ToArray(), rows.ToArray()) { Threads = ReadThreads(command, profile) };
     }
 
     private static void Bind(SqliteCommand command, string sql, params object?[] values)

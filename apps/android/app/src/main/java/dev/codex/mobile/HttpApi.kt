@@ -58,7 +58,9 @@ private object WireChatPage : JsonTransformingSerializer<ChatPage>(ChatPage.seri
     }
 }
 
-internal fun decodeWireChatPage(body: String): ChatPage = WireJson.decodeFromString(WireChatPage, body)
+internal fun decodeWireChatPage(body: String): ChatPage = WireJson.decodeFromString(WireChatPage, body).also {
+    require(it.catalogState == null || it.catalogState == "current" || it.refreshing)
+}
 
 /** Optional metadata-only lookup. A failed or unsupported read must never mean an empty catalog. */
 internal interface ChatLookupApi {
@@ -66,7 +68,7 @@ internal interface ChatLookupApi {
 }
 
 internal fun decodeChatLookup(body: String, ids: List<String>): ChatPage = decodeWireChatPage(body).also { page ->
-    require(page.schemaVersion == 1 && page.priority.isEmpty() && page.nextCursor == null && page.searchCoverage == null)
+    require(page.schemaVersion == 1 && !page.refreshing && page.priority.isEmpty() && page.nextCursor == null && page.searchCoverage == null)
     require(page.recent.all { it.id in ids } && page.recent.distinctBy(Chat::id).size == page.recent.size)
 }
 

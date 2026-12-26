@@ -19,8 +19,9 @@ public sealed partial class NativeCatalog
 
     private sealed record SearchMatch(ThreadSummary Row, bool Priority);
 
-    private sealed class ThreadSearch(string device, ThreadFilter filter, string term)
+    private sealed class ThreadSearch(string device, ThreadFilter filter, string term, long barrier)
     {
+        public long Barrier { get; } = barrier;
         public Guid Id { get; } = Guid.NewGuid();
         public string Device { get; } = device;
         public ThreadFilter Filter { get; } = filter;
@@ -29,6 +30,7 @@ public sealed partial class NativeCatalog
         public long At { get; set; }
         public int Step { get; set; }
         public ThreadPage? Previous { get; set; }
+        public IndexedSearch? Index { get; set; }
         public SearchState State { get; set; } = new(null, true, true, null, null, []);
         public HashSet<string> NativeCursors { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Seen { get; } = new(StringComparer.Ordinal);
@@ -53,7 +55,7 @@ public sealed partial class NativeCatalog
                 if (clock.GetElapsedTime(expired.At) >= SearchLifetime) searches.Remove(id);
             ThreadSearch search;
             var step = 0;
-            if (cursor is null) search = new(deviceId, filter, term);
+            if (cursor is null) search = new(deviceId, filter, term, Interlocked.Read(ref catalogBarrier));
             else
             {
                 var (id, offset) = DecodeSearchCursor(cursor);
@@ -91,10 +93,26 @@ public sealed partial class NativeCatalog
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var buffered = new List<SearchMatch>(state.Buffered);
             var seeds = search.Seeds;
+            // A continuation stays on its original source, even if the first
+            // catalog synchronization finished while a native search was open.
+            var index = search.Index;
+            var view = step == 0 ? CurrentCatalog(scope) : index is null ? null : RequireSearchView(scope, index);
+            if (view?.Restored == true) view = null; // A restart head has no full search coverage.
+            if (view is not null)
+            {
+                index ??= await MatchCatalogAsync(scope, view, search, linked.Token).ConfigureAwait(false);
+                foreach (var position in index.Positions.Skip(index.Offset).Take(SearchPageSize))
+                {
+                    var row = view.Rows[position].Row;
+                    if (index.Activity.TryGetValue(row.Id, out var live)) row = row with { Phase = live.Phase, Queued = live.Queued };
+                    buffered.Add(new(row, HasPriority(row)));
+                }
+                state = state with { HasMore = index.Offset + buffered.Count < index.Positions.Length, Complete = index.Complete };
+            }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(9), clock);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(linked.Token, timeout.Token);
             // Return verified hits immediately. Only empty batches need to scan ahead.
-            for (var batch = 0; state.HasMore && buffered.Count == 0 && batch < NativePagesPerRequest; batch++)
+            for (var batch = 0; index is null && state.HasMore && buffered.Count == 0 && batch < NativePagesPerRequest; batch++)
             {
                 try
                 {
@@ -105,13 +123,18 @@ public sealed partial class NativeCatalog
                     var validLoaded = loaded.Where(SearchVisible).ToArray();
                     var loadedPhases = validLoaded.ToDictionary(ThreadId, SessionThreadObservations.Phase, StringComparer.Ordinal);
                     var loadedPriority = Project(validLoaded, null, loadedPhases).Where(HasPriority).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
-                    native = native.Concat(validLoaded.Where(row => loadedPriority.Contains(ThreadId(row)))).DistinctBy(ThreadId, StringComparer.Ordinal).ToArray();
+                    var additions = validLoaded.Where(row => loadedPriority.Contains(ThreadId(row))).ToArray();
+                    if (Enabled && additions.Length != 0)
+                        additions = await ConfirmSearchAdditionsAsync(scope, native, additions, budget.Token).ConfigureAwait(false);
+                    native = native.Concat(additions).DistinctBy(ThreadId, StringComparer.Ordinal).ToArray();
                     var external = first ? await ExternalActivityAsync(scope, native, budget.Token, includeIdleQueues: false).ConfigureAwait(false) : null;
                     if (first)
                     {
                         var discovered = await DiscoverExternalActivityAsync(scope, native, Project(native, external, loadedPhases)
                             .Where(HasPriority).Take(32).ToArray(), budget.Token).ConfigureAwait(false);
                         var discoveredRows = discovered.Rows.Where(SearchVisible).ToArray();
+                        if (Enabled && discoveredRows.Length != 0)
+                            discoveredRows = await ConfirmSearchAdditionsAsync(scope, native, discoveredRows, budget.Token).ConfigureAwait(false);
                         foreach (var row in discoveredRows) external!.Phases[ThreadId(row)] = discovered.Phases[ThreadId(row)];
                         native = native.Concat(discoveredRows).DistinctBy(ThreadId, StringComparer.Ordinal).ToArray();
                     }
@@ -172,14 +195,18 @@ public sealed partial class NativeCatalog
                 scope.Epoch, scope.Version, selected, search.Device, search.Filter, search.Term, step, nextCursor, coverage,
                 state.ProjectRevision, state.DesktopRevision, priority = priority.Select(CatalogCodec.Row), recent = recent.Select(CatalogCodec.Row)
             });
+            var catalogState = view is null ? null : view.Refreshing ? "refreshing" : "current";
+            if (view is not null) revision = CatalogCodec.Revision(new { revision, catalog = view.Revision, catalogState });
             var page = new ThreadPage(1, priority, recent, nextCursor, "observed", revision, clock.GetUtcNow().ToUnixTimeMilliseconds())
-                { SearchCoverage = coverage };
+                { SearchCoverage = coverage, CatalogState = catalogState };
             await context.RequireAsync(scope, linked.Token).ConfigureAwait(false);
             linked.Token.ThrowIfCancellationRequested();
             lock (gate)
             {
                 if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+                if (search.Barrier != Interlocked.Read(ref catalogBarrier)) throw ExpiredSearch();
                 if (step > 0) EnsureSearchCurrent(scope, selected, search, step);
+                else if (index is not null && !index.Current(CurrentCatalog(scope))) throw ApiFault.SourceChanged();
                 if (step == 0 && nextCursor is not null)
                 {
                     if (searches.Count >= 12) searches.Remove(searches.MinBy(pair => pair.Value.At).Key);
@@ -187,7 +214,8 @@ public sealed partial class NativeCatalog
                 }
                 search.At = clock.GetTimestamp();
                 search.Step = step + 1;
-                search.State = state with { Buffered = remaining };
+                search.State = state with { Buffered = index is null ? remaining : [] };
+                if (index is not null) search.Index = index with { Offset = index.Offset + results.Length };
                 search.Previous = page;
                 search.Seen.UnionWith(seen);
                 search.NativeCursors.UnionWith(cursors);
@@ -205,7 +233,21 @@ public sealed partial class NativeCatalog
             if (!Current(scope, selected)) throw ApiFault.SourceChanged();
             if (!searches.ContainsKey(search.Id) || step != search.Step && step != search.Step - 1 ||
                 step == search.Step && search.Previous?.NextCursor is null) throw ExpiredSearch();
+            if (search.Barrier != Interlocked.Read(ref catalogBarrier)) throw ExpiredSearch();
+            if (search.Index is { } index) RequireSearchView(scope, index);
         }
+    }
+
+    private async Task<JsonElement[]> ConfirmSearchAdditionsAsync(NativeReadScope scope, JsonElement[] listed,
+        JsonElement[] additions, CancellationToken ct)
+    {
+        // Loaded and Desktop activity establish phase only. Before a cold search
+        // admits another row, require the same account visibility as thread/list.
+        var visible = listed.Select(ThreadId).ToHashSet(StringComparer.Ordinal);
+        var missing = additions.Select(ThreadId).Where(id => !visible.Contains(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (missing.Length == 0) return additions;
+        visible.UnionWith(await ConfirmVisibleAsync(scope, missing, ct).ConfigureAwait(false));
+        return additions.Where(row => visible.Contains(ThreadId(row))).ToArray();
     }
 
     private async Task<(JsonElement[] Rows, string? Next)> NativeSearchPageAsync(NativeReadScope scope, string? cursor, CancellationToken ct)
@@ -234,9 +276,11 @@ public sealed partial class NativeCatalog
     private static string ThreadId(JsonElement row) => CatalogCodec.Thread(row).Id;
     private static bool ChangedRevision(string? previous, string? current) => previous is not null && current is not null && current != previous;
     private static bool HasPriority(ThreadSummary row) => row.Phase is "running" or "waiting" || row.Queued;
-    private static bool MatchesSearch(ThreadSummary row, string? name, string term)
+    private static bool MatchesSearch(ThreadSummary row, string? name, string term) =>
+        MatchesTitleOrTask(row, name, term) || row.Project is { } project && CatalogCodec.Lower(project).Contains(term, StringComparison.Ordinal);
+    private static bool MatchesTitleOrTask(ThreadSummary row, string? name, string term)
     {
-        return Match(string.IsNullOrEmpty(name) ? row.Title : name) || Match(row.Project) ||
+        return Match(string.IsNullOrEmpty(name) ? row.Title : name) ||
             (row.Additional?.TryGetValue("automationName", out var automation) == true && Match(CatalogCodec.Text(automation)));
         bool Match(string? text) => text is not null && CatalogCodec.Lower(text).Contains(term, StringComparison.Ordinal);
     }

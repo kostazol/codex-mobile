@@ -7,6 +7,7 @@
     <string name="feed_results_pc">Full history · %1$s</string>
     <string name="feed_results_folder">Entire folder</string>
     <string name="feed_loaded_results">Back to loaded chats</string>
+    <string name="feed_catalog_refreshing">Updating chats…</string>
     <string name="feed_search_offline">The PC is unavailable. You can still search loaded chats.</string>
     <string name="feed_search_unsupported">Update the PC server to search its full chat history.</string>
     <string name="feed_search_incomplete">The PC could not search its entire catalog. Some matches may be missing.</string>

@@ -1205,17 +1205,27 @@ An exact `404 project_unavailable` for the still-selected named project clears
 that selection and reloads the current server's project catalog. The client
 keeps the paired profiles, drafts and pending operations.
 
+For browsing and search, the optional `catalogState` is `current` for a verified
+catalog generation or `refreshing` while a server reconciles a previous
+generation or a rechecked restart head. Absence preserves native page semantics.
+The phone can show provisional rows and keeps its loaded window, selection
+and pins on provisional omissions. Only a confirmed result establishes an empty
+folder. Activity remains independent. The general feed revision also changes
+when a folder or an older title changes outside the first page. The existing
+live event channel wakes observers. A retired indexed recent or folder cursor
+returns `409 project_snapshot_expired`. Refresh from the head with fresh cursors.
+
 Nonblank `GET /v1/threads?q=<fragment>` searches conversation titles, resolved
 project names and verified scheduled-task labels case-insensitively. The
-fragment is limited to 160 characters. Search scans bounded native metadata
-pages and includes matching priority conversations without fetching a
+fragment is limited to 160 characters. Search uses the confirmed chat catalog
+when available and otherwise scans bounded native metadata pages. It includes
+matching priority conversations without fetching a
 transcript. Each response contains at most ten distinct matches. Once a
 source page yields a match, the server can return it immediately with a
 continuation for any buffered matches and older pages. A request can also
 return no matches with a continuation while it scans older metadata.
 The optional `projectId` and `projectless=true` filters retain their exact
-membership semantics. The project cache supplies membership evidence only.
-Search reads current-account interactive metadata to establish which chats
+membership semantics. The server reads current-account interactive metadata to establish which chats
 are visible. A targeted Desktop read may confirm individual matches but
 cannot establish a complete folder or prove that an unseen chat is projectless.
 

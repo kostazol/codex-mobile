@@ -33,12 +33,21 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public bool LocalCodexLb { private get; init; }
     bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !LocalCodexLb;
     // The host starts recovery only after acquiring its private-state lease.
-    public void StartProjectMemberships() => startProjectMemberships?.Invoke();
+    public void StartProjectMemberships()
+    {
+        startProjectMemberships?.Invoke();
+        catalog?.StartCatalog();
+    }
     // This is a partial migration candidate, never a claim that unavailable
     // legacy features have been ported. The cutover manifest remains pending.
     public Capabilities Capabilities => new() { SessionStatus = true, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !LocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
     public SourceHealth Health => context.Health;
-    public Task<string> IdentityAsync(CancellationToken cancellationToken) => context.IdentityAsync(cancellationToken);
+    public async Task<string> IdentityAsync(CancellationToken cancellationToken)
+    {
+        var epoch = await context.IdentityAsync(cancellationToken).ConfigureAwait(false);
+        catalog?.WarmCatalog(epoch);
+        return epoch;
+    }
     public SourceSnapshot CaptureSnapshot(string expectedEpoch)
     { var scope = context.Capture(expectedEpoch); return new(scope.Epoch, scope.Version, () => context.Check(scope)); }
     private static int Bytes(JsonElement value) => Encoding.UTF8.GetByteCount(LegacyJson.Stringify(value));

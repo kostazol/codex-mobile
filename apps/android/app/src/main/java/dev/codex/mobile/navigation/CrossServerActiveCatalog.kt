@@ -20,7 +20,8 @@ data class CrossServerActiveSource(
     val chats: List<Chat> = emptyList(),
     val status: CrossServerActiveStatus = CrossServerActiveStatus.Loading,
     val activityCoverage: String? = null,
-    val recent: List<Chat> = emptyList()
+    val recent: List<Chat> = emptyList(),
+    val refreshing: Boolean = false
 )
 
 internal data class QuickServerChatRows(val active: List<Pair<String, Chat>>, val recent: List<Pair<String, Chat>>)
@@ -46,7 +47,7 @@ internal fun quickServerChatRows(
 
 internal fun ChatPage?.asFeedSource(origin: String): CrossServerActiveSource =
     if (this == null) CrossServerActiveSource(origin, status = CrossServerActiveStatus.Unavailable)
-    else CrossServerActiveSource(origin, priority.distinctBy(Chat::id), CrossServerActiveStatus.Available, activityCoverage, recent)
+    else CrossServerActiveSource(origin, priority.distinctBy(Chat::id), CrossServerActiveStatus.Available, activityCoverage, recent, refreshing)
 
 /** The selected PC also publishes its SSE/long-poll first page. Order by read start,
  * so a delayed periodic response cannot undo a more recent selection update. */

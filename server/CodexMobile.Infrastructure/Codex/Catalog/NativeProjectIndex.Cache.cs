@@ -14,6 +14,7 @@ public sealed partial class NativeProjectIndex
     private readonly Dictionary<string, long> confirmed = new(StringComparer.Ordinal);
     private string? profile;
     private CachedProject[] directory = [];
+    private CachedThread[] savedThreads = [];
     private long maintainedAt;
     private long metadataGeneration;
     private long evidenceVersion;
@@ -94,7 +95,7 @@ public sealed partial class NativeProjectIndex
 
     private void ResetCache()
     {
-        profile = null; directory = []; known.Clear(); confirmed.Clear(); attempted.Clear(); reconcile.Clear();
+        profile = null; directory = []; savedThreads = []; known.Clear(); confirmed.Clear(); attempted.Clear(); reconcile.Clear();
         desktopMembership = null; desktopMembershipPending = null; visiblePending = null; maintainedAt = 0;
         evidenceVersion++;
     }
@@ -129,6 +130,7 @@ public sealed partial class NativeProjectIndex
                 if (disk is not null)
                 {
                     directory = disk.Projects;
+                    savedThreads = disk.Threads;
                     foreach (var row in disk.Assignments) { known[row.ThreadId] = row; reconcile.Add(row.ThreadId); }
                 }
             }

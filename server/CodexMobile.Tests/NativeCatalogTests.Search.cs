@@ -3,12 +3,272 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
+using CodexMobile.Infrastructure.Codex.Catalog;
+using CodexMobile.Infrastructure.Codex.Chats;
+using CodexMobile.Infrastructure.Persistence;
 using Xunit;
 
 namespace CodexMobile.Tests;
 
 public sealed partial class NativeCatalogTests
 {
+    private static ProjectCacheSettings SearchCache(string root) =>
+        new(new(root), () => new(1, "server", "epoch"), "shared", () => { }, () => { }) { EnableCatalog = true };
+
+    private static JsonElement SearchRow(string id, int updated, string? name = null, string? project = "p1", bool active = false) =>
+        JsonSerializer.SerializeToElement(new { id, source = "appServer", name = name ?? id, projectId = project,
+            updatedAt = updated, createdAt = 1, status = new { type = active ? "active" : "idle" } });
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThreadSearchCatalogColdPriorityConfirmsOnlyExtraIdsAgainstTheActiveAccount(bool enabled)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var desktop = new SeparateDesktop { ActiveIds = ["external", "other-external"], Phase = _ => "running" };
+        static JsonElement External(string id) => JsonSerializer.SerializeToElement(new { id, source = "appServer",
+            name = "match", projectId = "p1", updatedAt = 2, createdAt = 1, status = new { type = "notLoaded" } });
+        await using var peer = new CatalogPeer(new CatalogState(root.Root), desktop: desktop,
+            cache: SearchCache(root.Root) with { EnableCatalog = enabled })
+        {
+            Threads = [SearchRow("listed", 201, "match", active: true),
+                .. Enumerable.Range(0, 99).Select(i => SearchRow($"row-{i}", 200 - i)),
+                SearchRow("older", 3, "match", active: true), External("external")],
+            Loaded = ["listed", "older", "other-loaded"]
+        };
+        // Direct reads remain possible for IDs omitted by the account-scoped list.
+        var read = peer.Native.ThreadForId!;
+        peer.Native.ThreadForId = id => id switch
+        {
+            "other-loaded" => SearchRow(id, 4, "match", active: true),
+            "other-external" => External(id),
+            _ => read(id)
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var page = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Null(page.CatalogState);
+        Assert.Empty(page.Recent);
+        var expected = enabled ? new[] { "listed", "older", "external" }
+            : ["listed", "older", "other-loaded", "external", "other-external"];
+        Assert.Equal(expected, page.Priority.Select(row => row.Id));
+        var lookups = peer.Native.Requests.Where(r => r.GetProperty("method").GetString() == "thread/list")
+            .Select(r => r.GetProperty("params")).Where(p => p.TryGetProperty("includedThreadIds", out _)).ToArray();
+        Assert.All(lookups, input =>
+        {
+            Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+            Assert.False(input.GetProperty("archived").GetBoolean());
+            Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
+        });
+        var ids = lookups.SelectMany(input => input.GetProperty("includedThreadIds").EnumerateArray())
+            .Select(id => id.GetString()!).Order(StringComparer.Ordinal);
+        Assert.Equal(enabled ? new[] { "external", "older", "other-external", "other-loaded" } : [], ids);
+        AssertMetadataOnlyCatalog(peer);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchCatalogFindsOldFullNamesAndKeepsLivePriorityWithoutScanningAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(root.Root), cache: SearchCache(root.Root))
+        {
+            Threads = [.. Enumerable.Range(0, 123).Select(i => SearchRow($"row-{i}", 200 - i)),
+                SearchRow("old", 2, new string('x', 170) + "Скрытый хвост", active: true)],
+            Loaded = ["old", "row-1", "row-2"]
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var pages = peer.Calls("thread/list");
+        var projects = peer.Calls("project/list");
+        var reads = peer.Calls("thread/read");
+        var title = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "СКРЫТЫЙ", ct);
+        Assert.Equal("current", title.CatalogState);
+        Assert.Equal("complete", title.SearchCoverage);
+        Assert.Equal("old", Assert.Single(title.Priority).Id);
+        Assert.Empty(title.Recent);
+        Assert.Equal(reads + 1, peer.Calls("thread/read"));
+
+        peer.Observations.Rows = [new("row-122", "queued", 78, "idle", true, null)];
+        var first = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new("p1"), "ω", ct);
+        Assert.Equal("partial", first.SearchCoverage);
+        Assert.Equal(new[] { "row-122", "old" }, first.Priority.Select(row => row.Id));
+        Assert.True(first.Priority[0].Queued);
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => $"row-{i}"), first.Recent.Select(row => row.Id));
+        var loaded = peer.Calls("thread/loaded/list");
+        peer.Loaded = [];
+        peer.Observations.Rows = [];
+        var second = await peer.Source.SearchThreadsAsync(epoch, "phone", first.NextCursor, new("p1"), "Ω", ct);
+        Assert.Empty(second.Priority);
+        Assert.Equal(Enumerable.Range(8, 10).Select(i => $"row-{i}"), second.Recent.Select(row => row.Id));
+        var replay = await peer.Source.SearchThreadsAsync(epoch, "phone", first.NextCursor, new("p1"), "Ω", ct);
+        Assert.Equal(second.Revision, replay.Revision);
+        await Fault("thread_search_expired", () => peer.Source.SearchThreadsAsync(epoch, "other", second.NextCursor, new("p1"), "Ω", ct));
+        Assert.Equal(loaded, peer.Calls("thread/loaded/list"));
+        Assert.Equal(pages, peer.Calls("thread/list"));
+        Assert.Equal(projects, peer.Calls("project/list"));
+        AssertMetadataOnlyCatalog(peer);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchCatalogConfirmsExternalActivityBeforePromotingAnOlderResult()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var desktop = new SeparateDesktop { ActiveIds = ["running"] };
+        await using var peer = new CatalogPeer(new CatalogState(root.Root), desktop: desktop, cache: SearchCache(root.Root))
+        {
+            Threads = [.. Enumerable.Range(0, 12).Select(i => SearchRow($"match-{i}", 100 - i)),
+                JsonSerializer.SerializeToElement(new { id = "running", source = "appServer", name = "match", updatedAt = 50,
+                    createdAt = 1, projectId = "p1", status = new { type = "notLoaded" } })]
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var pages = peer.Calls("thread/list");
+        var active = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Equal("running", Assert.Single(active.Priority).Id);
+        Assert.Contains("running", desktop.Read);
+        desktop.Phase = _ => "idle";
+        var settled = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Empty(settled.Priority);
+        Assert.Equal(pages, peer.Calls("thread/list"));
+        AssertMetadataOnlyCatalog(peer);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchCatalogPreservesColdPagingAndMarksTheLastSnapshotDuringRefresh()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(root.Root), cache: SearchCache(root.Root))
+        {
+            Threads = Enumerable.Range(0, 11).Select(i => SearchRow($"match-{i}", 100 - i)).ToArray()
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var cold = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Null(cold.CatalogState);
+        Assert.NotNull(cold.NextCursor);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var last = await peer.Source.SearchThreadsAsync(epoch, "phone", cold.NextCursor, new(), "match", ct);
+        Assert.Null(last.CatalogState);
+        Assert.Equal("match-10", Assert.Single(last.Recent).Id);
+
+        peer.HoldMetadata = true;
+        var update = peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var request = await peer.Held.Reader.ReadAsync(ct);
+        ThreadPage during;
+        try
+        {
+            during = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match-10", ct);
+            Assert.Equal("refreshing", during.CatalogState);
+            Assert.Equal("incomplete", during.SearchCoverage);
+            Assert.Equal("match-10", Assert.Single(during.Recent).Id);
+            Assert.Null(during.NextCursor);
+        }
+        finally
+        {
+            peer.HoldMetadata = false;
+            peer.Native.Stream.Reply(request, new { data = peer.Threads, nextCursor = (string?)null });
+            await update;
+        }
+        var fresh = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match-10", ct);
+        Assert.Equal("current", fresh.CatalogState);
+        Assert.Equal("complete", fresh.SearchCoverage);
+        Assert.NotEqual(during.Revision, fresh.Revision);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchCatalogBindsTheCursorAndItsReplayToOneVersion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(root.Root), cache: SearchCache(root.Root))
+        {
+            Threads = Enumerable.Range(0, 25).Select(i => SearchRow($"match-{i}", 100 - i)).ToArray()
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var first = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Equal("current", first.CatalogState);
+        Assert.NotNull(first.NextCursor);
+        var second = await peer.Source.SearchThreadsAsync(epoch, "phone", first.NextCursor, new(), "match", ct);
+        Assert.NotNull(second.NextCursor);
+        peer.Threads = [SearchRow("match-new", 110), .. peer.Threads.Skip(1)];
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        await Fault("thread_search_expired", () => peer.Source.SearchThreadsAsync(epoch, "phone", first.NextCursor, new(), "match", ct));
+        await Fault("thread_search_expired", () => peer.Source.SearchThreadsAsync(epoch, "phone", second.NextCursor, new(), "match", ct));
+        var current = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
+        Assert.Equal("match-new", current.Recent[0].Id);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ThreadSearchCatalogDistinguishesUnresolvedAndExplicitlyProjectlessChats()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        var state = new CatalogState(root.Root)
+        {
+            Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            {
+                ["local-projects"] = new { }, ["thread-project-assignments"] = new { }, ["projectless-thread-ids"] = new[] { "none" }
+            })
+        };
+        await using var peer = new CatalogPeer(state, cache: SearchCache(root.Root))
+        {
+            Threads = [SearchRow("named", 103, "known"), SearchRow("none", 102, "target", null),
+                JsonSerializer.SerializeToElement(new { id = "unresolved", name = "target", source = "cli", updatedAt = 101, createdAt = 1 })]
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        var page = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(null, true), "target", ct);
+        Assert.Equal("current", page.CatalogState);
+        Assert.Equal("incomplete", page.SearchCoverage);
+        Assert.Null(page.NextCursor);
+        var none = Assert.Single(page.Recent);
+        Assert.Equal("none", none.Id);
+        Assert.True(none.HasProjectId);
+        Assert.Null(none.ProjectId);
+        var named = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new("p1"), "known", ct);
+        Assert.Equal("complete", named.SearchCoverage);
+        Assert.Equal("named", Assert.Single(named.Recent).Id);
+        var project = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "project", ct);
+        Assert.Equal("incomplete", project.SearchCoverage);
+        Assert.Equal("named", Assert.Single(project.Recent).Id);
+        await Fault("project_unavailable", () => peer.Source.SearchThreadsAsync(epoch, "phone", null, new("removed"), "target", ct));
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThreadSearchCatalogUsesOnlyVerifiedScheduledLabelsAndReportsMissingCoverage(bool available)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        using var db = available ? DesktopAutomationStoreTests.Create(root.Root, true) : null;
+        if (db is not null) DesktopAutomationStoreTests.Execute(db, """
+            INSERT INTO automations(id) VALUES('daily');
+            INSERT INTO automation_runs(thread_id, automation_id, created_at) VALUES('run', 'daily', 1797000000000);
+            """);
+        var state = new CatalogState(root.Root);
+        await using var peer = new CatalogPeer(state) { Threads = [SearchRow("run", 120), SearchRow("other", 110)] };
+        var native = peer.Native;
+        var scheduler = new NativeScheduledTasks(native.Context, new DesktopAutomationStore(root.Root),
+            new ManualAutomationRuns(new PrivateDocuments(Path.Combine(root.Root, "manual"))),
+            new DesktopProjectTools(new FixtureDesktopFactory()), native.Clock, state);
+        await using var catalog = new NativeCatalog(native.Context, native.Observations, native.Clock, state,
+            projectCache: SearchCache(root.Root)) { Scheduler = scheduler };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await catalog.SynchronizeCatalogAsync(epoch, ct);
+        var pages = peer.Calls("thread/list");
+        if (db is not null) DesktopAutomationStoreTests.Execute(db, "UPDATE automations SET name='renamed'");
+        var matches = await catalog.SearchThreadsAsync(epoch, "phone", null, new(), "LOCAL SCHEDULE", ct);
+        Assert.Equal("current", matches.CatalogState);
+        Assert.Equal(available ? "complete" : "incomplete", matches.SearchCoverage);
+        if (available) Assert.Equal("run", Assert.Single(matches.Recent).Id);
+        else Assert.Empty(matches.Recent);
+        Assert.Equal(pages, peer.Calls("thread/list"));
+    }
+
     [Fact(Timeout = 30000)]
     public async Task ThreadSearchUsesIndexedInteractiveDefaultsAndDoesNotWaitForOlderPagesAfterAMatch()
     {

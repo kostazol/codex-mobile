@@ -1,5 +1,15 @@
 # Local operation
 
+## Shared chat catalog, 2026-12-26
+
+Windows Bridge and Android 0.11.132 use a bounded, event-driven chat catalog
+and explicit refresh state. A 65-second interval reproduced multi-second
+folder opens on 0.11.131. Targeted JVM and server checks passed for the new
+read paths. Private timing series, receipts and the post-install report belong
+in `.local/catalog-1226`. Run `node scripts/mobile.mjs validation run --base ba0c90c1`
+for current impact status. No publication was requested. Physical phone
+acceptance is outside these emulator and HTTPS checks.
+
 ## Catalog search latency, 2026-12-26
 
 Bridge search uses the indexed interactive defaults with current-account

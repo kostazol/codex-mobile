@@ -61,6 +61,7 @@ public sealed partial class NativeProjectIndex
         deadline.CancelAfter(TimeSpan.FromSeconds(6));
         DesktopProjectSnapshot? result = null;
         var changed = false;
+        var moved = new List<string>();
         try
         {
             foreach (var seed in seeds)
@@ -115,16 +116,19 @@ public sealed partial class NativeProjectIndex
                                 if (attempted.Count >= 1000) attempted.Remove(attempted.Keys.First());
                                 attempted[id] = (clock.GetTimestamp(), Math.Min(5, attempted.GetValueOrDefault(id).Failures + 1));
                             }
+                            if (current.Known && (previous is null || previous.ProjectId != current.Id)) moved.Add(id);
                             changed |= wasVerified != current.Known || previous?.ProjectId != known.GetValueOrDefault(id)?.ProjectId;
                         }
                     }
                 }
             }
+            if (moved.Count != 0) OnMoved?.Invoke(scope, moved);
             if (changed) OnRefreshed?.Invoke();
         }
         return changed;
     }
 
     internal Action? OnRefreshed { get; init; }
+    internal Action<NativeReadScope, List<string>>? OnMoved { get; init; }
     internal Func<bool>? HasDemand { get; init; }
 }

@@ -597,6 +597,7 @@
         "server/**/CatalogQueries.cs",
         "server/**/CatalogEndpoints.cs",
         "server/**/ProjectCacheTests.cs",
+        "server/**/ThreadCatalogTests.cs",
         "server/**/ProjectCacheWriter.cs",
         "server/**/NativeProjectIndex*.cs",
         "server/**/NativeCatalog*.cs"
@@ -617,6 +618,7 @@
         "ProjectlessCreationTests",
         "LifecycleBoundaryTests",
         "ProjectCacheTests",
+        "ThreadCatalogTests",
         "NativeCatalogTests",
         "RenameEffectSettlementTests"
       ],
@@ -678,6 +680,7 @@
       "owns": [
         "server/**/Persistence/**",
         "server/**/SqliteProjectCacheTests.cs",
+        "server/**/SqliteThreadCatalogTests.cs",
         "server/**/Storage/**",
         "server/**/*Journal*.cs",
         "server/**/*Storage*.cs",
@@ -690,6 +693,7 @@
       "csharp": [
         "PersistenceTests",
         "SqliteProjectCacheTests",
+        "SqliteThreadCatalogTests",
         "StorageTests",
         "CommandJournalTests",
         "QueueClaimTests",

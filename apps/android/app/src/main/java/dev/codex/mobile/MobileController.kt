@@ -1441,6 +1441,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun closeActivityDetail() = observations.closeDetail()
     fun networkAvailable() { if (visible) { closeSubagents(); closeActivityDetail(); selectionGeneration++; status.clear(); observations.stop(); foreground() } }
     private fun rememberSelectedChat(page: ChatPage) {
+        if (page.refreshing) return
         val summary = (page.priority + page.recent).find { it.id == state.value.selectedId } ?: return
         selectedLookup?.cancel()
         saved = saved.copy(selectedChatSummary = summary)
@@ -1458,7 +1459,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     private fun refreshOlderSelection(first: ChatPage, reset: Boolean) {
         val id = state.value.selectedId ?: return
-        if (state.value.isSubagent || first.priority.any { it.id == id } || first.recent.any { it.id == id }) return
+        if (state.value.isSubagent || !first.refreshing && (first.priority.any { it.id == id } || first.recent.any { it.id == id })) return
         if (!reset && (selectedLookup?.isActive == true || now() < nextSelectedLookupAt)) return
         val owner = selectionGeneration
         nextSelectedLookupAt = now() + 10_000
@@ -1469,7 +1470,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                     authorized { token -> (this as? ChatLookupApi)?.lookupChats(token, listOf(id)) }
                 } ?: return@launch
                 currentCoroutineContext().ensureActive()
-                if (visible && owner == selectionGeneration && state.value.selectedId == id)
+                if (!page.refreshing && visible && owner == selectionGeneration && state.value.selectedId == id)
                     updateSelectedMetadata(page.recent.singleOrNull { it.id == id })
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1478,18 +1479,19 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             }
         }
     }
-    private suspend fun refreshList(reset: Boolean) {
+    private suspend fun refreshList(reset: Boolean, force: Boolean = false) {
         val epoch = accountGeneration; val current = saved.catalog
         val request = quickServerActivity.beginRead()
         mutable.value = mutable.value.copy(listBusy = true)
         try {
-            val response = authorized { this.chats(it, revision = current?.revision) }
+            val response = authorized { this.chats(it, revision = if (force) null else current?.revision) }
             currentCoroutineContext().ensureActive()
             if (epoch != accountGeneration) return
             if (!response.notModified) {
                 val next = response.body!!; saved = saved.copy(catalog = next)
                 val visiblePage = state.value.catalog
-                val displayed = if (reset || visiblePage == null) next
+                val displayed = if (reset || visiblePage == null ||
+                    next.catalogState != null && next.nextCursor != current?.nextCursor) next
                     else visiblePage.refreshHead(next, visiblePage.recent.size > 10)
                 val previousPhase = mutable.value.selectedChat?.phase
                 mutable.value = mutable.value.copy(catalog = displayed)
@@ -1498,12 +1500,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 if (previousPhase != null && previousPhase != mutable.value.selectedChat?.phase) loadComposer()
             } else if (reset) {
                 mutable.value = mutable.value.copy(catalog = current)
-                (current?.priority.orEmpty() + current?.recent.orEmpty()).find { it.id == state.value.selectedId }
-                    ?.let(::updateSelectedMetadata)
+                if (current != null && !current.refreshing)
+                    (current.priority + current.recent).find { it.id == state.value.selectedId }?.let(::updateSelectedMetadata)
             }
             saved.catalog?.let { refreshOlderSelection(it, reset) }
             val retryLocalSave = state.value.historyError == LOCAL_STATE_SAVE_ERROR || state.value.listError == LOCAL_STATE_SAVE_ERROR
-            mutable.value = mutable.value.copy(listBusy = false, catalogCurrent = true, listError = null,
+            mutable.value = mutable.value.copy(listBusy = false, catalogCurrent = saved.catalog?.refreshing == false, listError = null,
                 backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Catalog, null))
             if (!response.notModified || retryLocalSave) persistReadSnapshot()
         } catch (error: Exception) { failure(error, false, background = true); throw error }
@@ -1567,10 +1569,17 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         listPageJob = scope.launch {
             mutable.value = mutable.value.copy(listBusy = true)
             try {
-                val next = authorized { this.chats(it, cursor) }.body!!
-                if (epoch != accountGeneration) return@launch
+                val next = try {
+                    authorized { this.chats(it, cursor) }.body!!
+                } catch (expired: ApiFailure) {
+                    if (!expired.isCatalogExpired()) throw expired
+                    if (epoch == accountGeneration && state.value.catalog === current) refreshList(reset = true, force = true)
+                    return@launch
+                }
+                if (epoch != accountGeneration || state.value.catalog !== current) return@launch
                 val priorityIds = next.priority.map { it.id }.toSet()
-                mutable.value = mutable.value.copy(catalog = next.copy(recent = (current.recent + next.recent).distinctBy { it.id }.filter { it.id !in priorityIds }), listBusy = false, listError = null,
+                mutable.value = mutable.value.copy(catalog = next.copy(recent = (current.recent + next.recent).distinctBy { it.id }.filter { it.id !in priorityIds },
+                    revision = current.revision), catalogCurrent = state.value.catalogCurrent && !next.refreshing, listBusy = false, listError = null,
                     backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Catalog, null))
             } catch (error: Exception) { if (epoch == accountGeneration) failure(error, false) }
         }

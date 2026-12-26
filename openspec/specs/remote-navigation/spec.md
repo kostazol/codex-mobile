@@ -354,6 +354,25 @@ chats separately from its compact recent-chat switcher.
   across at most four profiles, removes entries unseen for 90 days and caps
   the database at 8 MiB. Loss of cache storage leaves native reading available.
 
+#### Scenario: A folder is opened after the membership cache expires
+- **WHEN** a current chat catalog is available for that account and PC
+- **THEN** opening a folder, the recent feed or full search uses the same
+  verified generation. The request does not scan every native page again.
+- **AND** notifications update changed IDs. A reconnect, a missed update
+  or an interrupted delta requires reconciliation. An interrupted scan
+  cannot retire absent rows or restore a known archived or deleted chat.
+- **AND** the bounded SQLite catalog stores explicit chat names and metadata
+  without previews, messages or live activity. A restart head is rechecked
+  against the current account and marked as refreshing.
+
+#### Scenario: An older chat changes while the phone displays a folder
+- **WHEN** the current server publishes a changed generation
+- **THEN** Android refreshes the visible scope using fresh cursors, preserves
+  the scroll position and distinguishes provisional rows from a confirmed
+  empty list. A provisional omission cannot retire a selection or pin.
+- **AND** an expired cursor can restart the window once. A late reply for
+  another connection, query or folder cannot replace the current window.
+
 #### Scenario: A saved PC is slow while another PC changes
 - **WHEN** the Android chat switcher is visible
 - **THEN** each saved PC refreshes independently within a shared concurrency limit.

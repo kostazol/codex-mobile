@@ -94,7 +94,7 @@ public static class NativeSourceComposition
             var uploads = provider.GetService<AttachmentStore>(); var auth = provider.GetService<DeviceAuthorization>(); var server = provider.GetService<ServerSettings>();
             var projectCache = server is null || auth is null ? null : new ProjectCacheSettings(
                 new(server.StateDirectory), () => auth.Identity, settings.ObservationMode,
-                () => liveEvents?.Publish(null), () => background?.Record("cache"));
+                () => liveEvents?.Publish(null), () => background?.Record("cache")) { EnableCatalog = true };
             var catalog = new NativeCatalog(context, observations, clock, projectState, owners,
                 desktop is not null || sharedMode ? projectTools : null, projectCache) { Scheduler = scheduler };
             var roots = server is not null ? new MediaRoots(Path.Combine(server.StateDirectory, "uploads"), settings.CodexHome) : null;
@@ -108,7 +108,7 @@ public static class NativeSourceComposition
             void Invalidate(string id, string epoch)
             {
                 activity.Invalidate(id); questions.Invalidate(id);
-                try { catalog.Invalidate(epoch, refreshProjects: false); } catch (ApiFault error) when (error.Code == "source_changed") { }
+                try { catalog.ThreadChanged(epoch, id); } catch (ApiFault error) when (error.Code == "source_changed") { }
                 liveEvents?.Publish(id);
             }
             var choices = new NativeComposerCatalog(context, clock);

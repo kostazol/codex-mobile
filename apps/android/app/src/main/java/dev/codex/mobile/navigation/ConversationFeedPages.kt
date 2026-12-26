@@ -138,7 +138,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     if (connection != null && history != null) {
         LoadChatFeedPage(controller, connection, folder, history, firstPage, onFolderUnavailable)
     }
-    if (remote != null) LoadSearchFeedPage(controller, remote, folder?.id)
+    if (remote != null) LoadSearchFeedPage(controller, remote, folder?.id, firstPage)
     val focus = LocalFocusManager.current
     if (connection != null && query.isNotEmpty()) {
         if (remote == null) {
@@ -193,11 +193,20 @@ import kotlinx.coroutines.withTimeoutOrNull
     }
     val loading = if (origin == null) visibleSources.any { it.status == CrossServerActiveStatus.Loading }
         else history?.busy == true || (page == null && history?.error != true)
+    val refreshing = when {
+        remote != null -> remote.page?.refreshing == true
+        origin == null -> visibleSources.any { it.refreshing }
+        else -> page?.refreshing == true
+    }
     if (remote == null && (page != null || retainedChat != null) &&
         (history?.error == true || (activeCatalog && state.freshness == "Offline · saved view") ||
             origin?.let(sources::get)?.status == CrossServerActiveStatus.Unavailable)) {
         Text(stringResource(R.string.ui_chats_offline), color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("feed-offline-status"))
+    } else if (refreshing && remote?.error == null) {
+        Text(stringResource(R.string.feed_catalog_refreshing), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("feed-catalog-refreshing"))
     }
     LazyColumn(modifier.fillMaxWidth().testTag(if (origins.size > 1) "quick-active-list" else "chat-list"), state = scroll.list,
         contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -231,7 +240,13 @@ import kotlinx.coroutines.withTimeoutOrNull
             serverName = { if (origin == null) state.serverLabel(it) else null },
             rowKey = { pc, chat -> "$pc\u0000${chat.id}" },
             folderHistory = folder != null) { pc, chat ->
-            ChatRow(chat, selected = pc == state.serverUrl && chat.id == state.selectedId, select = { openChat(pc, chat) },
+            val selected = pc == state.serverUrl && chat.id == state.selectedId
+            ChatRow(chat, selected = selected, select = {
+                val provisional = if (origin == null) sources[pc]?.refreshing == true else refreshing
+                val summary = if (!provisional) chat else state.selectedChat?.takeIf { selected }
+                    ?: chat.copy(projectId = null, projectMembershipKnown = false)
+                openChat(pc, summary)
+            },
                 serverName = if (origin == null) state.serverLabel(pc) else null,
                 testTag = if (origins.size > 1) "quick-chat-$pc-${chat.id}" else "chat-${chat.id}",
                 enabled = !state.serverSwitchBusy, folderCalendar = sections.takeIf { folder != null })
@@ -240,7 +255,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         val exhausted = if (remote == null) {
             !loading && history?.error != true && (origin != null || unavailable.size < visibleSources.size)
         } else remote.page?.searchCoverage == "complete" && !remote.busy && remote.error == null
-        if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted) item {
+        if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted && !refreshing) item {
             Text(stringResource(if (query.isEmpty()) R.string.ui_chats_empty else R.string.ui_chats_no_matches),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
@@ -257,7 +272,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             }
         }
         if (remote != null && !remote.busy && remote.page?.nextCursor != null) item {
-            TextButton(onClick = { remote.cursor = remote.page?.nextCursor; remote.fetch++ },
+            TextButton(onClick = { remote.next = remote.page?.nextCursor; remote.fetch++ },
                 modifier = Modifier.padding(horizontal = 12.dp).testTag("feed-search-more")) {
                 Text(stringResource(R.string.feed_search_more))
             }
@@ -273,12 +288,16 @@ import kotlinx.coroutines.withTimeoutOrNull
         history.busy = true
         history.error = false
         try {
-            val page = firstPage?.takeIf { folder == null && request == 0 } ?: checkNotNull(withTimeoutOrNull(8_000) {
-                controller.quickServerChats(connection.origin, folder?.id, history.next)
+            val (first, page) = checkNotNull(withTimeoutOrNull(8_000) {
+                history.requestedPage { cursor ->
+                    check(controller.browseConnection(connection.origin) == connection && history.fetch == request)
+                    firstPage?.takeIf { folder == null && request == 0 }
+                        ?: controller.quickServerChats(connection.origin, folder?.id, cursor)
+                }
             })
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) == connection && history.fetch == request) {
-                history.accept(page, history.next != null)
+                history.publishRequested(first, page, firstPage?.revision)
                 history.settledFetch = request
             }
         } catch (cancelled: CancellationException) {
@@ -286,7 +305,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) != connection || history.fetch != request) return@LaunchedEffect
-            if (folder != null && history.restartExpiredPage(error)) return@LaunchedEffect
+            if (history.restartExpiredPage(error)) return@LaunchedEffect
             if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = true
             history.settledFetch = request
         } finally {
@@ -295,31 +314,30 @@ import kotlinx.coroutines.withTimeoutOrNull
     }
 }
 
-@Composable private fun LoadSearchFeedPage(controller: MobileController, remote: SearchFeedPage, project: String?) {
+@Composable private fun LoadSearchFeedPage(controller: MobileController, remote: SearchFeedPage, project: String?, firstPage: ChatPage?) {
     LaunchedEffect(remote, remote.fetch) {
         val request = remote.fetch
         if (remote.settledFetch == request) return@LaunchedEffect
         remote.busy = true
         remote.error = null
         try {
-            val next = try {
-                controller.readSearchMatches(remote, project, remote.cursor)
-            } catch (expired: ApiFailure) {
-                if (remote.cursor == null || expired.status != 409 || expired.code != "thread_search_expired") throw expired
-                currentCoroutineContext().ensureActive()
-                if (remote.fetch != request) return@LaunchedEffect
-                remote.cursor = null
-                controller.readSearchMatches(remote, project, null)
+            val (first, next) = remote.requestedPage { cursor ->
+                check(remote.fetch == request)
+                controller.readSearchMatches(remote, project, cursor)
             }
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(remote.connection.origin) != remote.connection || remote.fetch != request)
                 return@LaunchedEffect
-            remote.accept(next, remote.cursor != null)
+            remote.publishRequested(first, next, firstPage?.revision)
             if (next.searchCoverage == "incomplete") remote.error = FeedSearchError.Incomplete
             remote.settledFetch = request
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: ApiFailure) {
+            currentCoroutineContext().ensureActive()
+            if (controller.browseConnection(remote.connection.origin) != remote.connection || remote.fetch != request)
+                return@LaunchedEffect
+            if (remote.restartExpiredPage(error)) return@LaunchedEffect
             remote.error = when {
                 error.status == 501 || error.status == 400 && error.code == "invalid_request" -> FeedSearchError.Unsupported
                 error.code in setOf("thread_search_incomplete", "thread_search_expired") -> FeedSearchError.Incomplete

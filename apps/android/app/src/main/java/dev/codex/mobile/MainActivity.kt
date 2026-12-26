@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
             ChatRow(chat, chat.id == state.selectedId, select)
         }
         if (state.catalog?.nextCursor != null) item { TextButton(onClick = more, enabled = !state.listBusy, modifier = Modifier.fillMaxWidth().testTag("load-more-chats")) { Text(stringResource(R.string.ui_more_chats)) } }
-        if (state.catalog != null && rows.priority.isEmpty() && rows.recent.isEmpty()) item { Text(if (query.isBlank()) stringResource(R.string.ui_chats_empty) else stringResource(R.string.ui_chats_no_matches), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
+        if (state.catalog != null && !state.catalog.refreshing && rows.priority.isEmpty() && rows.recent.isEmpty()) item { Text(if (query.isBlank()) stringResource(R.string.ui_chats_empty) else stringResource(R.string.ui_chats_no_matches), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp)) }
         if (state.catalog?.activityCoverage == "observed") item { Text(stringResource(R.string.ui_live_status_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
     }
     if (state.catalog == null && state.listBusy) FloatingReadLoading(stringResource(R.string.ui_loading_chats), Modifier.align(Alignment.Center).testTag("chats-initial-loading"))

@@ -66,8 +66,7 @@ import androidx.lifecycle.repeatOnLifecycle
     // The active catalog may already be available when the user enters Projects.
     if (sources[state.serverUrl] == null && state.catalogCurrent) {
         state.catalog?.let { page ->
-            sources[state.serverUrl] = CrossServerActiveSource(state.serverUrl, page.priority,
-                CrossServerActiveStatus.Available, page.activityCoverage, page.recent)
+            sources[state.serverUrl] = page.asFeedSource(state.serverUrl)
         }
     }
     val newest = { newestProjectSource(origins, filter, sources) }

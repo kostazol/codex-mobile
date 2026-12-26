@@ -57,6 +57,65 @@ private open class CreationApi : MobileApi {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ProjectCreationStateTest {
+    @Test fun provisionalCatalogAndIts304CannotOverrideCurrentSelectionOrPins() = runTest {
+        val moved = originalChat.copy(projectId = "beta", project = "Beta")
+        val saved = CreationStore()
+        val pins = listOf(Project("beta", "Beta"))
+        saved.value = saved.value.copy(pinnedProjects = pins)
+        var checking = true
+        val api = object : CreationApi(), ChatLookupApi {
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                if (checking && revision == "pending") return Reply(notModified = true)
+                return Reply(ChatPage(1, emptyList(), listOf(if (checking) originalChat else moved),
+                    revision = if (checking) "pending" else "fresh", observedAt = 1, activityCoverage = "observed",
+                    catalogState = if (checking) "refreshing" else "current"))
+            }
+            override suspend fun lookupChats(token: String, ids: List<String>) =
+                ChatPage(1, emptyList(), listOf(moved.copy(phase = "unknown")), null, "exact", 2, "observed")
+        }
+        val controller = MobileController({ api }, saved, backgroundScope) { testScheduler.currentTime + 1_000 }
+        runCurrent()
+        controller.foreground()
+        runCurrent()
+        assertEquals(moved, controller.state.value.selectedChat)
+        assertFalse(controller.state.value.catalogCurrent)
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertFalse(controller.state.value.catalogCurrent)
+        assertEquals(moved, controller.state.value.selectedChat)
+        assertEquals(pins, saved.value.pinnedProjects)
+        checking = false
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertTrue(controller.state.value.catalogCurrent)
+        assertEquals(moved, controller.state.value.selectedChat)
+        controller.background()
+    }
+
+    @Test fun expiredRecentSnapshotReloadsWithoutTheOldCursorOrEtag() = runTest {
+        val calls = mutableListOf<Pair<String?, String?>>()
+        val api = object : CreationApi() {
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                calls.add(cursor to revision)
+                if (cursor != null) throw ApiFailure(409, "Expired", code = "project_snapshot_expired")
+                val old = calls.size == 1
+                return Reply(ChatPage(1, emptyList(), listOf(originalChat), if (old) "expired" else "fresh",
+                    "revision", 1, "observed", catalogState = if (old) "refreshing" else "current"))
+            }
+        }
+        val controller = MobileController({ api }, CreationStore(), backgroundScope) { 1_000 }
+        runCurrent()
+        controller.foreground()
+        runCurrent()
+        controller.moreChats()
+        runCurrent()
+        assertEquals(listOf(null to null, "expired" to null, null to null), calls)
+        assertEquals("fresh", controller.state.value.catalog?.nextCursor)
+        assertTrue(controller.state.value.catalogCurrent)
+        assertFalse(controller.state.value.listBusy)
+        controller.background()
+    }
+
     @Test fun anOlderSelectedChatTracksItsProjectEvenWhenTheFirstPageDoesNotChange() = runTest {
         var exact: Chat? = originalChat.copy(projectId = "beta", project = "Beta", phase = "unknown")
         val api = object : CreationApi(), ChatLookupApi {

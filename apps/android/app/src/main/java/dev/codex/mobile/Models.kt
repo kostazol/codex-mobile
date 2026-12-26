@@ -120,8 +120,11 @@ data class ActivityDetailTarget(val threadId: String, val turnId: String, val it
     val truncated: Boolean = false, val available: Boolean = false, val unavailableReason: String? = null, val revision: String, val observedAt: Long)
 @Serializable data class ChatPage(
     val schemaVersion: Int, val priority: List<Chat>, val recent: List<Chat>, val nextCursor: String? = null,
-    val revision: String, val observedAt: Long, val activityCoverage: String, val searchCoverage: String? = null
-)
+    val revision: String, val observedAt: Long, val activityCoverage: String, val searchCoverage: String? = null,
+    val catalogState: String? = null
+) {
+    val refreshing: Boolean get() = catalogState == "refreshing"
+}
 @Serializable data class HistoryPage(
     val schemaVersion: Int, val threadId: String, val turns: List<Turn>, val nextCursor: String? = null,
     val revision: String, val observedAt: Long, val truncated: Boolean = false

@@ -19,6 +19,31 @@ class ProjectCoordinatorRecoveryTest {
     private val retiredId = "retired-id"
     private val currentId = "current-id"
 
+    @Test fun expiredProjectSnapshotRestartsWithoutMixingPreviouslySavedRows() = runTest {
+        val api = ProjectApi("tester", projects(currentId, "catalog")).apply {
+            loadFolder = { id ->
+                when (folderIds.size) {
+                    1 -> folder(id, "old").copy(nextCursor = "expired", catalogState = "refreshing")
+                    2 -> throw ApiFailure(409, "Expired", code = "project_snapshot_expired")
+                    else -> folder(id, "fresh").copy(catalogState = "current")
+                }
+            }
+        }
+        val store = ProjectStore(profile(tester, api, currentId))
+        val controller = MobileController({ api }, store, backgroundScope) { 1_000 }
+        runCurrent()
+        controller.foreground()
+        runCurrent()
+        assertFalse(controller.state.value.projectChatsCurrent)
+        controller.moreProjectChats()
+        runCurrent()
+        assertEquals(listOf(currentId, currentId, currentId), api.folderIds)
+        assertEquals("fresh", controller.state.value.projectChats?.recent?.single()?.id)
+        assertTrue(controller.state.value.projectChatsCurrent)
+        assertNull(controller.state.value.projectChatsError)
+        controller.background()
+    }
+
     @Test fun reopeningTheSameSelectedIdOnAnotherPcUsesTheFreshFolderMetadata() = runTest {
         val testerApi = ProjectApi("tester", projects(currentId, "tester-projects"))
         val officeApi = ProjectApi("office", projects(currentId, "office-projects"))

@@ -29,7 +29,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     {
         this.context = context; this.observations = observations; this.clock = clock; this.desktop = desktop;
         projects = new(context, state, clock, projectAssignments, projectCache)
-            { OnRefreshed = ProjectsRefreshed, HasDemand = HasDemand };
+            { OnRefreshed = ProjectsRefreshed, OnMoved = ProjectsMoved, HasDemand = HasDemand };
         settings = projectCache;
         context.Notification += OnNotification;
         refreshWorker = Task.Run(RefreshLoopAsync);
@@ -43,6 +43,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             if (scope.Version != sourceVersion)
             {
                 sourceVersion = scope.Version; generation++; cache.Clear(); pending.Clear(); searches.Clear();
+                index = null; lastScan = null; failedScan = null;
                 visible.Clear(); demandAt = null;
             }
             Volatile.Write(ref activeScope, scope);
@@ -59,8 +60,24 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     }
     public async Task<ThreadPage> ThreadsAsync(string expectedEpoch, string? cursor, ThreadFilter filter, CancellationToken cancellationToken)
     {
-        var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
+        var scope = context.Capture(expectedEpoch);
+        try { return await ReadPageAsync(scope, cursor, filter, cancellationToken).ConfigureAwait(false); }
+        catch (ApiFault error) when (Enabled && cursor is null && error.Code is "project_snapshot_expired" or "source_changed")
+        {
+            // A generation can finish while the visible activity probes are running.
+            // Retry the head once, never a continuation or a different account.
+            context.Check(scope);
+            return await ReadPageAsync(scope, null, filter, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ThreadPage> ReadPageAsync(NativeReadScope scope, string? cursor, ThreadFilter filter, CancellationToken cancellationToken)
+    {
+        var selected = Prepare(scope);
+        var barrier = Interlocked.Read(ref catalogBarrier);
         var key = CatalogCodec.Encode(new { scope.Version, selected, cursor, filter.ProjectId, filter.Projectless }); Task<ThreadPage>? task = null; ThreadPage? page = null;
+        var view = CurrentCatalog(scope);
+        if (Enabled) key += "." + barrier + "." + view?.Revision + "." + view?.Refreshing;
         lock (gate)
         {
             if (!Current(scope, selected)) throw ApiFault.SourceChanged();
@@ -75,7 +92,8 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         page ??= await task!.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (cursor is null) TrackVisible(scope, page.Priority.Concat(page.Recent).Select(row => row.Id));
         await context.RequireAsync(scope, cancellationToken).ConfigureAwait(false);
-        lock (gate) if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+        lock (gate) if (!Current(scope, selected) || barrier != Interlocked.Read(ref catalogBarrier)) throw ApiFault.SourceChanged();
+        if (page.CatalogState is not null && view is not null && view.Profile != projects.CurrentProfile) throw ApiFault.SourceChanged();
         return Copy(page);
     }
     private void Observe(Task task) => _ = task.ContinueWith(done => { _ = done.Exception; lock (gate) workers.Remove(done); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -84,7 +102,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         try
         {
             ThreadSummary[] priority, recent; string? next;
-            if (filter.ProjectId is not null || filter.Projectless)
+            var local = await IndexedPageAsync(scope, filter, cursor).ConfigureAwait(false);
+            if (local is not null)
+            {
+                (priority, recent, next) = (local.Priority, local.Recent, local.Next);
+            }
+            else if (filter.ProjectId is not null || filter.Projectless)
             {
                 var result = await projects.FilteredAsync(scope, filter, cursor, CatalogObservations(), lifetime.Token).ConfigureAwait(false);
                 priority = []; recent = await RefreshFilteredAsync(scope, result.Recent).ConfigureAwait(false); next = result.NextCursor;
@@ -95,8 +118,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 // their metadata and current Desktop authority before exclusions.
                 var membershipRevision = projects.CaptureRevision(scope);
                 var loaded = await LoadedAsync(scope).ConfigureAwait(false);
+                var allowed = Enabled ? await ConfirmVisibleAsync(scope, loaded.Where(SearchVisible).Select(ThreadId)
+                    .Concat(CatalogObservations().Select(t => t.Id)), lifetime.Token).ConfigureAwait(false) : null;
+                if (allowed is not null) loaded = loaded.Where(t => allowed.Contains(ThreadId(t))).ToArray();
                 await RefreshObservationsAsync(scope, loaded).ConfigureAwait(false);
                 priority = Priority(loaded);
+                if (allowed is not null) priority = priority.Where(t => allowed.Contains(t.Id)).ToArray();
                 var loadedPhases = loaded.ToDictionary(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))!,
                     SessionThreadObservations.Phase, StringComparer.Ordinal);
                 string[] excluded; string? nativeCursor = null;
@@ -111,11 +138,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                     catch { throw new ApiFault(400, "invalid_cursor", "Invalid recent-list cursor."); }
                 }
                 else excluded = priority.Select(thread => thread.Id).ToArray();
-                var input = new Dictionary<string, object?> { ["limit"] = 10, ["sortKey"] = "updated_at", ["sortDirection"] = "desc", ["useStateDbOnly"] = true, ["archived"] = false, ["sourceKinds"] = new[] { "cli", "vscode", "appServer" }, ["excludedThreadIds"] = excluded };
+                var input = new Dictionary<string, object?> { ["limit"] = 10, ["sortKey"] = "updated_at", ["sortDirection"] = "desc", ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = true, ["sourceKinds"] = new[] { "cli", "vscode", "appServer" }, ["excludedThreadIds"] = excluded };
                 if (!string.IsNullOrEmpty(nativeCursor)) input["cursor"] = nativeCursor;
                 var result = await context.ReadAsync(scope, "thread/list", input, lifetime.Token).ConfigureAwait(false); var data = CatalogCodec.Field(result, "data");
                 if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 10) throw new ApiFault(502, "source_budget_exceeded", "Chat list exceeded its source page budget.");
                 var rows = data.EnumerateArray().Select(value => value.Clone()).ToArray();
+                if (allowed is not null) allowed.UnionWith(rows.Select(ThreadId));
                 await RefreshObservationsAsync(scope, rows).ConfigureAwait(false);
                 var native = loaded.Concat(rows).ToArray();
                 var external = await ExternalActivityAsync(scope, native).ConfigureAwait(false);
@@ -123,6 +151,12 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 var discovered = await DiscoverExternalActivityAsync(scope, native, priority).ConfigureAwait(false);
                 if (discovered.Rows.Length > 0)
                 {
+                    if (allowed is not null)
+                    {
+                        allowed.UnionWith(await ConfirmVisibleAsync(scope, discovered.Rows.Select(ThreadId)
+                            .Where(id => !allowed.Contains(id)), lifetime.Token).ConfigureAwait(false));
+                        discovered.Rows = discovered.Rows.Where(t => allowed.Contains(ThreadId(t))).ToArray();
+                    }
                     var nativeIds = native.Select(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))).ToHashSet(StringComparer.Ordinal);
                     foreach (var row in discovered.Rows)
                     {
@@ -132,6 +166,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                     native = native.Concat(discovered.Rows.Where(row => !nativeIds.Contains(CatalogCodec.Text(CatalogCodec.Field(row, "id"))))).ToArray();
                     priority = Priority(native, external, loadedPhases);
                 }
+                if (allowed is not null) priority = priority.Where(t => allowed.Contains(t.Id)).ToArray();
                 recent = Project(rows, external, loadedPhases);
                 var decorated = await DecorateReadableAsync(scope, recent.Concat(priority).ToArray(), native, membershipRevision).ConfigureAwait(false);
                 priority = decorated[recent.Length..];
@@ -140,17 +175,24 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 next = nextText is null ? null : CatalogCodec.Encode(new { cursor = nextText, excluded });
             }
             var ids = priority.Select(thread => thread.Id).ToHashSet(StringComparer.Ordinal); recent = recent.Where(thread => !ids.Contains(thread.Id)).ToArray();
-            if (Scheduler is not null)
+            if (local is null && Scheduler is not null)
             {
                 var decoratedRows = await Scheduler.DecorateAsync(scope.Epoch, [.. priority, .. recent], lifetime.Token).ConfigureAwait(false);
                 priority = decoratedRows[..priority.Length];
                 recent = decoratedRows[priority.Length..];
             }
-            var page = new ThreadPage(1, priority, recent, next, "observed", CatalogCodec.Revision(new { priority = priority.Select(CatalogCodec.Row).ToArray(), recent = recent.Select(CatalogCodec.Row).ToArray(), nextCursor = next, activityCoverage = "observed" }), clock.GetUtcNow().ToUnixTimeMilliseconds());
+            var state = local is null ? null : local.View.Refreshing ? "refreshing" : "current";
+            var revision = local is null
+                ? CatalogCodec.Revision(new { priority = priority.Select(CatalogCodec.Row).ToArray(), recent = recent.Select(CatalogCodec.Row).ToArray(), nextCursor = next, activityCoverage = "observed" })
+                : CatalogCodec.Revision(new { local.View.Revision, state, filter, cursor, more = next is not null,
+                    priority = priority.Select(CatalogCodec.Row), recent = recent.Select(CatalogCodec.Row) });
+            var page = new ThreadPage(1, priority, recent, next, "observed", revision, clock.GetUtcNow().ToUnixTimeMilliseconds())
+                { CatalogState = state };
             context.Check(scope);
             lock (gate)
             {
                 if (!Current(scope, selected)) throw ApiFault.SourceChanged();
+                if (local is not null && CurrentCatalog(scope)?.Revision != local.View.Revision) throw ExpiredCatalog();
                 if (cache.Count >= 8) cache.Remove(cache.Keys.First()); cache[key] = (page, clock.GetTimestamp());
                 // Separate read-only acquisition never delays the catalog reply.
                 if (workers.Count < 16)
@@ -188,7 +230,11 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
     {
         var scope = context.Capture(expectedEpoch); var selected = Prepare(scope);
         lock (gate) { if (!Current(scope, selected)) throw ApiFault.SourceChanged(); generation++; cache.Clear(); pending.Clear(); searches.Clear(); }
-        if (refreshProjects) projects.Invalidate(scope);
+        if (refreshProjects)
+        {
+            projects.Invalidate(scope);
+            if (Enabled) { Interlocked.Increment(ref catalogBarrier); RequestScan(scope); }
+        }
         else projects.InvalidateMetadata(scope);
     }
     public async Task<ProjectCreationContext> CreationProjectAsync(string expectedEpoch, string id, CancellationToken cancellationToken)

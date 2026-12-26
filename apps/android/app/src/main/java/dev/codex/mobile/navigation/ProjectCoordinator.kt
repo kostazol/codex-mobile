@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal fun Exception.isProjectUnavailable() = this is ApiFailure && status == 404 && code == "project_unavailable"
+internal fun Exception.isCatalogExpired() = this is ApiFailure && status == 409 && code == "project_snapshot_expired"
 
 // These checks finish before thread/start. Reusing the operation would replay the saved refusal.
 internal fun ApiFailure.isProjectCreationRefusal() = when (status) {
@@ -231,9 +232,19 @@ internal class ProjectCoordinator(
         projectChatsJob = scope.launch {
             view = view.copy(projectChatsBusy = true)
             try {
+                var append = older
+                suspend fun read(next: String?, revision: String?) = sessions.authorized {
+                    this.projectChats(it, filter.takeUnless { it == PROJECTLESS_FILTER }, filter == PROJECTLESS_FILTER, next, revision)
+                }
                 val response = try {
-                    sessions.authorized { this.projectChats(it, filter.takeUnless { it == PROJECTLESS_FILTER }, filter == PROJECTLESS_FILTER, cursor,
-                        if (older) null else storage.projectChats(filter)?.page?.revision) }
+                    try {
+                        read(cursor, if (older) null else storage.projectChats(filter)?.page?.revision)
+                    } catch (expired: ApiFailure) {
+                        if (!older || !expired.isCatalogExpired()) throw expired
+                        if (!currentFolder()) return@launch
+                        append = false
+                        read(null, null)
+                    }
                 } catch (error: ApiFailure) {
                     if (filter == PROJECTLESS_FILTER || !error.isProjectUnavailable()) throw error
                     if (currentFolder()) returnToProjects()
@@ -243,13 +254,14 @@ internal class ProjectCoordinator(
                 val next = response.body ?: storage.projectChats(filter)?.page ?: throw ApiFailure(502, "Server returned no project chats.")
                 val priority = next.priority.map { it.id }.toSet()
                 val displayed = when {
-                    older && current != null -> next.copy(recent = (current.recent + next.recent).distinctBy { it.id }.filter { it.id !in priority })
-                    !reset && current != null && current.recent.size > 10 -> next.copy(recent = (next.recent + current.recent).distinctBy { it.id }.filter { it.id !in priority }, nextCursor = current.nextCursor)
+                    append && current != null -> next.copy(recent = (current.recent + next.recent).distinctBy { it.id }.filter { it.id !in priority })
+                    !older && !reset && current != null && current.recent.size > 10 &&
+                        (next.catalogState == null || response.notModified) -> current.refreshHead(next, continued = true)
                     else -> next
                 }
-                if (!older) storage.rememberProjectChats(filter, CatalogSnapshot(next, now()))
+                if (!append) storage.rememberProjectChats(filter, CatalogSnapshot(next, now()))
                 projectRetry.reset()
-                view = view.copy(projectChats = displayed, projectChatsCurrent = true, projectChatsError = null)
+                view = view.copy(projectChats = displayed, projectChatsCurrent = !displayed.refreshing, projectChatsError = null)
                 rememberChat(next)
                 persistLatest()
             } catch (error: Exception) {

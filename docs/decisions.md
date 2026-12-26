@@ -1,5 +1,29 @@
 # Architecture decisions
 
+## ADR 084 — Maintain one account-scoped chat catalog for browsing and search
+
+Opening a folder used to wait for every metadata page and any missing Desktop
+assignments after a short cache expiry. A single worker now reconciles current
+account, interactive, unarchived chats. An immutable in-memory generation
+provides recency order, ID lookup, project buckets and full name search. Activity
+and queue state still come from live observations. Neither a search nor an
+ordinary folder open needs to walk all native pages when a generation is ready.
+
+Schema 2 extends ADR 083 with explicit titles, creation and update timestamps,
+source, native membership evidence and automation names. It excludes message
+previews, bodies, attachments and activity. At startup up to 24 saved IDs are
+checked against the current account and current project evidence before showing
+a provisional head. The full generation is published only on exhaustion. The
+writer applies differences transactionally within the existing file cap and
+profile limits. An old binary may rebuild the disposable cache on rollback.
+
+Coalesce native events by ID. Hard invalidations hide the old generation
+immediately. A missed event, a broken delta chain or a reconnect requires full
+reconciliation. Scan every five minutes during mobile demand and every thirty
+minutes when idle. A failed scan keeps its last verified generation provisional
+for a bounded period and retries. The live feed revision covers older pages too.
+Large, unavailable or legacy catalogs retain the native read path.
+
 ## ADR 083 — Cache verified project membership separately from write intents
 
 Native lists decide which chats exist. The Bridge joins current rows to

@@ -213,7 +213,7 @@ public sealed partial class NativeProjectIndex
             var cursors = new HashSet<string>(StringComparer.Ordinal); string? cursor = null; var pages = 0; long bytes = 2;
             do
             {
-                var input = new Dictionary<string, object?> { ["limit"] = 100, ["sortKey"] = "updated_at", ["sortDirection"] = "desc", ["useStateDbOnly"] = true, ["archived"] = false };
+                var input = new Dictionary<string, object?> { ["limit"] = 100, ["sortKey"] = "updated_at", ["sortDirection"] = "desc", ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = true };
                 if (cursor is not null) input["cursor"] = cursor;
                 var result = await context.ReadAsync(scope, "thread/list", input, lifetime.Token).ConfigureAwait(false); pages++;
                 var data = CatalogCodec.Field(result, "data"); if (data.ValueKind != JsonValueKind.Array) throw Unavailable();

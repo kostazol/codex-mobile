@@ -118,7 +118,7 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                         try {
                             val result = withTimeoutOrNull(8_000) { controller.quickServerLookup(connection, ids) }
                             currentCoroutineContext().ensureActive()
-                            if (result != null && current() && window.page === page) {
+                            if (result != null && !result.refreshing && current() && window.page === page) {
                                 window.page = page.reconcileRows(ids, result, projectId, search?.query)
                                 if (projectId != null && result.recent.any { it.projectId == null && !it.projectMembershipKnown }) {
                                     if (window is ChatFeedPage) {
@@ -160,21 +160,26 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                 }
             }
             val scoped = search != null || folder != null
-            var refresh = !scoped || window.observed
+            var refresh = window.observed
             window.observed = true
-            var revision = head?.revision
+            var revision = window.sourceRevision
             while (current()) {
                 if (refresh) {
+                    val snapshot = head
+                    revision = snapshot?.revision
                     try {
-                        val refreshed = if (!scoped) head?.let { it to (window.page?.refreshHead(it, window.continued) ?: it) }
-                        else withTimeoutOrNull(if (search == null) 8_000L else 12_000L) {
+                        val refreshed = withTimeoutOrNull(if (search == null) 8_000L else 12_000L) {
                             suspend fun read(cursor: String?): ChatPage {
                                 check(current())
                                 return if (search != null) controller.readSearchMatches(search, projectId, cursor)
                                 else controller.quickServerChats(connection.origin, projectId, cursor)
                             }
-                            val first = read(null)
-                            first to window.refreshScope(first) { read(it) }
+                            val first = if (scoped) read(null) else snapshot ?: return@withTimeoutOrNull null
+                            // Legacy unfiltered cursors are native history cursors. New ones pin a snapshot.
+                            val updated = if (!scoped && first.catalogState == null)
+                                window.page?.refreshHead(first, window.continued) ?: first
+                            else window.refreshScope(first) { read(it) }
+                            first to updated
                         }
                         currentCoroutineContext().ensureActive()
                         if (refreshed != null && current()) {
@@ -182,8 +187,8 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                             if (search != null)
                                 search.error = FeedSearchError.Incomplete.takeIf { updated.searchCoverage == "incomplete" }
                             if (window is ChatFeedPage) window.error = false
-                            window.publishRefresh(first, updated)
-                            if (folder != null && projectId != PROJECTLESS_FILTER) {
+                            window.publishRefresh(first, updated, revision)
+                            if (!first.refreshing && folder != null && projectId != PROJECTLESS_FILTER) {
                                 (first.priority + first.recent).find { it.projectId == projectId }?.project?.let {
                                     folder.project = folder.project.copy(name = it)
                                 }
@@ -196,15 +201,25 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
                         if (current() && error.isProjectUnavailable()) closeFolder()
                     }
                 }
-                val changed = withTimeoutOrNull(if (search == null) 15_000L else 30_000L) {
-                    snapshotFlow { head?.revision }.first { it != null && it != revision }
-                }
-                if (scoped && changed != null) delay(500)
-                revision = head?.revision
-                refresh = scoped || changed != null
+                refresh = window.awaitRefreshSignal(revision, scoped) { head?.revision }
             }
         }
     }
+}
+
+/** Watch only the unfiltered revision. Search pages have their own cursors and revisions,
+ * so a completed scope read must never trigger the next one. */
+internal suspend fun FeedWindow.awaitRefreshSignal(revision: String?, scoped: Boolean, head: () -> String?): Boolean {
+    val interval = when {
+        scoped && page?.refreshing == true -> 5_000L
+        this is SearchFeedPage -> 30_000L
+        else -> 15_000L
+    }
+    val changed = withTimeoutOrNull(interval) {
+        snapshotFlow(head).first { it != null && it != revision }
+    }
+    if (changed != null && (scoped || continued)) delay(500)
+    return scoped || changed != null || sourceRevision != head()
 }
 
 internal fun ChatPage.lookupIds(visible: List<String>): List<String> {

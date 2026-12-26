@@ -4,7 +4,10 @@ using CodexMobile.Infrastructure.Persistence;
 namespace CodexMobile.Infrastructure.Codex.Catalog;
 
 public sealed record ProjectCacheSettings(SqliteProjectCache Storage, Func<HostIdentity> Identity, string Mode,
-    Action Changed, Action Failure);
+    Action Changed, Action Failure)
+{
+    public bool EnableCatalog { get; init; }
+}
 
 /// <summary>Coalesces changes by profile and thread. No SQLite work runs on the RPC or HTTP reader.</summary>
 internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProvider clock)
@@ -14,6 +17,8 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
     private sealed class Batch
     {
         public CachedProject[]? Projects;
+        public CachedThread[]? Threads;
+        public readonly HashSet<string> Deleted = new(StringComparer.Ordinal);
         public bool Replace, Scheduled;
         public int Failures;
         public readonly Dictionary<string, CachedMembership?> Rows = new(StringComparer.Ordinal);
@@ -41,7 +46,8 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
         if (scopes.TryGetValue(scope, out var value)) return value;
         if (scopes.Count == SqliteProjectCache.MaxProfiles)
         {
-            var idle = scopes.FirstOrDefault(pair => !pair.Value.Scheduled && pair.Value.Rows.Count == 0);
+            var idle = scopes.FirstOrDefault(pair => !pair.Value.Scheduled && pair.Value.Rows.Count == 0 &&
+                pair.Value.Threads is null && pair.Value.Deleted.Count == 0);
             scopes.Remove(idle.Key ?? scopes.Keys.First());
         }
         return scopes[scope] = new();
@@ -61,6 +67,9 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
                 var changes = GetOrAdd(scope);
                 if (!changes.Replace && saved is not null) changes.Projects = saved.Projects;
                 saved ??= new(changes.Projects ?? [], []);
+                if (changes.Threads is not null || changes.Deleted.Count > 0)
+                    saved = saved with { Threads = (changes.Threads ?? saved.Threads)
+                        .Where(row => !changes.Deleted.Contains(row.Id)).ToArray() };
                 if (!changes.Replace && changes.Rows.Count == 0) return saved;
                 var rows = saved.Assignments.ToDictionary(row => row.ThreadId, StringComparer.Ordinal);
                 foreach (var (id, value) in changes.Rows)
@@ -69,12 +78,22 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
                 var ids = projects.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
                 return new(projects, rows.Values.Where(row => row.SeenAt > now - SqliteProjectCache.Retention &&
                     (row.ProjectId is null || ids.Contains(row.ProjectId))).OrderByDescending(row => row.SeenAt)
-                    .Take(SqliteProjectCache.MaxThreads).ToArray());
+                    .Take(SqliteProjectCache.MaxThreads).ToArray()) { Threads = saved.Threads };
             }
         }
     }
 
     public void Queue(string scope, CachedProject[]? projects = null, CachedMembership? row = null, string? remove = null)
+        => Enqueue(scope, projects, row, remove, null, false);
+
+    public void ReplaceThreads(string scope, CachedThread[] threads)
+        => Enqueue(scope, null, null, null, SqliteProjectCache.Newest(threads).ToArray(), false);
+
+    // Dropping a project link alone does not retire the chat. An archive or confirmed absence retires both.
+    public void RemoveThread(string scope, string id) => Enqueue(scope, null, null, id, null, true);
+
+    private void Enqueue(string scope, CachedProject[]? projects, CachedMembership? row, string? remove,
+        CachedThread[]? threads, bool deleted)
     {
         lock (gate)
         {
@@ -89,6 +108,16 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
             }
             if (row is not null) batch.Rows[row.ThreadId] = row;
             if (remove is not null) batch.Rows[remove] = null;
+            if (threads is not null)
+            {
+                batch.Threads = threads;
+                batch.Deleted.Clear();
+            }
+            if (deleted)
+            {
+                batch.Deleted.Add(remove!);
+                if (batch.Deleted.Count > MaxPending) batch.Deleted.Remove(batch.Deleted.First());
+            }
             batch.Bound();
             worker ??= Task.Run(DrainAsync);
         }
@@ -114,7 +143,8 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
                     {
                         settings.Storage.Apply(scope, batch.Replace ? batch.Projects : null, batch.Rows.Values.OfType<CachedMembership>().ToArray(),
                             batch.Rows.Where(pair => pair.Value is null).Select(pair => pair.Key).ToArray(),
-                            clock.GetUtcNow().ToUnixTimeMilliseconds(), fallbackProjects: batch.Projects);
+                            clock.GetUtcNow().ToUnixTimeMilliseconds(), fallbackProjects: batch.Projects,
+                            threads: batch.Threads, deleted: batch.Deleted.ToArray());
                     }
                     catch
                     {
@@ -125,6 +155,15 @@ internal sealed class ProjectCacheWriter(ProjectCacheSettings settings, TimeProv
                         {
                             if (!scopes.TryGetValue(scope, out var newer)) continue;
                             newer.Replace |= batch.Replace;
+                            if (newer.Threads is null)
+                            {
+                                newer.Threads = batch.Threads;
+                                foreach (var id in batch.Deleted)
+                                {
+                                    if (newer.Deleted.Count >= MaxPending) break;
+                                    newer.Deleted.Add(id);
+                                }
+                            }
                             foreach (var (id, row) in batch.Rows)
                             {
                                 if (newer.Rows.Count >= MaxPending) break;

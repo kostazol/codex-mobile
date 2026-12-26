@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationCatalogWireTest {
+    @Test fun catalogFreshnessSurvivesPersistenceAndLegacyPagesStillDecode() {
+        fun body(state: String) = """
+            {"schemaVersion":1,"priority":[],"recent":[],$state
+             "revision":"fixture","observedAt":1,"activityCoverage":"observed"}
+        """.trimIndent()
+        val previous = body(""""catalogState":"refreshing",""")
+        val page = decodeWireChatPage(previous)
+        assertTrue(page.refreshing)
+        assertTrue(WireJson.decodeFromString<ChatPage>(WireJson.encodeToString(ChatPage.serializer(), page)).refreshing)
+        assertFalse(decodeWireChatPage(body("")).refreshing)
+        assertFalse(decodeWireChatPage(body(""""catalogState":null,""")).refreshing)
+        assertFalse(decodeWireChatPage(body(""""catalogState":"current",""")).refreshing)
+        assertTrue(runCatching { decodeWireChatPage(body(""""catalogState":"unrecognized",""")) }.isFailure)
+        assertTrue(runCatching { decodeChatLookup(previous, listOf("seen")) }.isFailure)
+    }
+
     @Test fun metadataLookupRejectsForeignRowsDuplicatesAndPartialCatalogs() {
         fun lookup(rows: String, cursor: String = "") = decodeChatLookup("""
             {"schemaVersion":1,"priority":[],"recent":[$rows],$cursor

@@ -7,7 +7,7 @@ namespace CodexMobile.Infrastructure.Codex.Catalog;
 
 public sealed partial class NativeCatalog
 {
-    private sealed record Change(NativeReadScope Scope, string? Thread, string? DeletedProject, bool Reverted);
+    private sealed record Change(NativeReadScope Scope, string? Thread, string? DeletedProject, string Method);
     private readonly Channel<Change> changes = Channel.CreateBounded<Change>(new BoundedChannelOptions(128)
         { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly Task refreshWorker;
@@ -25,7 +25,13 @@ public sealed partial class NativeCatalog
     {
         var scope = context.Capture(expectedEpoch);
         var selected = Prepare(scope);
-        lock (gate) if (Current(scope, selected)) demandAt = clock.GetTimestamp();
+        lock (gate)
+        {
+            if (!Current(scope, selected)) return;
+            var wasIdle = demandAt is not { } last || clock.GetElapsedTime(last) > TimeSpan.FromSeconds(75);
+            demandAt = clock.GetTimestamp();
+            if (Enabled && wasIdle && !scanning && ScanDue()) RequestScan(scope);
+        }
     }
 
     private void TrackVisible(NativeReadScope scope, IEnumerable<string> ids)
@@ -46,6 +52,7 @@ public sealed partial class NativeCatalog
         var scope = Volatile.Read(ref activeScope);
         if (scope is null || notice.Parameters is not { ValueKind: JsonValueKind.Object } args) return;
         string? id = null, deleted = null;
+        var membership = true;
         switch (notice.Method)
         {
             case "project/changed":
@@ -60,19 +67,56 @@ public sealed partial class NativeCatalog
                 id = CatalogCodec.Text(CatalogCodec.Field(args, "threadId"));
                 if (id is null || !CatalogCodec.Identifier(id)) return;
                 break;
+            case "thread/started":
+            case "thread/name/updated":
+            case "turn/started":
+            case "turn/completed":
+            case "thread/status/changed":
+            case "thread/queue/changed":
+                if (!Enabled) return;
+                membership = false;
+                id = CatalogCodec.Text(CatalogCodec.Field(args, "threadId")) ??
+                    CatalogCodec.Text(CatalogCodec.Field(CatalogCodec.Field(args, "thread"), "id"));
+                if (id is null || !CatalogCodec.Identifier(id)) return;
+                break;
             default: return;
         }
-        projects.Fence();
-        if (!changes.Writer.TryWrite(new(scope, id, deleted, notice.Method == "thread/reverted"))) Interlocked.Exchange(ref overflow, 1);
+        if (membership) projects.Fence();
+        Enqueue(new(scope, id, deleted, notice.Method), membership);
+    }
+
+    private void Enqueue(Change change, bool retire)
+    {
+        if (retire) Interlocked.Increment(ref catalogBarrier);
+        if (changes.Writer.TryWrite(change)) return;
+        Interlocked.Exchange(ref overflow, 1);
+        Interlocked.Increment(ref catalogBarrier);
+    }
+
+    public void ThreadChanged(string epoch, string id)
+    {
+        Invalidate(epoch, refreshProjects: false);
+        if (Enabled) Enqueue(new(context.Capture(epoch), id, null, "metadata"), false);
     }
 
     public void ForgetArchived(string epoch, string id)
     {
         var scope = context.Capture(epoch);
         projects.ForgetThread(scope, id);
+        if (Enabled)
+        {
+            projects.RemoveSavedThread(scope, id);
+            Enqueue(new(scope, id, null, "thread/archived"), true);
+        }
         lock (gate) visible.Remove(id);
         Invalidate(epoch, refreshProjects: false);
         settings?.Changed();
+    }
+
+    private void ProjectsMoved(NativeReadScope scope, List<string> ids)
+    {
+        if (CurrentCatalog(scope) is null) return;
+        foreach (var id in ids) Enqueue(new(scope, id, null, "metadata"), false);
     }
 
     private void ProjectsRefreshed()
@@ -101,15 +145,29 @@ public sealed partial class NativeCatalog
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 var reverted = new HashSet<string>(StringComparer.Ordinal);
                 var deleted = new HashSet<string>(StringComparer.Ordinal);
+                var updated = new HashSet<string>(StringComparer.Ordinal);
+                var retired = new HashSet<string>(StringComparer.Ordinal);
+                bool full = false, membership = false, activity = false;
+                var invalidations = 0;
                 if (signaled)
                 {
                     if (!await incoming.ConfigureAwait(false)) break;
                     while (changes.Reader.TryRead(out var change))
                     {
                         if (change.Scope.Version != scope?.Version) continue;
+                        if (change.Method == "sync") { full = true; continue; }
+                        if (change.Method is "thread/queue/changed" or "thread/status/changed") { activity = true; continue; }
+                        if (change.Thread is { } changed) updated.Add(changed);
+                        if (change.Method is "metadata" or "thread/started" or "thread/name/updated" or "turn/started" or "turn/completed")
+                            continue;
+                        membership = true;
+                        invalidations++;
+                        if (change.Method == "project/changed") full = true;
                         if (change.Thread is { } id)
                         {
-                            if (change.Reverted) reverted.Add(id);
+                            if (change.Method is "thread/archived" or "thread/deleted") retired.Add(id);
+                            else retired.Remove(id);
+                            if (change.Method == "thread/reverted") reverted.Add(id);
                             else ids.Add(id);
                         }
                         if (change.DeletedProject is { } project) deleted.Add(project);
@@ -121,21 +179,34 @@ public sealed partial class NativeCatalog
                 try
                 {
                     context.Check(scope);
-                    if (signaled)
+                    var lost = Interlocked.Exchange(ref overflow, 0) != 0;
+                    if (membership || lost)
                     {
-                        projects.Changed(scope, ids, reverted, deleted, Interlocked.Exchange(ref overflow, 0) != 0);
+                        projects.Changed(scope, ids, reverted, deleted, lost);
+                        foreach (var id in retired) projects.RemoveSavedThread(scope, id);
                         ids.UnionWith(reverted);
                         Invalidate(scope.Epoch, refreshProjects: false);
                         settings?.Changed();
                     }
+                    if (activity)
+                    {
+                        lock (gate) cache.Clear();
+                        settings?.Changed();
+                    }
                     projects.Maintain();
+                    if (Enabled && (full || lost || updated.Count != 0 || ScanDue()))
+                    {
+                        await SynchronizeAsync(scope, full || lost || updated.Count == 0 ? null : updated, ct, invalidations).ConfigureAwait(false);
+                        // The synchronization already reconciled every requested ID.
+                        continue;
+                    }
                     lock (gate)
                     {
                         if (demandAt is not { } last || clock.GetElapsedTime(last) > TimeSpan.FromSeconds(75)) continue;
                         foreach (var (id, at) in visible.ToArray())
                         {
                             if (clock.GetElapsedTime(at) > TimeSpan.FromSeconds(75)) visible.Remove(id);
-                            else if (signaled || projects.NeedsRefresh(id)) ids.Add(id);
+                            else if (membership || projects.NeedsRefresh(id)) ids.Add(id);
                         }
                     }
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -189,12 +260,31 @@ public sealed partial class NativeCatalog
             catch (ApiFault error) when (error.Code is "projects_unavailable" or "project_budget_exceeded") { }
         }
         if (reconcile) projects.Reconciled(scope, revision, ids, wanted);
+        if (!reconcile && CurrentCatalog(scope) is { Restored: false } view)
+        {
+            foreach (var row in rows)
+            {
+                if (!view.ById.TryGetValue(row.Id, out var item) || item.Row.UpdatedAt != row.UpdatedAt ||
+                    item.Row.Title != row.Title || row.HasProjectId && (item.Row.ProjectId != row.ProjectId ||
+                    !item.Row.HasProjectId || item.Row.Project != row.Project))
+                    Enqueue(new(scope, row.Id, null, "metadata"), false);
+            }
+        }
         if (wanted.Count != 0)
         {
+            var snapshot = CurrentCatalog(scope);
             if (projects.DropAbsent(scope, revision, wanted))
             {
                 lock (gate) { cache.Clear(); searches.Clear(); }
                 settings?.Changed();
+            }
+            if (snapshot is not null)
+            {
+                foreach (var id in wanted.Where(snapshot.ById.ContainsKey))
+                {
+                    projects.RemoveSavedThread(scope, id);
+                    Enqueue(new(scope, id, null, "thread/deleted"), true);
+                }
             }
             lock (gate) foreach (var id in wanted) visible.Remove(id);
         }

@@ -18,7 +18,8 @@ public sealed partial class NativeCatalog
     private static bool Child(JsonElement row) => CatalogCodec.Field(CatalogCodec.Field(row, "source"), "subAgent").ValueKind != JsonValueKind.Undefined;
     internal static bool Interactive(JsonElement row) => CatalogCodec.Text(CatalogCodec.Field(row, "source")) is "cli" or "vscode" or "appServer";
     private static bool OptionalReadFailure(ApiFault error) => error.Status == 503 && error.Code is "codex_read_failed" or "codex_unavailable" or "source_busy";
-    private async Task<JsonElement[]> LoadedAsync(NativeReadScope scope, CancellationToken ct = default)
+    private async Task<JsonElement[]> LoadedAsync(NativeReadScope scope, CancellationToken ct = default,
+        IReadOnlySet<string>? wanted = null)
     {
         using var budget = new CancellationTokenSource(DiscoveryBudget, clock);
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, budget.Token, ct);
@@ -32,7 +33,8 @@ public sealed partial class NativeCatalog
         var ids = data.EnumerateArray().Select(CatalogCodec.Text).ToArray();
         if (ids.Any(id => id is null || !CatalogCodec.Identifier(id)) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new ApiFault(502, "catalog_source_invalid", "Codex supplied invalid loaded chat identities.");
-        var rows = await MetadataAsync(scope, ids.Select(id => id!).ToArray(), canceled.Token).ConfigureAwait(false);
+        var candidates = ids.Select(id => id!).Where(id => wanted is null || wanted.Contains(id)).ToArray();
+        var rows = await MetadataAsync(scope, candidates, canceled.Token).ConfigureAwait(false);
         // Keep the ordinary interactive catalog boundary. Child executions
         // remain discoverable through their parent's subagent view.
         return rows.Where(thread => Child(thread) || Interactive(thread)).ToArray();

@@ -108,41 +108,85 @@ internal open class FeedWindow {
     private var depth = 1
     private var firstCursor: String? = null
     private var firstRevision: String? = null
+    // Revision of the unfiltered catalog when this window's first request started.
+    // A live update can arrive while a search or a continuation is still loading.
+    var sourceRevision: String? = null
+        private set
+    var next by mutableStateOf<String?>(null)
+    private var restarting = false
     val continued get() = depth > 1
     var observed = false
 
-    fun accept(result: ChatPage, append: Boolean) {
+    fun accept(result: ChatPage, append: Boolean, source: String? = null) {
         page = appendChatFeed(page.takeIf { append }, result)
         depth = if (append) depth + 1 else 1
         if (!append) {
             firstCursor = result.nextCursor
             firstRevision = result.revision
+            sourceRevision = source
         }
         observed = false
     }
 
+    fun restartExpiredPage(failure: Exception): Boolean {
+        if (next == null) return false
+        if (this is SearchFeedPage) {
+            if (failure !is ApiFailure || failure.status != 409 || failure.code != "thread_search_expired") return false
+        } else if (!failure.isCatalogExpired()) return false
+        next = null
+        restarting = true
+        fetch++
+        return true
+    }
+
+    /** After expiry, rebuild up to the requested page with fresh cursors before replacing the list. */
+    suspend fun requestedPage(read: suspend (String?) -> ChatPage): Pair<ChatPage, ChatPage> {
+        val first = read(next)
+        val result = if (restarting) refreshScope(first, includeNext = true, read = read) else first
+        return first to result
+    }
+
+    fun publishRequested(first: ChatPage, result: ChatPage, source: String?) {
+        if (!restarting) accept(result, next != null, source)
+        else {
+            depth++
+            publishRefresh(first, result, source)
+            restarting = false
+            observed = false
+        }
+    }
+
     /** A folder cursor identifies its full snapshot. Search cursors belong to one
      * query execution. A fresh continuation must never be replaced by an old one. */
-    suspend fun refreshScope(first: ChatPage, read: suspend (String) -> ChatPage): ChatPage {
+    suspend fun refreshScope(first: ChatPage, includeNext: Boolean = false, read: suspend (String) -> ChatPage): ChatPage {
         val previous = page ?: return first
-        if (!continued || first.nextCursor == null) return first
-        if (this is ChatFeedPage && first.nextCursor == firstCursor && first.revision == firstRevision)
+        val target = if (includeNext) depth + 1 else depth
+        if (target == 1 || first.nextCursor == null) return first
+        if (!includeNext && this is ChatFeedPage && first.nextCursor == firstCursor && first.revision == firstRevision)
             return previous.refreshHead(first, continued = true)
         var prefix = first
         val visited = hashSetOf<String>()
         // Bound unattended network work even if many pages have been opened.
-        val budget = depth.coerceAtMost(5)
+        val budget = target.coerceAtMost(5)
         for (index in 1 until budget) {
             val cursor = prefix.nextCursor ?: return prefix
             check(visited.add(cursor))
             prefix = appendChatFeed(prefix, read(cursor))
         }
-        if (budget == depth || prefix.nextCursor == null) return prefix
+        if (budget == target || prefix.nextCursor == null) return prefix
         return previous.refreshHead(prefix, continued = true).copy(
             nextCursor = prefix.nextCursor, searchCoverage = prefix.searchCoverage)
     }
 
-    fun publishRefresh(first: ChatPage, updated: ChatPage) {
+    fun publishRefresh(first: ChatPage, updated: ChatPage, source: String? = null) {
+        sourceRevision = source
+        val previous = page
+        if (updated.refreshing && updated.priority.isEmpty() && updated.recent.isEmpty() &&
+            previous != null && (previous.priority.isNotEmpty() || previous.recent.isNotEmpty())) {
+            page = previous.copy(catalogState = updated.catalogState, nextCursor = null)
+            firstCursor = null
+            return
+        }
         page = updated
         firstCursor = first.nextCursor
         firstRevision = first.revision
@@ -152,15 +196,6 @@ internal open class FeedWindow {
 
 internal class ChatFeedPage : FeedWindow() {
     var error by mutableStateOf(false)
-    var next by mutableStateOf<String?>(null)
-
-    fun restartExpiredPage(failure: Exception): Boolean {
-        if (next == null || failure !is ApiFailure || failure.status != 409 || failure.code != "project_snapshot_expired")
-            return false
-        next = null
-        fetch++
-        return true
-    }
 }
 
 internal class ProjectFeedPage {
@@ -186,7 +221,6 @@ internal fun visibleProjects(pins: List<Project>, page: ProjectPage?, query: Str
 internal enum class FeedSearchError { Incomplete, Offline, Unsupported }
 internal class SearchFeedPage(val connection: FeedConnection, val query: String) : FeedWindow() {
     var error by mutableStateOf<FeedSearchError?>(null)
-    var cursor by mutableStateOf<String?>(null)
 }
 
 internal fun appendChatFeed(current: ChatPage?, page: ChatPage): ChatPage {
@@ -194,7 +228,8 @@ internal fun appendChatFeed(current: ChatPage?, page: ChatPage): ChatPage {
     val priority = (current.priority + page.priority).distinctBy(Chat::id)
     val activeIds = priority.mapTo(hashSetOf(), Chat::id)
     val recent = (current.recent + page.recent).distinctBy(Chat::id).filterNot { it.id in activeIds }
-    return page.copy(priority = priority, recent = recent)
+    return page.copy(priority = priority, recent = recent,
+        catalogState = if (current.refreshing) current.catalogState else page.catalogState)
 }
 
 /** Rebuild the first page, preserving independently loaded rows and their continuation.
@@ -214,6 +249,7 @@ internal fun Chat.withCatalogMetadata(current: Chat) = copy(
 
 internal fun ChatPage.reconcileRows(requested: List<String>, result: ChatPage, project: String?,
     query: String?): ChatPage {
+    if (result.refreshing) return this
     val fresh = result.recent.associateBy(Chat::id)
     fun resolve(row: Chat): Chat? {
         if (row.id !in requested) return row
@@ -222,7 +258,11 @@ internal fun ChatPage.reconcileRows(requested: List<String>, result: ChatPage, p
         if (project == PROJECTLESS_FILTER) {
             if (!current.projectMembershipKnown || current.projectId != null || current.project != null) return null
         } else if (project != null && current.projectId != project) return null
-        return row.withCatalogMetadata(current).takeIf { query == null || it.matchesCatalogQuery(query) }
+        // The PC matches the full name, while summaries and lookup carry only a clipped title.
+        // A server-only match remains valid until the next search unless the chat leaves the scope.
+        return row.withCatalogMetadata(current).takeIf {
+            query == null || !row.matchesCatalogQuery(query) || it.matchesCatalogQuery(query)
+        }
     }
     return copy(priority = priority.mapNotNull(::resolve), recent = recent.mapNotNull(::resolve))
 }
