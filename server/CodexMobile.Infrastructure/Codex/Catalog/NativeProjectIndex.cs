@@ -29,6 +29,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     private sealed record Key(long SourceVersion, long Generation, long Fence);
     private long fence;
     internal void Fence() => Interlocked.Increment(ref fence);
+    internal long CaptureRevision(NativeReadScope scope) => Prepare(scope).Fence;
     private sealed record NativeProjects(List<Project> Projects, Dictionary<string, string> Names, Dictionary<string, string> Aliases, bool IdentityConflict);
     private sealed record Catalog(Project[] Projects, CatalogMembership? Membership, bool HasPersistedAssignments, bool IdentityConflict, string Revision, long At);
     private sealed record CatalogMembership(Dictionary<string, string> Names, Dictionary<string, string> LegacyIds, Dictionary<string, string> Assignments, HashSet<string> Assigned, HashSet<string> Projectless, string Revision);
@@ -48,6 +49,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
     }
     private void Clear()
     {
+        Fence();
         generation++;
         catalog = null; catalogPending = null; failedAt = null;
         metadata = null; metadataPending = null; metadataFailure = null;
@@ -213,7 +215,8 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
         return new(names, legacy, assignments, assigned, projectless, revision);
     }
 
-    private async Task<DesktopProjectSnapshot?> DesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct)
+    private async Task<DesktopProjectSnapshot?> DesktopHistoryAsync(NativeReadScope scope, string[] seeds, CancellationToken ct,
+        bool allowRefresh = true)
     {
         if (projectAssignments is null || seeds.Length == 0) return null;
         var key = Prepare(scope);
@@ -223,6 +226,7 @@ public sealed partial class NativeProjectIndex(NativeSourceContext context, IPro
             if (!Current(key)) throw ApiFault.SourceChanged();
             if (desktopMembership is { } cached && Fresh(cached.At, cached.History is not null ? 60 : 2))
                 return cached.History;
+            if (!allowRefresh) return null;
             task = desktopMembershipPending ??= Start(() => ReadDesktopHistoryAsync(scope, key, seeds));
         }
         var value = await task.WaitAsync(ct).ConfigureAwait(false);

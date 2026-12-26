@@ -9,9 +9,10 @@ public sealed partial class NativeProjectIndex
     internal sealed record SearchMembership(ThreadSummary[] Rows, bool Complete, string? Revision, string? DesktopRevision = null);
 
     internal async Task<SearchMembership> SearchMembershipAsync(NativeReadScope scope, ThreadFilter filter, ThreadSummary[] rows,
-        JsonElement[] native, string[] seeds, CancellationToken ct)
+        JsonElement[] native, string[] seeds, long revision, CancellationToken ct)
     {
         var key = Prepare(scope);
+        if (key.Fence != revision) throw ApiFault.SourceChanged();
         var filtered = filter.ProjectId is not null || filter.Projectless;
         Catalog catalog;
         try { catalog = await LoadAsync(scope, ct).ConfigureAwait(false); }
@@ -57,12 +58,13 @@ public sealed partial class NativeProjectIndex
             }
             var id = ProjectId(source, row.Id, nativeId, assignments);
             var desktopId = desktop is null ? null : DesktopProjectId(source, desktop, row.Id, nativeId, assignments);
+            var unknown = history?.Unknown.Contains(row.Id) == true || assignments.ContainsKey(row.Id);
             var verifiedProjectless = source.Projectless.Contains(row.Id) ||
-                thread.Projectless && !source.Assigned.Contains(row.Id) && id is null && desktopId is null &&
-                (catalog.HasPersistedAssignments || projectAssignments is null || history is not null);
+                !unknown && !source.Assigned.Contains(row.Id) && id is null && desktopId is null &&
+                (history?.Projectless.Contains(row.Id) == true || thread.Projectless && (projectAssignments is null || history?.Complete == true));
             var unresolved = id is null && desktopId is null &&
                 (needsDesktop && history is null && NeedsDesktopAssignment(source, row.Id, nativeId) ||
-                !verifiedProjectless && !catalog.HasPersistedAssignments && (thread.ProjectId is not null || assignments.ContainsKey(row.Id)));
+                !verifiedProjectless && (thread.ProjectId is not null || unknown));
             complete &= !unresolved;
             if (filter.Projectless && !verifiedProjectless || filter.ProjectId is { } project && id != project && desktopId != project)
                 continue;

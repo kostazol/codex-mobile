@@ -19,6 +19,25 @@ class ProjectCoordinatorRecoveryTest {
     private val retiredId = "retired-id"
     private val currentId = "current-id"
 
+    @Test fun reopeningTheSameSelectedIdOnAnotherPcUsesTheFreshFolderMetadata() = runTest {
+        val testerApi = ProjectApi("tester", projects(currentId, "tester-projects"))
+        val officeApi = ProjectApi("office", projects(currentId, "office-projects"))
+        val stale = Chat("draft-chat", "Task", 5, "idle", project = "Old", projectId = retiredId)
+        val officeProfile = profile(office, officeApi, currentId).copy(selectedChatSummary = stale)
+        val store = ProjectStore(profile(tester, testerApi, currentId).copy(inactiveServers = listOf(officeProfile)))
+        val controller = MobileController(mapOf(tester to testerApi, office to officeApi)::getValue, store, backgroundScope) { 1000 }
+        runCurrent()
+        controller.foreground()
+        runCurrent()
+        val fresh = stale.copy(project = "Moved", projectId = currentId)
+        controller.openServerChat(office, fresh)
+        runCurrent()
+        assertEquals(office, controller.state.value.serverUrl)
+        assertEquals(fresh, controller.state.value.selectedChat)
+        assertEquals("$office draft", controller.state.value.draft)
+        controller.background()
+    }
+
     @Test fun restoredStaleFolderReloadsOnlyItsOwnCatalogAndRequiresReselection() = runTest {
         val oldCatalog = projects(retiredId, "old-revision")
         val newCatalog = projects(currentId, "new-revision")

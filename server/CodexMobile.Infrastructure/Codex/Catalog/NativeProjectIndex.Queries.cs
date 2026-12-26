@@ -79,9 +79,10 @@ public sealed partial class NativeProjectIndex
         return new(projects.ToArray(), desktopIds, CatalogCodec.Revision(new { desktopProjects = projects }));
     }
     public async Task<ThreadSummary[]> DecorateAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native, CancellationToken cancellationToken,
-        bool includeDesktopAssignments = true, bool background = false)
+        bool includeDesktopAssignments = true, bool background = false, long? revision = null)
     {
         var key = Prepare(scope);
+        if (revision is not null && key.Fence != revision) throw ApiFault.SourceChanged();
         var catalog = await LoadAsync(scope, cancellationToken).ConfigureAwait(false);
         var source = catalog.Membership ?? throw Unavailable();
         if (!includeDesktopAssignments && !catalog.HasPersistedAssignments) throw Unavailable();
@@ -101,7 +102,8 @@ public sealed partial class NativeProjectIndex
             }
             // Recents can use the exact native rows already read for this page.
             // A project-folder scan may strengthen that evidence when it's cached.
-            var historyTask = DesktopHistoryAsync(scope, current?.DesktopSeeds ?? DesktopSeeds(native), cancellationToken);
+            var historyTask = DesktopHistoryAsync(scope, current?.DesktopSeeds ?? DesktopSeeds(native), cancellationToken,
+                allowRefresh: HasDemand?.Invoke() ?? true);
             DesktopProjectSnapshot? history = null;
             bool warm;
             lock (gate) warm = rows.All(row => known.ContainsKey(row.Id));

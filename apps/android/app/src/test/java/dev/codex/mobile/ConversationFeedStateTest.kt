@@ -1,10 +1,57 @@
 package dev.codex.mobile
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationFeedStateTest {
     private val saved = listOf("office", "home", "spare")
+
+    @Test fun aMoveIntoAnExhaustedFolderAppearsBelowTheUnchangedFirstTenRows() = runTest {
+        val folder = ChatFeedPage()
+        val first = ChatPage(1, emptyList(), (1..10).map { chat("row-$it", 100L - it) },
+            "old-second", "original", 1, "observed")
+        val last = first.copy(recent = listOf(chat("row-11", 89), chat("row-12", 88)), nextCursor = null)
+        folder.accept(first, append = false)
+        folder.accept(last, append = true)
+        assertNull(folder.page?.nextCursor)
+
+        val moved = chat("moved", 87)
+        val updated = first.copy(revision = "changed", nextCursor = "new-second")
+        val refreshed = folder.refreshScope(updated) { cursor ->
+            assertEquals("new-second", cursor)
+            last.copy(recent = last.recent + moved, revision = "new-last")
+        }
+        folder.publishRefresh(updated, refreshed)
+        assertEquals(first.recent + last.recent + moved, folder.page?.recent)
+        assertNull(folder.page?.nextCursor)
+        assertEquals(refreshed.recent, folder.refreshScope(updated) { error("Unchanged snapshot") }.recent)
+    }
+
+    @Test fun refreshedSearchContinuesOnlyFromTheCurrentExecution() = runTest {
+        val search = SearchFeedPage(FeedConnection("office", "server", "phone", "epoch"), "chat")
+        val first = ChatPage(1, emptyList(), listOf(chat("first", 3)), "old-second", "first", 1, "observed", "partial")
+        search.accept(first, append = false)
+        search.accept(first.copy(recent = listOf(chat("removed", 2)), nextCursor = "old-third"), append = true)
+        val fresh = first.copy(nextCursor = "new-second")
+        val result = search.refreshScope(fresh) { cursor ->
+            assertEquals("new-second", cursor)
+            first.copy(recent = listOf(chat("moved", 1)), nextCursor = "new-third")
+        }
+        assertEquals(listOf("first", "moved"), result.recent.map(Chat::id))
+        assertEquals("new-third", result.nextCursor)
+        assertEquals("partial", result.searchCoverage)
+    }
+
+    @Test fun exactExpiryRestartsFolderPagingOnlyOnceAtTheFirstPage() {
+        val history = ChatFeedPage().apply { next = "expired" }
+        val expired = ApiFailure(409, "Expired", code = "project_snapshot_expired")
+        assertFalse(history.restartExpiredPage(ApiFailure(409, "Other", code = "source_changed")))
+        assertTrue(history.restartExpiredPage(expired))
+        assertNull(history.next)
+        assertFalse(history.restartExpiredPage(expired))
+        assertEquals(1, history.fetch)
+    }
 
     @Test fun updatesAContinuedWindowWithoutReintroducingRemovedChatsOrOverwritingTheirActivity() {
         val prior = chat("old", 3).copy(projectId = "a", project = "Alpha", phase = "running", queued = true)

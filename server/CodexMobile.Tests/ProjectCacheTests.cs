@@ -17,7 +17,7 @@ public sealed class ProjectCacheTests
 
     private sealed class History : IDesktopThreadActivityTool
     {
-        public bool Offline, Delayed;
+        public bool Offline, Delayed, Unknown;
         public string? Assignment = "p1";
         public int Reads;
         public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,6 +31,7 @@ public sealed class ProjectCacheTests
             Started.TrySetResult();
             if (Delayed) await Release.Task.WaitAsync(ct);
             if (Offline) throw new ApiFault(503, "desktop_projects_unavailable", "Offline");
+            if (Unknown) return new([], new Dictionary<string, string>()) { Unknown = new HashSet<string> { "target" } };
             if (project is null) return new([], new Dictionary<string, string>()) { Projectless = new HashSet<string> { "target" } };
             return new([], new Dictionary<string, string> { ["target"] = project });
         }
@@ -49,6 +50,119 @@ public sealed class ProjectCacheTests
     {
         var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
         return Assert.Single((await peer.Source.ThreadsAsync(epoch, null, new(), TestContext.Current.CancellationToken)).Recent);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task NewMissPrecedesConfirmedRowsWithinExactReadBudget()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var history = new NativeCatalogTests.DesktopProjectHistory(new Dictionary<string, string>
+            { ["a"] = "p1", ["b"] = "p1", ["c"] = "p1", ["target"] = "p1" });
+        await using var peer = Make(root.Root, history);
+        var epoch = await peer.Source.IdentityAsync(ct);
+        peer.Catalog.ObserveCatalog(epoch);
+        peer.Threads = [Row("a"), Row("b"), Row("c")];
+        Assert.All((await peer.Source.ThreadsAsync(epoch, null, new(), ct)).Recent, row => Assert.Equal("p1", row.ProjectId));
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(16);
+        history.IncompleteHistory = true;
+        peer.Threads = [.. peer.Threads, Row()];
+        var page = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Equal("p1", Assert.Single(page.Recent, row => row.Id == "target").ProjectId);
+        Assert.Contains(("target", "target-turn"), history.AssignmentCallers);
+        Assert.InRange(history.AssignmentCallers.Count, 1, 3);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task DelayedNativeListCannotRestoreAnArchivedMembership()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = Make(root.Root, new History { Offline = true });
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var pending = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var send = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/list" &&
+                request.GetProperty("params").GetProperty("limit").GetInt32() == 10) pending.TrySetResult(request.Clone());
+            else send(stream, request);
+        };
+        var old = peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        var request = await pending.Task.WaitAsync(ct);
+        peer.Catalog.ForgetArchived(epoch, "target");
+        peer.Native.ExtraSend = send;
+        peer.Native.Stream.Reply(request, new { data = new[] { new { id = "target", source = "appServer", name = "old",
+            updatedAt = 123, projectId = "p1" } }, nextCursor = (string?)null });
+        await Assert.ThrowsAsync<ApiFault>(() => old);
+        Assert.Null((await Read(peer)).Project);
+    }
+
+    private static CatalogState NoAssignments(string home) => new(home)
+    {
+        Saved = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["local-projects"] = new { } })
+    };
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnresolvedDesktopEvidenceCannotAppearInProjectlessSearch(bool unknown)
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var history = new History { Assignment = "unmapped", Unknown = unknown };
+        await using var peer = new CatalogPeer(NoAssignments(root.Root), projectAssignments: history)
+            { Threads = [Row()], CatalogCallerTurn = id => id + "-turn" };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var search = await peer.Source.SearchThreadsAsync(epoch, "device", null, new(null, true), "target", ct);
+        Assert.Empty(search.Recent);
+        Assert.Equal("incomplete", search.SearchCoverage);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task BackgroundPollingWithoutATableDoesNotScanDesktop()
+    {
+        using var root = new TestDirectory();
+        var history = new History();
+        await using var peer = new CatalogPeer(NoAssignments(root.Root), projectAssignments: history,
+            cache: new(new(root.Root), () => new(1, "server", "epoch"), "shared", () => { }, () => { }))
+            { Threads = [Row()], CatalogCallerTurn = id => id + "-turn" };
+        var epoch = await peer.Source.IdentityAsync(TestContext.Current.CancellationToken);
+        Assert.Null((await Read(peer)).Project);
+        Assert.Equal(0, history.Reads);
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(3);
+        peer.Catalog.ObserveCatalog(epoch);
+        Assert.Equal("p1", (await Read(peer)).ProjectId);
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(90);
+        await Read(peer);
+        Assert.Equal(1, history.Reads);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ProfileChangeRetiresInFlightDesktopHistoryEvenWithinTheSameAccount()
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var history = new History { Delayed = true };
+        var state = NoAssignments(root.Root);
+        await using var peer = new CatalogPeer(state, projectAssignments: history)
+            { Threads = [Row()], CatalogCallerTurn = id => id + "-turn" };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var old = peer.Source.ProjectsAsync(epoch, null, "", ct);
+        try
+        {
+            await history.Started.Task.WaitAsync(ct);
+            state.Saved = new CatalogState(root.Root).Saved;
+            peer.Native.Clock.Now += TimeSpan.FromSeconds(31);
+            await Assert.ThrowsAsync<ApiFault>(() => peer.Source.ProjectsAsync(epoch, null, "", ct));
+            history.Assignment = null;
+        }
+        finally { history.Release.TrySetResult(); }
+        await Assert.ThrowsAsync<ApiFault>(() => old);
+        var current = await Read(peer);
+        Assert.True(current.HasProjectId);
+        Assert.Null(current.ProjectId);
+        Assert.Equal(2, history.Reads);
     }
 
     [Fact(Timeout = 15000)]

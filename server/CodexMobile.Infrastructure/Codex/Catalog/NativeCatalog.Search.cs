@@ -98,6 +98,7 @@ public sealed partial class NativeCatalog
                 try
                 {
                     var first = step == 0 && batch == 0;
+                    var membershipRevision = projects.CaptureRevision(scope);
                     var (native, next) = await NativeSearchPageAsync(scope, state.Cursor, budget.Token).ConfigureAwait(false);
                     var loaded = first ? await LoadedAsync(scope, budget.Token).ConfigureAwait(false) : [];
                     var validLoaded = loaded.Where(SearchVisible).ToArray();
@@ -115,7 +116,7 @@ public sealed partial class NativeCatalog
                     }
                     var nextSeeds = seeds.Concat(native.Where(Interactive).Select(ThreadId)).Distinct(StringComparer.Ordinal).Take(3).ToArray();
                     var rows = Project(native, external, loadedPhases);
-                    var membership = await projects.SearchMembershipAsync(scope, search.Filter, rows, native, nextSeeds, budget.Token).ConfigureAwait(false);
+                    var membership = await projects.SearchMembershipAsync(scope, search.Filter, rows, native, nextSeeds, membershipRevision, budget.Token).ConfigureAwait(false);
                     if (ChangedRevision(state.ProjectRevision, membership.Revision) || ChangedRevision(state.DesktopRevision, membership.DesktopRevision) ||
                         membership.Revision is null && (search.Filter.ProjectId is not null || search.Filter.Projectless))
                     {

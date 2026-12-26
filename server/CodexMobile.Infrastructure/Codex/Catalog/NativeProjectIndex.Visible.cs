@@ -76,8 +76,9 @@ public sealed partial class NativeProjectIndex
             }
             if (result is null || !result.Complete)
             {
+                // New misses take precedence over a recheck of previously confirmed rows.
                 var missing = candidates.Where(id => result is null || wanted.Contains(id) && !result.Assignments.ContainsKey(id) &&
-                    !result.Projectless.Contains(id) && !result.Unknown.Contains(id)).Take(3);
+                    !result.Projectless.Contains(id) && !result.Unknown.Contains(id)).OrderByDescending(wanted.Contains).Take(3);
                 var exact = await Task.WhenAll(missing.Select(async id =>
                     (Id: id, Value: await DesktopAssignmentAsync(scope, id, deadline.Token).ConfigureAwait(false)))).ConfigureAwait(false);
                 var assigned = new Dictionary<string, string>(result?.Assignments ?? NoDesktopAssignments, StringComparer.Ordinal);

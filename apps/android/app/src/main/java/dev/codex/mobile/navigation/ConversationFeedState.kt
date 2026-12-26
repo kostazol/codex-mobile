@@ -105,19 +105,62 @@ internal open class FeedWindow {
     var fetch by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     var settledFetch by mutableIntStateOf(-1)
-    var continued = false
+    private var depth = 1
+    private var firstCursor: String? = null
+    private var firstRevision: String? = null
+    val continued get() = depth > 1
     var observed = false
 
     fun accept(result: ChatPage, append: Boolean) {
         page = appendChatFeed(page.takeIf { append }, result)
-        continued = append
+        depth = if (append) depth + 1 else 1
+        if (!append) {
+            firstCursor = result.nextCursor
+            firstRevision = result.revision
+        }
         observed = false
+    }
+
+    /** A folder cursor identifies its full snapshot. Search cursors belong to one
+     * query execution. A fresh continuation must never be replaced by an old one. */
+    suspend fun refreshScope(first: ChatPage, read: suspend (String) -> ChatPage): ChatPage {
+        val previous = page ?: return first
+        if (!continued || first.nextCursor == null) return first
+        if (this is ChatFeedPage && first.nextCursor == firstCursor && first.revision == firstRevision)
+            return previous.refreshHead(first, continued = true)
+        var prefix = first
+        val visited = hashSetOf<String>()
+        // Bound unattended network work even if many pages have been opened.
+        val budget = depth.coerceAtMost(5)
+        for (index in 1 until budget) {
+            val cursor = prefix.nextCursor ?: return prefix
+            check(visited.add(cursor))
+            prefix = appendChatFeed(prefix, read(cursor))
+        }
+        if (budget == depth || prefix.nextCursor == null) return prefix
+        return previous.refreshHead(prefix, continued = true).copy(
+            nextCursor = prefix.nextCursor, searchCoverage = prefix.searchCoverage)
+    }
+
+    fun publishRefresh(first: ChatPage, updated: ChatPage) {
+        page = updated
+        firstCursor = first.nextCursor
+        firstRevision = first.revision
+        if (first.nextCursor == null) depth = 1
     }
 }
 
 internal class ChatFeedPage : FeedWindow() {
     var error by mutableStateOf(false)
     var next by mutableStateOf<String?>(null)
+
+    fun restartExpiredPage(failure: Exception): Boolean {
+        if (next == null || failure !is ApiFailure || failure.status != 409 || failure.code != "project_snapshot_expired")
+            return false
+        next = null
+        fetch++
+        return true
+    }
 }
 
 internal class ProjectFeedPage {

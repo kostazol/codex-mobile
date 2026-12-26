@@ -166,18 +166,23 @@ private suspend fun MobileController.projectWindow(connection: FeedConnection, q
             while (current()) {
                 if (refresh) {
                     try {
-                        val first = when {
-                            search != null -> withTimeoutOrNull(12_000) { controller.readSearchMatches(search, projectId, null) }
-                            folder != null -> withTimeoutOrNull(8_000) { controller.quickServerChats(connection.origin, projectId, null) }
-                            else -> head
+                        val refreshed = if (!scoped) head?.let { it to (window.page?.refreshHead(it, window.continued) ?: it) }
+                        else withTimeoutOrNull(if (search == null) 8_000L else 12_000L) {
+                            suspend fun read(cursor: String?): ChatPage {
+                                check(current())
+                                return if (search != null) controller.readSearchMatches(search, projectId, cursor)
+                                else controller.quickServerChats(connection.origin, projectId, cursor)
+                            }
+                            val first = read(null)
+                            first to window.refreshScope(first) { read(it) }
                         }
                         currentCoroutineContext().ensureActive()
-                        if (first != null && current()) {
+                        if (refreshed != null && current()) {
+                            val (first, updated) = refreshed
                             if (search != null)
-                                search.error = FeedSearchError.Incomplete.takeIf { first.searchCoverage == "incomplete" }
+                                search.error = FeedSearchError.Incomplete.takeIf { updated.searchCoverage == "incomplete" }
                             if (window is ChatFeedPage) window.error = false
-                            window.page = window.page?.refreshHead(first, window.continued) ?: first
-                            if (first.nextCursor == null) window.continued = false
+                            window.publishRefresh(first, updated)
                             if (folder != null && projectId != PROJECTLESS_FILTER) {
                                 (first.priority + first.recent).find { it.projectId == projectId }?.project?.let {
                                     folder.project = folder.project.copy(name = it)

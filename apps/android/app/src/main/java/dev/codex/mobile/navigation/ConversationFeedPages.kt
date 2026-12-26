@@ -286,8 +286,8 @@ import kotlinx.coroutines.withTimeoutOrNull
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (controller.browseConnection(connection.origin) != connection || history.fetch != request) return@LaunchedEffect
+            if (folder != null && history.restartExpiredPage(error)) return@LaunchedEffect
             if (error.isProjectUnavailable()) onFolderUnavailable() else history.error = true
-            if (error is ApiFailure && error.code == "project_snapshot_expired") history.next = null
             history.settledFetch = request
         } finally {
             history.busy = false

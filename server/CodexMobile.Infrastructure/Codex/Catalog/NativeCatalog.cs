@@ -93,6 +93,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             {
                 // Native loaded IDs are independent of recent pagination. Acquire
                 // their metadata and current Desktop authority before exclusions.
+                var membershipRevision = projects.CaptureRevision(scope);
                 var loaded = await LoadedAsync(scope).ConfigureAwait(false);
                 await RefreshObservationsAsync(scope, loaded).ConfigureAwait(false);
                 priority = Priority(loaded);
@@ -132,7 +133,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                     priority = Priority(native, external, loadedPhases);
                 }
                 recent = Project(rows, external, loadedPhases);
-                var decorated = await DecorateReadableAsync(scope, recent.Concat(priority).ToArray(), native).ConfigureAwait(false);
+                var decorated = await DecorateReadableAsync(scope, recent.Concat(priority).ToArray(), native, membershipRevision).ConfigureAwait(false);
                 priority = decorated[recent.Length..];
                 recent = decorated[..recent.Length];
                 var nextValue = CatalogCodec.Field(result, "nextCursor"); var nextText = UsageProjection.Truthy(nextValue) ? CatalogCodec.Text(nextValue) ?? throw new ApiFault(502, "catalog_source_invalid", "Codex supplied an invalid chat cursor.") : null;
@@ -161,9 +162,9 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
         }
         finally { lock (gate) if (Current(scope, selected)) pending.Remove(key); }
     }
-    private async Task<ThreadSummary[]> DecorateReadableAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native)
+    private async Task<ThreadSummary[]> DecorateReadableAsync(NativeReadScope scope, ThreadSummary[] rows, JsonElement[]? native, long revision)
     {
-        try { return await projects.DecorateAsync(scope, rows, native, lifetime.Token).ConfigureAwait(false); }
+        try { return await projects.DecorateAsync(scope, rows, native, lifetime.Token, revision: revision).ConfigureAwait(false); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
         catch (ApiFault error) when (error.Code == "source_changed") { throw; }
         catch { return rows; } // Missing membership cannot hide readable recent chats.

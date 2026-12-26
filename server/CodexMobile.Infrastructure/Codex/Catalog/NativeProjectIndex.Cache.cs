@@ -55,11 +55,11 @@ public sealed partial class NativeProjectIndex
         lock (gate) return scope.Version == sourceVersion ? reconcile.Take(100).ToArray() : [];
     }
 
-    internal void Reconciled(NativeReadScope scope, string[] ids, HashSet<string> absent)
+    internal void Reconciled(NativeReadScope scope, long revision, string[] ids, HashSet<string> absent)
     {
         lock (gate)
         {
-            if (scope.Version != sourceVersion) return;
+            if (scope.Version != sourceVersion || revision != Volatile.Read(ref fence)) return;
             foreach (var id in ids)
             {
                 reconcile.Remove(id);
@@ -72,9 +72,10 @@ public sealed partial class NativeProjectIndex
         }
     }
 
-    internal bool DropAbsent(NativeReadScope scope, HashSet<string> ids)
+    internal bool DropAbsent(NativeReadScope scope, long revision, HashSet<string> ids)
     {
         var key = Prepare(scope);
+        if (key.Fence != revision) throw ApiFault.SourceChanged();
         lock (gate)
         {
             if (!Current(key)) throw ApiFault.SourceChanged();
@@ -92,7 +93,7 @@ public sealed partial class NativeProjectIndex
     private void ResetCache()
     {
         profile = null; directory = []; known.Clear(); confirmed.Clear(); attempted.Clear(); reconcile.Clear();
-        desktopMembership = null; maintainedAt = 0;
+        desktopMembership = null; desktopMembershipPending = null; visiblePending = null; maintainedAt = 0;
         evidenceVersion++;
     }
 
@@ -119,7 +120,9 @@ public sealed partial class NativeProjectIndex
             if (!Current(key)) throw ApiFault.SourceChanged();
             if (restore || identity is null)
             {
-                if (profile is not null) { snapshots.Clear(); metadata = null; metadataGeneration++; metadataPending = null; }
+                // A profile may gain or lose its assignments table without an account epoch change.
+                // Reject outstanding reads taken before the transition, including full Desktop scans.
+                if (restore && (profile is not null || catalog is not null)) Clear();
                 ResetCache(); profile = identity;
                 if (disk is not null)
                 {

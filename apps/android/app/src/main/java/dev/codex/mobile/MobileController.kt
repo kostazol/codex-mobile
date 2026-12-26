@@ -924,7 +924,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         sessionOwner.activeConnectionChanged(saved)
         if (threadId != null && state.value.selectedId != threadId) {
             changeSelection(threadId, chat ?: knownChat(threadId), null, emptyList(), validateIdentity = true)
-        } else if (visible) foreground()
+        } else {
+            if (chat != null && chat.id == threadId) updateSelectedMetadata(chat)
+            if (visible) foreground()
+        }
         if (threadId != null) {
             queuePushPrediction(completion)
             chatOpened()

@@ -165,6 +165,7 @@ public sealed partial class NativeCatalog
         bool reconcile = false)
     {
         var selected = Prepare(scope);
+        var revision = projects.CaptureRevision(scope);
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
         var result = await context.ReadAsync(scope, "thread/list", new
         {
@@ -182,19 +183,21 @@ public sealed partial class NativeCatalog
         var rows = native.Select(CatalogCodec.Thread).Select(t => new ThreadSummary(t.Id, t.Title, t.UpdatedAt, "unknown", false, null)).ToArray();
         context.Check(scope);
         lock (gate) if (!Current(scope, selected)) throw ApiFault.SourceChanged();
-        if (reconcile) projects.Reconciled(scope, ids, wanted);
+        if (rows.Length > 0 && !reconcile)
+        {
+            try { rows = await projects.DecorateAsync(scope, rows, native, ct, background: background, revision: revision).ConfigureAwait(false); }
+            catch (ApiFault error) when (error.Code is "projects_unavailable" or "project_budget_exceeded") { }
+        }
+        if (reconcile) projects.Reconciled(scope, revision, ids, wanted);
         if (wanted.Count != 0)
         {
-            if (projects.DropAbsent(scope, wanted))
+            if (projects.DropAbsent(scope, revision, wanted))
             {
                 lock (gate) { cache.Clear(); searches.Clear(); }
                 settings?.Changed();
             }
             lock (gate) foreach (var id in wanted) visible.Remove(id);
         }
-        if (rows.Length == 0 || reconcile) return [];
-        try { rows = await projects.DecorateAsync(scope, rows, native, ct, background: background).ConfigureAwait(false); }
-        catch (ApiFault error) when (error.Code is "projects_unavailable" or "project_budget_exceeded") { }
         context.Check(scope);
         lock (gate) if (!Current(scope, selected)) throw ApiFault.SourceChanged();
         return rows;
