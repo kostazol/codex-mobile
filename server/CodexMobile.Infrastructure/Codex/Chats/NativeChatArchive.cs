@@ -114,7 +114,10 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
         string? cursor = null; var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var page = 0; page < 16; page++)
         {
-            var result = await source.ReadAsync(scope, "thread/list", new { archived, cwd, limit = 100, cursor, currentAccountOnly = true, useStateDbOnly = true }, ct).ConfigureAwait(false);
+            var result = await source.ReadAsync(scope, "thread/list", new
+            {
+                archived, cwd, limit = 100, cursor, currentAccountOnly = scope.LimitCatalogToCurrentAccount, useStateDbOnly = true
+            }, ct).ConfigureAwait(false);
             var data = Field(result, "data");
             if (Bytes(result) > 4 * 1024 * 1024 || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 100) throw Unavailable();
             foreach (var row in data.EnumerateArray())

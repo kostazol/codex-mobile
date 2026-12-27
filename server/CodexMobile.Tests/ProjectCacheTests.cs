@@ -484,7 +484,8 @@ public sealed class ProjectCacheTests
         Assert.Empty(page.Priority);
         Assert.Null(page.NextCursor);
         var input = peer.Native.Requests.Last(q => q.GetProperty("method").GetString() == "thread/list").GetProperty("params");
-        Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+        // A visible chat must survive exact lookup even if its creator account changed.
+        Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
         Assert.False(input.GetProperty("archived").GetBoolean());
         peer.MetadataLoop = true;
         Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync(url + "target", TestContext.Current.CancellationToken)).StatusCode);

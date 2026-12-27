@@ -15,6 +15,12 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] public long Generation { get; } = generation;
     [JsonIgnore] internal bool VerifiedLocalCodexLb { get; init; }
     [JsonIgnore] internal bool Background { get; init; }
+
+    // A paired phone follows the PC's local App Server history across sign-ins.
+    // The source epoch still fences every request. Keep the narrower listing for
+    // the provider-only route and identities without a stable account ID.
+    [JsonIgnore] internal bool LimitCatalogToCurrentAccount => VerifiedLocalCodexLb || string.IsNullOrEmpty(AccountId);
+
     internal NativeReadScope AsBackground() => Background ? this : new(Epoch, AccountId, Version, Generation)
         { VerifiedLocalCodexLb = VerifiedLocalCodexLb, Background = true };
     public override string ToString() => nameof(NativeReadScope);

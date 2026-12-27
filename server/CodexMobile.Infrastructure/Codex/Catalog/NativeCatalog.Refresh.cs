@@ -252,7 +252,8 @@ public sealed partial class NativeCatalog
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
         var result = await context.ReadAsync(scope, "thread/list", new
         {
-            limit = 100, includedThreadIds = ids, currentAccountOnly = true, archived = false, useStateDbOnly = true,
+            limit = 100, includedThreadIds = ids, currentAccountOnly = scope.LimitCatalogToCurrentAccount,
+            archived = false, useStateDbOnly = true,
             sourceKinds = new[] { "cli", "vscode", "appServer" }
         }, ct).ConfigureAwait(false);
         var data = CatalogCodec.Field(result, "data");

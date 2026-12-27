@@ -242,7 +242,7 @@ public sealed partial class NativeCatalog
         JsonElement[] additions, CancellationToken ct)
     {
         // Loaded and Desktop activity establish phase only. Before a cold search
-        // admits another row, require the same account visibility as thread/list.
+        // admits another row, require the same native listing as the feed.
         var visible = listed.Select(ThreadId).ToHashSet(StringComparer.Ordinal);
         var missing = additions.Select(ThreadId).Where(id => !visible.Contains(id)).Distinct(StringComparer.Ordinal).ToArray();
         if (missing.Length == 0) return additions;
@@ -255,9 +255,9 @@ public sealed partial class NativeCatalog
         var input = new Dictionary<string, object?>
         {
             ["limit"] = NativeSearchPageSize, ["sortKey"] = "updated_at", ["sortDirection"] = "desc",
-            // The default interactive source set uses the fast indexed path with account filtering.
+            // The default interactive source set uses the fast indexed path.
             // Explicit sourceKinds makes App Server 0.180 scan the same catalog much more slowly.
-            ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = true
+            ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = scope.LimitCatalogToCurrentAccount
         };
         if (cursor is not null) input["cursor"] = cursor;
         var page = await context.ReadAsync(scope, "thread/list", input, ct).ConfigureAwait(false);

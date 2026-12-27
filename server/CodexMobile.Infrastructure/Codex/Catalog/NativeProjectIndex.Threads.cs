@@ -20,8 +20,8 @@ public sealed partial class NativeProjectIndex
     internal sealed record ThreadBindings(string Profile, long Revision, IReadOnlyDictionary<string, string> Projects,
         ThreadSummary[] Rows, bool Complete);
 
-    // Disk rows are hints, never evidence of current account visibility or membership.
-    // Bind only rows returned by the account-scoped metadata read, including explicit nulls.
+    // Disk rows are hints, never evidence of visibility or membership.
+    // Bind only rows returned by the current native source, including explicit nulls.
     internal async Task<ThreadBindings> BindThreadsAsync(NativeReadScope scope, CachedThread[] input, ThreadSummary[] rows,
         string[] seeds, bool full, long expectedFence, CancellationToken ct)
     {

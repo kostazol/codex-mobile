@@ -18,6 +18,18 @@ public sealed class ThreadCatalogTests
             changed ?? (() => { }), () => { }) { EnableCatalog = true })
         { Threads = [Thread("target", time: 200), Thread("second", null)] };
 
+    [Theory]
+    [InlineData("workspace", false, false)]
+    [InlineData(null, false, true)]
+    [InlineData(null, true, true)]
+    [InlineData("workspace", true, true)]
+    public void CatalogScopeSurvivesBackgroundRefresh(string? account, bool localProvider, bool restricted)
+    {
+        var scope = new NativeReadScope("epoch", account, 1, 1) { VerifiedLocalCodexLb = localProvider };
+        Assert.Equal(restricted, scope.LimitCatalogToCurrentAccount);
+        Assert.Equal(restricted, scope.AsBackground().LimitCatalogToCurrentAccount);
+    }
+
     [Fact(Timeout = 15000)]
     public async Task FolderReadsOnlyActiveAccountMetadata()
     {
@@ -30,7 +42,8 @@ public sealed class ThreadCatalogTests
         Assert.All(peer.Native.Requests.Where(r => r.GetProperty("method").GetString() == "thread/list"), r =>
         {
             var input = r.GetProperty("params");
-            Assert.True(input.TryGetProperty("currentAccountOnly", out var account) && account.GetBoolean());
+            // Folder navigation follows the local App Server's visible history across sign-ins.
+            Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
             Assert.False(input.GetProperty("archived").GetBoolean());
         });
     }

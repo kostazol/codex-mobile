@@ -236,7 +236,7 @@ public sealed partial class NativeCatalog
             var input = new Dictionary<string, object?>
             {
                 ["limit"] = 100, ["sortKey"] = "updated_at", ["sortDirection"] = "desc",
-                ["archived"] = false, ["currentAccountOnly"] = true, ["useStateDbOnly"] = true
+                ["archived"] = false, ["currentAccountOnly"] = scope.LimitCatalogToCurrentAccount, ["useStateDbOnly"] = true
             };
             if (ids is not null) input["includedThreadIds"] = ids;
             if (cursor is not null) input["cursor"] = cursor;

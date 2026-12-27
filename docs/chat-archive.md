@@ -18,6 +18,11 @@ history and related files. This operation never substitutes permanent deletion.
 
 ## Ownership and current availability
 
+Both archive-state lists use the same history scope as the paired PC's
+feed. Changing the Codex login preserves visibility of local chats still
+listed by the current source. A chat must match its exact ID and working
+directory in exactly one of the two lists.
+
 The server verifies account/generation, runtime, latest turn, complete native
 and Desktop queues, pending input and goals before dispatch. Running work or an
 incomplete observation blocks the operation. It releases only a Bridge-owned

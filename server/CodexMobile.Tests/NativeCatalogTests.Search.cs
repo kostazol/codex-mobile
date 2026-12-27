@@ -37,7 +37,7 @@ public sealed partial class NativeCatalogTests
                 SearchRow("older", 3, "match", active: true), External("external")],
             Loaded = ["listed", "older", "other-loaded"]
         };
-        // Direct reads remain possible for IDs omitted by the account-scoped list.
+        // Direct reads remain possible for IDs omitted by the local App Server's list.
         var read = peer.Native.ThreadForId!;
         peer.Native.ThreadForId = id => id switch
         {
@@ -56,13 +56,61 @@ public sealed partial class NativeCatalogTests
             .Select(r => r.GetProperty("params")).Where(p => p.TryGetProperty("includedThreadIds", out _)).ToArray();
         Assert.All(lookups, input =>
         {
-            Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+            // Priority needs native list visibility, regardless of the creator account.
+            Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
             Assert.False(input.GetProperty("archived").GetBoolean());
             Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
         });
         var ids = lookups.SelectMany(input => input.GetProperty("includedThreadIds").EnumerateArray())
             .Select(id => id.GetString()!).Order(StringComparer.Ordinal);
         Assert.Equal(enabled ? new[] { "external", "older", "other-external", "other-loaded" } : [], ids);
+        AssertMetadataOnlyCatalog(peer);
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThreadSearchCatalogKeepsOnlySourceVisiblePcHistoryAfterAccountSwitch(bool indexed)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(root.Root),
+            cache: SearchCache(root.Root) with { EnableCatalog = indexed })
+        {
+            Threads = [SearchRow("removed", 3), SearchRow("working", 2, active: true), SearchRow("past", 1)],
+            Loaded = ["working"]
+        };
+        var first = await peer.Source.IdentityAsync(ct);
+        if (indexed) await peer.Catalog.SynchronizeCatalogAsync(first, ct);
+        var original = await peer.Source.ThreadsAsync(first, null, new(), ct);
+        Assert.Equal(new[] { "removed", "past" }, original.Recent.Select(row => row.Id));
+        Assert.Equal("working", Assert.Single(original.Priority).Id);
+
+        // All chats were created under the first login. Only two remain listed on this PC.
+        peer.Threads = peer.Threads[1..];
+        var send = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/list" &&
+                request.GetProperty("params").GetProperty("currentAccountOnly").GetBoolean())
+                stream.Reply(request, new { data = System.Array.Empty<object>(), nextCursor = (string?)null });
+            else send(stream, request);
+        };
+        peer.Native.AccountId = "workspace-two";
+        var next = await peer.Source.IdentityAsync(ct);
+        Assert.NotEqual(first, next);
+        await Fault("source_changed", () => peer.Source.ThreadsAsync(first, null, new(), ct));
+        if (indexed) await peer.Catalog.SynchronizeCatalogAsync(next, ct);
+
+        var page = await peer.Source.ThreadsAsync(next, null, new(), ct);
+        Assert.Equal("past", Assert.Single(page.Recent).Id);
+        Assert.Equal("working", Assert.Single(page.Priority).Id);
+        var folder = await peer.Source.ThreadsAsync(next, null, new("p1"), ct);
+        Assert.Equal(new[] { "working", "past" }, folder.Recent.Select(row => row.Id));
+        var match = await peer.Source.SearchThreadsAsync(next, "phone", null, new("p1"), "past", ct);
+        Assert.Equal("past", Assert.Single(match.Recent).Id);
+        var lookup = await peer.Source.LookupAsync(next, ["past", "removed"], ct);
+        Assert.Equal("past", Assert.Single(lookup.Recent).Id);
         AssertMetadataOnlyCatalog(peer);
     }
 
@@ -298,7 +346,8 @@ public sealed partial class NativeCatalogTests
         Assert.All(peer.Native.Requests.Where(request => request.GetProperty("method").GetString() == "thread/list"), request =>
         {
             var input = request.GetProperty("params");
-            Assert.True(input.GetProperty("currentAccountOnly").GetBoolean());
+            // Native search covers the same PC history as the feed.
+            Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
             Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
             Assert.False(input.GetProperty("archived").GetBoolean());
             Assert.False(input.TryGetProperty("sourceKinds", out _));

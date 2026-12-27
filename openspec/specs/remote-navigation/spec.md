@@ -33,6 +33,19 @@ foreground resume SHALL retain their established destinations.
 - **AND** each PC retains its pinned projects, No project, empty folders and
   independent paging. Project name search is available above the list.
 
+#### Scenario: Switch Codex accounts on the paired computer
+- **WHEN** a user signs in to another identified Codex account on the same
+  local App Server profile
+- **THEN** the phone retains its pairing. The server retires the previous
+  source generation and lists local chats available through the new source,
+  including conversations created under earlier sign-ins.
+- **AND** an active chat remains eligible for priority. The feed, project
+  folders, search and ID lookup agree on visibility with or without the index.
+  A chat absent from the new native listing cannot be restored by a cached row.
+- **AND** the provider-only route and identities without a stable account ID
+  keep their restricted listing. A change of source cannot replay commands
+  or confer ownership of a thread.
+
 #### Scenario: Search loaded rows or the full catalog
 - **WHEN** a query is entered
 - **THEN** the phone immediately filters its loaded rows, matching titles,
@@ -45,7 +58,7 @@ foreground resume SHALL retain their established destinations.
   and reports zero results only after exhaustion.
 - **AND** the server returns verified matches from the first matching page
   without waiting for older pages to fill ten slots. Continuations preserve
-  any buffered matches and scan the remaining current-account interactive
+  any buffered matches and scan the remaining visible local interactive
   chats. A missing project assignment for an unrelated chat does not delay a
   title or task match when no eligible project name can match the query.
 - **AND** edits, clearing, cancellation and scope changes prevent late remote
@@ -173,6 +186,9 @@ uncertain operations SHALL NOT replay a potentially dispatched archive command.
 - **THEN** the server archives it once, verifies native archived membership and
   absence from the unarchived catalog, and returns the saved result on an exact
   retry or after a server restart.
+- **AND** both membership checks use the same PC history scope as the feed,
+  including after a login change. A missing or ambiguous match cannot
+  authorize an archive.
 
 #### Scenario: A writer or incomplete observation prevents safe archiving
 
@@ -371,7 +387,7 @@ chats separately from its compact recent-chat switcher.
   cannot retire absent rows or restore a known archived or deleted chat.
 - **AND** the bounded SQLite catalog stores explicit chat names and metadata
   without previews, messages or live activity. A restart head is rechecked
-  against the current account and marked as refreshing.
+  against the current native listing and marked as refreshing.
 
 #### Scenario: Concurrent folders overlap with background observation
 - **WHEN** catalog, activity and push reads overlap on a shared native source

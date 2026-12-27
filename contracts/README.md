@@ -1312,6 +1312,15 @@ An exact `404 project_unavailable` for the still-selected named project clears
 that selection and reloads the current server's project catalog. The client
 keeps the paired profiles, drafts and pending operations.
 
+Pairing follows the PC. After a Codex login change, an identified sign-in
+can see earlier local chats that the same App Server still lists, including
+running chats. The server uses `currentAccountOnly=false` for that history.
+Provider-only and unidentified account scopes keep the restricted list.
+Every fresh listing uses the verified source. Previous account caches, device
+credentials from another PC and pending writes cannot supply visible rows.
+Archive checks use the same local history scope for both lists and still
+require exact ID, working directory, authority and native confirmation.
+
 For browsing and search, the optional `catalogState` is `current` for a verified
 catalog generation or `refreshing` while a server reconciles a previous
 generation or a rechecked restart head. Absence preserves native page semantics.
@@ -1340,7 +1349,7 @@ source page yields a match, the server can return it immediately with a
 continuation for any buffered matches and older pages. A request can also
 return no matches with a continuation while it scans older metadata.
 The optional `projectId` and `projectless=true` filters retain their exact
-membership semantics. The server reads current-account interactive metadata to establish which chats
+membership semantics. The server reads local interactive metadata from the verified source to establish which chats
 are visible. A targeted Desktop read may confirm individual matches but
 cannot establish a complete folder or prove that an unseen chat is projectless.
 
@@ -1359,7 +1368,7 @@ existing cursors.
 
 The optional chat lookup accepts just one `ids` parameter. IDs use 1–128 ASCII
 letters, digits, underscores or hyphens. It returns a thread page with an empty
-`priority`, no continuation and only current-account, unarchived, interactive
+`priority`, no continuation and only source-visible, unarchived, interactive
 matches in `recent`. This read has no activity authority. Clients retain phase
 and queue state. A malformed, truncated or out-of-scope answer is an error.
 Only a successful complete lookup can retire an absent row from a loaded window.

@@ -1,5 +1,19 @@
 # Local operation
 
+## PC history after a Codex account switch, 2026-12-28
+
+The 0.11.134 index applied a creator-account filter to the feed and folders.
+With the same signed-in local App Server, a restricted list omitted three
+recent conversations. The PC history listing returned all three with their
+current phases. Use the same listing for search, ID lookup and archive
+readback. Source changes still retire stale observations and stop old writes.
+
+The focused catalog, project and archive suites passed after the change.
+Run `node scripts/mobile.mjs validation run --summary` on the frozen source.
+For installed acceptance compare the authenticated feed with local native
+metadata before selecting any chat. Do not send to, archive or interrupt
+the owner's conversations. The Android package is unchanged.
+
 ## Joint 0.11.141 release, 2026-12-28
 
 The download guides target Android 0.11.141 (153), Windows Setup and the

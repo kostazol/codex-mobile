@@ -1,5 +1,23 @@
 # Architecture decisions
 
+## ADR 087 — Follow the paired PC's history when the Codex login changes
+
+The phone pairs with a computer. Changing the Codex subscription on that
+computer should leave local conversations accessible. The indexed feed in
+0.11.134 applied a creator-account filter to the native listing and could
+hide even running chats. This revises the visibility rule in ADR 084.
+
+For an identified sign-in, request the interactive history available to the
+configured local App Server with `currentAccountOnly=false`. Use that scope
+for the index, direct reads, project folders, search, exact lookups and both
+archive membership checks. Keep the restricted list for the provider-only
+route and identities without a stable account ID.
+
+The source epoch still changes on sign-in. Discard old observations and
+cursors, then verify the new listing. Never merge saved catalogs across
+profiles. Project assignments, command ownership, pending operations,
+account limits and saved model preferences retain their existing checks.
+
 ## ADR 086 — Keep catalog progress and recovery scoped to the read
 
 The Bridge issues a new cursor timestamp even for an unchanged indexed

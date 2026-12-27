@@ -72,7 +72,7 @@ public sealed class NativeChatArchiveTests
         internal readonly List<string> ArchivedIds = [];
         private readonly CancellationTokenSource stop = new();
         private readonly Task pump;
-        private string Cwd => Path.Combine(Path.GetTempPath(), "codex-archive-synthetic");
+        public string Cwd => Path.Combine(Path.GetTempPath(), "codex-archive-synthetic");
         internal Peer(bool handoff = false, bool desktopArchive = false, bool externalDesktop = false, bool legacyBus = true, bool sharedDesktop = false)
         {
             SharedDesktopQualified = sharedDesktop;
@@ -385,6 +385,14 @@ public sealed class NativeChatArchiveTests
             .Select(request => request.GetProperty("params").GetProperty("archived").GetBoolean())
             .ToArray();
         Assert.Equal([true, false], catalogChecks);
+        // Check the same local history before and after the operation, including older logins.
+        Assert.All(peer.Native.Requests.Where(r => r.GetProperty("method").GetString() == "thread/list"), r =>
+        {
+            var input = r.GetProperty("params");
+            Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
+            Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
+            Assert.Equal(peer.Cwd, input.GetProperty("cwd").GetString());
+        });
         Assert.Equal(persists, await peer.Archive.IsArchivedAsync(Id, authority.Epoch, ct));
     }
 
