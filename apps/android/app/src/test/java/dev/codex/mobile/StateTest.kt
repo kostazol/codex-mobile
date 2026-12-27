@@ -1033,6 +1033,55 @@ class StateTest {
         c.background()
     }
 
+    @Test fun queueEditorCanSaveAfterPendingRequestIsExplicitlyRefusedOnANewerPage() = runTest {
+        for (targetLeft in listOf(false, true)) {
+            val api = object : QueueApi() {
+                override suspend fun changeQueue(token: String, id: String, mutation: QueueMutation): QueuePage {
+                    if (mutations.isEmpty()) {
+                        mutations += mutation
+                        throw ApiFailure(0, "Connection lost", true)
+                    }
+                    return super.changeQueue(token, id, mutation)
+                }
+            }
+            val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+            val c = MobileController({ api }, store, backgroundScope) { 1000 }
+            runCurrent(); c.foreground(); runCurrent()
+            val original = api.rows.last()
+            c.beginQueueEdit(original.id); c.queueEditText("Keep my change"); c.saveQueueEdit(); runCurrent()
+            val pending = api.mutations.single()
+            assertTrue(c.state.value.pendingQueueMutation)
+            api.rows = if (targetLeft) api.rows.dropLast(1) else listOf(original)
+            api.revision++; c.refreshQueue(); runCurrent()
+            assertEquals("queue-2", c.state.value.queue?.revision)
+            assertEquals("queue-1", c.state.value.queueEdit?.revision)
+            assertFalse(c.state.value.queueEditCanSave)
+            assertEquals(1, api.mutations.size)
+            if (targetLeft) {
+                // Reappearance after an observed removal must not transfer an old edit.
+                api.rows = listOf(original)
+                api.revision++; c.refreshQueue(); runCurrent()
+            }
+            c.retryQueueMutation(); runCurrent()
+            assertEquals(listOf(pending, pending), api.mutations)
+            assertFalse(c.state.value.pendingQueueMutation)
+            assertEquals("Keep my change", c.state.value.queueEdit?.text)
+            assertEquals(!targetLeft, c.state.value.queueEditCanSave)
+            c.saveQueueEdit(); runCurrent()
+            if (targetLeft) {
+                assertEquals(2, api.mutations.size)
+                assertEquals(original, api.rows.single())
+            } else {
+                assertEquals(3, api.mutations.size)
+                assertNotEquals(pending.operationId, api.mutations.last().operationId)
+                assertEquals("queue-2", api.mutations.last().expectedRevision)
+                assertNull(c.state.value.queueEdit)
+            }
+            assertTrue(api.sent.isEmpty())
+            c.background()
+        }
+    }
+
     @Test fun queueEditorKeepsTextButNeverOverwritesChangedRemovedOrDispatchingRows() = runTest {
         for (change in listOf("changed", "removed", "dispatching", "replaced", "files", "previews", "settings", "read-only")) {
             val api = QueueApi(); val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01", drafts = mapOf("chat-01" to "Original"))), backgroundScope) { 1000 }

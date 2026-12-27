@@ -51,10 +51,11 @@ private fun QueueEditState.matchesRequest(id: String, request: QueueMutation): B
 // neighbors or send-now availability, never across a different or missing original.
 private fun QueueObservation.editAfterRefresh(next: QueuePage): QueueEditState? {
     val editor = edit ?: return null
-    if (pending || mutating || uncertain || editor.threadId != next.threadId ||
-        editor.revision != page?.revision || editor.revision == next.revision) return editor
-    val row = next.items.singleOrNull { it.id == editor.itemId } ?: return editor
-    if (!row.canEdit || !row.matchesOriginal(editor.item)) return editor
+    if (editor.originalChanged || editor.threadId != next.threadId) return editor
+    val row = next.items.singleOrNull { it.id == editor.itemId }
+    if (row == null || !row.canEdit || !row.matchesOriginal(editor.item)) return editor.copy(originalChanged = true)
+    // Keep the exact revision for acknowledgement, including while a retry is pending.
+    if (pending || mutating || uncertain || editor.revision == next.revision) return editor
     return editor.copy(revision = next.revision, item = row)
 }
 
@@ -66,7 +67,7 @@ internal fun queueEditProblem(view: QueueObservation, threadId: String?, isSubag
     val page = view.page?.takeIf { it.threadId == edit.threadId && view.current } ?: return view.error ?: "Refresh the Mobile queue before saving this edit."
     val item = page.items.find { it.id == edit.itemId } ?: return QUEUE_EDIT_GONE
     if (!item.canEdit) return QUEUE_EDIT_LOCKED
-    if (page.revision != edit.revision || !item.matchesOriginal(edit.item)) return QUEUE_EDIT_CHANGED
+    if (edit.originalChanged || page.revision != edit.revision || !item.matchesOriginal(edit.item)) return QUEUE_EDIT_CHANGED
     return view.mutationError
 }
 

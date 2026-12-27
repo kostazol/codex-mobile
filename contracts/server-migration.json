@@ -1347,6 +1347,7 @@
         "ui: dev.codex.mobile.QueueLayoutScenarioTest / queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim",
         "jvm: dev.codex.mobile.StateTest / queueEditorFollowsUnchangedSecondMessageAcrossPollsAndSavesOnlyOnTap",
         "jvm: dev.codex.mobile.StateTest / queueEditorRequiresAnotherTapAfterARevisionConflictEvenIfTheRowIsUnchanged",
+        "jvm: dev.codex.mobile.StateTest / queueEditorCanSaveAfterPendingRequestIsExplicitlyRefusedOnANewerPage",
         "jvm: dev.codex.mobile.StateTest / queueEditorKeepsTextButNeverOverwritesChangedRemovedOrDispatchingRows",
         "ui: dev.codex.mobile.QueueLayoutScenarioTest / editingSecondQueuedMessageSurvivesRemovalOfFirstWithNewRevision"
       ]

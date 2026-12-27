@@ -47,8 +47,14 @@ class QueueLayoutScenarioTest {
             return compose.onNode(enabled).assertIsDisplayed()
         }
         try {
+            api.phase = "running"
+            api.canStop = true
             api.queueItems = listOf(first, second)
-            fixture.show(compose)
+            fixture.show(compose, locale = "ru")
+            compose.waitUntil(5000) {
+                val state = controller.state.value
+                state.activityCurrent && state.activity?.phase == "running"
+            }
             val original = requireNotNull(controller.state.value.queue)
             val input = compose.onNodeWithTag("draft-input")
             input.assertTextEquals(draft)

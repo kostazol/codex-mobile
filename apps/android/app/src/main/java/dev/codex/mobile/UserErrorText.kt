@@ -45,8 +45,8 @@ internal fun failureResource(message: String): Int? = when (message) {
     "The selected PC could not confirm the action. The draft has been kept." -> R.string.failure_selected
     "The Mobile queue is unavailable. Your draft has been kept. Send now is a separate action." -> R.string.failure_queue
     "The queue change could not be confirmed. Check the Mobile queue before making another change." -> R.string.failure_queue_check
-    "Refresh the Mobile queue before changing it." -> R.string.failure_refresh_queue
-    "Refresh the Mobile queue before editing it.", "Refresh the Mobile queue before saving this edit." -> R.string.failure_refresh_queue
+    "Refresh the Mobile queue before changing it.", "Refresh the Mobile queue before saving this edit.",
+    "Refresh the Mobile queue before editing it.", "Refresh the Mobile queue before retrying this saved change." -> R.string.failure_refresh_queue
     QUEUE_EDIT_CHANGED -> R.string.failure_queue_edit_changed
     QUEUE_EDIT_GONE -> R.string.failure_queue_edit_gone
     QUEUE_EDIT_LOCKED -> R.string.failure_queue_edit_locked
@@ -71,7 +71,6 @@ internal fun failureResource(message: String): Int? = when (message) {
     "Plugins are unavailable. Refresh or remove selected plugins before sending." -> R.string.failure_plugins
     "This action is unavailable for this conversation." -> R.string.failure_unavailable
     "Update the PC backend to answer questions.", "Update the PC backend to view command details." -> R.string.failure_update
-    "Refresh the Mobile queue before editing it.", "Refresh the Mobile queue before retrying this saved change." -> R.string.failure_refresh_queue
     "The queue change could not be confirmed. Retry checks the same saved receipt." -> R.string.failure_pending
     "The selected PC is unavailable." -> R.string.failure_offline
     "History could not be refreshed.", "This history group could not be loaded." -> R.string.failure_history

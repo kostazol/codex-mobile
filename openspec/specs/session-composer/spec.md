@@ -1049,6 +1049,9 @@ Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
 - **AND** after a confirmed `409 queue_conflict` the app refreshes the queue
   and requires a new tap to save an unchanged row. It never updates a pending
   request or repeats an edit on its own.
+- **AND** a refresh during a pending write can observe a newer revision.
+  A later refusal releases only that write. An observed removal or replacement
+  prevents the old editor from targeting a reappearing row.
 
 #### Scenario: Queue previews are shortened while all rows remain visible
 - **WHEN** the complete sequence of queue IDs fits within the row limit and
