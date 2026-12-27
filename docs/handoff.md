@@ -1,5 +1,14 @@
 # Local operation
 
+## Joint 0.11.141 release, 2026-12-28
+
+The download guides target Android 0.11.141 (153), Windows Setup and the
+Apple silicon preview. The installed 0.11.141 Bridge still matches the
+activated runtime and its HTTP checks passed. Subsequent changes cover
+validation tooling and documentation only. The next release check is
+`gh release view v0.11.141 --repo kostazol/codex-mobile`. The real speed
+check below covers shared Windows Desktop and the managed Android emulator.
+
 ## Agent validation defaults, 2026-12-28
 
 The [shared instructions](../AGENTS.md#test-runs-in-every-session) apply to

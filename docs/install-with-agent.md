@@ -55,12 +55,12 @@ or the owner asks for a build from source.
 
 ## Windows x64
 
-The example below uses stable release **Codex Mobile Setup 0.11.140**.
+The example below uses stable release **Codex Mobile Setup 0.11.141**.
 Setup is unsigned. For another version, download its matching release assets
 and use its setup instructions.
-[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/CodexMobileSetup.exe) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/CodexMobileSetup.exe.sha256) ·
-[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/bridge-release.json)
+[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/CodexMobileSetup.exe) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/CodexMobileSetup.exe.sha256) ·
+[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/bridge-release.json)
 
 In the download directory, verify the SHA-256 in standard-user PowerShell.
 
@@ -77,7 +77,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
 
 Check for **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**.
 Install any missing prerequisites, then validate the verified package in the
-same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.140/docs/windows-installer.md#install-prerequisites-separately)
+same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.141/docs/windows-installer.md#install-prerequisites-separately)
 
 ```powershell
 $validation = Start-Process -FilePath $setup -ArgumentList '-ValidateOnly' -Wait -PassThru
@@ -93,8 +93,8 @@ uses the guarded **Update Bridge** flow or `-Update -NonInteractive` for an
 authorized compatible update. Use the existing installation's version and
 ownership checks before updating. Keep its saved state, pairing and startup
 settings. Let active Desktop work finish before any required shared-mode
-restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.140/docs/windows-installer.md) ·
-[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.140/docs/pc-server-lifecycle.md#windows-setup-update)
+restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.141/docs/windows-installer.md) ·
+[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.141/docs/pc-server-lifecycle.md#windows-setup-update)
 
 For a standard installation, read status through the installed Bridge CLI
 and its recorded settings. Use the status result for local diagnostics and
@@ -110,8 +110,8 @@ Get-Content -LiteralPath (Join-Path $installRoot 'app\bridge-release.version')
 
 Check the shared Desktop connection if requested. Use **Phones → Add** in
 Bridge to open the local enrollment UI for a new pairing.
-[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.140/docs/windows-installer.md#https-for-the-phone) ·
-[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.140/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.141/docs/windows-installer.md#https-for-the-phone) ·
+[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.141/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
 
 ## macOS Apple silicon
 
@@ -120,7 +120,7 @@ click **Start**. Follow the [Mac window guide](macos-server.md)
 for portable installs, prerequisites and the Finder fallback. Keep the
 terminal commands below for older packages and command-line operation.
 
-Use **Codex Mobile Server 0.11.140** on a native Arm64
+Use **Codex Mobile Server 0.11.141** on a native Arm64
 terminal on macOS 15 or later. This is a local installer preview without
 Apple Developer ID signing or notarization. Confirm the attached checksum
 matches in the download directory. `pkgutil --check-signature` reports the
@@ -128,13 +128,13 @@ expected unsigned status for this specific preview. Report any installer
 policy refusal to the owner and leave the Mac's policy in place.
 [Apple installer signing checks](https://developer.apple.com/documentation/security/resolving-common-notarization-issues)
 
-[Installer](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-server-0.11.140-macos-arm64.pkg) ·
-[Installer checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-server-0.11.140-macos-arm64.pkg.sha256) ·
-[Portable archive](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-server-0.11.140-macos-arm64.tar.gz) ·
-[Archive checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-server-0.11.140-macos-arm64.tar.gz.sha256)
+[Installer](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-server-0.11.141-macos-arm64.pkg) ·
+[Installer checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-server-0.11.141-macos-arm64.pkg.sha256) ·
+[Portable archive](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-server-0.11.141-macos-arm64.tar.gz) ·
+[Archive checksum](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-server-0.11.141-macos-arm64.tar.gz.sha256)
 
 ```bash
-pkg=codex-mobile-server-0.11.140-macos-arm64.pkg
+pkg=codex-mobile-server-0.11.141-macos-arm64.pkg
 shasum -a 256 -c "$pkg.sha256"
 pkgutil --check-signature "$pkg"
 ```
@@ -154,7 +154,7 @@ sudo /usr/sbin/installer -pkg "$pkg" -target /
 pkgutil --pkg-info dev.codex.mobile.server
 ```
 
-For this preview, expect receipt version `0.11.140`. Check
+For this preview, expect receipt version `0.11.141`. Check
 `/usr/local/libexec/codex-mobile/build.json` for the installed build identity.
 
 Run the installed launcher as the ordinary user who owns the signed-in
@@ -185,15 +185,17 @@ also includes a reverse proxy example.
 
 ## Read back the Android connection
 
-The current stable Android release is **0.11.140** (versionCode 152).
-[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-0.11.140.apk) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.140/codex-mobile-0.11.140.apk.sha256).
+The current stable Android release is **0.11.141** (versionCode 153).
+[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-0.11.141.apk) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/codex-mobile-0.11.141.apk.sha256).
 Verify the APK against its matching SHA-256 file before installing. Android
 requires user confirmation when installing a signed update over an existing
-app. Update each computer to server 0.11.140 to see the model and reasoning
-effort for each reply that has recorded settings. Open **Status and limits**
-to see the current or last reply and the chat speed. Missing values appear
-as **No data**. System downloads of private chat attachments require
+app. Update each computer to server 0.11.141. Open **Status and limits**
+and look under **Model and speed** for the current or last reply and the
+speed selected for the next reply. **Last known for this model** is a hint.
+Missing values appear as **No data**. In a shared Windows Desktop chat, use
+the model menu to choose **Speed**. Selecting a speed leaves the current
+reply and draft intact. System downloads of private chat attachments require
 Android 10 or newer.
 
 From the phone's network, verify trusted HTTPS to the target computer.
