@@ -471,8 +471,8 @@ not evidence of real Desktop IPC compatibility with a new upstream version.
 
 ## Current validation
 
-Use `validation plan` to select checks from the accepted inventory and
-`validation run` to execute them. This is the default for publication, including
+Use `validation plan --summary` to select checks from the accepted inventory and
+`validation run --summary` to execute them. This is the default for publication, including
 the affected contract and native journeys for adapter, API and capability
 changes. The resulting evidence binds the exact app and instrumentation APKs
 and relevant source inputs. The four historical native profiles remain available

@@ -5,6 +5,30 @@ Read the section for the code you are changing, alongside the affected
 and [accepted tests](../contracts/feature-baseline.json). Keep the latest
 decision and its evidence distinct from earlier experiments.
 
+## Test delegation
+
+Follow [the shared test defaults](../AGENTS.md#test-runs-in-every-session)
+for every task. The coordinator starts the [compact runner](test-validation.md#compact-agent-output)
+and waits for its result. A long runtime alone never needs a second agent.
+For a focused command without a summary mode, capture both output streams
+in a private task log, preserve the exit code and report only the outcome.
+Apply [workspace cleanup](tooling.md#workspace-cleanup) to temporary logs.
+
+When independent test work needs reasoning, use `gpt-6.2-sol` with `xhigh`
+if the client supports it. Start with a short, self-contained task when
+possible. Include the relevant command and flags, failing check or expected
+behavior, local evidence path, allowed files and who owns the shared run.
+Leave normal logs and unrelated chat history out of the handoff. If the
+requested model is unavailable, handle the focused work in the current
+session. The [live diagnostic policy](diagnostic-chats.md#model-selection)
+still governs turns submitted to a real chat.
+
+Ask the worker to return the outcome, any change and the evidence path.
+For failures, include the first actionable error and the smallest useful
+reproduction. Expand the excerpt only if the cause remains unclear. Keep
+secrets and private content out of the response. The coordinator reuses
+matching evidence and owns any necessary retry.
+
 ## PC host, API and storage
 
 - Use [operations](operations.md), the [installed C# host record](reference/csharp-production-cutover-20261107.md)

@@ -312,8 +312,8 @@ The standard change-driven plan still applies to development and delivery. The
 fingerprint and installed HTTP checks apply even when the checkout is clean.
 
 ```powershell
-node scripts/mobile.mjs validation plan --base HEAD --module navigation --module attachments --module server-projects --module server-history
-node scripts/mobile.mjs validation run --base HEAD --module navigation --module attachments --module server-projects --module server-history
+node scripts/mobile.mjs validation plan --summary --base HEAD --module navigation --module attachments --module server-projects --module server-history
+node scripts/mobile.mjs validation run --summary --base HEAD --module navigation --module attachments --module server-projects --module server-history
 ```
 
 For installed acceptance, use the observed production Bridge and the same

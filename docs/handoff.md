@@ -1,5 +1,14 @@
 # Local operation
 
+## Agent validation defaults, 2026-12-28
+
+The [shared instructions](../AGENTS.md#test-runs-in-every-session) apply to
+every session. One coordinator runs the validator and receives one summary.
+Use [test delegation](agent-workflows.md#test-delegation) for independent
+test design or diagnosis. The next check is
+`node scripts/mobile.mjs validation plan --summary`. This guidance changes
+neither the validation gate nor the installed applications.
+
 ## Compact validation and Desktop speed verification, 2026-12-28
 
 Use `node scripts/mobile.mjs validation run --summary` for a single result.

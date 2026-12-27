@@ -59,7 +59,7 @@ Android uses Kotlin and Compose. Windows Bridge runs the C#/.NET server. The fro
 ```powershell
 .\scripts\mobile.ps1 bootstrap
 .\scripts\mobile.ps1 doctor
-.\scripts\mobile.ps1 validation run --functional-only
+.\scripts\mobile.ps1 validation run --functional-only --summary
 ```
 
 On Linux, use `bash scripts/mobile.sh` with the same commands.

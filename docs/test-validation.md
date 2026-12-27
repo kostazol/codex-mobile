@@ -7,14 +7,13 @@ delivery timing. [Validation and delivery specification](../openspec/specs/valid
 
 ## Compact agent output
 
-Use the same validator in an agent session. Each command prints one small
-JSON object. The normal commands without `--summary` retain their existing
-output for scripts that consume full receipts.
+Use `--summary` by default in every [agent session](../AGENTS.md#test-runs-in-every-session).
+Each command prints one small JSON object. Scripts that consume full receipts
+can continue using the commands without `--summary`.
 
 ```sh
 node scripts/mobile.mjs validation plan --summary
 node scripts/mobile.mjs validation run --summary
-node scripts/mobile.mjs validation status --summary
 ```
 
 The plan points to the exact full selection in `details`. Check its changed
@@ -22,7 +21,9 @@ paths, unknown paths and selection reasons against the task. The run waits
 for all selected workers and records stdout and stderr in a private local
 runner log. Wait for the process to exit once. A shell session returned
 by the host is still running. Keep waiting on the same handle without
-reading log tails. The validator uses no language model.
+reading log tails. The validator uses no language model. A conclusive run
+result ends the check. Report the outcome and any pending checks without
+reading successful stage logs or fetching a separate status.
 
 A normal run succeeds only with a fresh admission bound to that execution.
 The result includes the attempt ID, producer and counts of executed and
@@ -33,8 +34,10 @@ The summary never replaces the receipts checked by the delivery tools.
 On failure, read only the reported failed stage logs, or the runner log for
 setup and admission errors. Keep diagnostics short and exclude secrets,
 messages and private paths. A failure before lock acquisition has no new
-attempt and cannot inherit an earlier pass. After a restart, status reads
-the latest execution on disk. Check its attempt and producer. A running
+attempt and cannot inherit an earlier pass. After a restart or a lost result,
+use `node scripts/mobile.mjs validation status --summary` to read the latest
+execution on disk. Check its attempt and producer against the intended run.
+A prior success alone cannot establish that a new run started. A running
 record without the lock is interrupted. Use the existing interruption
 procedure below to investigate a stale lock. Status is a read operation,
 so inspect its JSON even when the status command exits zero.
@@ -107,14 +110,14 @@ includes media fixtures. Goal and composer UI changes select both
 `GoalStateTest` and `ComposerFeedbackScenarioTest`. Bridge native source changes
 select `GoalTests` even when the test file itself is unchanged.
 
-1. Run `node scripts/mobile.mjs validation plan` before changing behavior and
+1. Run `node scripts/mobile.mjs validation plan --summary` before changing behavior and
    inspect changed paths, selected modules and reasons. Recheck the plan after edits.
-2. Run `node scripts/mobile.mjs validation run` during implementation. It chooses
+2. Run `node scripts/mobile.mjs validation run --summary` during implementation. It chooses
    tests from `contracts/test-impact.json`, checks results and writes admission.
-   While iterating, `validation run --functional-only` deliberately leaves security
+   While iterating, `validation run --functional-only --summary` deliberately leaves security
    pending and cannot admit or prepare delivery.
    `verify` and `release-validate` use this same default.
-3. Inspect `validation status`. Fix a failure before resuming the same command.
+3. Use the returned summary. Fix a failure before resuming the same command.
    Successful stages reuse immutable raw results only when relevant inputs match.
 4. Delivery uses `deliver prepare --notes-file <workspace-md>` for artifact
    releases (`deliver prepare` for source-only), then `deliver publish --confirm-owner-publication`
@@ -139,7 +142,7 @@ select `GoalTests` even when the test file itself is unchanged.
    restart reuses the installation; documentation-only work does not restart it.
    Do not ask for routine update confirmation or report a package as an installed fix.
 
-Use `node scripts/mobile.mjs validation run --offline` on a bootstrapped local
+Use `node scripts/mobile.mjs validation run --offline --summary` on a bootstrapped local
 machine when external admission checks are unavailable. Gradle uses its verified
 local distribution and package cache. .NET uses installed packages and an empty
 attempt-local source. The runner executes the same local stage selection and
@@ -260,7 +263,8 @@ tag identifies the release version. Mac runtime support remains a preview.
 ## Freeze the candidate
 
 Finish the source commit before the final security check so its reachable-history
-identity is already frozen. The normal final `validation run` includes security for source-only plans too.
+identity is already frozen. The final `validation run --summary` includes
+security for source-only plans too.
 The first public release covers the public source tree. The tracked legacy APK
 baseline supplies its historical version and checksum. The first verified
 public delivery establishes a baseline in the new Git history.
@@ -428,7 +432,7 @@ archives its original C# TRX with the Node report and checks the selected C#
 classes against that TRX. Plans without the foundation use a separate C# stage
 when selected.
 A shared lock excludes concurrent legacy/impact runners. Do not delete a live lock.
-`validation status` reports the latest execution. A finished local run leaves
+`validation status --summary` reports the latest execution. A finished local run leaves
 an `incomplete` admission marker with its pending checks. A complete execution
 leaves `awaiting-admission` until the independent verifier binds its exact
 receipt bytes and replaces the marker under the shared lock.
@@ -441,7 +445,7 @@ The interrupted attempt cannot admit a release. Wait for it to release the lock.
 After a hard interruption, check the recorded runner PID, its workers, the owned
 emulator and fixture listeners against the interrupted attempt. Once those
 processes have exited, preserve the stale lock and running receipt with that
-attempt. Rerun `validation run` with the original base and flags. A normal retry
+attempt. Rerun `validation run --summary` with the original base and flags. A normal retry
 reuses only verified matching stage proofs. Explicit `--module` forces execution.
 Docs-only changes can refresh admission while reusing unchanged code stages.
 Older global receipts are never rewritten into scoped proof. Unselected features

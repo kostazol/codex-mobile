@@ -49,7 +49,7 @@ or the owner asks for a build from source.
   `build.json` with the selected preview. That manifest records the build
   version, source commit, target architecture and required frameworks.
 - For a build from source, follow `AGENTS.md` and `docs/test-validation.md`.
-  Run `node scripts/mobile.mjs validation plan --base <baseline-commit>` with
+  Run `node scripts/mobile.mjs validation plan --summary --base <baseline-commit>` with
   the confirmed baseline. Review the selected checks and verify the resulting
   installer and checksum before handing them over or installing them.
 

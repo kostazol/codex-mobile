@@ -10,6 +10,32 @@ waiting for a reminder. Start in the primary checkout. Answer in the user's
 language and write repository prose in English. Keep shared rules here and
 topic details in [domain workflows](docs/agent-workflows.md).
 
+## Test runs in every session
+
+These defaults apply to Codex, Antigravity and delegated agents, including
+after a restart. Pass this section to any worker that cannot read the root
+instructions. One agent owns the run. The project runner handles the tests
+without a model, even when the main session uses Astra.
+
+- Use `node scripts/mobile.mjs validation plan --summary` before and after
+  changes. Compare the selected checks, changed paths and reasons with the
+  task diff. Extract only the needed fields from the plan's `details` file.
+- Run `node scripts/mobile.mjs validation run --summary` once. Wait for exit
+  in the same tool call or use long waits on the same session handle. Keep
+  progress, stdout and stderr on disk. Never delegate waiting or poll stages.
+  Skip any extra status request after a conclusive result.
+- After losing the session, use `node scripts/mobile.mjs validation status --summary`
+  and reconcile the attempt and source before retrying. Only `passed` confirms
+  final validation. Preserve pending checks and the evidence requirements below.
+- On failure, inspect a short, redacted excerpt from the reported failing
+  stage or setup log. For a separate agent needed to write or diagnose tests,
+  select GPT-6.2 Sol (`gpt-6.2-sol`) with Extra High (`xhigh`) when available.
+  Follow [test delegation](docs/agent-workflows.md#test-delegation) and
+  [output and recovery](docs/test-validation.md#compact-agent-output).
+  Keep the main session model and live diagnostic turn policy unchanged.
+
+## Task scope
+
 | User request | Default action |
 | --- | --- |
 | Explain, investigate, review or plan | Inspect the relevant evidence and report findings. Keep files and running services unchanged unless the user also requests a change. |
@@ -137,11 +163,10 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   when supported. Otherwise do the same work sequentially. Share assumptions,
   touched paths and evidence with the coordinating agent. Coordinate overlap
   before editing. Run only one Gradle/UI or shared validation pipeline at a time.
-- Run `node scripts/mobile.mjs validation plan --summary` before and after changes.
-  Inspect the changed paths, selected checks and reasons. Compare them with
-  the task diff because the default baseline can include earlier work.
-  Reproduce regressions before fixing them. Update the implementation,
-  affected contracts, evidence and documentation together.
+- Follow [the test run defaults](#test-runs-in-every-session) for all checks.
+  The default baseline can include earlier work. Reproduce regressions before
+  fixing them. Update the implementation, affected contracts, evidence and
+  documentation together.
   Keep accepted test assertions and stable names. Record the reason for an
   intentional behavior change against the previous baseline.
 - For Windows Setup changes, exercise the affected entry point through its
@@ -149,17 +174,6 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   consumer of any changed setup inputs in that test. Use the
   [Setup validation boundaries](docs/test-validation.md#windows-setup-validation)
   when selecting evidence for packaging and activation.
-- Use `node scripts/mobile.mjs validation run --summary` for standard checks.
-  Wait for the command to finish in one tool operation where possible. If the
-  shell yields a session, wait on that session with long timeouts. Avoid
-  streaming progress or reading individual stage logs on successful runs.
-  After a restart use `node scripts/mobile.mjs validation status --summary`
-  and reconcile the existing attempt before launching another.
-  Inspect only the relevant failure log and a bounded excerpt on failure.
-  The runner needs no model. If a separate test agent is needed, prefer
-  GPT-6.2 Sol (`gpt-6.2-sol`) with Extra High (`xhigh`) effort when available.
-  Send it the failing check and evidence path. Keep the main session model
-  and the live diagnostic turn policy below unchanged.
 - Iterate with focused checks or `validation run --functional-only --summary`. Freeze
   source, docs and the source commit before the final normal validation run.
   The impact plan is the default release gate. Broad `recheck` and legacy

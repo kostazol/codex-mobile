@@ -63,7 +63,7 @@ shell profiles, drivers and existing services untouched.
 | Controlled Android performance | `bootstrap --ui --performance` when selected |
 | Original-app runtime research | `reference-bootstrap` or `reference-bootstrap --google-play` on its separate AVD |
 
-Run `doctor --desktop` before a final `validation run`, even for documentation.
+Run `doctor --desktop` before a final `validation run --summary`, even for documentation.
 The security stage checks NuGet dependencies. If the wrapper reports a missing
 SDK, read the version from [global.json](../global.json) and check for a
 project-managed copy in `.tools/sdk-<version>/dotnet`. Compare the platform
@@ -129,10 +129,12 @@ commands.
 
 | Need | Command or reference |
 | --- | --- |
-| Changed-file plan and current evidence | `validation plan\|run\|admit\|status` |
-| Agent runs with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |
-| Iterate without security admission | `validation run --functional-only` |
-| Local cached checks, with external checks pending | `validation run --offline` |
+| Select checks for the current changes | `validation plan --summary` |
+| Standard run with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |
+| Recover a lost result | `validation status --summary` |
+| Independently verify admission | `validation admit` |
+| Iterate without security admission | `validation run --functional-only --summary` |
+| Local cached checks, with external checks pending | `validation run --offline --summary` |
 | Explicit wider scope | `recheck server\|apk\|all\|<feature>` |
 | Local APK or JVM/lint diagnostic | `apk` or `android-test` |
 | C# compile and tests | `server-build`, `server-test`, `server-preview-check` |
@@ -256,7 +258,7 @@ captures with the matching results.
 
 ## Security delivery
 
-Use the final normal `validation run` for source-bound current security evidence.
+Use the final `validation run --summary` for source-bound current security evidence.
 Use `security` for a separate fresh diagnostic. Bootstrap and doctor manage the
 pinned scanners. A stale report can require a new security stage while unchanged
 functional executions retain their original evidence. The isolated `apk`

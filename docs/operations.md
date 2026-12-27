@@ -64,7 +64,7 @@ use the portable C# runtime. [Historical portable service plan](bff-service-plan
 
 ## Security verification before delivery
 
-The normal final `validation run` includes the required security stage and binds
+The final `validation run --summary` includes the required security stage and binds
 its immutable report to the frozen source and exact delivery candidate. Use
 `security` when you need a separate fresh scan. Bootstrap and doctor manage the
 pinned scanners. `verify --bff-only` and `android-test` are focused diagnostics.

@@ -13,8 +13,8 @@
 ```powershell
 .\scripts\mobile.ps1 bootstrap --ui
 .\scripts\mobile.ps1 doctor
-node scripts/mobile.mjs validation plan
-node scripts/mobile.mjs validation run --functional-only
+node scripts/mobile.mjs validation plan --summary
+node scripts/mobile.mjs validation run --functional-only --summary
 ```
 
 Агент начинает с OpenSpec, контракта API и существующих тестов. План проверки выбирается по изменённым файлам. Присылайте pull request с описанием того, что изменилось и как это проверено. Идеи и замечания можно оставить в Issues. [AGENTS.md](https://github.com/kostazol/codex-mobile/blob/main/AGENTS.md) · [Инструменты](https://github.com/kostazol/codex-mobile/blob/main/docs/tooling.md) · [Проверки](https://github.com/kostazol/codex-mobile/blob/main/docs/test-validation.md) · [Issues](https://github.com/kostazol/codex-mobile/issues)
