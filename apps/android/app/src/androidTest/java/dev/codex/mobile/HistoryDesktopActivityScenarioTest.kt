@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -196,6 +197,57 @@ class HistoryDesktopActivityScenarioTest {
             for (id in listOf("saved", "past", "unknown")) {
                 compose.onNodeWithTag("timeline-compaction-$id").assertHasNoClickAction().assertTextContains("Сжатие контекста")
             }
+        } finally { fixture.close() }
+    }
+
+    @Test fun russianHistoryAndStatusDistinguishObservedSettingsFromTheDraft() {
+        val turns = listOf(
+            Turn("old", "completed", messages = listOf(Message("answer", "assistant", "Готово.")),
+                settings = TurnSettings("a", "low", "default")),
+            Turn("live", "inProgress", messages = listOf(Message("request", "user", "Проверь ещё раз.")),
+                settings = TurnSettings("b", "xhigh", "default"))
+        )
+        val state = ScreenState(selectedId = "notes", selectedModel = "a", selectedEffort = "low",
+            composer = ComposerOptions(models = listOf(ComposerModel("a", "Луна"), ComposerModel("b", "Астра")),
+                speed = ComposerSpeed(known = true, selectedTier = "priority")),
+            history = HistoryPage(1, "notes", turns, revision = "history", observedAt = 1000),
+            timelines = turns.associate { turn ->
+                val message = turn.messages.single()
+                val page = TimelinePage(1, "notes", turn.id, listOf(TimelineEvent(message.id, "message", message = message)),
+                    revision = turn.id, observedAt = 1000, grouped = true)
+                turn.id to TimelineWindow(page, page, current = true)
+            },
+            speedChanges = listOf(ChatSpeedChange("speed", "live", "default", "priority", "request")))
+        val details = mutableStateOf(false)
+        val actions = object : SessionStatusUiActions {
+            override fun closeSessionStatus() { details.value = false }
+            override fun refreshSessionStatus() {}
+        }
+        val fixture = ComposerReferenceFixture()
+        try {
+            showRussian {
+                Column(Modifier.safeDrawingPadding()) {
+                    conversationRows(state).forEach { ConversationTimelineRow(it, state, fixture.controller) }
+                    SessionStatusMenuItem(state.sessionStatusUi()) { details.value = true }
+                }
+                if (details.value) SessionStatusSheet(state.sessionStatusUi(), actions)
+            }
+            fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val divider = bounds("turn-settings:live")
+            val request = bounds("timeline-event-request")
+            assertTrue(bounds("timeline-event-answer").bottom <= divider.top && divider.bottom <= request.top)
+            assertTrue(request.bottom <= bounds("speed-change:live:speed").top)
+            compose.onNodeWithTag("turn-settings:live").assertHasNoClickAction()
+            compose.onNodeWithTag("speed-change:live:speed").assertHasNoClickAction()
+            compose.onNodeWithText("Луна → Астра").assertIsDisplayed()
+            compose.onNodeWithText("Низкий → Очень высокий").assertIsDisplayed()
+            compose.onNodeWithText("Обычная → Быстрая").assertIsDisplayed()
+            compose.onNodeWithTag("session-status-open").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("status-model").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Сейчас отвечает").assertIsDisplayed()
+            compose.onNodeWithTag("status-model").assertIsDisplayed().assertTextEquals("Астра")
+            compose.onNodeWithTag("status-effort").assertIsDisplayed().assertTextEquals("Очень высокий")
+            compose.onNodeWithTag("status-speed").assertIsDisplayed().assertTextEquals("Быстрая")
         } finally { fixture.close() }
     }
 

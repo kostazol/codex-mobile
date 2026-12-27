@@ -84,11 +84,13 @@ private class RecoveryApi : ComposerApi() {
 }
 private class SpeedApi : ComposerApi() {
     var speed = ComposerSpeed(true, "default")
+    var readFailure: ApiFailure? = null
     var ownerEffort = "medium"
     var waitForWrite: CompletableDeferred<Unit>? = null
     var failure: ApiFailure? = null
     val changes = mutableListOf<Pair<String, ComposerSpeedChange>>()
     override suspend fun composer(token: String, id: String) = super.composer(token, id).let { options ->
+        readFailure?.let { throw it }
         options.copy(models = options.models.map { it.copy(serviceTiers = listOf(ComposerServiceTier("priority", "Fast"))) }, speed = speed, selectedEffort = ownerEffort)
     }
     override suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult {
@@ -585,6 +587,74 @@ class StateTest {
         assertEquals("model-b", api.sent.single().model)
         assertEquals("low", api.sent.single().effort)
         c.background()
+    }
+
+    @Test fun confirmedSpeedChangesStayWithTheChatAndNeverSend() = runTest {
+        val api = SpeedApi()
+        val id = "chat-01"
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = id))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertTrue(c.state.value.speedChanges.isEmpty())
+        c.draft("Keep my draft")
+        c.changeSpeed("priority"); runCurrent()
+        val first = c.state.value.speedChanges.single()
+        assertEquals("default", first.from)
+        assertEquals("priority", first.to)
+        assertEquals("chat-01-35", first.turnId)
+        assertEquals("m-35", first.afterMessageId)
+        c.model("model-b"); c.refreshComposer(); runCurrent()
+        api.speed = ComposerSpeed(true, null)
+        c.openSessionStatus(); runCurrent()
+        assertEquals(listOf("priority", "default"), c.state.value.speedChanges.map { it.to })
+        assertEquals("model-b", c.state.value.selectedModel)
+        assertEquals("Keep my draft", c.state.value.draft)
+        assertEquals(1, api.changes.size)
+        assertTrue(api.sent.isEmpty())
+        c.closeSessionStatus(); c.foreground(); runCurrent()
+        assertEquals(c.state.value.speedChanges, store.value.snapshots.getValue(id).speedChanges)
+        c.select("chat-02"); runCurrent()
+        assertTrue(c.state.value.speedChanges.isEmpty())
+        c.select(id); runCurrent()
+        assertEquals(2, c.state.value.speedChanges.size)
+        c.background()
+    }
+
+    @Test fun transientSpeedObservationDoesNotBlockTheDraftOrInventAChange() = runTest {
+        val api = SpeedApi()
+        var clock = 1000L
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+        val c = MobileController({ api }, store, backgroundScope) { clock }
+        runCurrent(); c.foreground(); runCurrent()
+        c.model("model-b"); c.draft("Still writing")
+        api.readFailure = ApiFailure(503, "Unavailable", true)
+        c.openSessionStatus(); runCurrent()
+        assertNull(c.state.value.sessionStatusUi().speedTier)
+        assertNull(c.state.value.composerError)
+        assertFalse(c.state.value.composerBusy)
+        assertEquals("Still writing", c.state.value.draft)
+        assertEquals("model-b", c.state.value.selectedModel)
+        api.readFailure = null
+        clock += 61_000
+        c.refreshSessionStatus(); runCurrent()
+        assertEquals("default", c.state.value.sessionStatusUi().speedTier)
+        assertTrue(c.state.value.speedChanges.isEmpty())
+        assertTrue(api.changes.isEmpty() && api.sent.isEmpty())
+        c.background()
+    }
+
+    @Test fun speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory() {
+        val before = ComposerOptions(speed = ComposerSpeed(true, "priority"))
+        val after = ComposerOptions(speed = ComposerSpeed(true, "default"))
+        val state = ScreenState(selectedId = "a", history = sampleHistory("a"), composer = before)
+        assertNull(state.speedTransition("b", after))
+        assertNull(state.speedTransition("a", before.copy(speed = ComposerSpeed(true, "fast"))))
+        assertNull(state.speedTransition("a", after.copy(speed = ComposerSpeed(false, null))))
+        assertNull(state.speedTransition("a", after.copy(speed = ComposerSpeed(true, "unexpected"))))
+        assertNull(state.speedTransition("a", after.copy(queueOnly = true)))
+        assertNull(state.copy(retainedHistory = true).speedTransition("a", after))
+        assertNull(state.copy(composer = null).speedTransition("a", after))
+        assertEquals("default", state.speedTransition("a", after)?.to)
     }
 
     @Test fun changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh() = runTest {

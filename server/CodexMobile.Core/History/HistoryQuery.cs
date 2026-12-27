@@ -6,6 +6,9 @@ namespace CodexMobile.Core.History;
 public interface IHistorySource
 {
     Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken cancellationToken);
+    // Searching for a turn to open an event window needs only its native summary.
+    Task<HistoryPage> LookupHistoryAsync(string id, string epoch, string? cursor, CancellationToken ct) =>
+        HistoryAsync(id, epoch, cursor, true, ct);
     Task<HistoryPage> ObserveTailAsync(string id, string epoch, CancellationToken ct) =>
         HistoryAsync(id, epoch, null, false, ct);
 }

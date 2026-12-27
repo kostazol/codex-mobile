@@ -1426,7 +1426,10 @@
         "DesktopSpeedRequiresAnObservedEffortEvenWhenTheExpectedValueIsNull",
         "jvm: dev.codex.mobile.StateTest / changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft",
-        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice"
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice",
+        "jvm: dev.codex.mobile.StateTest / confirmedSpeedChangesStayWithTheChatAndNeverSend",
+        "jvm: dev.codex.mobile.StateTest / transientSpeedObservationDoesNotBlockTheDraftOrInventAChange",
+        "jvm: dev.codex.mobile.StateTest / speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory"
       ]
     },
     {
@@ -1763,7 +1766,11 @@
         "ui: dev.codex.mobile.SessionStatusScenarioTest / quotaOnlySummaryShowsTimeUntilResetAndContextStaysInDetails",
         "ui: dev.codex.mobile.SessionStatusSummaryLocaleTest / russianCountdownIsCompactAndUnknownOrElapsedResetNeverInventsQuota",
         "jvm: dev.codex.mobile.QuotaResetTimeTest / detailedCountdownRetainsAllPartsOfTheReportedInterval",
-        "jvm: dev.codex.mobile.QuotaResetTimeTest / minuteRoundingCarriesIntoHoursAndDaysWithoutDiscardingTheRemainder"
+        "jvm: dev.codex.mobile.QuotaResetTimeTest / minuteRoundingCarriesIntoHoursAndDaysWithoutDiscardingTheRemainder",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / currentAndCompletedRepliesUseTheirOwnModelAndEffort",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / advancingActivityWaitsForTheExactTurnWithoutBorrowingPreviousOrDraftSettings",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / staleConflictingOrUnrelatedHistoryCannotIdentifyAReply",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier"
       ]
     },
     {
@@ -2375,7 +2382,16 @@
       "checks": [
         "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / runningDesktopWorkRevealsOnlyTheRequestedSteps",
         "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / completedDesktopWorkPreservesItsSummaryAndNamedActions",
-        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / onlyCurrentActiveCompactionClaimsToBeRunning"
+        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / onlyCurrentActiveCompactionClaimsToBeRunning",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / oneSettingsDividerPrecedesTheFirstRowOfAnAdjacentChangedTurn",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / missingSettingsAndUnloadedIntervalsNeverImplyAChange",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / observedSpeedFollowsVisibleMessageOrTurnEndWithoutRepeatingAtNextBoundary",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / speedMarkersSkipUnknownAndEquivalentTiersAndStayAnchoredDuringPaging",
+        "ui: dev.codex.mobile.HistoryDesktopActivityScenarioTest / russianHistoryAndStatusDistinguishObservedSettingsFromTheDraft",
+        "ObservedTurnSettingsRefreshTheHistoryETagWithoutResettingCompletedEventWindows",
+        "HistoryObservesEachExactTurnWithoutInheritingCurrentOrConflictingSettings",
+        "HistoryObservationCacheChecksSourceFileIdentityAndActiveProfileBeforeReuse",
+        "ColdEventLookupSkipsRolloutObservationAcrossPagesButDisplayedHistoryStillReadsIt"
       ]
     },
     {

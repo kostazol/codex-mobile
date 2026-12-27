@@ -8,7 +8,7 @@ public sealed partial class LazyHistoryIndex
 {
     private HistoryIndexEntry? FindWindow(Scope scope, HistoryTurn turn, Func<HistoryIndexEntry, bool> matches)
     {
-        var fingerprint = Revision(turn with { Outline = null });
+        var fingerprint = Revision(turn with { Outline = null, Settings = null });
         lock (gate)
         {
             Check(scope);
@@ -79,7 +79,14 @@ public sealed partial class LazyHistoryIndex
                 return turn with { Messages = messages, Activity = [], ActivityTruncated = false, Outline = outline };
             })).ConfigureAwait(false);
             Check(scope); var result = page with { Turns = turns };
-            if (Bytes(result) > HistoryReadLimits.ResponseBytes) throw LazyGroupProjection.Unavailable(); return result with { Revision = Revision(new { id, turns, nextCursor = page.NextCursor }), ObservedAt = clock.GetUtcNow().ToUnixTimeMilliseconds() };
+            if (Bytes(result) > HistoryReadLimits.ResponseBytes)
+            {
+                if (turns.All(turn => turn.Settings is null)) throw LazyGroupProjection.Unavailable();
+                turns = turns.Select(turn => turn with { Settings = null }).ToArray();
+                result = result with { Turns = turns };
+                if (Bytes(result) > HistoryReadLimits.ResponseBytes) throw LazyGroupProjection.Unavailable();
+            }
+            return result with { Revision = Revision(new { id, turns, nextCursor = page.NextCursor }), ObservedAt = clock.GetUtcNow().ToUnixTimeMilliseconds() };
         });
     }
     private TimelinePage UnavailableOutline(Scope scope, string id, HistoryTurn turn)

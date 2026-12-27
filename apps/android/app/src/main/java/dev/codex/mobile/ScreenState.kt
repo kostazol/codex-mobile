@@ -17,6 +17,8 @@ data class ScreenState(
     val pairServerAlreadyActive: Boolean = false, val serverSelectionGeneration: Int = 0,
     val catalog: ChatPage? = null, val catalogCurrent: Boolean = false, val selectedId: String? = null, val history: HistoryPage? = null,
     internal val retainedHistory: Boolean = false,
+    val speedChanges: List<ChatSpeedChange> = emptyList(),
+    internal val speedObservationFailed: Boolean = false,
     val listBusy: Boolean = false, val historyBusy: Boolean = false, val olderBusy: Boolean = false,
     val pairing: Boolean = false, val freshness: String = "Saved snapshot", val listError: String? = null,
     val historyError: String? = null, val olderError: String? = null, val pairError: String? = null, val draft: String = "",

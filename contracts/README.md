@@ -423,8 +423,38 @@ indicator without transferring a tool body. Active PC indexes expire after two s
 `GET /v1/threads/:id/activity?view=compact` returns progress, phase, participants,
 and goal without tool preview items. Missing or unsupported view values return
 400 on turns, root events and activity.
-Native history/timeline display
-projection is now 6 and activity projection 4; credentials and drafts are retained.
+
+`GET /v1/threads/:id/turns?view=desktop` can include `turns[].settings`
+on active and completed turns. This optional addition keeps schema version 1.
+
+| Field | Meaning |
+| --- | --- |
+| `model` | Required model ID recorded in that turn's context |
+| `effort` | Required reasoning effort recorded in the same context |
+| `serviceTier` | Optional tier recorded for the turn. Only an explicit `default` identifies Normal in history. |
+
+Each value is a nonempty string of at most 200 UTF-16 code units without
+whitespace, control characters or the replacement character. The PC matches
+the native thread ID, active profile's local session file and `session_meta`
+header. One scan of the last 8 MiB per uncached page considers complete
+`turn_context` records for up to ten unique `payload.turn_id` values.
+It reads only `model`, `effort` and `service_tier` from the matching payload.
+The bounded cache checks source generation, thread, path, requested turn IDs
+and file identity before reuse. Rollout paths and raw records stay on the PC.
+
+An unavailable file, an incomplete or conflicting model/effort pair, or
+a turn outside the scan can leave `settings` absent. Missing, null, invalid
+or conflicting tier evidence omits only `serviceTier`. The server can drop
+settings to keep the original history within its response budget. A change
+to returned settings updates the history revision and ETag while preserving
+unchanged event windows and group references.
+
+Android compares each field only across adjacent visible turns with evidence
+on both sides. It shows the changes together before the later turn and skips
+unknown values and gaps. These comparisons describe recorded turn contexts.
+They cannot identify who changed a setting, reconstruct intermediate choices
+or establish a model reroute during a reply. The composer selection describes
+the next submission and never supplies missing history.
 
 In Desktop IPC mode, QuestionPage carries supported live MCP tool confirmations
 using opaque `mcp-confirmation:` IDs. These are described empty-object forms
@@ -490,8 +520,8 @@ not set `truncated`. The PC keeps native cursors private and reuses the same
 bounded cache for earlier windows. An expired or invalidated window returns
 `409 group_changed`. Reload the outline before continuing.
 
-Native projection version 6 invalidates
-obsolete display snapshots only; pairing, drafts and server credentials survive.
+Android history cache generation 11 requests a fresh body before reusing an
+older projection's revision. Pairing, drafts and server credentials survive.
 
 Optional capabilities.sessionStatus enables read-only GET `/v1/threads/:id/status`.
 SessionStatusPage contains context used/window/remaining tokens and usedPercent
@@ -507,11 +537,21 @@ path and rollout contents remain private. A complete live projection omits
 `savedAt`, as does an unknown measurement.
 No credential/account ID, cumulative spend or arbitrary RPC is exposed. Android
 status is ephemeral and cannot leak an older selection through late completion.
-The short native menu shows remaining quota and a countdown to `resetsAt`, not
-context or a fixed `windowDurationMins` label. Context and full period/reset data
-remain in details. The countdown advances source `observedAt` using monotonic
-time since receipt, independently of phone wall-clock skew. Missing/elapsed deadlines remain unknown/pending; the client
-never restores a balance based on time alone. Older APKs ignore `savedAt`.
+The short native menu shows remaining quota percentages. The details sheet
+shows context, full periods, reset dates and a countdown to `resetsAt`.
+The countdown advances source `observedAt` using monotonic time since receipt,
+independently of phone wall-clock skew. Missing or elapsed deadlines stay
+unknown or pending. The client never restores a balance based on time alone.
+Older APKs ignore `savedAt`.
+
+The first section in **Status and limits** combines two independent reads.
+The `/status` response stays unchanged. Android checks only the latest turn
+in current history for the selected thread. It labels an `inProgress` turn
+**Replying now** and a `completed` turn **Last reply**. Other states, a
+conflict with current activity on thread, turn ID or phase, or a saved
+snapshot alone leave the model and effort unknown.
+**Chat speed** comes from the computer's confirmed composer speed, even
+when it differs from the reply's tier. The sheet updates as evidence arrives.
 See docs/reference/session-status-20261031.md for source and UI semantics.
 
 Authenticated GET `/v1/threads/:id/working-directory` takes no query parameters.
@@ -872,7 +912,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads?projectless=true&cursor=…` | Bearer access | Ten explicitly projectless chats; mutually exclusive with projectId |
 | GET `/v1/threads?q=…&cursor=…` | Bearer access | Catalog search over non-archived chats on this PC. Accepts the same project filters. |
 | GET `/v1/threads/lookup?ids=…` | Bearer access | Current indexed metadata for 1–50 distinct comma-separated chat IDs on this PC. |
-| GET `/v1/threads/{id}/turns?view=desktop&cursor=…` | Bearer access | `HistoryPage`; chronological ascending turns with outlines |
+| GET `/v1/threads/{id}/turns?view=desktop&cursor=…` | Bearer access | `HistoryPage` with chronological turns, outlines and optional per-turn `settings` |
 | GET `/v1/threads/{id}/turns/{turnId}/events?view=desktop&cursor=…` | Bearer access | Root `TimelinePage`; at most sixty source-ordered outline nodes / 128 KiB |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}` | Bearer access | Compatibility preview for installed clients, at most 8 MiB; no path or remote URL input |
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/metadata` | Bearer access | `name` and `sizeBytes` for the exact authorized attachment |
@@ -1121,6 +1161,23 @@ the owner may report `default` after that clear. Omission preserves it.
 On a session read or notification a missing tier leaves speed unknown. A speed
 write and its confirmation both require explicit effort and tier fields, including
 when the expected or requested value is null.
+
+Android treats `speed.known: true` with a null `selectedTier` or `default`
+as Normal. `fast` and `priority` both mean Fast. `ultrafast` and `flex`
+identify Ultra and Flex. An unknown or unrecognized tier, queue-only
+ownership, a pending speed write or a failed composer read leaves the
+displayed chat speed unavailable.
+
+Foreground composer refreshes and confirmed speed writes can establish a
+change between two known speeds in the same chat. Android anchors this
+observation to the latest matching turn and its last observed message,
+falling back to the end of the visible turn if the message is hidden.
+The next turn divider suppresses a repeated transition to the same speed.
+The phone keeps up to 32 observations with the chat's private history
+snapshot. They are local to that phone and subject to cache eviction.
+Initial reads, reconnects and ownership changes provide no transition by
+themselves. Changes between reads can be missed. A chat speed observation
+neither changes a turn's recorded tier nor adds an event to the server API.
 
 `POST composer/speed` takes `operationId`, selected `model`, nullable `effort`,
 nullable `tier`, and `expected: { model, effort, tier }` from the latest observation.

@@ -399,6 +399,28 @@ its reported remaining capacity and source reset time.
 - **AND** a missing or changed file, unverified identity, compaction or revert
   without a later measurement leaves the saved measurement unavailable.
 
+### Requirement: Distinguish reply settings from current chat speed
+Android SHALL place a read-only **Model and speed** section before context
+and quota in **Status and limits**. The section SHALL update as the selected
+chat's history, activity and composer observations arrive.
+
+#### Scenario: Identify the current or last reply
+- **WHEN** the latest turn in current history is in progress or completed
+  and current activity, when present, agrees on the thread, turn and state
+- **THEN** the sheet shows **Replying now** or **Last reply** respectively,
+  using that turn's model and reasoning effort. The model's catalog label
+  takes precedence when available.
+- **AND** missing, stale or conflicting evidence leaves the affected values
+  unknown. Android SHALL NOT substitute an earlier turn, the draft selection
+  or the chat's last saved Desktop settings.
+
+#### Scenario: The chat speed differs from the reply's service tier
+- **WHEN** the computer confirms the current chat speed
+- **THEN** the sheet displays that speed independently of turn settings.
+  An unknown speed, an unconfirmed write or a failed composer read leaves
+  the speed unavailable. Reading the sheet never changes a setting or sends
+  a message.
+
 ### Requirement: Place precise quota reset countdowns in details
 Android SHALL show remaining quota percentages in the compact chat menu and
 reserve token counts, reported periods, absolute local reset dates and live

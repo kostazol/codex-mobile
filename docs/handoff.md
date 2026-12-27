@@ -1,5 +1,19 @@
 # Local operation
 
+## Confirmed reply settings in history and status, 2026-12-27
+
+Android 0.11.140 (152) groups changes between adjacent verified turns. Status
+details show the current or last reply separately from the speed of the chat.
+The existing model picker, speed command, draft and queue remain in place.
+Bridge reads optional turn settings from the active profile. Missing context
+or a missing tier stays unknown. Local speed markers cover confirmed changes
+observed while the conversation is open and expire with its bounded snapshot.
+
+All 189 focused JVM tests and 54 server tests passed, including cold lookup
+without file observations. Read the final checks and signed build evidence
+with `node scripts/mobile.mjs validation status`. No owner chat is used for
+test sends. The retained-launcher check must pass before local activation.
+
 ## Composer choices across chat creation, 2026-12-27
 
 Android 0.11.139 (151) retains the displayed model and effort across a fork

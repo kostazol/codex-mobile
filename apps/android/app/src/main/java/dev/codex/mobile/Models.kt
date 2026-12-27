@@ -75,8 +75,10 @@ data class MessageMediaState(
     val truncated: Boolean = false, val image: MessageAttachment? = null, val groupable: Boolean = false,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val actionKind: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val actionTitle: String? = null)
+@Serializable data class TurnSettings(val model: String, val effort: String, val serviceTier: String? = null)
 @Serializable data class Turn(val id: String, val status: String, val startedAt: Long? = null, val messages: List<Message>, val truncated: Boolean = false,
-    val activity: List<ActivityItem> = emptyList(), val activityTruncated: Boolean = false, val outline: TimelinePage? = null)
+    val activity: List<ActivityItem> = emptyList(), val activityTruncated: Boolean = false, val outline: TimelinePage? = null,
+    val settings: TurnSettings? = null)
 @Serializable data class Project(val id: String, val name: String)
 @Serializable data class ProjectPage(val schemaVersion: Int, val projects: List<Project>, val nextCursor: String? = null, val revision: String, val observedAt: Long)
 internal const val MAX_PINNED_PROJECTS = 400
@@ -129,7 +131,9 @@ data class ActivityDetailTarget(val threadId: String, val turnId: String, val it
     val schemaVersion: Int, val threadId: String, val turns: List<Turn>, val nextCursor: String? = null,
     val revision: String, val observedAt: Long, val truncated: Boolean = false
 )
-@Serializable data class Snapshot(val page: HistoryPage, val storedAt: Long, val projectionVersion: Int = 0)
+@Serializable data class ChatSpeedChange(val id: String, val turnId: String, val from: String, val to: String, val afterMessageId: String? = null)
+@Serializable data class Snapshot(val page: HistoryPage, val storedAt: Long, val projectionVersion: Int = 0,
+    val speedChanges: List<ChatSpeedChange> = emptyList())
 @Serializable data class CatalogSnapshot(val page: ChatPage, val storedAt: Long)
 // Older APKs retained server revisions while discarding new activity fields.
 @Serializable data class ActivitySnapshot(val page: ActivityPage, val storedAt: Long, val projectionVersion: Int = 0)

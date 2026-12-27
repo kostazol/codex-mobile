@@ -15,7 +15,8 @@
         "android-transport"
       ],
       "jvm": [
-        "QuotaResetTimeTest"
+        "QuotaResetTimeTest",
+        "SessionStatusModelTest"
       ],
       "native": [
         "SessionStatusScenarioTest",
@@ -139,6 +140,7 @@
         "apps/android/**/ChatMarkdown.kt",
         "apps/android/**/ChatMessage.kt",
         "apps/android/**/res/**/history_desktop_markup.xml",
+        "apps/android/**/res/**/history_settings.xml",
         "apps/android/**/ChatTimeline.kt",
         "apps/android/**/CompactHistoryWork*.kt",
         "apps/android/**/CompactWorkScenarioTest.kt",

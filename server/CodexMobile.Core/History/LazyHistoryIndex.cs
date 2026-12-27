@@ -86,7 +86,7 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
     }
     private void Remember(Scope scope, string id, HistoryTurn turn)
     {
-        var copy = Clone(turn with { Outline = null }); var key = Key(scope, id, turn.Id);
+        var copy = Clone(turn with { Outline = null, Settings = null }); var key = Key(scope, id, turn.Id);
         lock (gate) { Check(scope); metadata.Remove(key); metadata[key] = copy; while (metadata.Count > 128) metadata.Remove(metadata.Keys.First()); }
     }
     private async Task<HistoryTurn> FindTurn(Scope scope, string id, string turnId, CancellationToken ct)
@@ -95,7 +95,7 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
         var started = clock.GetTimestamp(); var seen = new HashSet<string>(StringComparer.Ordinal); string? cursor = null;
         for (var pageIndex = 0; pageIndex < 256 && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(8); pageIndex++)
         {
-            var page = await history.HistoryAsync(id, scope.Epoch, cursor, true, ct).ConfigureAwait(false); Check(scope); ValidateHistory(id, page);
+            var page = await history.LookupHistoryAsync(id, scope.Epoch, cursor, ct).ConfigureAwait(false); Check(scope); ValidateHistory(id, page);
             foreach (var turn in page.Turns) Remember(scope, id, turn);
             if (page.Turns.FirstOrDefault(turn => turn.Id == turnId) is { } found) return found;
             if (page.NextCursor is null) break; if (!seen.Add(page.NextCursor)) throw LazyGroupProjection.Unavailable(); cursor = page.NextCursor;
@@ -108,7 +108,8 @@ public sealed partial class LazyHistoryIndex(IHistorySource history, ITimelineSo
     {
         var startCursor = previous?.NextSource;
         var key = startCursor is null ? Key(scope, id, turn.Id) : Encode(new[] { scope.Epoch, id, turn.Id, "older", Hash(startCursor) });
-        var fingerprint = Revision(turn with { Outline = null }); var workKey = Encode(new[] { key, fingerprint });
+        // A later rollout observation changes the response, not the event window.
+        var fingerprint = Revision(turn with { Outline = null, Settings = null }); var workKey = Encode(new[] { key, fingerprint });
         lock (gate)
         {
             Check(scope);

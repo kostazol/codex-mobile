@@ -435,6 +435,18 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 - **WHEN** the expanded composer offers model settings in a new or existing chat
 - **THEN** the shared settings control shows the model name above the selected
   reasoning effort when one is available, and either line opens the same menu.
+- **AND** a draft selection applies to the next submission. Choosing a model
+  or effort alone creates no history entry and cannot relabel an existing reply.
+
+#### Scenario: Refresh chat speed while reading
+- **WHEN** a foreground chat with an available composer is eligible for a
+  periodic refresh or the user opens status details
+- **THEN** Android can read the current composer options without a settings
+  write, explicit connection, handoff or message submission. A refresh
+  preserves the draft and deliberate model and effort choices.
+- **AND** only two different confirmed speeds can establish a transition.
+  Initial loading, unknown tiers, equivalent aliases, explicit reconnection
+  and a switch to or from queue-only ownership establish no transition.
 
 #### Scenario: Read saved settings for a separate Desktop owner
 - **WHEN** the authenticated composer reads a separately owned Desktop chat

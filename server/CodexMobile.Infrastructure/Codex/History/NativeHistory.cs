@@ -9,7 +9,8 @@ using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 namespace CodexMobile.Infrastructure.Codex.History;
 
 /// <summary>Ten-turn summaries with an optional newest-turn tail; never an owner read.</summary>
-public sealed class NativeHistory(NativeSourceContext context, TimeProvider clock, NativeHistoryAttachments? attachments = null, bool editMessages = false) : IHistorySource, IAsyncDisposable
+public sealed class NativeHistory(NativeSourceContext context, TimeProvider clock, NativeHistoryAttachments? attachments = null,
+    bool editMessages = false, NativeStoredContext? storedContext = null) : IHistorySource, IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -18,18 +19,21 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
     private long version = -1;
     private bool closed;
     private Task? disposal;
+    private enum View { Tail, Summary, Lookup }
     private bool Current(NativeReadScope scope) => !closed && scope.Version == version;
     public Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct) =>
-        HistoryAsync(id, epoch, cursor, summaryOnly, ct, background: false);
+        HistoryAsync(id, epoch, cursor, summaryOnly ? View.Summary : View.Tail, ct, background: false);
+    public Task<HistoryPage> LookupHistoryAsync(string id, string epoch, string? cursor, CancellationToken ct) =>
+        HistoryAsync(id, epoch, cursor, storedContext is null ? View.Summary : View.Lookup, ct, background: false);
     public Task<HistoryPage> ObserveTailAsync(string id, string epoch, CancellationToken ct) =>
-        HistoryAsync(id, epoch, null, false, ct, background: true);
-    private async Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, bool summaryOnly, CancellationToken ct, bool background)
+        HistoryAsync(id, epoch, null, View.Tail, ct, background: true);
+    private async Task<HistoryPage> HistoryAsync(string id, string epoch, string? cursor, View view, CancellationToken ct, bool background)
     {
         HistoryQuery.Validate(id, cursor);
         var scope = context.Capture(epoch);
         if (background) scope = scope.AsBackground();
         // A foreground waiter can still join the same in-flight page.
-        var key = Encode(new { id, cursor, summaryOnly }); Task<HistoryPage> task;
+        var key = Encode(new { id, cursor, view }); Task<HistoryPage> task;
         lock (gate)
         {
             if (closed || scope.Version < version) throw ApiFault.SourceChanged();
@@ -37,7 +41,7 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
             if (!pending.TryGetValue(key, out task!))
             {
                 if (workers.Count >= 16) throw new ApiFault(503, "source_busy", "Too many history reads are pending.", true);
-                task = Task.Run(() => ReadAsync(id, cursor, summaryOnly, key, scope)); pending[key] = task; workers.Add(task);
+                task = Task.Run(() => ReadAsync(id, cursor, view, key, scope)); pending[key] = task; workers.Add(task);
                 _ = task.ContinueWith(done => { _ = done.Exception; lock (gate) workers.Remove(done); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
@@ -45,7 +49,7 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
         lock (gate) if (!Current(scope)) throw ApiFault.SourceChanged();
         return JsonSerializer.Deserialize<HistoryPage>(JsonSerializer.SerializeToUtf8Bytes(page, ApiJson.Wire), ApiJson.Wire)!;
     }
-    private async Task<HistoryPage> ReadAsync(string id, string? cursor, bool summaryOnly, string key, NativeReadScope scope)
+    private async Task<HistoryPage> ReadAsync(string id, string? cursor, View view, string key, NativeReadScope scope)
     {
         try
         {
@@ -54,7 +58,7 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
             if (data.ValueKind != JsonValueKind.Array) throw new ApiFault(502, "history_source_invalid", "Codex supplied unavailable turn summaries.");
             var turns = data.EnumerateArray().Take(10).ToArray(); var items = turns.Select(Items).ToArray(); var incomplete = false;
             for (var index = 0; index < turns.Length; index++) TimelineProjection.ValidateTurnScope(String(Field(turns[index], "id")), items[index]);
-            if (!summaryOnly && cursor is null && turns.Length > 0)
+            if (view == View.Tail && cursor is null && turns.Length > 0)
             {
                 try
                 {
@@ -68,28 +72,39 @@ public sealed class NativeHistory(NativeSourceContext context, TimeProvider cloc
                 catch (Exception error) when (error is not OperationCanceledException && error is not ApiFault { Code: "source_changed" }) { context.Check(scope); incomplete = true; }
             }
             var all = items.SelectMany(value => value).ToArray(); var mediaContext = attachments is not null ? await attachments.ContextAsync(id, all, scope, lifetime.Token).ConfigureAwait(false) : new AttachmentContext();
-            var editable = editMessages && turns.Any(NativeEditInput.Terminal) && await EditableAsync(id, scope).ConfigureAwait(false);
+            // A cold event/group lookup may traverse 256 summary pages. Only
+            // pages displayed in history need a rollout observation.
+            var (editable, settings) = await MetadataAsync(id, scope, turns, view).ConfigureAwait(false);
             var projected = turns.Select((turn, index) => HistoryProjection.Turn(turn, mediaContext, items[index], editable)).ToArray();
             if (incomplete && projected.Length > 0) projected[0] = projected[0] with { Truncated = true, ActivityTruncated = true };
             var next = Field(source, "nextCursor"); var nextCursor = UsageProjection.Truthy(next) ? Text(next) ?? throw new ApiFault(502, "history_source_invalid", "Codex supplied an invalid history cursor.") : null;
             if (nextCursor is not null && !CursorRules.WithinBudget(nextCursor)) throw new ApiFault(502, "source_budget_exceeded", "History cursor exceeded its mobile budget.");
-            var page = HistoryProjection.Page(id, projected.Reverse().ToArray(), nextCursor, clock.GetUtcNow().ToUnixTimeMilliseconds()); HistoryQuery.ValidatePage(id, page); context.Check(scope);
+            var page = HistoryProjection.Page(id, projected.Reverse().ToArray(), nextCursor, clock.GetUtcNow().ToUnixTimeMilliseconds());
+            if (settings is { Count: > 0 }) page = HistoryProjection.WithSettings(page, settings);
+            HistoryQuery.ValidatePage(id, page); context.Check(scope);
             if (attachments is not null) await attachments.RetainAsync(all, mediaContext, scope, lifetime.Token).ConfigureAwait(false);
             lock (gate) if (!Current(scope)) throw ApiFault.SourceChanged(); return page;
         }
         finally { lock (gate) if (Current(scope)) pending.Remove(key); }
     }
-    private async Task<bool> EditableAsync(string id, NativeReadScope scope)
+    private async Task<(bool Editable, IReadOnlyDictionary<string, HistoryTurnSettings?>? Settings)> MetadataAsync(
+        string id, NativeReadScope scope, JsonElement[] turns, View view)
     {
+        var checkEdit = editMessages && turns.Any(NativeEditInput.Terminal);
+        var history = view == View.Summary && turns.Length != 0 ? storedContext : null;
+        if (!checkEdit && history is null) return default;
         try
         {
             var thread = await NativeThreadReads.Metadata(context, scope, id, lifetime.Token).ConfigureAwait(false);
             // A retained earlier history page carries the prompt boundary across
             // runtime changes. The current activity and edit RPC gate idleness.
-            return NativeEditInput.SupportedThread(thread) && !SubagentProjection.IsSubagent(thread);
+            var editable = checkEdit && NativeEditInput.SupportedThread(thread) && !SubagentProjection.IsSubagent(thread);
+            var settings = history is null ? null :
+                await history.ReadHistorySettingsAsync(id, thread, scope.Version, turns, lifetime.Token).ConfigureAwait(false);
+            return (editable, settings);
         }
         catch (Exception error) when (error is not OperationCanceledException && error is not ApiFault { Code: "source_changed" })
-        { context.Check(scope); return false; }
+        { context.Check(scope); return default; }
     }
     private static JsonElement[] Items(JsonElement turn)
     {

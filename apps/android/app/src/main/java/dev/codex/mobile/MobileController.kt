@@ -352,6 +352,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 if (composerJob?.isActive != true && composerRetry.canRead(checkedAt) &&
                     (composerLoadError != null || idleDesktop && checkedAt >= nextDesktopComposerReadAt))
                     loadComposer(resetRetry = false)
+                else if (checkedAt >= nextDesktopComposerReadAt) observeChatSettings()
             }
             override fun projectChats(reset: Boolean) { projectState.loadProjectChats(reset) }
             override suspend fun catalog(reset: Boolean) { refreshList(reset) }
@@ -1671,6 +1672,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         mutable.value = mutable.value.copy(questionDictatingId = null, questionDictationPreview = "", questionDictationError = null)
         val selection = saved.composerSelections[id] ?: ComposerSelection()
         mutable.value = mutable.value.copy(composer = null, composerBusy = false, composerErrorIsLoad = false, composerHandoffWaiting = false,
+            speedChanges = saved.snapshots[id]?.speedChanges.orEmpty(), speedObservationFailed = false,
             composerError = commands.recoveryMessage(id), composerCompatibilityIssue = null,
             selectedModel = selection.model, selectedEffort = selection.effort, selectedMode = selection.mode, selectedPluginIds = selection.pluginIds, selectedPermission = selection.permission,
             attachments = visibleAttachments(id), settingsBusy = settingsJobs[id]?.isActive == true, dictating = false, dictationPreview = "")
@@ -1700,7 +1702,27 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private enum class ComposerConnect { Settings, DesktopHandoff }
 
-    private fun loadComposer(connection: ComposerConnect? = null, resetRetry: Boolean = true, background: Boolean = connection == null) {
+    /** Piggyback on the foreground read cycle. Never connect, resume or write from this refresh. */
+    private fun observeChatSettings() {
+        val current = state.value
+        if (!visible || current.composer?.queueOnly != false || current.isSubagent || current.composerBusy ||
+            current.settingsBusy || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain ||
+            composerJob?.isActive == true || composerLoadError != null || !composerRetry.canRead(now())) return
+        loadComposer(resetRetry = false, observation = true)
+    }
+
+    private fun rememberSpeedChange(id: String, options: ComposerOptions) {
+        val current = state.value
+        val change = current.speedTransition(id, options) ?: return
+        val changes = (current.speedChanges + change).takeLast(32)
+        mutable.value = current.copy(speedChanges = changes)
+        val snapshot = saved.snapshots[id] ?: return
+        saved = saved.copy(snapshots = saved.snapshots + (id to snapshot.copy(speedChanges = changes)))
+        scheduleSave()
+    }
+
+    private fun loadComposer(connection: ComposerConnect? = null, resetRetry: Boolean = true,
+                             background: Boolean = connection == null, observation: Boolean = false) {
         val id = state.value.selectedId ?: return
         if (settingsJobs[id]?.isActive == true || composerConnectJob?.isActive == true) return
         if (resetRetry) composerRetry.reset()
@@ -1711,7 +1733,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val reconnect = connection != null && saved.session?.capabilities?.sessionConnect == true
         val requestedHandoff = reconnect && connection == ComposerConnect.DesktopHandoff
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            mutable.value = mutable.value.copy(composerBusy = true)
+            if (!observation) mutable.value = mutable.value.copy(composerBusy = true)
             var acquiringWriter = requestedHandoff
             try {
                 if (acquiringWriter) authorized { connectDesktopHandoff(it, id) }
@@ -1722,7 +1744,14 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 val options = authorized { this.composer(it, id) }
                 if (generation != selectionGeneration || epoch != accountGeneration || state.value.selectedId != id) return@launch
                 val previous = state.value.composer
+                nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
+                if (observation && previous == options) {
+                    composerRetry.reset()
+                    if (state.value.speedObservationFailed) mutable.value = state.value.copy(speedObservationFailed = false)
+                    return@launch
+                }
                 val modeChanged = previous != null && previous.queueOnly != options.queueOnly
+                if (!reconnect && !modeChanged) rememberSpeedChange(id, options)
                 if (!reconnect) invalidateOnComposerModeChange(options)
                 val old = saved.composerSelections[id]
                 val mode = old?.mode?.takeIf { value -> options.modes.any { it.id == value } } ?: options.selectedMode
@@ -1748,19 +1777,25 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 if (!options.queueOnly) desktopHandoffError = null
                 val handoffErrorVisible = error != null && error == desktopHandoffError
                 val handoffWaiting = handoffErrorVisible && (state.value.composerHandoffWaiting || requestedHandoff && options.queueOnly)
-                mutable.value = mutable.value.copy(composer = options, composerBusy = false, composerErrorIsLoad = handoffErrorVisible, composerHandoffWaiting = handoffWaiting,
+                mutable.value = mutable.value.copy(composer = options, composerBusy = false, speedObservationFailed = false,
+                    composerErrorIsLoad = handoffErrorVisible, composerHandoffWaiting = handoffWaiting,
                     composerError = error, composerCompatibilityIssue = null, selectedModel = selected.model, selectedEffort = selected.effort, selectedMode = selected.mode,
                     backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Composer, null),
                     selectedPluginIds = selected.pluginIds, selectedPermission = selected.permission, attachments = visibleAttachments(id))
                 if (modeChanged || reconnect && !options.queueOnly) queueState.refreshOwnership()
                 composerLoadError = null
-                nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
                 composerRetry.reset()
-                if (old != selected) persist()
+                if (old != selected && (!observation || local != stored)) persist()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (epoch != accountGeneration || generation != selectionGeneration) return@launch
                 if (error is ApiFailure && error.status == 401) clearPrivate(error.message)
+                else if (observation && error.isTransientReadFailure() && desktopCompatibilityIssue(error) == null) {
+                    // A passive status refresh cannot block typing or replace a command error.
+                    composerRetry.failed(error, now())
+                    nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
+                    mutable.value = state.value.copy(speedObservationFailed = true)
+                }
                 else {
                     val message = error.message ?: "Composer options could not be loaded."
                     if (acquiringWriter) {
@@ -1855,7 +1890,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 invalidateOnComposerModeChange(refreshed)
                 if (refreshed.queueOnly) mutable.value = mutable.value.copy(composer = refreshed)
                 require(refreshed.speed?.known == true && refreshed.speed.selectedTier.takeUnless { it == "default" } == tier && refreshed.selectedModel == request.model && refreshed.selectedEffort == request.effort) { "The source setting changed again. Refresh before choosing a speed." }
-                mutable.value = mutable.value.copy(composer = refreshed, composerError = null, composerErrorIsLoad = false)
+                rememberSpeedChange(id, refreshed)
+                mutable.value = mutable.value.copy(composer = refreshed, composerError = null, composerErrorIsLoad = false, speedObservationFailed = false)
                 composerLoadError = null
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -1879,8 +1915,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         job.start()
     }
     fun closeSessionStatus() = status.close()
-    fun openSessionStatus() = status.open()
-    fun refreshSessionStatus() = status.refresh()
+    fun openSessionStatus() { status.open(); observeChatSettings() }
+    fun refreshSessionStatus() { status.refresh(); if (now() >= nextDesktopComposerReadAt) observeChatSettings() }
     fun mode(id: String) { if (state.value.composer?.takeUnless { it.queueOnly }?.modes?.any { it.id == id } == true) selection(currentSelection().copy(mode = id)) }
     fun togglePlugin(id: String) {
         val current = currentSelection()

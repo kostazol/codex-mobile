@@ -6,7 +6,7 @@ import java.nio.charset.CharacterCodingException
 internal const val MAX_MESSAGE_MEDIA_BYTES = 8 * 1024 * 1024
 internal const val MAX_MESSAGE_FILE_PREVIEW_BYTES = 20 * 1024 * 1024
 internal const val MAX_MESSAGE_MEDIA_CACHE_BYTES = 16 * 1024 * 1024
-internal const val HISTORY_PROJECTION_VERSION = 10
+internal const val HISTORY_PROJECTION_VERSION = 11
 
 private val visualizationLinkTarget = Regex("codex-visualization:[a-f0-9]{64}")
 

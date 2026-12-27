@@ -1,0 +1,8 @@
+<resources>
+    <string name="status_model_title">Модель и скорость</string>
+    <string name="status_model_replying">Сейчас отвечает</string>
+    <string name="status_model_last_reply">Последний ответ</string>
+    <string name="status_model_effort">Уровень рассуждения</string>
+    <string name="status_model_speed">Скорость чата</string>
+    <string name="status_model_unknown">Нет данных</string>
+</resources>

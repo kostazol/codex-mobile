@@ -10,7 +10,7 @@ private fun TimelineWindow?.groupUi() = HistoryGroupUiState(this?.page != null, 
 internal data class HistoryRowUiState(val selectedId: String?, val theme: String, val turnCurrent: Boolean?,
     val eventCurrent: Boolean, val group: HistoryGroupUiState, val control: HistoryGroupUiState,
     val activity: ActivityUiState, val message: HistoryMessageUiState?, val messages: List<HistoryMessageUiState>,
-    val runningSubagentEvents: Set<String>)
+    val runningSubagentEvents: Set<String>, val historyModelNames: Map<String, String> = emptyMap())
 
 internal fun ScreenState.historyRowUi(row: ConversationRow): HistoryRowUiState {
     val window = timelines[row.turn.id]
@@ -35,12 +35,16 @@ internal fun ScreenState.historyRowUi(row: ConversationRow): HistoryRowUiState {
             event.id.takeIf { running }
         }.toSet()
     } else emptySet()
-    val fallback = row.remoteControl == null && row.previousCount <= 0 && row.remoteGroup?.kind != "work" &&
+    val modelNames = row.settingsChanges.firstOrNull { it.setting == HistorySetting.Model }?.let { change ->
+        composer?.models?.filter { it.label.isNotBlank() && (it.id == change.from || it.id == change.to) }
+            ?.associate { it.id to it.label }
+    }.orEmpty()
+    val fallback = row.settingsChanges.isEmpty() && row.remoteControl == null && row.previousCount <= 0 && row.remoteGroup?.kind != "work" &&
         row.work.isEmpty() && row.remoteGroup?.kind != "actions" && row.event == null
     return HistoryRowUiState(selectedId, theme, window?.current, eventCurrent,
         row.remoteGroup?.let { historyGroups[it.id] }.groupUi(), row.remoteControl?.let { historyGroups[it.id] }.groupUi(),
         activityUi(), row.event?.message?.let { historyMessageUi(row.turn.id, it) },
-        if (fallback) row.turn.messages.map { historyMessageUi(row.turn.id, it) } else emptyList(), runningSubagentEvents)
+        if (fallback) row.turn.messages.map { historyMessageUi(row.turn.id, it) } else emptyList(), runningSubagentEvents, modelNames)
 }
 
 internal data class HistoryTimelineRetry(val turnId: String, val error: String)

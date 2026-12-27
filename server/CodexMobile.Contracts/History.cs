@@ -32,11 +32,14 @@ public sealed record ActivityItem(string Id, string Kind, string Title, string T
 }
 public sealed record TurnFailure(string TurnId, string Kind)
 { [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? CanRetry { get; init; } }
+public sealed record HistoryTurnSettings(string Model, string Effort,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ServiceTier = null);
 public sealed record HistoryTurn(string Id, string Status, double? StartedAt, HistoryMessage[] Messages, bool Truncated)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActivityItem[]? Activity { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? ActivityTruncated { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TimelinePage? Outline { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HistoryTurnSettings? Settings { get; init; }
 }
 public sealed record HistoryPage(int SchemaVersion, string ThreadId, HistoryTurn[] Turns, string? NextCursor, string Revision, long ObservedAt, bool Truncated);
 public sealed record ThreadWorkingDirectoryPage(int SchemaVersion, string ThreadId, string? WorkingDirectory);

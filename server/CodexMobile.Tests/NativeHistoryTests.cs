@@ -43,6 +43,103 @@ internal sealed class HistoryPeer : IAsyncDisposable
 }
 public sealed class NativeHistoryTests
 {
+    [Fact(Timeout = 30000)]
+    public async Task HistoryObservesEachExactTurnWithoutInheritingCurrentOrConflictingSettings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(profile.Root, "sessions")).FullName, "rollout-chat.jsonl");
+        await File.WriteAllLinesAsync(path, [
+            """{"type":"session_meta","payload":{"id":"chat"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"first","model":"model-1","effort":"high","service_tier":"priority","cwd":"private-only"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"second","model":"model-2","effort":"low","service_tier":"default"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"unknown","model":"model-3","effort":"medium"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"mixed","model":"model-1","effort":"high","service_tier":"priority"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"mixed","model":"model-1","effort":"high","service_tier":"default"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"conflict","model":"model-1","effort":"high"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"conflict","model":"model-2","effort":"high"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"conflict","model":"model-1","effort":"high"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"incomplete","model":"model-2"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"invalid","model":"bad value","effort":"high"}}""",
+            """{"type":"response_item","payload":{"type":"turn_context","turn_id":"absent","model":"ignored","effort":"medium"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"other","model":"ignored","effort":"medium"}}"""
+        ], ct);
+        await using var peer = new NativeSourcePeer();
+        peer.Thread = JsonSerializer.SerializeToElement(new { id = "chat", path, model = "today", reasoningEffort = "low", serviceTier = "priority" });
+        var ids = new[] { "first", "second", "unknown", "mixed", "conflict", "incomplete", "invalid", "absent" };
+        peer.ExtraSend = (stream, request) =>
+        {
+            Assert.Equal("thread/turns/list", request.GetProperty("method").GetString());
+            stream.Reply(request, new { data = ids.Reverse().Select(id => new { id, status = "completed", items = Array.Empty<object>() }).ToArray() });
+        };
+        var stored = new NativeStoredContext(profile.Root);
+        await using var history = new NativeHistory(peer.Context, peer.Clock, editMessages: true, storedContext: stored);
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var page = await history.HistoryAsync("chat", epoch, "older", true, ct);
+        Assert.Equal(ids, page.Turns.Select(turn => turn.Id));
+        Assert.Equal(new HistoryTurnSettings("model-1", "high", "priority"), page.Turns[0].Settings);
+        Assert.Equal(new HistoryTurnSettings("model-2", "low", "default"), page.Turns[1].Settings);
+        Assert.Equal(new HistoryTurnSettings("model-3", "medium"), page.Turns[2].Settings);
+        Assert.Equal(new HistoryTurnSettings("model-1", "high"), page.Turns[3].Settings);
+        Assert.All(page.Turns.Skip(4), turn => Assert.Null(turn.Settings));
+        var json = JsonSerializer.SerializeToElement(page, ApiJson.Wire);
+        Assert.DoesNotContain("private-only", json.GetRawText());
+        Assert.False(json.GetProperty("turns")[2].GetProperty("settings").TryGetProperty("serviceTier", out _));
+        Assert.False(json.GetProperty("turns")[4].TryGetProperty("settings", out _));
+        Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "thread/read");
+        Assert.Equal(new ComposerPredictionSettings("model-1", "high"), await stored.ReadTurnSettingsAsync("chat", peer.Thread, "mixed", ct));
+        Assert.Null(await stored.ReadTurnSettingsAsync("chat", peer.Thread, "conflict", ct));
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task HistoryObservationCacheChecksSourceFileIdentityAndActiveProfileBeforeReuse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var active = Directory.CreateDirectory(Path.Combine(profile.Root, "sessions")).FullName;
+        var path = Path.Combine(active, "rollout-chat.jsonl");
+        const string header = """{"type":"session_meta","payload":{"id":"chat"}}""";
+        const string observation = """{"type":"turn_context","payload":{"turn_id":"turn","model":"model-a","effort":"high"}}""";
+        await File.WriteAllLinesAsync(path, [header, observation], ct);
+        var stored = new NativeStoredContext(profile.Root);
+        var turns = new[] { JsonSerializer.SerializeToElement(new { id = "turn" }) };
+        var thread = JsonSerializer.SerializeToElement(new { id = "chat", path });
+        var first = await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct);
+        Assert.NotNull(first);
+        Assert.Equal("model-a", first["turn"]?.Model);
+        Assert.Same(first, await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct));
+        Assert.NotSame(first, await stored.ReadHistorySettingsAsync("chat", thread, 2, turns, ct));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stored.ReadHistorySettingsAsync("chat", thread, 1, turns, cancelled.Token));
+
+        var replacement = Path.Combine(active, "replacement.jsonl");
+        await File.WriteAllLinesAsync(replacement, [header, observation.Replace("model-a", "model-b", StringComparison.Ordinal)], ct);
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
+        File.Move(replacement, path, true);
+        var changed = await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct);
+        Assert.Equal("model-b", changed?["turn"]?.Model);
+        Assert.Null(await stored.ReadHistorySettingsAsync("chat", JsonSerializer.SerializeToElement(new { id = "other", path }), 1, turns, ct));
+        await File.AppendAllTextAsync(path, observation + "\n", ct);
+        var conflict = await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct);
+        Assert.NotNull(conflict);
+        Assert.Null(conflict["turn"]);
+        Assert.Same(conflict, await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct));
+        foreach (var folder in new[] { "archived_sessions", "outside" })
+        {
+            var foreign = Path.Combine(Directory.CreateDirectory(Path.Combine(profile.Root, folder)).FullName, "rollout-chat.jsonl");
+            File.Copy(path, foreign);
+            Assert.Null(await stored.ReadHistorySettingsAsync("chat", JsonSerializer.SerializeToElement(new { id = "chat", path = foreign }), 1, turns, ct));
+        }
+        await File.WriteAllLinesAsync(path, [header.Replace("chat", "other", StringComparison.Ordinal), observation], ct);
+        Assert.Null(await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct));
+        await File.WriteAllLinesAsync(path, [header, observation, new string('x', 8 * 1024 * 1024)], ct);
+        await File.AppendAllTextAsync(path, observation, ct);
+        Assert.Empty((await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct))!);
+        await File.AppendAllTextAsync(path, "\n", ct);
+        Assert.Equal("model-a", (await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct))?["turn"]?.Model);
+    }
+
     private static string Fixtures => Environment.GetEnvironmentVariable("CODEX_MOBILE_RECEIPT_FIXTURES") ?? throw new InvalidOperationException("Run server-test for actual legacy native history fixtures.");
     private static void Equal(string json, object value, string name)
     {

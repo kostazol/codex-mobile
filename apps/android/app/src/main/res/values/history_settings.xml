@@ -1,0 +1,6 @@
+<resources>
+    <string name="history_change_transition">%1$s → %2$s</string>
+    <string name="history_change_model">Model</string>
+    <string name="history_change_effort">Reasoning effort</string>
+    <string name="history_change_speed">Chat speed</string>
+</resources>

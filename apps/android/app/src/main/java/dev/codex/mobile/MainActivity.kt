@@ -546,7 +546,7 @@ class MainActivity : ComponentActivity() {
     val savedUngrouped = state.displaysSavedUngroupedHistory()
     val savedActivity = state.savedHistoryActivity().takeIf { savedUngrouped }
     var expandedWork by rememberSaveable(chatId) { mutableStateOf(state.historyPosition.expandedWork) }
-    val rows = remember(state.selectedId, state.history, state.timelines, state.historyGroups, state.questionAnswerReceipts, state.questions?.threadId, state.questions?.questions, state.activity?.turnId, state.historyPosition, savedUngrouped, savedActivity, expandedWork) { conversationRows(state, expandedWork.toSet()).asReversed() }
+    val rows = remember(state.selectedId, state.history, state.timelines, state.historyGroups, state.questionAnswerReceipts, state.questions?.threadId, state.questions?.questions, state.activity?.turnId, state.historyPosition, savedUngrouped, savedActivity, state.speedChanges, expandedWork) { conversationRows(state, expandedWork.toSet()).asReversed() }
     val latestRows by rememberUpdatedState(rows)
     val history = state.history
     val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
@@ -650,7 +650,7 @@ class MainActivity : ComponentActivity() {
     val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val historyOwner = state.historyThreadOwner()
-    val latestRow = rows.firstOrNull()
+    val latestRow = rows.firstOrNull { it.settingsChanges.isEmpty() }
     val canAcknowledgeResult = conversationVisible && !state.isSubagent && !state.retainedHistory &&
         state.freshness == "Up to date" && !newerHidden && latestRow != null && latestRow.turn.status == "completed" &&
         latestRow.turn.id == history?.turns?.lastOrNull()?.id && !latestRow.cachedSnapshot

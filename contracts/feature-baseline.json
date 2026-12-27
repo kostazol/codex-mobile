@@ -2681,6 +2681,21 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
           "test": "permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "confirmedSpeedChangesStayWithTheChatAndNeverSend"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "transientSpeedObservationDoesNotBlockTheDraftOrInventAChange"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory"
         }
       ]
     },
@@ -2977,7 +2992,7 @@
     },
     {
       "id": "history.desktop-actions",
-      "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded.",
+      "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded. Group confirmed per-turn model, effort and speed changes in quiet separators. Observed chat speed changes stay with the visible conversation.",
       "checks": [
         {
           "layer": "ui",
@@ -2993,6 +3008,31 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.HistoryDesktopActivityScenarioTest",
           "test": "onlyCurrentActiveCompactionClaimsToBeRunning"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "oneSettingsDividerPrecedesTheFirstRowOfAnAdjacentChangedTurn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "missingSettingsAndUnloadedIntervalsNeverImplyAChange"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "observedSpeedFollowsVisibleMessageOrTurnEndWithoutRepeatingAtNextBoundary"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "speedMarkersSkipUnknownAndEquivalentTiersAndStayAnchoredDuringPaging"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryDesktopActivityScenarioTest",
+          "test": "russianHistoryAndStatusDistinguishObservedSettingsFromTheDraft"
         }
       ]
     },
@@ -3810,7 +3850,7 @@
     },
     {
       "id": "session.status",
-      "behavior": "Aligned chat options show only remaining quota percentages, retaining all actions and the four-quarter icon for the smaller window. Details show days, hours and minutes until the source reset deadline, its absolute local date, live monotonic updates and honest unknown/pending states without restoring quota.",
+      "behavior": "Aligned chat options show only remaining quota percentages, retaining all actions and the four-quarter icon for the smaller window. Details show days, hours and minutes until the source reset deadline, its absolute local date, live monotonic updates and honest unknown/pending states without restoring quota. Read-only details distinguish the current or last reply model and effort from the confirmed chat speed and from unsent selections.",
       "checks": [
         {
           "layer": "jvm",
@@ -3836,6 +3876,26 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.QuotaResetTimeTest",
           "test": "minuteRoundingCarriesIntoHoursAndDaysWithoutDiscardingTheRemainder"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "currentAndCompletedRepliesUseTheirOwnModelAndEffort"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "advancingActivityWaitsForTheExactTurnWithoutBorrowingPreviousOrDraftSettings"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "staleConflictingOrUnrelatedHistoryCannotIdentifyAReply"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier"
         }
       ]
     },

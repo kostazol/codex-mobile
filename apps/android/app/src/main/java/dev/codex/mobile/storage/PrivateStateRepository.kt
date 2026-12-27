@@ -90,7 +90,8 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
         it.copy(activities = it.activities + (threadId to ActivitySnapshot(page, now(), ACTIVITY_PROJECTION_VERSION)))
     }
     override suspend fun rememberHistory(threadId: String, page: HistoryPage) = admitReadCache {
-        it.copy(snapshots = it.snapshots + (threadId to Snapshot(page, now(), HISTORY_PROJECTION_VERSION)))
+        val changes = it.snapshots[threadId]?.speedChanges.orEmpty()
+        it.copy(snapshots = it.snapshots + (threadId to Snapshot(page, now(), HISTORY_PROJECTION_VERSION, changes)))
     }
     override fun forgetHistory(threadId: String) { value = value.copy(snapshots = value.snapshots - threadId, activities = value.activities - threadId) }
     override fun attachments(threadId: String?) = value.attachments[threadId].orEmpty()

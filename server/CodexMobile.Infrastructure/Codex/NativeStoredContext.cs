@@ -8,7 +8,7 @@ using static CodexMobile.Infrastructure.Codex.UsageProjection;
 namespace CodexMobile.Infrastructure.Codex;
 
 /// <summary>Bounded reads from the exact local thread's persisted rollout.</summary>
-public sealed class NativeStoredContext(string profileHome)
+public sealed partial class NativeStoredContext(string profileHome)
 {
     private const int HeaderBytes = 32768;
     private const int TailBytes = 1048576;
@@ -37,8 +37,7 @@ public sealed class NativeStoredContext(string profileHome)
         }
     }
 
-    private async Task<T?> ReadRolloutAsync<T>(string id, JsonElement thread, Func<byte[], bool, T?> project,
-        CancellationToken ct, int tailBytes = TailBytes, bool requireActiveSession = false) where T : class
+    private (string Root, string Path)? RolloutPath(string id, JsonElement thread, bool requireActiveSession)
     {
         var nativePath = Text(Field(thread, "path"));
         // App Server can report a canonical Windows drive path with its
@@ -53,14 +52,24 @@ public sealed class NativeStoredContext(string profileHome)
         if (!filename.StartsWith("rollout-", StringComparison.Ordinal) || !filename.EndsWith("-" + id + ".jsonl", StringComparison.Ordinal)) return null;
         var root = sessionDirectories.FirstOrDefault(directory => HistoricalMediaReader.Inside(directory, path));
         if (root is null || requireActiveSession && root != sessionDirectories[0]) return null;
+        return (root, path);
+    }
 
-        using var file = StableMediaFile.Open(root, path);
+    private static async Task<bool> MatchesHeaderAsync(StableMediaFile file, string id, CancellationToken ct)
+    {
         var head = await ReadAtAsync(file, 0, HeaderBytes, ct).ConfigureAwait(false);
         var newline = head.AsSpan().IndexOf((byte)'\n');
-        if (newline < 0) return null;
+        if (newline < 0) return false;
         using var header = JsonDocument.Parse(head.AsMemory(0, newline));
-        if (Text(Field(header.RootElement, "type")) != "session_meta" || Text(Field(Field(header.RootElement, "payload"), "id")) != id) return null;
+        return Text(Field(header.RootElement, "type")) == "session_meta" && Text(Field(Field(header.RootElement, "payload"), "id")) == id;
+    }
 
+    private async Task<T?> ReadRolloutAsync<T>(string id, JsonElement thread, Func<byte[], bool, T?> project,
+        CancellationToken ct, int tailBytes = TailBytes, bool requireActiveSession = false) where T : class
+    {
+        if (RolloutPath(id, thread, requireActiveSession) is not { } location) return null;
+        using var file = StableMediaFile.Open(location.Root, location.Path);
+        if (!await MatchesHeaderAsync(file, id, ct).ConfigureAwait(false)) return null;
         var offset = Math.Max(0, file.Length - tailBytes);
         var tail = await ReadAtAsync(file, offset, tailBytes, ct).ConfigureAwait(false);
         var result = project(tail, offset != 0);
@@ -93,14 +102,14 @@ public sealed class NativeStoredContext(string profileHome)
             settings = observed;
         }
         return settings;
+    }
 
-        static string? ReadSetting(JsonElement payload, string key)
-        {
-            var value = Text(Field(payload, key));
-            return value is { Length: > 0 and <= 200 } &&
-                value.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune) && !Rune.IsWhiteSpace(rune))
-                ? value : null;
-        }
+    private static string? ReadSetting(JsonElement payload, string key)
+    {
+        var value = Text(Field(payload, key));
+        return value is { Length: > 0 and <= 200 } &&
+            value.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune) && !Rune.IsWhiteSpace(rune))
+            ? value : null;
     }
 
     private static string? UserInputAnswer(byte[] bytes, bool partial, string turnId, string itemId, JsonElement question)
@@ -170,14 +179,19 @@ public sealed class NativeStoredContext(string profileHome)
     private static async Task<byte[]> ReadAtAsync(StableMediaFile file, long start, int maximum, CancellationToken ct)
     {
         var bytes = new byte[(int)Math.Min(file.Length - start, maximum)];
+        await FillAsync(file, start, bytes, ct).ConfigureAwait(false);
+        return bytes;
+    }
+
+    private static async Task FillAsync(StableMediaFile file, long start, Memory<byte> bytes, CancellationToken ct)
+    {
         var read = 0;
         while (read < bytes.Length)
         {
-            var count = await file.ReadAtAsync(bytes.AsMemory(read), start + read, ct).ConfigureAwait(false);
+            var count = await file.ReadAtAsync(bytes[read..], start + read, ct).ConfigureAwait(false);
             if (count == 0) throw new IOException("Stored context changed while reading.");
             read += count;
         }
-        return bytes;
     }
 
     private static ContextMeasurement? Latest(byte[] bytes, bool startsMidFile)

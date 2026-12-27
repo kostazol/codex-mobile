@@ -16,6 +16,91 @@ namespace CodexMobile.Tests;
 
 public sealed class LazyHistoryHttpTests
 {
+    [Fact(Timeout = 30000)]
+    public async Task ColdEventLookupSkipsRolloutObservationAcrossPagesButDisplayedHistoryStillReadsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var directory = Directory.CreateDirectory(Path.Combine(profile.Root, "sessions"));
+        var path = Path.Combine(directory.FullName, "rollout-chat.jsonl");
+        await File.WriteAllLinesAsync(path, [
+            """{"type":"session_meta","payload":{"id":"chat"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"older","model":"historical-model","effort":"medium"}}"""
+        ], ct);
+        await using var peer = new NativeSourcePeer();
+        peer.Thread = JsonSerializer.SerializeToElement(new { id = "chat", path });
+        var answer = new { id = "answer", type = "agentMessage", phase = "final_answer", text = "Response" };
+        peer.ExtraSend = (stream, request) =>
+        {
+            var input = request.GetProperty("params");
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list":
+                    var earlier = input.TryGetProperty("cursor", out var cursor) && cursor.GetString() == "previous";
+                    stream.Reply(request, new
+                    {
+                        data = new[] { new { id = earlier ? "older" : "recent", status = "completed", items = new[] { answer } } },
+                        nextCursor = earlier ? null : "previous"
+                    });
+                    break;
+                case "thread/items/list":
+                    stream.Reply(request, new { data = new[] { new { turnId = input.GetProperty("turnId").GetString(), item = answer } } });
+                    break;
+                default: throw new InvalidOperationException("Unexpected native method.");
+            }
+        };
+        var native = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            timeline: new NativeTimeline(peer.Context, peer.Observations, peer.Clock),
+            history: new NativeHistory(peer.Context, peer.Clock, storedContext: new NativeStoredContext(profile.Root)));
+        await using var server = new ServerFixture { OverrideSource = native };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var outline = await Read<TimelinePage>(client, "/v1/threads/chat/turns/older/events?view=desktop", ct);
+        Assert.Equal("Response", Assert.Single(outline.Events).Message?.Text);
+        Assert.Equal(2, peer.Requests.Count(request => request.GetProperty("method").GetString() == "thread/turns/list"));
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "thread/read");
+        var history = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop&cursor=previous", ct);
+        Assert.Equal(new HistoryTurnSettings("historical-model", "medium"), Assert.Single(history.Turns).Settings);
+        Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "thread/read");
+        Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "thread/items/list");
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ObservedTurnSettingsRefreshTheHistoryETagWithoutResettingCompletedEventWindows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        HistoryTurnSettings? observed = null;
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id, [LazyHistoryPeer.Turn() with { Settings = observed }]));
+        await using var server = new ServerFixture { OverrideSource = peer };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        const string route = "/v1/threads/chat/turns?view=desktop";
+        using var first = await client.GetAsync(route, ct);
+        first.EnsureSuccessStatusCode();
+        var before = (await first.Content.ReadFromJsonAsync<HistoryPage>(ApiJson.Wire, ct))!;
+        var root = Assert.Single(before.Turns).Outline!;
+        var groupId = Assert.Single(root.Events, value => value.Kind == "group").Id;
+        var originalReads = peer.EventCalls;
+        observed = new("model-a", "medium", "priority");
+        using var refresh = new HttpRequestMessage(HttpMethod.Get, route);
+        refresh.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        using var second = await client.SendAsync(refresh, ct);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.NotEqual(first.Headers.ETag, second.Headers.ETag);
+        var after = (await second.Content.ReadFromJsonAsync<HistoryPage>(ApiJson.Wire, ct))!;
+        Assert.NotEqual(before.Revision, after.Revision);
+        Assert.Equal(observed, Assert.Single(after.Turns).Settings);
+        Assert.Equal(root.Revision, after.Turns[0].Outline!.Revision);
+        using var poll = new HttpRequestMessage(HttpMethod.Get, route);
+        poll.Headers.IfNoneMatch.Add(second.Headers.ETag!);
+        using var unchanged = await client.SendAsync(poll, ct);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        var group = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + groupId, ct);
+        Assert.Equal(groupId, group.GroupId);
+        Assert.Equal(originalReads, peer.EventCalls);
+    }
+
     private static async Task<T> Read<T>(HttpClient client, string path, CancellationToken ct)
     { using var response = await client.GetAsync(path, ct); response.EnsureSuccessStatusCode(); return (await response.Content.ReadFromJsonAsync<T>(ApiJson.Wire, ct))!; }
     [Theory(Timeout = 30000)]

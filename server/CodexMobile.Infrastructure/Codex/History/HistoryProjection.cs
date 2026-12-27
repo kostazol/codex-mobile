@@ -49,6 +49,15 @@ public static class HistoryProjection
         { Activity = activity.Items, ActivityTruncated = activity.Truncated };
     }
     private static int Bytes(object value) => JsonSerializer.SerializeToUtf8Bytes(value, ApiJson.Wire).Length;
+    internal static HistoryPage WithSettings(HistoryPage page, IReadOnlyDictionary<string, HistoryTurnSettings?> observations)
+    {
+        var turns = page.Turns.Select(turn => observations.GetValueOrDefault(turn.Id) is { } settings
+            ? turn with { Settings = settings } : turn).ToArray();
+        if (turns.All(turn => turn.Settings is null)) return page;
+        // Supplemental evidence must never displace original messages or activity.
+        var result = page with { Turns = turns, Revision = Revision(new { id = page.ThreadId, turns, nextCursor = page.NextCursor }) };
+        return Bytes(result) > HistoryReadLimits.ResponseBytes ? page : result;
+    }
     public static HistoryPage Page(string id, HistoryTurn[] turns, string? nextCursor, long now)
     {
         var selected = turns.ToArray();

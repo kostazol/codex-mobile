@@ -144,7 +144,7 @@ public static class NativeSourceComposition
             var answers = new NativeQuestionAnswers(context, questions, commands, messages, Invalidate, sharedInput);
             var result = new NativeCodexSource(context, observations, clock, catalog, children, new NativeActivityDetails(context, clock), media,
                 uploads: uploads is not null, timeline: new NativeTimeline(context, observations, clock, attachments),
-                history: new NativeHistory(context, clock, attachments, editMessages: edit is not null), activity: activity, questions: questions,
+                history: new NativeHistory(context, clock, attachments, editMessages: edit is not null, storedContext: storedContext), activity: activity, questions: questions,
                 retry: retry, answers: answers, messages: messages, queues: queue, goals: new NativeGoals(context, sessions, messageOwner, Invalidate),
                 chats: new NativeChatLifecycle(context, observations, catalog, sessions, clock, memberships), dictation: localCodexLb ? null : provider.GetRequiredService<NativeDictation>(),
                 pushSubscriptions: () => new NativePushSubscriptions(new NativePushReader(context, owners).Capture,

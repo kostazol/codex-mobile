@@ -49,6 +49,81 @@ class HistoryPresentationTest {
             assertTrue(conversationRows(s.copy(history = s.history!!.copy(turns = s.history.turns.map { it.copy(startedAt = time) }))).none { it.timestamp != null })
         }
     }
+
+    private fun historyWithSettings(vararg settings: TurnSettings?): ScreenState {
+        val turns = settings.mapIndexed { index, settings ->
+            Turn("turn-$index", "completed", startedAt = 100L + index, messages = emptyList(), settings = settings)
+        }
+        val pages = turns.associate { turn ->
+            val page = TimelinePage(1, "chat", turn.id, listOf(events().first(), events().last()),
+                revision = "r", observedAt = 1, grouped = true)
+            turn.id to TimelineWindow(page = page, latest = page, current = true)
+        }
+        return ScreenState(selectedId = "chat", history = HistoryPage(1, "chat", turns, revision = "h", observedAt = 1),
+            timelines = pages)
+    }
+
+    @Test fun oneSettingsDividerPrecedesTheFirstRowOfAnAdjacentChangedTurn() {
+        val a = TurnSettings("a", "high", "fast")
+        val b = TurnSettings("b", "xhigh", "priority")
+        val state = historyWithSettings(a, a, b)
+        val rows = conversationRows(state)
+        val divider = rows.single { it.settingsChanges.isNotEmpty() }
+        assertEquals("turn-settings:turn-2", divider.key)
+        assertEquals(listOf(HistorySettingChange(HistorySetting.Model, "a", "b"),
+            HistorySettingChange(HistorySetting.Effort, "high", "xhigh")), divider.settingsChanges)
+        val next = rows[rows.indexOf(divider) + 1]
+        assertEquals("user", next.event?.message?.role)
+        assertEquals(102L, next.timestamp)
+        assertEquals(conversationRows(historyWithSettings(null, null, null)).map { it.key },
+            rows.filter { it.settingsChanges.isEmpty() }.map { it.key })
+        val catalog = ComposerOptions(models = listOf(ComposerModel("b", "B display name")))
+        val ui = state.copy(composer = catalog, selectedModel = "unrelated").historyRowUi(divider)
+        assertEquals(mapOf("b" to "B display name"), ui.historyModelNames)
+        assertTrue(ui.messages.isEmpty())
+    }
+
+    @Test fun missingSettingsAndUnloadedIntervalsNeverImplyAChange() {
+        val a = TurnSettings("a", "high", null)
+        val b = TurnSettings("b", "medium", "default")
+        val state = historyWithSettings(a, null, b, b.copy(serviceTier = null))
+        assertTrue(conversationRows(state).none { it.settingsChanges.isNotEmpty() })
+        val partial = historyWithSettings(a, b)
+        val page = partial.timelines.getValue("turn-1").page!!.copy(olderCursor = "more")
+        val window = partial.copy(timelines = partial.timelines + ("turn-1" to TimelineWindow(page = page)))
+        assertTrue(conversationRows(window).none { it.settingsChanges.isNotEmpty() })
+        assertEquals("turn-settings:turn-1", conversationRows(partial).single { it.settingsChanges.isNotEmpty() }.key)
+    }
+
+    @Test fun observedSpeedFollowsVisibleMessageOrTurnEndWithoutRepeatingAtNextBoundary() {
+        val a = TurnSettings("a", "high", "default")
+        val b = TurnSettings("a", "high", "priority")
+        val base = historyWithSettings(a, b)
+        val inferred = conversationRows(base).single { it.settingsChanges.isNotEmpty() }
+        assertEquals(listOf(HistorySettingChange(HistorySetting.Speed, "default", "priority")), inferred.settingsChanges)
+        val change = ChatSpeedChange("observed", "turn-0", "default", "fast", afterMessageId = "user")
+        val state = base.copy(speedChanges = listOf(change, change, change.copy(id = "other", turnId = "other")))
+        val visible = conversationRows(state)
+        val speed = visible.single { it.settingsChanges.isNotEmpty() }
+        assertEquals("speed-change:turn-0:observed", speed.key)
+        assertEquals(inferred.settingsChanges, speed.settingsChanges)
+        assertEquals(1, visible.indexOf(speed))
+        val hidden = conversationRows(state.copy(speedChanges = listOf(change.copy(afterMessageId = "hidden"))))
+        assertEquals(speed.key, hidden[2].key)
+        assertEquals("turn-1", hidden[3].turn.id)
+    }
+
+    @Test fun speedMarkersSkipUnknownAndEquivalentTiersAndStayAnchoredDuringPaging() {
+        val a = TurnSettings("a", "high", "default")
+        val base = historyWithSettings(a, a.copy(serviceTier = "unknown"), a)
+        val unknown = ChatSpeedChange("unknown", "turn-1", "unavailable", "default")
+        val unchanged = ChatSpeedChange("alias", "turn-1", "fast", "priority")
+        assertTrue(conversationRows(base.copy(speedChanges = listOf(unknown, unchanged))).none { it.settingsChanges.isNotEmpty() })
+        val live = ChatSpeedChange("live", "turn-1", "default", "priority")
+        val state = base.copy(timelines = base.timelines - "turn-2", speedChanges = listOf(live),
+            historyPosition = HistoryPosition(followLatest = false, anchorKey = "speed-change:turn-1:live"))
+        assertEquals("speed-change:turn-1:live", conversationRows(state).last().key)
+    }
     @Test fun failedUnknownAndUnsupportedActivitiesStayStandaloneWithoutParsingCommands() {
         val source = listOf("failed", "unknown", "running").map { status -> TimelineEvent(status, "activity", activity = ActivityItem(status, "tool", "Terminal", "rg files", status)) } +
             TimelineEvent("mcp", "activity", activity = ActivityItem("mcp", "tool", "GitHub / fetch", "Terminal", "completed"))

@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -38,6 +39,35 @@ private fun date(value: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT,
     })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun StatusModelRow(label: String, value: String, tag: String) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, Modifier.padding(end = 9.dp), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.testTag(tag), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable private fun StatusModelSection(reply: SessionStatusReply?, speedTier: String?) {
+    val unknown = stringResource(R.string.status_model_unknown)
+    val replyLabel = when (reply?.active) {
+        true -> R.string.status_model_replying
+        false -> R.string.status_model_last_reply
+        null -> R.string.composer_model
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.status_model_title), modifier = Modifier.testTag("status-model-title"),
+            style = MaterialTheme.typography.titleMedium)
+        StatusModelRow(stringResource(replyLabel), reply?.modelLabel ?: reply?.model?.let { turnModelLabel(it) } ?: unknown,
+            "status-model")
+        StatusModelRow(stringResource(R.string.status_model_effort), reply?.effort?.let { turnEffortLabel(it) } ?: unknown,
+            "status-effort")
+        StatusModelRow(stringResource(R.string.status_model_speed), speedTier?.let { turnSpeedLabel(it) } ?: unknown,
+            "status-speed")
+        HorizontalDivider(Modifier.padding(top = 6.dp))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SessionStatusSheet(state: SessionStatusUiState, controller: SessionStatusUiActions, monotonicNanos: () -> Long = System::nanoTime) {
     val page = state.sessionStatus?.takeIf { it.threadId == state.selectedId }
@@ -54,6 +84,7 @@ private fun date(value: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT,
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.82f).testTag("session-status-details"), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (state.sessionStatusBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth().testTag("session-status-loading")) }
             if (state.sessionStatusError != null) item { Column { Text(stringResource(R.string.status_unavailable), color = MaterialTheme.colorScheme.error); TextButton(onClick = controller::refreshSessionStatus, modifier = Modifier.testTag("session-status-retry")) { Text(stringResource(R.string.status_refresh)) } } }
+            item { StatusModelSection(state.reply, state.speedTier) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.status_context_title), style = MaterialTheme.typography.titleMedium)

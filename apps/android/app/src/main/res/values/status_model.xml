@@ -1,0 +1,8 @@
+<resources>
+    <string name="status_model_title">Model and speed</string>
+    <string name="status_model_replying">Replying now</string>
+    <string name="status_model_last_reply">Last reply</string>
+    <string name="status_model_effort">Reasoning effort</string>
+    <string name="status_model_speed">Chat speed</string>
+    <string name="status_model_unknown">No data</string>
+</resources>

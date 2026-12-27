@@ -1,9 +1,33 @@
 package dev.codex.mobile
 
+internal data class SessionStatusReply(val active: Boolean, val model: String?, val modelLabel: String?, val effort: String?)
 internal data class SessionStatusUiState(val selectedId: String?, val sessionStatus: SessionStatusPage?,
-    val sessionStatusReceivedNanos: Long?, val sessionStatusBusy: Boolean, val sessionStatusError: String?)
+    val sessionStatusReceivedNanos: Long?, val sessionStatusBusy: Boolean, val sessionStatusError: String?,
+    val reply: SessionStatusReply?, val speedTier: String?)
+
+private fun ScreenState.sessionStatusReply(): SessionStatusReply? {
+    if (retainedHistory || historyError != null) return null
+    val latest = history?.takeIf { it.threadId == selectedId }?.turns?.lastOrNull() ?: return null
+    if (latest.id.isBlank()) return null
+    val active = when (latest.status) {
+        "inProgress" -> true
+        "completed" -> false
+        else -> return null
+    }
+    // Activity can advance before history. Never borrow the preceding reply's settings.
+    if (activityCurrent) {
+        val live = activity?.takeIf { it.threadId == selectedId && it.turnId == latest.id } ?: return null
+        if (active && live.phase == "idle") return null
+        if (!active && (live.phase == "running" || live.phase == "waiting")) return null
+    }
+    val model = latest.settings?.model?.takeIf { it.isNotBlank() }
+    val label = model?.let { id -> composer?.models?.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } }
+    return SessionStatusReply(active, model, label, latest.settings?.effort?.takeIf { it.isNotBlank() })
+}
+
 internal fun ScreenState.sessionStatusUi() = SessionStatusUiState(selectedId, sessionStatus,
-    sessionStatusReceivedNanos, sessionStatusBusy, sessionStatusError)
+    sessionStatusReceivedNanos, sessionStatusBusy, sessionStatusError, sessionStatusReply(),
+    composer?.takeIf { selectedId != null && !settingsBusy && !composerErrorIsLoad && !speedObservationFailed }?.confirmedTier())
 
 internal data class ChatMenuUiState(val selectedId: String?, val selectedChat: Chat?,
     val canCreateThreads: Boolean, val creating: Boolean, val status: SessionStatusUiState,

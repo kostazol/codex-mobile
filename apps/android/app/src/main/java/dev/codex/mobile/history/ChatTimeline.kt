@@ -23,11 +23,18 @@ internal data class ConversationRow(val key: String, val turn: Turn, val event: 
     val work: List<TimelineEvent> = emptyList(), val nested: Boolean = false, val timestamp: Long? = null,
     val remoteGroup: HistoryGroup? = null, val remoteControl: HistoryGroup? = null, val serverProjected: Boolean = false,
     val sourceGroupId: String? = null, val subagentEvents: List<TimelineEvent> = emptyList(),
-    val savedUngrouped: Boolean = false, val cachedSnapshot: Boolean = false)
+    val savedUngrouped: Boolean = false, val cachedSnapshot: Boolean = false,
+    val settingsChanges: List<HistorySettingChange> = emptyList())
 
 /** Two disclosure levels preserve source order and the original per-event keys. */
-internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = emptySet()): List<ConversationRow> = questionReplyRows(state, groupTimelineSubagents(groupHistoryWork(buildList {
+internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = emptySet()): List<ConversationRow> {
     val turns = historySlice(state).turns
+    val work = groupHistoryWork(turnRows(state, turns, expandedWork), expandedWork)
+    val visible = questionReplyRows(state, groupTimelineSubagents(work))
+    return historySettingsRows(turns, visible, state.speedChanges)
+}
+
+private fun turnRows(state: ScreenState, turns: List<Turn>, expandedWork: Set<String>): List<ConversationRow> = buildList {
     val mixedSnapshot = state.displaysSavedUngroupedHistory()
     val savedActivity = state.savedHistoryActivity().takeIf { mixedSnapshot }
     for (turn in turns) {
@@ -76,9 +83,13 @@ internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = em
             activity = savedActivity.items, activityTruncated = savedActivity.truncated)
         add(ConversationRow("live-activity-${savedActivity.turnId}", turn, savedUngrouped = true))
     }
-}, expandedWork)))
+}
 
 @Composable internal fun ConversationTimelineRow(row: ConversationRow, state: HistoryRowUiState, controller: HistoryTimelineUiActions, onAnchorGroup: (String) -> Unit = {}, onToggleWork: (String) -> Unit = {}) {
+    if (row.settingsChanges.isNotEmpty()) {
+        HistorySettingsDivider(row, state.historyModelNames)
+        return
+    }
     val disclosure = disclosureDescription(row.expanded)
     val turnTag = if (row.lastInTurn) Modifier.testTag("turn-${row.turn.id}") else Modifier
     fun toggle(key: String) {

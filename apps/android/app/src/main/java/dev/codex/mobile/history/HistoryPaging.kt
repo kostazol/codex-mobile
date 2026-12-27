@@ -30,7 +30,8 @@ internal fun historySlice(state: ScreenState): HistorySlice {
     }
     val anchor = state.historyPosition.anchorKey
     val anchored = if (state.historyPosition.followLatest || anchor == null) -1 else turns.indexOfLast { turn ->
-        anchor == "summary:${turn.id}" || anchor.startsWith("event:${turn.id}:") || anchor.startsWith("previous:${turn.id}:") || anchor.startsWith("work:${turn.id}:")
+        anchor == "summary:${turn.id}" || anchor.startsWith("event:${turn.id}:") || anchor.startsWith("previous:${turn.id}:") ||
+            anchor.startsWith("work:${turn.id}:") || anchor == "turn-settings:${turn.id}" || anchor.startsWith("speed-change:${turn.id}:")
     }
     var end = if (anchored >= 0) anchored else turns.lastIndex
     if (anchored >= 0) while (end < turns.lastIndex) {

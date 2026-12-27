@@ -45,6 +45,52 @@ subagent participants. Compact activity SHALL omit raw tool rows.
 - **THEN** its saved messages remain readable until a successful current
   history response replaces the snapshot. Network reads use the Desktop view.
 
+### Requirement: Verified settings in Desktop history
+The PC server SHALL attach optional `settings` to a turn only when a complete
+local `turn_context` verifies both `model` and `effort` for that exact thread
+and turn. It SHALL expose `serviceTier` only with independent evidence for
+that turn. The original history and its disclosure boundaries take priority.
+
+#### Scenario: Recover settings for a page of turns
+- **WHEN** the active profile supplies a verified rollout for the thread
+- **THEN** one bounded tail read can supply settings for up to ten unique
+  turn IDs on the page. A cached observation requires the same source,
+  thread, turn set and unchanged file identity.
+- **AND** the server returns only the verified fields. Paths, instructions
+  and other rollout content stay private.
+
+#### Scenario: Evidence is partial or conflicting
+- **WHEN** a turn lacks a usable model or effort, or records disagree on either
+- **THEN** the server omits that turn's settings. Missing or conflicting
+  tier evidence alone leaves the verified pair intact and the speed unknown.
+- **AND** unavailable evidence or insufficient response space leaves original
+  messages and outlines intact. Later settings update the history revision
+  without invalidating unchanged event windows or group references.
+
+### Requirement: Show confirmed setting changes in the conversation
+Android SHALL display changes as read-only dividers, preserving message
+order, copy text, grouping and reading anchors. A divider SHALL describe the
+observed values without assigning an actor, exact change time or routing cause.
+
+#### Scenario: Compare adjacent turns
+- **WHEN** two consecutive visible turns have different verified model,
+  reasoning effort or recognized service tier values
+- **THEN** one divider before the later turn shows the previous and new
+  values for each changed setting. Distinct model IDs remain distinguishable
+  even when their display names coincide.
+- **AND** the first visible turn, a hidden intervening turn, a paging gap
+  or missing evidence for a setting cannot establish a change in that setting.
+
+#### Scenario: Observe a chat speed change between history reads
+- **WHEN** two confirmed composer observations show different speeds for the
+  same selected chat and current history supplies a matching latest turn
+- **THEN** Android can show the change after that turn's observed message or
+  at the end of its visible rows when the message is unavailable. The next
+  turn boundary does not repeat the same observed destination speed.
+- **AND** Android retains up to 32 such observations with that chat's local
+  snapshot. Changes between reads may be missed. A change in chat speed
+  alone establishes no service tier for the running turn.
+
 ### Requirement: Desktop conversation hierarchy
 Completed Desktop history SHALL keep user inputs, interactive questions and
 the final answer visible with a preceding-work disclosure. Consecutive
