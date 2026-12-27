@@ -1344,7 +1344,11 @@
         "jvm: dev.codex.mobile.SharedQueueStateTest / queueMoveUsesWireOrderCompletenessWithLegacyTruncationFallback",
         "jvm: dev.codex.mobile.SharedQueueStateTest / consumedRowRefusalRefreshesAndAllowsChangingTheRemainingQueue",
         "jvm: dev.codex.mobile.SharedQueueStateTest / refusedEditRetainsEditorTextAndRefreshesTheSavedOriginal",
-        "ui: dev.codex.mobile.QueueLayoutScenarioTest / queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim"
+        "ui: dev.codex.mobile.QueueLayoutScenarioTest / queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim",
+        "jvm: dev.codex.mobile.StateTest / queueEditorFollowsUnchangedSecondMessageAcrossPollsAndSavesOnlyOnTap",
+        "jvm: dev.codex.mobile.StateTest / queueEditorRequiresAnotherTapAfterARevisionConflictEvenIfTheRowIsUnchanged",
+        "jvm: dev.codex.mobile.StateTest / queueEditorKeepsTextButNeverOverwritesChangedRemovedOrDispatchingRows",
+        "ui: dev.codex.mobile.QueueLayoutScenarioTest / editingSecondQueuedMessageSurvivesRemovalOfFirstWithNewRevision"
       ]
     },
     {

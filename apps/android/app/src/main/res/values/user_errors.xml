@@ -17,6 +17,11 @@
     <string name="failure_queue">The Mobile queue is unavailable. Your draft has been kept. Send now is a separate action.</string>
     <string name="failure_queue_check">The queue change could not be confirmed. Check the Mobile queue before making another change.</string>
     <string name="failure_refresh_queue">Refresh the Mobile queue before changing it.</string>
+    <string name="failure_queue_edit_changed">This message changed on the computer. Copy your edits, cancel editing, then reopen the message.</string>
+    <string name="failure_queue_edit_gone">This message left the queue. Copy your edits before you cancel editing.</string>
+    <string name="failure_queue_edit_locked">This message can no longer be edited. Copy your edits before you cancel editing.</string>
+    <string name="queue_edit_saving">Saving changes to the queued message…</string>
+    <string name="queue_edit_retry">The queue was updated. Your changes were not saved. Tap the checkmark to try again.</string>
     <string name="failure_saved_queue">The Codex queue is unavailable. The saved change is still pending.</string>
     <string name="failure_permissions">The selected permissions are unavailable. Refresh or keep the current permissions.</string>
     <string name="failure_save">Could not save local state.</string>

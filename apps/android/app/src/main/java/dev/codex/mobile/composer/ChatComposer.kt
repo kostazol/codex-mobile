@@ -292,7 +292,14 @@ private enum class DeliveryChoice { Review, Retry }
                         Text(stringResource(R.string.ui_editing_queue), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         TextButton(onClick = controller.queueActions::cancelQueueEdit, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-edit-cancel")) { Text(stringResource(R.string.ui_cancel)) }
                     }
-                    state.queueUi.queueEditError?.let { Text(userErrorText(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-error")) }
+                    val editError = state.queueUi.queueEditError
+                    if (editError != null) {
+                        Text(userErrorText(editError), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-error"))
+                    } else if (queueEdit.saveConflict && state.queueUi.queueEditCanSave) {
+                        Text(stringResource(R.string.queue_edit_retry), style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp).testTag("queue-edit-retry"))
+                    }
                     if (queueEdit.item.attachments.isNotEmpty() || queueEdit.item.message.pluginIds.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(queueEdit.item.attachments, key = { "file-${it.id}" }) { file ->
                             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 240.dp).testTag("queue-edit-attachment-${file.id}").semantics(mergeDescendants = true) {}) {

@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import org.junit.Assert.*
 import org.junit.Rule
@@ -30,6 +31,71 @@ import org.junit.Test
 /** Synthetic queue layout and capability coverage in a narrow viewport with larger text. */
 class QueueLayoutScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun editingSecondQueuedMessageSurvivesRemovalOfFirstWithNewRevision() {
+        val first = QueueItem("first", MessageRequest("first-op", "First message"), emptyList(), "queued", createdAt = 1)
+        val second = QueueItem("second", MessageRequest("second-op", "Second message", "reference-model-1", "medium"),
+            emptyList(), "queued", createdAt = 2)
+        val edited = "Edited second message"
+        val draft = "Keep this independent draft"
+        val fixture = ComposerReferenceFixture()
+        val api = fixture.api
+        val controller = fixture.controller
+        fun ready(tag: String): SemanticsNodeInteraction {
+            val enabled = hasTestTag(tag) and isEnabled()
+            compose.waitUntil(5000) { compose.onAllNodes(enabled).fetchSemanticsNodes().size == 1 }
+            return compose.onNode(enabled).assertIsDisplayed()
+        }
+        try {
+            api.queueItems = listOf(first, second)
+            fixture.show(compose)
+            val original = requireNotNull(controller.state.value.queue)
+            val input = compose.onNodeWithTag("draft-input")
+            input.assertTextEquals(draft)
+            compose.onNodeWithTag("queue-list").performScrollToNode(hasTestTag("queue-more-second"))
+            ready("queue-more-second").performClick()
+            ready("queue-edit-second").performClick()
+            input.assertTextEquals(second.message.text).performTextReplacement(edited)
+            compose.waitUntil(5000) { controller.state.value.queueEdit?.text == edited }
+
+            // Another client removes the first row. Only the subsequent edit comes from this composer.
+            val removal = QueueMutation("other-client", original.revision, "remove", first.id)
+            val updated = runBlocking(Dispatchers.Main.immediate) {
+                api.changeQueue(api.session.accessToken, original.threadId, removal).also { controller.refreshQueue() }
+            }
+            assertNotEquals(original.revision, updated.revision)
+            compose.waitUntil(5000) {
+                val state = controller.state.value
+                state.queueCurrent && state.queue?.revision == updated.revision && !state.queueBusy
+            }
+            input.assertTextEquals(edited)
+            compose.onNodeWithTag("queue-edit-error").assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(draft, controller.state.value.draft)
+                assertEquals(listOf(second), api.queueItems)
+                assertEquals(listOf(removal), api.queueMutations)
+            }
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle()
+            ready("send-message").assertContentDescriptionEquals(compose.activity.getString(R.string.ui_save_queue)).performClick()
+            compose.waitUntil(5000) {
+                val state = controller.state.value
+                state.queueCurrent && state.queueEdit == null && !state.queueMutating &&
+                    state.queue?.items?.singleOrNull()?.message?.text == edited
+            }
+            compose.runOnIdle {
+                val request = api.queueMutations.drop(1).single()
+                assertEquals("edit", request.action)
+                assertEquals(second.id, request.itemId)
+                assertEquals(updated.revision, request.expectedRevision)
+                assertEquals(edited, request.text)
+                assertEquals(listOf(second.copy(message = second.message.copy(text = edited))), api.queueItems)
+                assertTrue(api.sent.isEmpty())
+                assertTrue(api.delivered.isEmpty())
+                assertEquals(draft, controller.state.value.draft)
+            }
+            input.assertTextEquals(draft)
+        } finally { fixture.close() }
+    }
 
     @Test fun queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim() {
         val threadId = "reference-chat"

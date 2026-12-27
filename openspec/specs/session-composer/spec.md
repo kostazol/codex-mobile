@@ -1035,6 +1035,19 @@ Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
 - **WHEN** an edit refers to an obsolete queue revision
 - **THEN** it is rejected without replacing a newer queue.
 
+#### Scenario: The queue changes around an open editor
+- **WHEN** a fresh queue read changes the revision while another row leaves
+  or send-now availability changes
+- **THEN** Android updates the editor revision with the same snapshot only
+  if the selected waiting row remains editable with the same ID, creation
+  time, original message, attachments and attachment previews.
+- **AND** it retains the entered text, editor identity and independent draft.
+  Saving targets that item by ID with the current revision. A changed,
+  missing or read-only item keeps the edited text but blocks saving.
+- **AND** after a confirmed `409 queue_conflict` the app refreshes the queue
+  and requires a new tap to save an unchanged row. It never updates a pending
+  request or repeats an edit on its own.
+
 #### Scenario: Queue previews are shortened while all rows remain visible
 - **WHEN** the complete sequence of queue IDs fits within the row limit and
   message previews need shortening to fit the response budget

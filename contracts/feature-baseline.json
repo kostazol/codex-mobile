@@ -2371,7 +2371,7 @@
     },
     {
       "id": "queue.actions",
-      "behavior": "Edit, reorder, send and cancel retain independent drafts and survive recreation. Current native queue permissions determine the available row actions. A verified complete order retains moves when only message previews are shortened. Confirmed row and edit refusals refresh the queue and restore actions on remaining rows. Refused edits retain editor text and display any saved original supplied by the server.",
+      "behavior": "Edit, reorder, send and cancel retain independent drafts and survive recreation. Current native queue permissions determine the available row actions. A verified complete order retains moves when only message previews are shortened. Confirmed row and edit refusals refresh the queue and restore actions on remaining rows. Refused edits retain editor text and display any saved original supplied by the server. An untouched waiting item remains editable when another row changes. After a revision refusal, only an explicit save can submit another edit.",
       "checks": [
         {
           "layer": "jvm",
@@ -2412,6 +2412,26 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.QueueLayoutScenarioTest",
           "test": "queueOnlyRestoresOnlyTheExplicitlyFlaggedSavedClaim"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "queueEditorFollowsUnchangedSecondMessageAcrossPollsAndSavesOnlyOnTap"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "queueEditorRequiresAnotherTapAfterARevisionConflictEvenIfTheRowIsUnchanged"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "queueEditorKeepsTextButNeverOverwritesChangedRemovedOrDispatchingRows"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.QueueLayoutScenarioTest",
+          "test": "editingSecondQueuedMessageSurvivesRemovalOfFirstWithNewRevision"
         }
       ]
     },

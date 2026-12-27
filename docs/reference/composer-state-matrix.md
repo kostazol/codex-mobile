@@ -50,7 +50,7 @@ change the visual inventory or accept a new original baseline.
 | Q01 | Zero, one and several queued messages | Position above editor, count/order, compact/expanded states and overflow menu. |
 | Q02 | Enqueue while active | Exact payload, settings scope, row identity and cleared/preserved draft; no premature send. |
 | Q03 | Queued-item actions | Inventory actual menu and gestures; compare every observed action, including Send now when present. |
-| Q04 | Edit and cancel editing | Restore text/files/settings where applicable, preserve unrelated draft and original order. |
+| Q04 | Edit and cancel editing | Restore text/files/settings where applicable, preserve unrelated draft and original order. Edit the second row as the first leaves. Preserve input and save once against the refreshed revision. Keep a changed target protected. |
 | Q05 | Remove and undo if offered | Correct item identity and payload restoration; no duplicate or reordered delivery. |
 | Q06 | Pause/reorder if offered | Source state, ordering, affordances and resume behavior; otherwise record observed absence. |
 | Q07 | Send now during active command | Source claim/delivery and UI transition, simultaneous PC action, exactly which item is affected. |

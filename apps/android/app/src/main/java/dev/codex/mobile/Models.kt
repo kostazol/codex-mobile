@@ -208,7 +208,8 @@ internal fun validateQueuePage(page: QueuePage, id: String) {
 @Serializable data class QueueMutation(val operationId: String, val expectedRevision: String, val action: String, val itemId: String?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val text: String? = null, @EncodeDefault(EncodeDefault.Mode.NEVER) val index: Int? = null)
 @Serializable data class PendingQueueMutation(val request: QueueMutation, val uncertain: Boolean = false)
-data class QueueEditState(val threadId: String, val itemId: String, val text: String, val revision: String, val item: QueueItem, val contextId: String)
+data class QueueEditState(val threadId: String, val itemId: String, val text: String, val revision: String,
+    val item: QueueItem, val contextId: String, val saveConflict: Boolean = false)
 @Serializable data class DictationResult(val operationId: String, val text: String)
 @Serializable internal data class DictationStatusResponse(val available: Boolean)
 data class DictationTarget(val threadId: String, val questionId: String? = null, val turnId: String? = null, val queueItemId: String? = null, val queueEditContextId: String? = null)

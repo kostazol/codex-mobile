@@ -17,6 +17,11 @@
     <string name="failure_queue">Очередь на телефоне недоступна. Черновик сохранён. Чтобы отправить его сразу, выберите «Отправить сейчас».</string>
     <string name="failure_queue_check">Изменение не подтверждено. Проверьте очередь на телефоне перед следующим изменением.</string>
     <string name="failure_refresh_queue">Сначала обновите очередь на телефоне.</string>
+    <string name="failure_queue_edit_changed">Сообщение изменилось на компьютере. Скопируйте свои правки, нажмите «Отмена» и откройте сообщение заново.</string>
+    <string name="failure_queue_edit_gone">Сообщения уже нет в очереди. Скопируйте свои правки перед отменой.</string>
+    <string name="failure_queue_edit_locked">Это сообщение больше нельзя изменить. Скопируйте свои правки перед отменой.</string>
+    <string name="queue_edit_saving">Сохраняем изменения в очереди…</string>
+    <string name="queue_edit_retry">Очередь обновилась. Правки не сохранились. Нажмите галочку ещё раз.</string>
     <string name="failure_saved_queue">Очередь Codex недоступна. Сохранённое изменение всё ещё ожидает подтверждения.</string>
     <string name="failure_permissions">Выбранные разрешения недоступны. Обновите список или оставьте текущие разрешения.</string>
     <string name="failure_save">Не удалось сохранить данные на телефоне. Проверьте свободное место.</string>

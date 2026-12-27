@@ -969,16 +969,91 @@ class StateTest {
         assertNull(c.state.value.queueEdit); assertEquals("Independent draft", c.state.value.draft)
         assertTrue(api.sent.isEmpty()); assertTrue(store.value.pendingQueueMutations.isEmpty()); c.background()
     }
+    @Test fun queueEditorFollowsUnchangedSecondMessageAcrossPollsAndSavesOnlyOnTap() = runTest {
+        val api = QueueApi()
+        val original = api.rows.last()
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01",
+            drafts = mapOf("chat-01" to "Independent draft")))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.beginQueueEdit(original.id)
+        val editor = c.state.value.queueEdit!!
+        c.queueEditText("Revised second message")
+        // An unrelated revision can arrive while the row is still in the same position.
+        api.revision++
+        advanceTimeBy(5000); runCurrent() // The initial poll starts before the first queue response.
+        assertEquals("queue-2", c.state.value.queue?.revision)
+        assertNull(c.state.value.queueEditError)
+        assertTrue(c.state.value.queueEditCanSave)
+        // Desktop then consumes the first message and changes send-now availability.
+        api.rows = listOf(original.copy(canSendNow = true))
+        api.revision++
+        advanceTimeBy(1000); runCurrent()
+        val refreshed = c.state.value
+        assertEquals("queue-3", refreshed.queueEdit?.revision)
+        assertEquals(editor.contextId, refreshed.queueEdit?.contextId)
+        assertEquals("Revised second message", refreshed.queueEdit?.text)
+        assertTrue(refreshed.queueEditCanSave)
+        assertTrue(api.mutations.isEmpty())
+        c.saveQueueEdit(); c.saveQueueEdit(); runCurrent()
+        val edit = api.mutations.single()
+        assertEquals("edit", edit.action)
+        assertEquals(original.id, edit.itemId)
+        assertEquals("queue-3", edit.expectedRevision)
+        assertEquals("Revised second message", api.rows.single().message.text)
+        assertNull(c.state.value.queueEdit)
+        assertEquals("Independent draft", c.state.value.draft)
+        assertTrue(api.sent.isEmpty()); assertTrue(store.value.pendingQueueMutations.isEmpty())
+        c.background()
+    }
+
+    @Test fun queueEditorRequiresAnotherTapAfterARevisionConflictEvenIfTheRowIsUnchanged() = runTest {
+        val api = QueueApi()
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.beginQueueEdit("q-two"); c.queueEditText("Keep this edit")
+        api.conflict = true
+        c.saveQueueEdit(); runCurrent()
+        val refused = api.mutations.single()
+        assertEquals("queue-1", refused.expectedRevision)
+        assertTrue(store.value.pendingQueueMutations.isEmpty())
+        assertEquals("Keep this edit", c.state.value.queueEdit?.text)
+        assertEquals("queue-2", c.state.value.queue?.revision)
+        assertTrue(c.state.value.queueEdit!!.saveConflict)
+        assertTrue(c.state.value.queueEditCanSave)
+        api.conflict = false
+        c.saveQueueEdit(); runCurrent()
+        assertEquals(2, api.mutations.size)
+        assertNotEquals(refused.operationId, api.mutations.last().operationId)
+        assertEquals("queue-2", api.mutations.last().expectedRevision)
+        assertEquals("Keep this edit", api.rows.last().message.text)
+        assertNull(c.state.value.queueEdit)
+        assertTrue(api.sent.isEmpty())
+        c.background()
+    }
+
     @Test fun queueEditorKeepsTextButNeverOverwritesChangedRemovedOrDispatchingRows() = runTest {
-        for (change in listOf("changed", "removed", "dispatching")) {
+        for (change in listOf("changed", "removed", "dispatching", "replaced", "files", "previews", "settings", "read-only")) {
             val api = QueueApi(); val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01", drafts = mapOf("chat-01" to "Original"))), backgroundScope) { 1000 }
             runCurrent(); c.foreground(); runCurrent(); c.beginQueueEdit("q-one"); c.queueEditText("Keep edited text")
             api.rows = when (change) {
                 "removed" -> api.rows.drop(1)
                 "dispatching" -> api.rows.map { if (it.id == "q-one") it.copy(state = "dispatching") else it }
+                "replaced" -> api.rows.map { it.copy(message = it.message.copy(operationId = "new-${it.id}")) }
+                "files" -> api.rows.map { it.copy(attachments = emptyList()) }
+                "previews" -> api.rows.map { it.copy(previewAttachments = listOf(QueuePreviewAttachment("new.png", "image"))) }
+                "settings" -> api.rows.map { it.copy(message = it.message.copy(model = "model-b")) }
+                "read-only" -> api.rows.map { it.copy(editable = false) }
                 else -> api.rows.map { if (it.id == "q-one") it.copy(message = it.message.copy(text = "Changed on PC")) else it }
             }; api.revision++; c.refreshQueue(); runCurrent()
             assertEquals("Keep edited text", c.state.value.queueEdit!!.text); assertFalse(c.state.value.queueEditCanSave); assertNotNull(c.state.value.queueEditError)
+            val expected = when (change) {
+                "removed" -> R.string.failure_queue_edit_gone
+                "dispatching", "read-only" -> R.string.failure_queue_edit_locked
+                else -> R.string.failure_queue_edit_changed
+            }
+            assertEquals(expected, failureResource(c.state.value.queueEditError!!))
             c.saveQueueEdit(); runCurrent(); assertTrue(api.mutations.isEmpty()); assertTrue(api.sent.isEmpty()); assertEquals("Original", c.state.value.draft)
             c.cancelQueueEdit(); if (change == "changed") { c.beginQueueEdit("q-one"); assertEquals("Changed on PC", c.state.value.queueEdit!!.text); assertTrue(c.state.value.queueEditCanSave) }
             c.background()

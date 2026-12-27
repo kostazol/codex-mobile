@@ -33,15 +33,40 @@ internal fun List<QueueItem>.canMoveQueueItem(from: Int, to: Int): Boolean =
 
 internal fun QueueItem.isRecoverableSavedRow(): Boolean = state == "queued" || (state == "failed" && canSendNow)
 
+internal const val QUEUE_EDIT_CHANGED = "This message changed on the computer. Copy your edits, cancel editing, then reopen the message."
+internal const val QUEUE_EDIT_GONE = "This message left the queue. Copy your edits before you cancel editing."
+internal const val QUEUE_EDIT_LOCKED = "This message can no longer be edited. Copy your edits before you cancel editing."
+
+private fun QueueItem.matchesOriginal(original: QueueItem): Boolean =
+    id == original.id && createdAt == original.createdAt && message == original.message &&
+        attachments == original.attachments && previewAttachments == original.previewAttachments
+
+private val QueueItem.canEdit get() = state == "queued" && canMutate && editable
+
+private fun QueueEditState.matchesRequest(id: String, request: QueueMutation): Boolean =
+    request.action == "edit" && threadId == id && itemId == request.itemId &&
+        revision == request.expectedRevision && text == request.text
+
+// The revision covers the whole queue. Follow a waiting row across changes to its
+// neighbors or send-now availability, never across a different or missing original.
+private fun QueueObservation.editAfterRefresh(next: QueuePage): QueueEditState? {
+    val editor = edit ?: return null
+    if (pending || mutating || uncertain || editor.threadId != next.threadId ||
+        editor.revision != page?.revision || editor.revision == next.revision) return editor
+    val row = next.items.singleOrNull { it.id == editor.itemId } ?: return editor
+    if (!row.canEdit || !row.matchesOriginal(editor.item)) return editor
+    return editor.copy(revision = next.revision, item = row)
+}
+
 internal fun queueEditProblem(view: QueueObservation, threadId: String?, isSubagent: Boolean, capabilities: Capabilities?): String? {
     val edit = view.edit ?: return null
     if (edit.threadId != threadId || isSubagent) return "This queued editor is no longer available. Cancel editing to return to your draft."
     if (capabilities?.messageQueue != true) return "The Codex queue is unavailable for editing."
     if (view.pending || view.mutating) return view.mutationError ?: "Confirming this queue change. Your independent draft is safe."
     val page = view.page?.takeIf { it.threadId == edit.threadId && view.current } ?: return view.error ?: "Refresh the Mobile queue before saving this edit."
-    val item = page.items.find { it.id == edit.itemId } ?: return "This queued message is no longer present. Copy your edited text if needed, then cancel editing."
-    if (item.state != "queued" || !item.canMutate || !item.editable) return "This queued message can no longer be edited. Copy your text if needed, then cancel editing."
-    if (page.revision != edit.revision || item.message != edit.item.message || item.attachments != edit.item.attachments) return "The queue changed while you were editing. Copy your text if needed, cancel, then reopen the current message."
+    val item = page.items.find { it.id == edit.itemId } ?: return QUEUE_EDIT_GONE
+    if (!item.canEdit) return QUEUE_EDIT_LOCKED
+    if (page.revision != edit.revision || !item.matchesOriginal(edit.item)) return QUEUE_EDIT_CHANGED
     return view.mutationError
 }
 
@@ -144,7 +169,8 @@ internal class QueueCoordinator(
                     }
                 }
                 if (!currentOwner()) return@launch
-                val refreshed = view.copy(page = next, current = true, error = null, compatibilityIssue = null, backgroundRetry = false)
+                val refreshed = view.copy(page = next, edit = view.editAfterRefresh(next), current = true,
+                    error = null, compatibilityIssue = null, backgroundRetry = false)
                 view = if (matchedMutation == null) refreshed else refreshed.copy(pending = false, uncertain = false, mutationError = null)
                 snapshotChanged()
             } catch (failure: Exception) {
@@ -264,9 +290,8 @@ internal class QueueCoordinator(
                 validateQueuePage(page, id); storage.removeQueueMutation(id, pending.request.operationId)
                 if (context().threadId == id) {
                     val edit = view.edit
-                    val accepted = edit != null && pending.request.action == "edit" && edit.threadId == id && edit.itemId == pending.request.itemId && edit.revision == pending.request.expectedRevision && edit.text == pending.request.text
                     view = view.copy(page = page, current = context().visible, error = null, mutationError = null,
-                        mutationCompatibilityIssue = null, edit = edit.takeUnless { accepted })
+                        mutationCompatibilityIssue = null, edit = edit?.takeUnless { it.matchesRequest(id, pending.request) })
                 }
                 persistLatest()
             } catch (failure: Exception) {
@@ -281,8 +306,17 @@ internal class QueueCoordinator(
                     )
                 if (refused) { storage.removeQueueMutation(id, pending.request.operationId); refreshAfterFailure = true }
                 else if (dispatched && (failure !is ApiFailure || failure.status == 409 || failure.code == "command_outcome_unknown")) storage.markQueueMutationUncertain(id, pending)
-                if (context().threadId == id) view = view.copy(current = false, mutationError = failure.message ?: "The queue change could not be confirmed. Retry checks the same saved receipt.",
-                    mutationCompatibilityIssue = desktopCompatibilityIssue(failure) ?: view.mutationCompatibilityIssue)
+                if (context().threadId == id) {
+                    val edit = view.edit
+                    if (dispatched && failure is ApiFailure && failure.status == 409 && failure.code == "queue_conflict" &&
+                        edit != null && edit.matchesRequest(id, pending.request)) {
+                        // This operation was refused. Only a new tap after the refresh can create another one.
+                        view = view.copy(current = false, edit = edit.copy(saveConflict = true))
+                    } else {
+                        view = view.copy(current = false, mutationError = failure.message ?: "The queue change could not be confirmed. Retry checks the same saved receipt.",
+                            mutationCompatibilityIssue = desktopCompatibilityIssue(failure) ?: view.mutationCompatibilityIssue)
+                    }
+                }
                 if (!dispatched) {
                     storageFailed()
                     return@launch

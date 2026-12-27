@@ -1540,6 +1540,14 @@ while preserving the original native context, `move` changes order and `remove`
 discards the item. `send_now` requires the item's `canSendNow` permission and
 durable claim. A stale revision returns `409 queue_conflict`. Exact retries
 retain one mutation, and an unknown dispatch is never replayed automatically.
+
+A revision describes the whole queue. While editing, Android can adopt a new
+revision if the same waiting item remains editable with unchanged creation
+time, original message, attachments and attachment previews. Its position
+and send-now availability can change independently. A refused edit with
+`409 queue_conflict` requires a refresh and an explicit new save. Pending
+writes keep their original revision and operation ID.
+
 `409 queue_item_unavailable` means the requested row was no longer waiting.
 An exact native refusal for the edited item returns that code even if it was
 still waiting during the last snapshot read. A native reorder rejected because

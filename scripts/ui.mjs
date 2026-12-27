@@ -858,7 +858,7 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (queueLayoutOnly) {
     if (serialArg < 0) adbText(['shell', 'pm', 'grant', packageName, 'android.permission.RECORD_AUDIO']);
-    const queueLayoutMs = await instrumentation('QueueLayoutScenarioTest', [], 'QueueLayoutScenarioTest', 2);
+    const queueLayoutMs = await instrumentation('QueueLayoutScenarioTest', [], 'QueueLayoutScenarioTest', 3);
     await waitDeviceRateWindow('after queue-layout fixture observation');
     for (const name of ['queue-narrow-native.png', 'queue-narrow-recovery.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -958,7 +958,7 @@ try {
   const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
   for (const name of ['message-file-image-preview.png', 'message-image-rotated.png', 'message-attachments.png', 'message-image-preview.png', 'message-attachment-only.png', 'message-attachment-missing.png', 'message-file-reader.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
-  const queueLayoutMs = await instrumentation('QueueLayoutScenarioTest', [], 'QueueLayoutScenarioTest', 2);
+  const queueLayoutMs = await instrumentation('QueueLayoutScenarioTest', [], 'QueueLayoutScenarioTest', 3);
   await waitDeviceRateWindow('after queue-layout fixture observation');
   for (const name of ['queue-narrow-native.png', 'queue-narrow-recovery.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
