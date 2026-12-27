@@ -5,6 +5,40 @@ are explicit. This guide describes the commands and reports. The specification
 defines current requirements for test selection, evidence, authorization and
 delivery timing. [Validation and delivery specification](../openspec/specs/validation-delivery/spec.md)
 
+## Compact agent output
+
+Use the same validator in an agent session. Each command prints one small
+JSON object. The normal commands without `--summary` retain their existing
+output for scripts that consume full receipts.
+
+```sh
+node scripts/mobile.mjs validation plan --summary
+node scripts/mobile.mjs validation run --summary
+node scripts/mobile.mjs validation status --summary
+```
+
+The plan points to the exact full selection in `details`. Check its changed
+paths, unknown paths and selection reasons against the task. The run waits
+for all selected workers and records stdout and stderr in a private local
+runner log. Wait for the process to exit once. A shell session returned
+by the host is still running. Keep waiting on the same handle without
+reading log tails. The validator uses no language model.
+
+A normal run succeeds only with a fresh admission bound to that execution.
+The result includes the attempt ID, producer and counts of executed and
+reused stages. `--functional-only` and `--offline` may finish successfully
+with `status=functional` and pending checks. Neither permits delivery.
+The summary never replaces the receipts checked by the delivery tools.
+
+On failure, read only the reported failed stage logs, or the runner log for
+setup and admission errors. Keep diagnostics short and exclude secrets,
+messages and private paths. A failure before lock acquisition has no new
+attempt and cannot inherit an earlier pass. After a restart, status reads
+the latest execution on disk. Check its attempt and producer. A running
+record without the lock is interrupted. Use the existing interruption
+procedure below to investigate a stale lock. Status is a read operation,
+so inspect its JSON even when the status command exits zero.
+
 ## Windows Setup validation
 
 For changes to Setup dispatch, installation paths, or sign-in registration,

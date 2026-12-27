@@ -137,7 +137,7 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   when supported. Otherwise do the same work sequentially. Share assumptions,
   touched paths and evidence with the coordinating agent. Coordinate overlap
   before editing. Run only one Gradle/UI or shared validation pipeline at a time.
-- Run `node scripts/mobile.mjs validation plan` before and after changes.
+- Run `node scripts/mobile.mjs validation plan --summary` before and after changes.
   Inspect the changed paths, selected checks and reasons. Compare them with
   the task diff because the default baseline can include earlier work.
   Reproduce regressions before fixing them. Update the implementation,
@@ -149,7 +149,18 @@ another mutation. Never replay a consumed activation plan or delete its lock.
   consumer of any changed setup inputs in that test. Use the
   [Setup validation boundaries](docs/test-validation.md#windows-setup-validation)
   when selecting evidence for packaging and activation.
-- Iterate with focused checks or `validation run --functional-only`. Freeze
+- Use `node scripts/mobile.mjs validation run --summary` for standard checks.
+  Wait for the command to finish in one tool operation where possible. If the
+  shell yields a session, wait on that session with long timeouts. Avoid
+  streaming progress or reading individual stage logs on successful runs.
+  After a restart use `node scripts/mobile.mjs validation status --summary`
+  and reconcile the existing attempt before launching another.
+  Inspect only the relevant failure log and a bounded excerpt on failure.
+  The runner needs no model. If a separate test agent is needed, prefer
+  GPT-6.2 Sol (`gpt-6.2-sol`) with Extra High (`xhigh`) effort when available.
+  Send it the failing check and evidence path. Keep the main session model
+  and the live diagnostic turn policy below unchanged.
+- Iterate with focused checks or `validation run --functional-only --summary`. Freeze
   source, docs and the source commit before the final normal validation run.
   The impact plan is the default release gate. Broad `recheck` and legacy
   `release-validate --full` are explicit scopes. Request controlled performance

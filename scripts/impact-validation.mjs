@@ -101,6 +101,7 @@ export async function runImpactValidation(root,plan,options={}) {
   await lock.writeFile(String(process.pid));
   if((await createImpactPlan(root,{base:plan.base,modules:plan.requested})).id!==plan.id)throw Error('Impact plan changed before execution');
   await mkdir(runDir,{recursive:true});
+  options.onAttempt?.(attempt);
   const workerEnvironment=options.offline?await offlineWorkerEnvironment(root,runDir,plan.targets.client&&!options.executeStage):undefined;
   await writeFile(path.join(directory,'plan.json'),stable(plan));
   await writeFile(path.join(directory,'execution.json'),stable({schema:2,passed:false,state:'running',planId:plan.id,startedAt,attempt}));await writeFile(path.join(directory,'admission.json'),stable({schema:2,passed:false,state:'running',planId:plan.id}));
@@ -241,15 +242,30 @@ export async function admitImpactValidation(root,options={}) {
  }
  return admission;
 }
+export async function executePlan(root,plan,options) {
+ const result=await runImpactValidation(root,plan,{...options,force:options.force||options.modules.length>0});
+ const admission=result.passed?await admitImpactValidation(root,options):null;
+ return {result,admission};
+}
+
 export async function impactCommand(root,args,{force=false}={}) {
  const words=[...args],action=words.shift()??'run';if(!['plan','run','admit','status'].includes(action))throw Error('Use validation plan|run|admit|status');
+ const summary=words.includes('--summary');
+ if(summary)words.splice(words.indexOf('--summary'),1);
  const options={modules:[],force},take=()=>{const x=words.shift();if(!x||x.startsWith('--'))throw Error('Missing validation argument');return x;};
  while(words.length){const flag=words.shift();if(flag==='--base')options.base=take();else if(flag==='--module')options.modules.push(take());else if(flag==='--ci')options.ci=true;else if(flag==='--functional-only')options.functionalOnly=true;else if(flag==='--offline')options.offline=true;else if(flag==='--upgrade-from')options.upgradeFrom=path.resolve(take());else if(flag==='--baseline-test-apk')options.baselineTests=path.resolve(take());else throw Error('Unknown validation argument '+flag);}
  if(options.offline&&(action!=='run'||options.ci))throw Error('--offline is available for a local validation run');
  if(Boolean(options.upgradeFrom)!==Boolean(options.baselineTests))throw Error('Provide both upgrade APK and matching baseline test APK');
+ if(summary){
+  const {summaryCommand}=await import('./impact-summary.mjs');
+  const {report,exitCode}=await summaryCommand(root,action,options);
+  console.log(stable(report));
+  if(exitCode)process.exitCode=exitCode;
+  return report;
+ }
  if(action==='status'){console.log(await readFile(path.join(root,impactDirectory,'execution.json'),'utf8'));return;}
  if(action==='admit'){if(options.functionalOnly)throw Error('Functional-only cannot admit delivery');console.log(stable(await admitImpactValidation(root,options)));return;}
  const plan=await createImpactPlan(root,options);if(action==='plan'){console.log(JSON.stringify(plan,null,2));return plan;}
- const result=await runImpactValidation(root,plan,{...options,force:force||options.modules.length>0});if(!result.passed){console.log(stable({passed:false,functionalPassed:result.functionalPassed,pending:result.pendingManual,scope:'Functional/automated checks only; not delivery admission'}));return result;}
- console.log(stable(await admitImpactValidation(root,options)));return result;
+ const {result,admission}=await executePlan(root,plan,options);
+ console.log(stable(admission??{passed:false,functionalPassed:result.functionalPassed,pending:result.pendingManual,scope:'Functional/automated checks only; not delivery admission'}));return result;
 }

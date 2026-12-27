@@ -77,6 +77,15 @@ explicitly requested controlled benchmark checks pending for local completion.
 - **THEN** its declared checks rerun in addition to the current changed-file
   plan, even when cached.
 
+#### Scenario: Run validation with bounded agent output
+- **WHEN** an agent requests a compact plan, run or status
+- **THEN** the CLI prints a single summary, keeps normal progress and raw
+  evidence on disk, and uses the same selection, worker locks, reuse checks
+  and delivery admission as the ordinary command.
+- **AND** a run that fails before its own attempt cannot present an older
+  success. Failed stages and local diagnostic paths permit focused review.
+  Deferred, interrupted, expired or unadmitted checks cannot report a pass.
+
 #### Scenario: Reuse honest evidence
 
 - **WHEN** matching inputs and archived raw reports exist

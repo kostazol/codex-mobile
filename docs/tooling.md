@@ -130,6 +130,7 @@ commands.
 | Need | Command or reference |
 | --- | --- |
 | Changed-file plan and current evidence | `validation plan\|run\|admit\|status` |
+| Agent runs with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |
 | Iterate without security admission | `validation run --functional-only` |
 | Local cached checks, with external checks pending | `validation run --offline` |
 | Explicit wider scope | `recheck server\|apk\|all\|<feature>` |

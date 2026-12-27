@@ -1,5 +1,20 @@
 # Local operation
 
+## Compact validation and Desktop speed verification, 2026-12-28
+
+Use `node scripts/mobile.mjs validation run --summary` for a single result.
+Use `node scripts/mobile.mjs validation status --summary` after reconnection.
+The worker and receipt checks remain part of the ordinary validation path.
+
+Bridge 0.11.141 is installed with its original Desktop and daemon retained.
+The signed Android build on the managed emulator selected Fast and Standard.
+Desktop confirmed the three test replies. Requested tiers in order were
+default, priority, default. The two choices left the draft and turn count
+intact. The final archive returned a storage error but native readback
+confirmed archived membership and absence from the active list. Preserve
+the uncertain operation receipt. All temporary clients were revoked.
+No release was published.
+
 ## Android and Desktop speed, 2026-12-27
 
 Android 0.11.141 (153) keeps the chat layout and existing picker. Status
