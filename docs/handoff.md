@@ -1,5 +1,27 @@
 # Local operation
 
+## Android queue editing, 2026-12-27
+
+The old editor treated any queue revision as a changed message. Android
+0.11.137 (150) now follows an unchanged waiting row by ID across refreshes.
+A different or disappearing row blocks saving while retaining the edit.
+Only a new tap after a confirmed revision refusal can submit a new edit.
+An outstanding request keeps its original ID and revision.
+
+Commit `9ba205f7` passed impact validation against `bb2289c3` including
+security, 685 JVM tests, 122 selected emulator scenarios and the additional
+composer and queue checks. The Russian active-response fixture edited the
+second message as the first left and verified one save and the independent
+draft. The initial editor and delayed-refusal regressions failed before
+their fixes. Earlier emulator runs stopped on prediction dismissal, goal
+editing and a missing validated network for DownloadManager. All passed in
+run `701c35eb-d0c3-47d0-a616-530bca6e4079`. Keep that run and the signed
+`artifacts/codex-mobile-0.11.137.apk` with SHA-256
+`d98adfd2b10c74805167c78ef5c653070f0213d7851d1e2df6184cc8dd7ebe90`.
+The static 1.2026.293 reference was unchanged. No physical device, live
+Desktop queue, production restart or publication. Run
+`node scripts/mobile.mjs validation status` to inspect the application proof.
+
 ## Windows phone pairing layout, 2026-12-27
 
 The old fixed rows clipped buttons at 144 DPI. The Bridge dialog now places
