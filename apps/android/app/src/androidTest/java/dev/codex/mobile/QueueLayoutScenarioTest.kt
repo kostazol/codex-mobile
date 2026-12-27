@@ -82,7 +82,7 @@ class QueueLayoutScenarioTest {
                 assertEquals(listOf(removal), api.queueMutations)
             }
             UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle()
-            ready("send-message").assertContentDescriptionEquals(compose.activity.getString(R.string.ui_save_queue)).performClick()
+            ready("send-message").assertContentDescriptionEquals("Сохранить сообщение в очереди").performClick()
             compose.waitUntil(5000) {
                 val state = controller.state.value
                 state.queueCurrent && state.queueEdit == null && !state.queueMutating &&
