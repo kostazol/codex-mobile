@@ -691,7 +691,7 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (navigationOnly) {
     await waitDeviceRateWindow('before project navigation acceptance');
-    const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
+    const navigationActivityMs = await instrumentationSuite('NavigationActivityScenarioTest');
     for (const name of ['chat-project-search.png', 'chat-projects.png', 'chat-project-history.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
     const result = { passed: true, scope: 'Project search, navigation and paging diagnostic; not full upgrade acceptance', navigationActivityMs, verticalMs, ...buildEvidence };
@@ -702,7 +702,7 @@ try {
     const observationOwnershipMs = await instrumentation('ObservationOwnershipScenarioTest');
     const readingOwnershipMs = await instrumentation('ReadingOwnershipScenarioTest', [], 'ReadingOwnershipScenarioTest', 2);
     const historyMs = await instrumentationSuite('HistoryReferenceScenarioTest');
-    await instrumentation('HistorySelectionScenarioTest');
+    await instrumentationSuite('HistorySelectionScenarioTest');
     await waitDeviceRateWindow('after fixture Activity observation');
     const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
     const timelineMs = await instrumentationSuite('TimelineScenarioTest');
@@ -748,7 +748,7 @@ try {
     const permanentPairingMs = await instrumentation('PermanentPairingScenarioTest', [], 'PermanentPairingScenarioTest', 2);
     for (let index = 1; index <= 3; index++) await instrumentation('PermanentPairingScenarioTest', [], `PermanentPairingRepeat${index}`, 2);
     const composerReferenceMs = await instrumentationSuite('ComposerReferenceScenarioTest');
-    await instrumentation('ComposerFeedbackScenarioTest', [], 'ComposerFeedbackScenarioTest', 6);
+    await instrumentationSuite('ComposerFeedbackScenarioTest');
     await instrumentationSuite('ComposerLocaleScenarioTest');
     for (const name of ['composer-add-ru.png', 'composer-add-en.png', 'composer-add-de.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -784,7 +784,7 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (attachmentsOnly) {
     const imagePreviewMs = await instrumentation('ImagePreviewScenarioTest', [], 'ImagePreviewScenarioTest', 2);
-    const markdownPreviewMs = await instrumentation('MarkdownFilePreviewScenarioTest');
+    const markdownPreviewMs = await instrumentationSuite('MarkdownFilePreviewScenarioTest');
     const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
     for (const name of ['message-file-image-preview.png', 'message-image-rotated.png', 'message-attachments.png', 'message-image-preview.png', 'message-attachment-only.png', 'message-attachment-missing.png', 'message-file-reader.png'])
       adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -920,7 +920,7 @@ try {
   await waitDeviceRateWindow('before retained chat appearance acceptance');
   const remoteAppearanceMs = await instrumentation('RemoteAppearanceRegressionTest');
   await waitDeviceRateWindow('before project navigation acceptance');
-  const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
+  const navigationActivityMs = await instrumentationSuite('NavigationActivityScenarioTest');
   for (const name of ['navigation-activity-closed-work.png', 'navigation-activity-before-terminal.png', 'navigation-activity-after-terminal.png', 'navigation-activity-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   await waitDeviceRateWindow('before history reference acceptance');
@@ -929,7 +929,7 @@ try {
   for (const name of ['history-running.png', 'history-steps.png', 'history-completed.png', 'history-summary.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const historyReferenceMs = await instrumentationSuite('HistoryReferenceScenarioTest');
-  await instrumentation('HistorySelectionScenarioTest');
+  await instrumentationSuite('HistorySelectionScenarioTest');
   await waitDeviceRateWindow('after fixture Activity observation');
   const desktopHistoryMs = await instrumentation('DesktopHistoryScenarioTest');
   for (const name of ['desktop-history-collapsed.png', 'desktop-history-group-expanded.png', 'desktop-history-command.png', 'desktop-history-restored.png'])
@@ -942,7 +942,8 @@ try {
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const historyPagingMs = await instrumentation('HistoryPagingScenarioTest');
   await instrumentation('ChatSessionCopyScenarioTest', [], 'ChatSessionCopyScenarioTest', 2);
-  await instrumentation('MessageMediaDownloadScenarioTest');
+  await waitDeviceRateWindow('before historical media downloads');
+  await instrumentationSuite('MessageMediaDownloadScenarioTest');
   adbText(['pull', `/sdcard/Android/data/${packageName}/files/history-top-paging.png`, path.join(out, 'history-top-paging.png')]);
   for (const name of ['ordered-timeline.png', 'older-command-detail.png', 'older-command-before-click.png', 'older-command-diagnostic.txt'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
@@ -957,7 +958,7 @@ try {
   const questionHistoryMs = await instrumentation('QuestionHistoryScenarioTest', ['-e', 'historyAlreadyAnswered', 'true']);
   for (const name of ['question-history-pending.png', 'question-history-answered.png', 'question-history-details.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const imagePreviewMs = await instrumentation('ImagePreviewScenarioTest', [], 'ImagePreviewScenarioTest', 2);
-  await instrumentation('MarkdownFilePreviewScenarioTest');
+  await instrumentationSuite('MarkdownFilePreviewScenarioTest');
   await waitDeviceRateWindow('after questions and image fixtures before attachment acceptance');
   const attachmentsMs = await instrumentation('MessageAttachmentsScenarioTest');
   for (const name of ['message-file-image-preview.png', 'message-image-rotated.png', 'message-attachments.png', 'message-image-preview.png', 'message-attachment-only.png', 'message-attachment-missing.png', 'message-file-reader.png'])
@@ -991,8 +992,9 @@ try {
   const observationOwnershipMs = await instrumentation('ObservationOwnershipScenarioTest');
   for (const name of ['pairing-refresh-failure.png', 'pairing-recovered.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
+  await waitDeviceRateWindow('before composer reference and goal acceptance');
   const composerReferenceMs = await instrumentationSuite('ComposerReferenceScenarioTest');
-  await instrumentation('ComposerFeedbackScenarioTest', [], 'ComposerFeedbackScenarioTest', 6);
+  await instrumentationSuite('ComposerFeedbackScenarioTest');
   await instrumentationSuite('ComposerLocaleScenarioTest');
   for (const name of ['composer-add-ru.png', 'composer-add-en.png', 'composer-add-de.png'])
     adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);

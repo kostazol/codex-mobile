@@ -19,6 +19,9 @@ Android stays at 0.11.141 (153).
 The first broad emulator pass timed out on the retained chat's model
 selection after the notification suite. Separate those device rate windows
 in the full runner. Keep the original assertion, timeout and server limits.
+The next run passed the picker and all four navigation methods. The runner
+expected one navigation test. Use named suite discovery for navigation,
+history selection, media downloads, Markdown previews and composer feedback.
 
 ## PC history after a Codex account switch, 2026-12-28
 
