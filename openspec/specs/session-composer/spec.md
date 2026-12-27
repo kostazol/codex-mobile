@@ -1041,6 +1041,8 @@ Unknown delivery MUST NOT replay. Saved PC rows require explicit recovery.
 - **THEN** Android updates the editor revision with the same snapshot only
   if the selected waiting row remains editable with the same ID, creation
   time, original message, attachments and attachment previews.
+- **AND** a queue-wide revision alone does not invalidate dictation for the
+  same editor. A change to its original message invalidates a late transcript.
 - **AND** it retains the entered text, editor identity and independent draft.
   Saving targets that item by ID with the current revision. A changed,
   missing or read-only item keeps the edited text but blocks saving.

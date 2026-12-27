@@ -1099,7 +1099,7 @@ class StateTest {
         assertEquals("Independent draft", c.state.value.draft); c.background()
     }
     @Test fun lateQueuedDictationSurvivesBackgroundAndCannotEscapeItsEditor() = runTest {
-        for (transition in listOf("cancel", "reopen", "select", "background", "read-failure", "logout", "changed")) {
+        for (transition in listOf("cancel", "reopen", "select", "background", "read-failure", "logout", "changed", "revision-only")) {
             val reply = CompletableDeferred<Unit>()
             var queueOffline = false
             val api = object : QueueApi() {
@@ -1121,10 +1121,14 @@ class StateTest {
                 "background" -> c.background()
                 "read-failure" -> { queueOffline = true; c.refreshQueue() }
                 "logout" -> c.logout()
-                else -> { api.revision++; c.refreshQueue() }
+                "changed" -> {
+                    api.rows = api.rows.map { if (it.id == "q-one") it.copy(message = it.message.copy(text = "Edited elsewhere")) else it }
+                    api.revision++; c.refreshQueue()
+                }
+                "revision-only" -> { api.revision++; c.refreshQueue() }
             }; runCurrent(); reply.complete(Unit); runCurrent()
             assertNull(c.state.value.recordedDictation)
-            if (transition in setOf("background", "read-failure")) assertEquals("First queued Late transcript", c.state.value.queueEdit?.text)
+            if (transition in setOf("background", "read-failure", "revision-only")) assertEquals("First queued Late transcript", c.state.value.queueEdit?.text)
             else assertFalse(c.state.value.queueEdit?.text?.contains("Late transcript") == true)
             assertEquals(when (transition) { "select" -> "Other draft"; "logout" -> ""; else -> "Original" }, c.state.value.draft)
             assertTrue(api.mutations.isEmpty()); assertTrue(api.sent.isEmpty()); c.background()

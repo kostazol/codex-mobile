@@ -51,6 +51,7 @@ change the visual inventory or accept a new original baseline.
 | Q02 | Enqueue while active | Exact payload, settings scope, row identity and cleared/preserved draft; no premature send. |
 | Q03 | Queued-item actions | Inventory actual menu and gestures; compare every observed action, including Send now when present. |
 | Q04 | Edit and cancel editing | Restore text/files/settings where applicable, preserve unrelated draft and original order. Edit the second row as the first leaves. Preserve input and save once against the refreshed revision. Keep a changed target protected. |
+| Q04a | Dictation during a queue refresh | A revision covers all rows, so a revision alone no longer stands for a replaced dictation target. Verify both an unchanged editor receiving its transcript and a changed message rejecting the late result. |
 | Q05 | Remove and undo if offered | Correct item identity and payload restoration; no duplicate or reordered delivery. |
 | Q06 | Pause/reorder if offered | Source state, ordering, affordances and resume behavior; otherwise record observed absence. |
 | Q07 | Send now during active command | Source claim/delivery and UI transition, simultaneous PC action, exactly which item is affected. |
