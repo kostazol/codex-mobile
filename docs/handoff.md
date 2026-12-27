@@ -16,6 +16,10 @@ chat, queue consumption and native archive readback. Retain the delivery,
 activation and live receipts locally. The release updates both servers.
 Android stays at 0.11.141 (153).
 
+The first broad emulator pass timed out on the retained chat's model
+selection after the notification suite. Separate those device rate windows
+in the full runner. Keep the original assertion, timeout and server limits.
+
 ## PC history after a Codex account switch, 2026-12-28
 
 The 0.11.134 index applied a creator-account filter to the feed and folders.

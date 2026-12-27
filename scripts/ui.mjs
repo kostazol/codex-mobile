@@ -912,8 +912,12 @@ try {
   for (const name of ['session-status-menu.png', 'session-status-details.png', 'session-status-unknown-context.png', 'session-status-menu-ru.png', 'session-status-details-ru.png', 'session-status-reset-pending-ru.png', 'session-status-reset-unknown-ru.png']) adbText(['pull', `/sdcard/Android/data/${packageName}/files/${name}`, path.join(out, name)]);
   const encryptedStoreMs = await instrumentation('EncryptedStoreConcurrencyTest', [], 'EncryptedStoreConcurrencyTest', 3);
   adbText(['shell', 'pm', 'grant', packageName, 'android.permission.POST_NOTIFICATIONS']);
+  await waitDeviceRateWindow('before full notification acceptance');
   await instrumentationSuite('PushNotificationScenarioTest');
   adbText(['pull', `/sdcard/Android/data/${packageName}/files/native-push-notification.png`, path.join(out, 'native-push-notification.png')]);
+  // Notification routing repeatedly reopens chats on the same paired device.
+  // Keep the independent model-picker read within its own device budget.
+  await waitDeviceRateWindow('before retained chat appearance acceptance');
   const remoteAppearanceMs = await instrumentation('RemoteAppearanceRegressionTest');
   await waitDeviceRateWindow('before project navigation acceptance');
   const navigationActivityMs = await instrumentation('NavigationActivityScenarioTest');
