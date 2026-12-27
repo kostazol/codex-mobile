@@ -348,6 +348,10 @@ known destination while readback is retried. Reuse the exact request; never crea
 a replacement operation after an ambiguous fork. No source message is sent,
 no source writer is acquired and no raw native parameters are accepted. See
 [the boundary/state contract](../docs/reference/message-branching-20261101.md).
+Android keeps the displayed model and reasoning effort with the pending operation
+locally. On acceptance that pair seeds the child composer. A regular new chat
+uses the acknowledged first message's pair. Neither path replaces a newer local
+choice in the destination chat or changes the native settings while browsing.
 
 Optional `createThreads` enables `POST /v1/threads` with
 `{operationId, projectId, fromThreadId?}` or
@@ -1114,6 +1118,9 @@ interpret unknown as Normal. Speed uses only this scalar. A separate bounded
 permission projection retains policy fields privately on the PC; instructions
 and unrelated settings are discarded. Null clears the tier;
 the owner may report `default` after that clear. Omission preserves it.
+On a session read or notification a missing tier leaves speed unknown. A speed
+write and its confirmation both require explicit effort and tier fields, including
+when the expected or requested value is null.
 
 `POST composer/speed` takes `operationId`, selected `model`, nullable `effort`,
 nullable `tier`, and `expected: { model, effort, tier }` from the latest observation.

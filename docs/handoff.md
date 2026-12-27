@@ -1,5 +1,20 @@
 # Local operation
 
+## Composer choices across chat creation, 2026-12-27
+
+Android 0.11.139 (151) retains the displayed model and effort across a fork
+and the confirmed first message across ordinary creation. Late receipts keep
+newer choices in the same pairing. Passive reads no longer pin the observed
+pair. Existing local selections remain intact across the upgrade.
+
+The regression reproduced a branch falling from Ultra to Extra High and a
+missing native tier appearing as Normal. The focused Android run passed 175
+tests. A standalone script allowed the SQLite fixture worker to start after
+the stdin launcher failed. All 38 focused server tests then passed, including
+composer settings, message submission and handoff. Check the final run with
+`node scripts/mobile.mjs validation status`. No diagnostic message was sent
+to an owner chat. A missing tier still cannot establish the actual speed.
+
 ## Long single-turn history, 2026-12-27
 
 Bridge 0.11.136 returned a partial summary with an old question while the

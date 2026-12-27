@@ -389,7 +389,7 @@ internal class NewChatDraftCoordinator(
 
     private suspend fun complete(draft: NewChatDraft, thread: Chat, verify: () -> Unit) {
         storage.commitNewChatDraft(draft, null, verify,
-            LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice,
+            acceptedDestination = LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice,
                 draft.destination.projectFilter.takeIf { draft.modelChoice != null }))
         catalogJob?.cancel()
         view = NewChatDraftState(drafts = storage.value.newChatDrafts)

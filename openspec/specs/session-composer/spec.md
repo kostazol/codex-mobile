@@ -413,6 +413,23 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 #### Scenario: Select a model
 - **WHEN** the user chooses an advertised model and supported options
 - **THEN** those choices are retained for that chat and validated at submission.
+- **AND** choosing the same model again keeps its reasoning effort. An unavailable
+  saved pair leaves the draft intact and requires a supported choice before sending.
+
+#### Scenario: Keep the selected pair when a chat is created
+- **WHEN** a first message is acknowledged or a message branch is accepted
+- **THEN** Android retains the confirmed first request's model and effort or the
+  source composer's pair at the branch tap in the destination pairing and chat.
+- **AND** recovery uses the same saved choice and preserves any later selection
+  made in the destination. A branch transfers no plugins, permissions or draft.
+- **AND** owner observations alone follow later reads. Changing plugins or
+  permissions does not pin an older observed model or effort.
+
+#### Scenario: Distinguish unknown speed from Normal
+- **WHEN** the current session omits its service tier on creation, resume or update
+- **THEN** its speed is unknown. Only an explicit null or default tier confirms Normal.
+- **AND** a speed change needs current model, effort and tier evidence before
+  writing and matching evidence afterwards. Opening a chat never writes speed.
 
 #### Scenario: Read the current model and reasoning effort
 - **WHEN** the expanded composer offers model settings in a new or existing chat

@@ -92,6 +92,97 @@ internal sealed class ComposerControlPeer : INativeMessageOwner, IAsyncDisposabl
 
 public sealed class NativeComposerControlTests
 {
+    private static ComposerControlPeer SessionWithSettings(string? omit = null, string? tier = null, string route = "session")
+    {
+        var metadata = new { id = "chat", model = "model", status = new { type = "idle" } };
+        var resume = new JsonObject
+        {
+            ["thread"] = JsonSerializer.SerializeToNode(metadata), ["model"] = metadata.model,
+            ["reasoningEffort"] = null, ["serviceTier"] = tier
+        };
+        if (omit is not null) resume.Remove(omit);
+        return new(NativeMessagePeer.Element(new
+        {
+            route, metadata, resume, config = new { }, settings = new { },
+            plugins = new { marketplaces = Array.Empty<object>() },
+            models = new { data = new[] { new { metadata.model, serviceTiers = new[] { new { id = "priority" } } } } }
+        }));
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task DesktopSpeedRequiresAnObservedEffortEvenWhenTheExpectedValueIsNull()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SessionWithSettings(route: "desktop");
+        peer.Settings["model"] = "model";
+        peer.Settings["resumeState"] = "resumed";
+        peer.Settings["serviceTier"] = null;
+        var epoch = await peer.Start(ct);
+        var enable = new ComposerSpeedChange(Guid.NewGuid().ToString(), "model", null, "priority", new("model", null, null));
+        var refused = await Assert.ThrowsAsync<ApiFault>(() => peer.Messages.ChangeSpeedAsync("chat", enable, peer.Authority(epoch), ct));
+        Assert.Equal("composer_settings_unavailable", refused.Code);
+        Assert.Empty(peer.Writes);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SessionComposerDistinguishesMissingSpeedFromExplicitNormalAcrossNotifications()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SessionWithSettings(omit: "serviceTier");
+        var epoch = await peer.Start(ct);
+        await peer.Messages.ConnectSessionAsync("chat", peer.Authority(epoch), ct);
+        async Task<ComposerSpeed> Speed() => (await peer.Messages.ComposerAsync("chat", epoch, ct)).Speed;
+        void Notify(object threadSettings) => peer.Native.Stream.Feed(JsonSerializer.Serialize(new
+        {
+            method = "thread/settings/updated", @params = new { threadId = "chat", threadSettings }
+        }));
+        Assert.Equal(new ComposerSpeed(false, null), await Speed());
+        Notify(new { model = "model", effort = "ultra", serviceTier = (string?)null });
+        Assert.Equal(new ComposerSpeed(true, null), await Speed());
+        Notify(new { model = "model", effort = "ultra", serviceTier = "priority" });
+        Assert.Equal(new ComposerSpeed(true, "priority"), await Speed());
+        Notify(new { model = "model", effort = "ultra", serviceTier = "default" });
+        Assert.Equal(new ComposerSpeed(true, null), await Speed());
+        Notify(new { model = "model", effort = "ultra", serviceTier = false });
+        Assert.Equal(new ComposerSpeed(false, null), await Speed());
+        Notify(new { model = "model", effort = "ultra" });
+        var refreshed = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal("ultra", refreshed.SelectedEffort);
+        Assert.Equal(new ComposerSpeed(false, null), refreshed.Speed);
+        Assert.Single(peer.Writes);
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("serviceTier")]
+    [InlineData("reasoningEffort")]
+    public async Task SessionSpeedRequiresObservedFieldsBeforeWritingAndAfterAcknowledgement(string field)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var missing = SessionWithSettings(omit: field);
+        var epoch = await missing.Start(ct);
+        var enable = new ComposerSpeedChange(Guid.NewGuid().ToString(), "model", null, "priority", new("model", null, null));
+        var refused = await Assert.ThrowsAsync<ApiFault>(() => missing.Messages.ChangeSpeedAsync("chat", enable, missing.Authority(epoch), ct));
+        Assert.Equal(409, refused.Status);
+        Assert.DoesNotContain(missing.Native.Requests, request => request.GetProperty("method").GetString() == "thread/settings/update");
+
+        await using var connected = SessionWithSettings(tier: "priority");
+        var current = await connected.Start(ct);
+        var send = connected.Native.ExtraSend!;
+        var resumes = 0;
+        connected.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/resume" && ++resumes == 2)
+                stream.Reply(request, missing.Row.GetProperty("resume"));
+            else send(stream, request);
+        };
+        var clear = new ComposerSpeedChange(Guid.NewGuid().ToString(), "model", null, null, new("model", null, "priority"));
+        var unknown = await Assert.ThrowsAsync<ApiFault>(() => connected.Messages.ChangeSpeedAsync("chat", clear, connected.Authority(current), ct));
+        Assert.Equal("command_outcome_unknown", unknown.Code);
+        var write = Assert.Single(connected.Native.Requests, request => request.GetProperty("method").GetString() == "thread/settings/update").GetProperty("params");
+        Assert.Equal(JsonValueKind.Null, write.GetProperty("serviceTier").ValueKind);
+        Assert.False(write.TryGetProperty("effort", out _));
+    }
+
     [Fact(Timeout = 30000)]
     public async Task SessionSpeedRechecksHostDispatchAuthorityAtTheActualQueuedSettingsWriter()
     {

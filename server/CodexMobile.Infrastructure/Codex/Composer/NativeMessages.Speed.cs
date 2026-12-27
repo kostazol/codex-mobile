@@ -13,6 +13,13 @@ namespace CodexMobile.Infrastructure.Codex.Composer;
 public sealed partial class NativeMessages
 {
     private static ApiFault SpeedUnknown() => new(504, "command_outcome_unknown", "The speed change could not be confirmed. Refresh the chat settings before trying again.");
+    private static bool ObservedSettings(JsonObject settings, string effortKey) =>
+        settings.ContainsKey(effortKey) && settings.ContainsKey("serviceTier");
+
+    private static bool SpeedConfirmed(JsonObject settings, string effortKey, ComposerSpeedChange input) =>
+        ObservedSettings(settings, effortKey) && Text(settings, "model") == input.Model &&
+        Text(settings, effortKey) == input.Effort && (Text(settings, "serviceTier") == input.Tier ||
+            input.Tier is null && Text(settings, "serviceTier") == "default");
     public Task ChangeSpeedAsync(string id, ComposerSpeedChange request, CommandContext authority, CancellationToken ct) => actions.Run(async owned =>
     {
         ComposerSpeedCommand.Validate(id, request); var scope = source.Capture(authority.Epoch); composerReads.Invalidate(id);
@@ -34,7 +41,7 @@ public sealed partial class NativeMessages
         // model/effort, so inspect speed again after those reads, as Desktop does.
         owner = await owners!.OwnerAsync(id, scope, thread, ct).ConfigureAwait(false) ?? throw ApiFault.SourceChanged();
         NativeThreadReads.Guard(owner)!(); source.Check(scope); var observed = owner.Settings;
-        if (Text(observed, "resumeState") != "resumed" || !observed.ContainsKey("serviceTier")) throw new ApiFault(409, "composer_settings_unavailable", "Current speed is unavailable. Refresh this chat before changing it.");
+        if (Text(observed, "resumeState") != "resumed" || !ObservedSettings(observed, "reasoningEffort")) throw new ApiFault(409, "composer_settings_unavailable", "Current speed is unavailable. Refresh this chat before changing it.");
         if (Text(observed, "model") != input.Expected.Model || Text(observed, "reasoningEffort") != input.Expected.Effort || Text(observed, "serviceTier") != input.Expected.Tier) throw new ApiFault(409, "composer_settings_conflict", "The chat settings changed. Refresh before choosing a speed.");
         if (Text(observed, "serviceTier") == "flex") throw new ApiFault(409, "composer_settings_unavailable", "Speed changes are unavailable for this session mode.");
         var model = choices.Models.FirstOrDefault(value => value.Id == input.Model);
@@ -49,7 +56,7 @@ public sealed partial class NativeMessages
             {
                 var updated = await owners.OwnerAsync(id, scope, thread, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
                 if (updated is null || updated.Owner != owner.Owner || !updated.IsCurrent) break;
-                if (Text(updated.Settings, "model") == input.Model && Text(updated.Settings, "reasoningEffort") == input.Effort && updated.Settings.ContainsKey("serviceTier") && (Text(updated.Settings, "serviceTier") == input.Tier || input.Tier is null && Text(updated.Settings, "serviceTier") == "default")) return;
+                if (SpeedConfirmed(updated.Settings, "reasoningEffort", input)) return;
                 if (attempt < 2) await Task.Delay(TimeSpan.FromMilliseconds(100), clock, ct).ConfigureAwait(false);
             }
         }
@@ -60,7 +67,7 @@ public sealed partial class NativeMessages
     {
         await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false); var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
         var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false); var settings = session.Settings;
-        if (Text(settings, "model") != input.Expected.Model || !session.EffortDefined || Text(settings, "effort") != input.Expected.Effort || !session.TierDefined || Text(settings, "serviceTier") != input.Expected.Tier) throw new ApiFault(409, "composer_settings_conflict", "The session settings changed. Refresh before choosing a speed.");
+        if (!ObservedSettings(settings, "effort") || Text(settings, "model") != input.Expected.Model || Text(settings, "effort") != input.Expected.Effort || Text(settings, "serviceTier") != input.Expected.Tier) throw new ApiFault(409, "composer_settings_conflict", "The session settings changed. Refresh before choosing a speed.");
         if (Text(settings, "serviceTier") == "flex") throw new ApiFault(409, "composer_settings_unavailable", "Speed changes are unavailable for this session mode.");
         var model = choices.Models.FirstOrDefault(value => value.Id == input.Model);
         if (model is null || input.Effort is not null && !model.Efforts.Contains(input.Effort, StringComparer.Ordinal)) throw new ApiFault(400, "invalid_model_selection", "Choose an available model and reasoning level.");
@@ -75,7 +82,7 @@ public sealed partial class NativeMessages
         try
         {
             await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false); var updated = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
-            if (updated.TierDefined && Text(updated.Settings, "serviceTier") == input.Tier && Text(updated.Settings, "model") == input.Model && updated.EffortDefined && Text(updated.Settings, "effort") == input.Effort) return;
+            if (SpeedConfirmed(updated.Settings, "effort", input)) return;
         }
         catch { /* Applied, but a missing readback is not a fresh writable command. */ }
         throw SpeedUnknown();

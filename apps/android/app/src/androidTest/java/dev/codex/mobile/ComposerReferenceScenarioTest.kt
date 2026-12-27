@@ -251,6 +251,9 @@ class ComposerReferenceScenarioTest {
         compose.onNodeWithTag("effort-high").assertIsDisplayed().performClick()
         compose.waitUntil(5000) { fixture.controller.state.value.selectedEffort == "high" }
         compose.onNodeWithTag("model-picker").assertTextContains("Reference model 40")
+        compose.onNodeWithTag("model-picker").assertIsEnabled().performClick()
+        compose.onNodeWithTag("model-menu").assertIsEnabled().performClick()
+        compose.onNodeWithTag("model-reference-model-40").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.onNodeWithTag("model-picker").assertTextContains("High", substring = true)
         compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
         capture("composer-reference-selection.png")

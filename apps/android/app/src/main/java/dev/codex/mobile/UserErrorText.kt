@@ -53,6 +53,7 @@ internal fun failureResource(message: String): Int? = when (message) {
     "Confirming this queue change. Your independent draft is safe." -> R.string.queue_edit_saving
     "The Codex queue is unavailable. The saved change is still pending." -> R.string.failure_saved_queue
     "The selected permissions are unavailable. Refresh or keep the current permissions." -> R.string.failure_permissions
+    "The saved model or reasoning effort is unavailable on this computer." -> R.string.new_chat_default_unavailable
     "Could not save local state." -> R.string.failure_save
     "An attached file expired. Remove it and select it again before sending." -> R.string.failure_attachment
     "The attachment could not be loaded." -> R.string.failure_media

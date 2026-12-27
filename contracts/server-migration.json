@@ -1397,6 +1397,8 @@
         "SessionCommandRechecksAuthorityAtTheQueuedWriterWithoutSendingOrClosingTheConnection",
         "RealMessageOwnerModelUpdateRechecksQueuedAuthorityWithoutChangingSettings",
         "jvm: dev.codex.mobile.StateTest / serializedCSharpNativeChatContractAllowsAndroidComposerAndInheritedSend",
+        "jvm: dev.codex.mobile.StateTest / reselectingTheCurrentModelDoesNotResetItsEffort",
+        "jvm: dev.codex.mobile.StateTest / unsupportedLocalChoiceSurvivesCatalogGapsAndNeverSendsAnotherPair",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / currentModelAndEffortAreDirectlyDiscoverableBesideTheDraft",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / longCatalogCannotHideEffortAndQueuedPayloadKeepsBothSelections",
         "ui: dev.codex.mobile.HeaderRegressionTest / conversationHeaderDoesNotPermanentlyExposeDeviceSettings",
@@ -1419,6 +1421,10 @@
         "SpeedReobservesCurrentTierAfterCatalogLoadingBeforeAdmittingAnyPartialUpdate",
         "node: composer-speed.test.js / speed change updates only chosen next-turn settings and never starts a turn or resets permissions",
         "jvm: dev.codex.mobile.StateTest / speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites",
+        "SessionComposerDistinguishesMissingSpeedFromExplicitNormalAcrossNotifications",
+        "SessionSpeedRequiresObservedFieldsBeforeWritingAndAfterAcknowledgement",
+        "DesktopSpeedRequiresAnObservedEffortEvenWhenTheExpectedValueIsNull",
+        "jvm: dev.codex.mobile.StateTest / changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice"
       ]
@@ -1619,6 +1625,8 @@
         "ui: dev.codex.mobile.ProjectCreationScenarioTest / projectlessFolderAndCurrentChatMenuCreateDistinctEmptyChatsWithoutProjectMembership",
         "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / openingAndAbandoningRemainLocalAndIndependentOfThreadDrafts",
         "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / lostCreationAndMessageRepliesReconcileAcrossRestartWithoutReplayingTheMessage",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / confirmedFirstMessageSeedsTheCreatedChatEvenWhenTheComputerStillShowsItsDefault",
+        "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / lateFirstMessageReceiptKeepsTheNewerManualChoiceForTheCreatedChat",
         "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / queueOnlyAfterCreationAndSafeRejectionKeepTheCreatedThread",
         "jvm: dev.codex.mobile.NewChatDraftCoordinatorTest / fileOnlyDraftSurvivesPcChangeAndUploadsOnlyOnSendToTheChosenPc"
       ]
@@ -1856,6 +1864,7 @@
         "node: message-branch.test.js / message branch is authenticated and durable replay cannot create a second chat",
         "node: message-branch.test.js / native message branch preserves the source and uses only the selected canonical boundary",
         "jvm: dev.codex.mobile.MessageBranchTest / adapterProducedBranchActionPreservesDraftAndReturnsToSourceAfterRecreation",
+        "jvm: dev.codex.mobile.MessageBranchTest / branchKeepsTheDisplayedPairThroughRefreshAndFirstSend",
         "jvm: dev.codex.mobile.MessageBranchTest / lostBranchAcknowledgementRetainsTheExactOperationAcrossRestart",
         "ui: dev.codex.mobile.MessageBranchScenarioTest / branchFromEarlierResponseOpensIndependentChatAndBackKeepsDraft"
       ]

@@ -49,6 +49,15 @@ data class NewChatDraft(
 @Serializable
 data class NewChatModelChoice(val model: String, val effort: String)
 
+// A late creation receipt must not replace a choice already made in the child.
+internal fun SavedState.rememberCreatedChatChoice(id: String, choice: NewChatModelChoice?): SavedState {
+    if (choice == null) return this
+    val current = composerSelections[id] ?: ComposerSelection()
+    if (current.model != null || current.effort != null) return this
+    val selected = current.copy(model = choice.model, effort = choice.effort)
+    return copy(composerSelections = composerSelections + (id to selected))
+}
+
 @Serializable
 data class NewChatDefault(val target: NewChatDestination, val choice: NewChatModelChoice)
 
@@ -116,7 +125,7 @@ internal fun ComposerOptions.observedDraftChoice(): NewChatModelChoice? =
     completeDraftChoice(selectedModel, selectedEffort)
         ?: lastSavedDesktopSettings?.let { completeDraftChoice(it.model, it.effort) }
 
-private fun completeDraftChoice(model: String?, effort: String?): NewChatModelChoice? =
+internal fun completeDraftChoice(model: String?, effort: String?): NewChatModelChoice? =
     if (model.isNullOrBlank() || effort.isNullOrBlank()) null else NewChatModelChoice(model, effort)
 
 internal fun NewChatDestination.withProject(filter: String?, name: String?, threadId: String? = null) =

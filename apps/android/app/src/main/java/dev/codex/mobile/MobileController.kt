@@ -104,7 +104,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private val sessions = sessionOwner.sessions
     internal val newChatCoordinator = NewChatDraftCoordinator(sessions, persistence, scope, now, newChatFiles,
-        ::scheduleSave, ::openServerChat)
+        ::scheduleSave, ::openCreatedServerChat)
     internal val newChatDrafts get() = newChatCoordinator.state
     private val dictationProviderGate = Mutex()
     private var dictationProviderSettings: DictationProviderSettings? = null
@@ -610,6 +610,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             is PushNavigation.Switch -> switchServer(target.origin, target.threadId, completion = completion)
         }
         return true
+    }
+
+    private fun openCreatedServerChat(origin: String, chat: Chat) {
+        val alreadyOpen = origin == saved.serverUrl && state.value.selectedId == chat.id
+        openServerChat(origin, chat)
+        if (alreadyOpen && visible && canChangeServer()) loadComposer()
     }
 
     internal fun openServerChat(origin: String, chat: Chat) {
@@ -1214,7 +1220,13 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun branchFromMessage(turnId: String, message: Message) {
         val snapshot = state.value; val id = snapshot.selectedId ?: return
         if (!canBranchMessage(snapshot, turnId, message) || branchJob?.isActive == true) return
-        val pending = saved.pendingBranch ?: PendingBranch(id, BranchRequest(UUID.randomUUID().toString(), turnId, message.id))
+        val pending = saved.pendingBranch ?: run {
+            // Freeze what the user sees at the tap. The fork request itself never changes settings.
+            val options = snapshot.composer
+            val choice = completeDraftChoice(snapshot.selectedModel, snapshot.selectedEffort)
+                ?.takeIf { options == null || !options.queueOnly && options.supportsDraftChoice(it) }
+            PendingBranch(id, BranchRequest(UUID.randomUUID().toString(), turnId, message.id), choice)
+        }
         if (pending.sourceId != id || pending.request.turnId != turnId || pending.request.messageId != message.id) {
             mutable.value = mutable.value.copy(branch = BranchState(pending, uncertain = true)); return
         }
@@ -1256,9 +1268,16 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 require(chat.id != pending.sourceId)
                 val catalog = (saved.catalog ?: ChatPage(1, emptyList(), emptyList(), revision = "branch", observedAt = now(), activityCoverage = "observed")).let { it.copy(recent = listOf(chat) + it.recent.filterNot { row -> row.id == chat.id }) }
                 saved = saved.copy(pendingBranch = null, catalog = catalog)
+                    .rememberCreatedChatChoice(chat.id, pending.choice)
                 mutable.value = mutable.value.copy(catalog = catalog)
-                if (state.value.selectedId == origin) openBranch(pending.sourceId, chat)
-                else mutable.value = mutable.value.copy(branch = BranchState(pending, created = chat))
+                when (state.value.selectedId) {
+                    chat.id -> {
+                        mutable.value = mutable.value.copy(branch = null)
+                        loadComposer()
+                    }
+                    origin -> openBranch(pending.sourceId, chat)
+                    else -> mutable.value = mutable.value.copy(branch = BranchState(pending, created = chat))
+                }
                 persist()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -1706,17 +1725,22 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 val modeChanged = previous != null && previous.queueOnly != options.queueOnly
                 if (!reconnect) invalidateOnComposerModeChange(options)
                 val old = saved.composerSelections[id]
-                val model = old?.model?.takeIf { value -> options.models.any { it.id == value } } ?: options.selectedModel
-                val modelOption = options.models.find { it.id == model }
-                val effort = old?.effort?.takeIf { it in modelOption?.efforts.orEmpty() } ?: options.selectedEffort?.takeIf { it in modelOption?.efforts.orEmpty() } ?: modelOption?.defaultEffort
                 val mode = old?.mode?.takeIf { value -> options.modes.any { it.id == value } } ?: options.selectedMode
                 val plugins = old?.pluginIds.orEmpty().filter { value -> !options.pluginsAvailable || options.plugins.any { it.id == value } }.distinct().take(MAX_COMPOSER_PLUGINS)
+                // An owner observation can change on the next read. Only deliberate choices belong in storage.
+                val stored = old ?: ComposerSelection()
+                val local = stored.copy(mode = if (options.queueOnly) stored.mode else mode, pluginIds = plugins)
                 val selected = when {
                     state.value.queueEdit != null -> currentSelection()
-                    options.queueOnly -> (old ?: ComposerSelection()).copy(pluginIds = plugins)
-                    else -> ComposerSelection(model, effort, mode, plugins, old?.permission)
+                    options.queueOnly || local.model != null -> local
+                    else -> {
+                        val model = options.models.find { it.id == options.selectedModel }
+                        val effort = options.selectedEffort?.takeIf { it in model?.efforts.orEmpty() } ?: model?.defaultEffort
+                        local.copy(model = options.selectedModel, effort = effort)
+                    }
                 }
-                if (old != selected) saved = saved.copy(composerSelections = saved.composerSelections + (id to selected))
+                if (state.value.queueEdit == null && stored != local)
+                    saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
                 val error = if (requestedHandoff && options.queueOnly) {
                     (options.unavailableReason ?: "Desktop still owns this chat. Refresh its settings before trying again.")
                         .also { desktopHandoffError = it }
@@ -1776,9 +1800,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun answerQuestion(questionId: String, answer: String) = questions.answerQuestion(questionId, answer)
     fun retryAnswer() = questions.retryAnswer()
     fun confirmAnswerReviewed() = questions.confirmAnswerReviewed()
-    private fun selection(value: ComposerSelection) {
+    private fun selection(value: ComposerSelection, chooseModel: Boolean = false) {
         val id = state.value.selectedId ?: return; if (state.value.settingsBusy || state.value.isSubagent || state.value.queueEdit != null || commands.isPending(id)) return
-        saved = saved.copy(composerSelections = saved.composerSelections + (id to value))
+        val old = saved.composerSelections[id]
+        val local = if (chooseModel) value else value.copy(model = old?.model, effort = old?.effort)
+        saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
         mutable.value = mutable.value.copy(selectedModel = value.model, selectedEffort = value.effort, selectedMode = value.mode, selectedPluginIds = value.pluginIds, selectedPermission = value.permission, composerError = null, composerErrorIsLoad = false)
         scheduleSave()
     }
@@ -1789,8 +1815,17 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (value != null && (observed?.known != true || !observed.canSelect || value !in PERMISSION_PRESETS || value !in observed.available)) return
         selection(currentSelection().copy(permission = value?.takeUnless { it == observed?.current }))
     }
-    fun model(id: String) { val model = state.value.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == id } ?: return; selection(currentSelection().copy(model = id, effort = model.defaultEffort)) }
-    fun effort(value: String) { if (value in state.value.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == state.value.selectedModel }?.efforts.orEmpty()) selection(currentSelection().copy(effort = value)) }
+    fun model(id: String) {
+        val current = state.value
+        if (id == current.selectedModel) return
+        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == id } ?: return
+        selection(currentSelection().copy(model = id, effort = model.defaultDraftChoice()?.effort), chooseModel = true)
+    }
+    fun effort(value: String) {
+        val current = state.value
+        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == current.selectedModel } ?: return
+        if (value in model.efforts) selection(currentSelection().copy(effort = value), chooseModel = true)
+    }
     fun changeSpeed(tier: String?) {
         val current = state.value
         val id = current.selectedId ?: return

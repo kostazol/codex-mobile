@@ -70,9 +70,51 @@ class NewChatDraftCoordinatorTest {
         assertTrue(fixture.officePeer.creations.isEmpty())
     }
 
+    @Test fun confirmedFirstMessageSeedsTheCreatedChatEvenWhenTheComputerStillShowsItsDefault() = runTest {
+        val fixture = Fixture()
+        val peer = fixture.homePeer
+        peer.models = listOf(ComposerModel("model-b", "Model B", efforts = listOf("xhigh", "ultra"), defaultEffort = "xhigh"))
+        peer.lastSettings["created"] = NewChatModelChoice("model-b", "xhigh")
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.selectModelAndEffort("model-b", "ultra")
+        drafts.updateText("First message")
+        drafts.submit(); runCurrent()
+
+        assertEquals("ultra", peer.messages.single().effort)
+        assertEquals(ComposerSelection(model = "model-b", effort = "ultra"), fixture.disk.saved.composerSelections["created"])
+        assertTrue(fixture.disk.saved.inactiveServers.single().composerSelections.isEmpty())
+        assertEquals(listOf(fixture.home to "created"), fixture.opened)
+    }
+
+    @Test fun lateFirstMessageReceiptKeepsTheNewerManualChoiceForTheCreatedChat() = runTest {
+        val fixture = Fixture()
+        val peer = fixture.homePeer
+        peer.loseMessage = true
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.selectModelAndEffort()
+        drafts.updateText("First message")
+        drafts.submit(); runCurrent()
+        val id = fixture.disk.saved.newChatDrafts.keys.single()
+        assertTrue(fixture.disk.saved.composerSelections.isEmpty())
+
+        val manual = ComposerSelection(model = "model-b", effort = "medium")
+        fixture.disk.save(fixture.disk.saved.copy(composerSelections = mapOf("created" to manual)))
+        peer.receiptVisible = true
+        val restored = fixture.start(backgroundScope)
+        restored.resume(id); runCurrent()
+        restored.submit(); runCurrent()
+        assertEquals(peer.messages.single(), peer.receiptQueries.single())
+        assertEquals(manual, fixture.disk.saved.composerSelections["created"])
+        assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
+    }
+
     @Test fun lostCreationAndMessageRepliesReconcileAcrossRestartWithoutReplayingTheMessage() = runTest {
         val fixture = Fixture()
         val peer = fixture.officePeer
+        val sameIdAtHome = ComposerSelection(model = "model-b", effort = "medium")
+        fixture.disk.save(fixture.disk.saved.copy(composerSelections = mapOf("created" to sameIdAtHome)))
         peer.loseCreation = true
         peer.loseMessage = true
         val drafts = fixture.start(backgroundScope)
@@ -104,6 +146,7 @@ class NewChatDraftCoordinatorTest {
         assertEquals("model-a", peer.messages.single().model)
         assertEquals("high", peer.messages.single().effort)
         assertNull(fixture.disk.saved.lastMobileDestinations[fixture.office])
+        assertTrue(fixture.disk.saved.inactiveServers.single().composerSelections.isEmpty())
 
         val recovery = fixture.start(backgroundScope)
         recovery.resume(id); runCurrent()
@@ -111,12 +154,16 @@ class NewChatDraftCoordinatorTest {
         assertEquals(listOf(peer.messages.single()), peer.receiptQueries)
         assertEquals(1, peer.messages.size)
         assertTrue(fixture.opened.isEmpty())
+        assertTrue(fixture.disk.saved.inactiveServers.single().composerSelections.isEmpty())
         peer.receiptVisible = true
         recovery.submit(); runCurrent()
         assertEquals(listOf(fixture.office to "created"), fixture.opened)
         assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
         assertEquals(PROJECTLESS_FILTER, fixture.disk.saved.lastMobileDestination(fixture.office)?.projectFilter)
         assertEquals(NewChatModelChoice("model-a", "high"), fixture.disk.saved.lastMobileDestinations[fixture.office]?.modelChoice)
+        assertEquals(ComposerSelection(model = "model-a", effort = "high"),
+            fixture.disk.saved.inactiveServers.single().composerSelections["created"])
+        assertEquals(sameIdAtHome, fixture.disk.saved.composerSelections["created"])
         assertEquals(1, peer.messages.size)
     }
 
@@ -139,6 +186,7 @@ class NewChatDraftCoordinatorTest {
         drafts.submit(); runCurrent()
         assertNull(drafts.state.value.active?.message)
         assertEquals("created", drafts.state.value.active?.thread?.id)
+        assertTrue(fixture.disk.saved.composerSelections.isEmpty())
         assertTrue(drafts.state.value.active?.destinationLocked == true)
         assertFalse(drafts.state.value.busy)
         drafts.selectPc(fixture.office)
@@ -378,6 +426,7 @@ class NewChatDraftCoordinatorTest {
             assertTrue(peer.creations.isEmpty())
             assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
             assertNull(fixture.disk.saved.lastMobileDestinations[fixture.home]?.modelChoice)
+            assertEquals(selection.takeIf { it.model != null && it.effort != null }, fixture.disk.saved.composerSelections["created"])
             assertEquals(listOf(fixture.home to "created"), fixture.opened)
         }
     }

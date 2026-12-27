@@ -84,11 +84,12 @@ private class RecoveryApi : ComposerApi() {
 }
 private class SpeedApi : ComposerApi() {
     var speed = ComposerSpeed(true, "default")
+    var ownerEffort = "medium"
     var waitForWrite: CompletableDeferred<Unit>? = null
     var failure: ApiFailure? = null
     val changes = mutableListOf<Pair<String, ComposerSpeedChange>>()
     override suspend fun composer(token: String, id: String) = super.composer(token, id).let { options ->
-        options.copy(models = options.models.map { it.copy(serviceTiers = listOf(ComposerServiceTier("priority", "Fast"))) }, speed = speed)
+        options.copy(models = options.models.map { it.copy(serviceTiers = listOf(ComposerServiceTier("priority", "Fast"))) }, speed = speed, selectedEffort = ownerEffort)
     }
     override suspend fun changeSpeed(token: String, id: String, body: ComposerSpeedChange): CommandResult {
         changes += id to body
@@ -558,6 +559,48 @@ class StateTest {
         runCurrent(); restored.foreground(); runCurrent(); restored.send(); runCurrent()
         assertEquals(listOf(original, original), api.sent); assertFalse(restored.state.value.pendingSend); restored.background()
     }
+    @Test fun reselectingTheCurrentModelDoesNotResetItsEffort() = runTest {
+        val api = ComposerApi()
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.effort("high"); c.model("model-a"); c.refreshComposer(); runCurrent()
+        assertEquals("high", c.state.value.selectedEffort)
+        c.background()
+    }
+
+    @Test fun unsupportedLocalChoiceSurvivesCatalogGapsAndNeverSendsAnotherPair() = runTest {
+        val api = object : ComposerApi() {
+            var missing = false
+            override suspend fun composer(token: String, id: String) = super.composer(token, id).let {
+                if (missing) it.copy(models = it.models.take(1)) else it
+            }
+        }
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.model("model-b"); c.draft("Keep my choice")
+        api.missing = true; c.refreshComposer(); runCurrent(); c.sendNow(); runCurrent()
+        assertTrue(api.sent.isEmpty()); assertEquals("Keep my choice", c.state.value.draft)
+        assertEquals("model-b", c.state.value.selectedModel)
+        api.missing = false; c.refreshComposer(); runCurrent(); c.sendNow(); runCurrent()
+        assertEquals("model-b", api.sent.single().model)
+        assertEquals("low", api.sent.single().effort)
+        c.background()
+    }
+
+    @Test fun changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh() = runTest {
+        val api = SpeedApi()
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.togglePlugin("plugin-a")
+        api.ownerEffort = "high"; c.refreshComposer(); runCurrent()
+        assertEquals("high", c.state.value.selectedEffort)
+        c.changeSpeed("priority"); runCurrent()
+        assertEquals("high", api.changes.single().second.effort)
+        assertEquals("high", api.changes.single().second.expected.effort)
+        assertNull(c.state.value.composerError)
+        c.background()
+    }
+
     @Test fun speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites() = runTest {
         val api = SpeedApi(); api.waitForWrite = CompletableDeferred()
         val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01", drafts = mapOf("chat-01" to "Keep this draft"))), backgroundScope) { 1000 }

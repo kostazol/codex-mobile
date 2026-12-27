@@ -9,12 +9,12 @@ using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 
 namespace CodexMobile.Infrastructure.Codex.Composer;
 
-internal sealed record NativeSessionReading(JsonElement Thread, string? TurnId, JsonObject Settings, bool EffortDefined = true, bool TierDefined = true);
+internal sealed record NativeSessionReading(JsonElement Thread, string? TurnId, JsonObject Settings);
 
 /// <summary>Explicit native session connection and private settings; reads never resume a session.</summary>
 public sealed class NativeSessionConnection : IAsyncDisposable
 {
-    private sealed record Entry(NativeReadScope Scope, JsonObject Settings, bool EffortDefined = true, bool TierDefined = true);
+    private sealed record Entry(NativeReadScope Scope, JsonObject Settings);
     private readonly NativeSourceContext context;
     private readonly NativeRpc rpc;
     private readonly IThreadObservations observations;
@@ -179,8 +179,25 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         var settings = Field(parameters, "threadSettings");
         if (previous is null || settings.ValueKind != JsonValueKind.Object || Text(Field(settings, "model")) is null || Bytes(settings) >= 65536) return;
         try { context.Check(previous.Scope); } catch (ApiFault error) when (error.Code == "source_changed") { return; }
-        var copy = (JsonObject)NativeJson.Own(settings)!; copy["serviceTier"] = Text(Field(settings, "serviceTier")) == "default" ? null : NativeJson.Own(Field(settings, "serviceTier"));
-        lock (gate) if (!closed && entries.TryGetValue(id, out var current) && ReferenceEquals(current, previous)) entries[id] = new(previous.Scope, copy, settings.TryGetProperty("effort", out _), settings.TryGetProperty("serviceTier", out _));
+        var copy = (JsonObject)NativeJson.Own(settings)!;
+        ReadSpeed(settings, copy);
+        lock (gate) if (!closed && entries.TryGetValue(id, out var current) && ReferenceEquals(current, previous)) entries[id] = new(previous.Scope, copy);
+    }
+
+    // Only an explicit null or "default" confirms Normal. A missing field is unknown.
+    private static void ReadSpeed(JsonElement source, JsonObject settings)
+    {
+        var tier = Field(source, "serviceTier");
+        if (tier.ValueKind == JsonValueKind.Null) settings["serviceTier"] = null;
+        else if (Text(tier) is { Length: > 0 and <= 200 } value) settings["serviceTier"] = value == "default" ? null : value;
+        else settings.Remove("serviceTier");
+    }
+
+    private static JsonObject ModelSettings(JsonElement source)
+    {
+        var settings = new JsonObject { ["model"] = NativeJson.Own(Field(source, "model")) };
+        if (source.TryGetProperty("reasoningEffort", out var effort)) settings["effort"] = NativeJson.Own(effort);
+        return settings;
     }
     internal Task PrepareMessageAsync(string id, NativeReadScope scope, CommandContext authority, CancellationToken ct) =>
         PrepareAsync(id, scope, authority, ct, reportMessageWriterConflict: sharedDesktop);
@@ -215,7 +232,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     internal void Remember(string id, NativeReadScope scope, JsonElement result)
     {
         var thread = Field(result, "thread");
-        var settings = new JsonObject { ["model"] = NativeJson.Own(Field(result, "model")), ["effort"] = NativeJson.Own(Field(result, "reasoningEffort")), ["serviceTier"] = Text(Field(result, "serviceTier")) == "default" ? null : NativeJson.Own(Field(result, "serviceTier")), ["activePermissionProfile"] = NativeJson.Own(Field(result, "activePermissionProfile")) };
+        var settings = ModelSettings(result);
+        ReadSpeed(result, settings);
+        settings["activePermissionProfile"] = NativeJson.Own(Field(result, "activePermissionProfile"));
         foreach (var key in new[] { "collaborationMode", "approvalPolicy", "approvalsReviewer", "runtimeWorkspaceRoots" }) if (result.TryGetProperty(key, out var value)) settings[key] = NativeJson.Own(value);
         if (result.TryGetProperty("sandbox", out var sandbox)) settings["sandboxPolicy"] = NativeJson.Own(sandbox);
         context.Check(scope);
@@ -239,14 +258,14 @@ public sealed class NativeSessionConnection : IAsyncDisposable
             if (Text(Field(latest, "status")) == "inProgress") turnId = Text(Field(latest, "id"));
             if (string.IsNullOrEmpty(turnId)) throw new ApiFault(409, "session_state_changed", "The running turn changed. Refresh the session.");
         }
-        context.Check(scope); JsonObject settings; bool effortDefined = true, tierDefined = true;
+        context.Check(scope); JsonObject settings;
         lock (gate)
         {
             if (closed) throw ApiFault.SourceChanged();
-            if (version == scope.Version && entries.TryGetValue(id, out var entry)) { settings = (JsonObject)entry.Settings.DeepClone(); effortDefined = entry.EffortDefined; tierDefined = entry.TierDefined; }
-            else settings = new() { ["model"] = NativeJson.Own(Field(thread, "model")), ["effort"] = NativeJson.Own(Field(thread, "reasoningEffort")) };
+            settings = version == scope.Version && entries.TryGetValue(id, out var entry)
+                ? (JsonObject)entry.Settings.DeepClone() : ModelSettings(thread);
         }
-        return new(thread, turnId, settings, effortDefined, tierDefined);
+        return new(thread, turnId, settings);
     }
     public ValueTask DisposeAsync()
     {

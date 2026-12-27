@@ -226,7 +226,11 @@ data class RecordedDictationState(val target: DictationTarget, val phase: String
 @Serializable data class CreateThreadResult(val operationId: String, val status: String, val action: String, val thread: Chat? = null)
 data class ChatCreationState(val request: CreateThreadRequest, val busy: Boolean = false, val error: String? = null, val uncertain: Boolean = false, val created: Chat? = null)
 @Serializable data class BranchRequest(val operationId: String, val turnId: String, val messageId: String)
-@Serializable data class PendingBranch(val sourceId: String, val request: BranchRequest)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class PendingBranch(
+    val sourceId: String, val request: BranchRequest,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val choice: NewChatModelChoice? = null,
+)
 data class BranchState(val pending: PendingBranch, val busy: Boolean = false, val error: String? = null, val uncertain: Boolean = false, val created: Chat? = null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class PendingCommand(val operationId: String, val action: String, val message: MessageRequest? = null, val uncertain: Boolean = false,

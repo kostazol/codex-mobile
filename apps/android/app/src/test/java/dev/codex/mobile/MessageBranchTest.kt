@@ -8,13 +8,23 @@ import kotlinx.serialization.decodeFromString
 import org.junit.Assert.*
 import org.junit.Test
 
-private fun branchSession() = Session(1, "server", "account", Capabilities(messageBranching = true), "device", "access", "refresh", Long.MAX_VALUE, Long.MAX_VALUE)
+private fun branchSession() = Session(1, "server", "account", Capabilities(messageBranching = true, composer = true, commands = true), "device", "access", "refresh", Long.MAX_VALUE, Long.MAX_VALUE)
 private class BranchStore(var value: SavedState) : PrivateStore {
     override suspend fun load() = value
     override suspend fun save(value: SavedState) { this.value = value }
 }
 private class BranchApi(private val original: HistoryPage) : MobileApi {
     val requests = mutableListOf<BranchRequest>(); var lose = false
+    val sent = mutableListOf<MessageRequest>()
+    var sourceEffort = "ultra"
+    override suspend fun composer(token: String, id: String) = ComposerOptions(
+        models = listOf(ComposerModel("source-model", "Source", efforts = listOf("low", "xhigh", "ultra"), defaultEffort = "low")),
+        selectedModel = "source-model", selectedEffort = if (id == "one") sourceEffort else "xhigh", canSend = true)
+    override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+        assertEquals("branch", id)
+        sent += body
+        return CommandResult(body.operationId, "accepted", "send")
+    }
     override suspend fun branch(token: String, id: String, request: BranchRequest): CreateThreadResult {
         assertEquals("one", id); requests += request
         if (lose) throw ApiFailure(504, "Lost acknowledgement", code = "command_outcome_unknown")
@@ -86,6 +96,21 @@ class MessageBranchTest {
         assertEquals(listOf(attachment), store.value.attachments["one"])
     }
 
+    @Test fun branchKeepsTheDisplayedPairThroughRefreshAndFirstSend() = runTest {
+        val history = fixture(); val api = BranchApi(history); val store = store(history)
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertEquals("ultra", c.state.value.selectedEffort)
+        c.branchFromMessage("earlier", history.turns.single().messages.last()); runCurrent()
+        c.refreshComposer(); runCurrent()
+        assertEquals("xhigh", c.state.value.composer?.selectedEffort)
+        assertEquals("ultra", c.state.value.selectedEffort)
+        c.draft("First branch message"); c.sendNow(); runCurrent()
+        assertEquals("source-model", api.sent.single().model)
+        assertEquals("ultra", api.sent.single().effort)
+        c.background()
+    }
+
     @Test fun lostBranchAcknowledgementRetainsTheExactOperationAcrossRestart() = runTest {
         val history = fixture(); val api = BranchApi(history).apply { lose = true }; val store = store(history)
         val first = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent(); first.foreground(); runCurrent()
@@ -93,10 +118,12 @@ class MessageBranchTest {
         first.branchFromMessage("earlier", message); runCurrent()
         val pending = store.value.pendingBranch!!; assertTrue(first.state.value.branch!!.uncertain)
         assertEquals("one", first.state.value.selectedId); first.background()
+        api.sourceEffort = "low"
         val restored = MobileController({ api }, store, backgroundScope) { 1000 }; runCurrent()
         api.lose = false; restored.retryBranch(); runCurrent()
         assertEquals(listOf(pending.request, pending.request), api.requests)
         assertEquals("branch", restored.state.value.selectedId); assertNull(store.value.pendingBranch)
+        assertEquals("ultra", store.value.composerSelections["branch"]?.effort)
         assertFalse(canBranchMessage(first.state.value.copy(isSubagent = true), "earlier", message))
         assertFalse(canBranchMessage(first.state.value, "earlier", message.copy(branchable = false)))
         assertFalse(canBranchMessage(first.state.value.copy(history = history.copy(turns = history.turns.map { it.copy(status = "inProgress") })), "earlier", message))

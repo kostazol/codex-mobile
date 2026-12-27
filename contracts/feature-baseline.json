@@ -2602,6 +2602,16 @@
           "test": "serializedCSharpNativeChatContractAllowsAndroidComposerAndInheritedSend"
         },
         {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "reselectingTheCurrentModelDoesNotResetItsEffort"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "unsupportedLocalChoiceSurvivesCatalogGapsAndNeverSendsAnotherPair"
+        },
+        {
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
           "test": "currentModelAndEffortAreDirectlyDiscoverableBesideTheDraft"
@@ -2656,6 +2666,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh"
         },
         {
           "layer": "ui",
@@ -3361,6 +3376,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.NewChatDraftCoordinatorTest",
           "test": "lostCreationAndMessageRepliesReconcileAcrossRestartWithoutReplayingTheMessage"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.NewChatDraftCoordinatorTest",
+          "test": "confirmedFirstMessageSeedsTheCreatedChatEvenWhenTheComputerStillShowsItsDefault"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.NewChatDraftCoordinatorTest",
+          "test": "lateFirstMessageReceiptKeepsTheNewerManualChoiceForTheCreatedChat"
         },
         {
           "layer": "jvm",
@@ -4515,6 +4540,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.MessageBranchTest",
           "test": "adapterProducedBranchActionPreservesDraftAndReturnsToSourceAfterRecreation"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.MessageBranchTest",
+          "test": "branchKeepsTheDisplayedPairThroughRefreshAndFirstSend"
         },
         {
           "layer": "jvm",

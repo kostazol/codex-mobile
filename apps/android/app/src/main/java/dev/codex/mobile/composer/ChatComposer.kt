@@ -664,9 +664,11 @@ private enum class DeliveryChoice { Review, Retry }
     val fast = model?.serviceTiers?.firstOrNull { it.id.lowercase() in setOf("fast", "priority") || it.label.lowercase() in setOf("fast", "priority") }
     val ultra = model?.serviceTiers?.firstOrNull { it.id.lowercase() == "ultrafast" || it.label.lowercase() == "ultrafast" }
     val currentTier = options?.speed?.selectedTier
-    val knownSpeed = options?.speed?.known == true
-    val currentFast = currentTier != null && (currentTier == fast?.id || currentTier in setOf("fast", "priority"))
-    val currentUltra = currentTier != null && (currentTier == ultra?.id || currentTier == "ultrafast")
+    val observed = options?.speed?.known == true
+    val currentFast = observed && currentTier != null && (currentTier == fast?.id || currentTier in setOf("fast", "priority"))
+    val currentUltra = observed && currentTier != null && (currentTier == ultra?.id || currentTier == "ultrafast")
+    val currentNormal = observed && (currentTier == null || currentTier == "default")
+    val knownSpeed = currentNormal || currentFast || currentUltra || (observed && currentTier == "flex")
     val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
     val speedEditable = editable && options?.canSend == true && knownSpeed && currentTier != "flex" && (fast != null || ultra != null)
     val speedLabel = stringResource(when { !knownSpeed -> R.string.composer_speed_unknown; currentFast -> R.string.composer_speed_fast; currentUltra -> R.string.composer_speed_ultra; currentTier == "flex" -> R.string.composer_speed_flex; else -> R.string.composer_speed_normal })
@@ -715,7 +717,7 @@ private enum class DeliveryChoice { Review, Retry }
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("speed-menu-back"))
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed_normal), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                     onClick = { controller.changeSpeed(null); menu = null }, enabled = speedEditable,
-                    trailingIcon = if (knownSpeed && !currentFast && !currentUltra && currentTier != "flex") ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null, modifier = Modifier.testTag("speed-normal"))
+                    trailingIcon = if (currentNormal) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null, modifier = Modifier.testTag("speed-normal"))
                 listOfNotNull(fast?.let { it to R.string.composer_speed_fast }, ultra?.let { it to R.string.composer_speed_ultra }).forEach { (tier, labelResource) ->
                     DropdownMenuItem(text = { Column { Text(stringResource(labelResource), style = MaterialTheme.typography.bodyLarge); if (tier.description.isNotBlank()) Text(tier.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                         onClick = { controller.changeSpeed(tier.id); menu = null }, enabled = speedEditable,

@@ -226,6 +226,12 @@ internal class CommandCoordinator(
             options.queueOnly -> ComposerSelection(pluginIds = reading.selection.pluginIds)
             else -> reading.selection
         }
+        if (action == "send" && pending == null && selection.model != null && options.models.none {
+                it.id == selection.model && (selection.effort == null || selection.effort in it.efforts)
+            }) {
+            error("The saved model or reasoning effort is unavailable on this computer.")
+            return false
+        }
         if (action == "send" && pending == null && !options.pluginsAvailable && selection.pluginIds.isNotEmpty()) { error(options.pluginsUnavailableReason ?: "Plugins are unavailable. Refresh or remove selected plugins before sending."); return false }
         if (action == "send" && pending == null && selection.permission != null) {
             val permissions = options.permissions

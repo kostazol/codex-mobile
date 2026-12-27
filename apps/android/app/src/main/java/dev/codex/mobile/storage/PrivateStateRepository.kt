@@ -301,7 +301,7 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
     }
 
     suspend fun commitNewChatDraft(expected: NewChatDraft?, draft: NewChatDraft?, verify: () -> Unit = {},
-        destination: LastMobileDestination? = null) {
+        acceptedDestination: LastMobileDestination? = null) {
         val id = (expected ?: requireNotNull(draft)).id
         fun update(state: SavedState): SavedState {
             if (state.newChatDrafts[id] != expected) throw CancellationException("The new chat draft changed.")
@@ -309,9 +309,21 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
                 throw CancellationException("The selected PC pairing changed.")
             val retained = if (draft != null) state.newChatDrafts + (id to draft) else state.newChatDrafts - id
             val next = state.copy(newChatDrafts = retained)
-            return if (destination == null) next else next.recordMobileDestination(destination)
+            if (acceptedDestination == null) return next
+            return next.recordMobileDestination(acceptedDestination).rememberFirstMessageChoice(requireNotNull(expected))
         }
         commit(verify, ::update) { latest, _ -> update(latest) }
+    }
+
+    private fun SavedState.rememberFirstMessageChoice(sent: NewChatDraft): SavedState {
+        // Receipt recovery must use the exact request, even if the catalog changed.
+        val message = requireNotNull(sent.message)
+        val choice = completeDraftChoice(message.model, message.effort) ?: return this
+        val threadId = requireNotNull(sent.thread).id
+        if (sent.destination.matches(this)) return rememberCreatedChatChoice(threadId, choice)
+        return copy(inactiveServers = inactiveServers.map {
+            if (sent.destination.matches(it)) it.rememberCreatedChatChoice(threadId, choice) else it
+        })
     }
 
     private fun SavedState.updateCredentials(origin: String, update: (SavedState) -> SavedState): SavedState {
