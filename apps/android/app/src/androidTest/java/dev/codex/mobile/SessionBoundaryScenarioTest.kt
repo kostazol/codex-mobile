@@ -75,8 +75,12 @@ class SessionBoundaryScenarioTest {
                 compose.onNodeWithTag("send-message").assertIsDisplayed().assertIsEnabled().performClick()
             }
             compose.waitUntil(5000) { entered.isCompleted }
-            compose.runOnIdle { controller.logout() }; compose.waitUntil(5000) { controller.state.value.session == null }
-            compose.onNodeWithTag("pair-mode-link").assertIsDisplayed()
+            compose.runOnIdle { controller.logout() }
+            // The form appears before the previous device's local cleanup finishes.
+            compose.waitUntil(5000) {
+                controller.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending }
+            }
+            compose.onNodeWithTag("pair-mode-link").assertIsDisplayed().assertIsEnabled()
             compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
             compose.waitUntil(5000) { controller.state.value.session?.serverId == fresh.serverId }
             compose.runOnIdle { controller.select("reference-chat") }

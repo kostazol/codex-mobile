@@ -22,6 +22,10 @@ in the full runner. Keep the original assertion, timeout and server limits.
 The next run passed the picker and all four navigation methods. The runner
 expected one navigation test. Use named suite discovery for navigation,
 history selection, media downloads, Markdown previews and composer feedback.
+The late revocation scenario must wait for the same enabled pairing form
+as the dispatch, attachment and dictation ownership tests. The session can
+be null before cleanup finishes. Keep the old response suspended until the
+new draft exists, then check the new session on screen and disk.
 
 ## PC history after a Codex account switch, 2026-12-28
 
