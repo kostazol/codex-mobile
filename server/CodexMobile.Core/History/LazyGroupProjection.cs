@@ -5,7 +5,11 @@ using static CodexMobile.Core.History.HistoryWire;
 
 namespace CodexMobile.Core.History;
 
-public sealed record HistoryIndexEntry(string Epoch, string ThreadId, string TurnId, string Fingerprint, long At, TimelineEvent[] Root, Dictionary<string, TimelineEvent[]> Groups, int Size, bool Partial);
+public sealed record HistoryIndexEntry(string Epoch, string ThreadId, string TurnId, string Fingerprint, long At, TimelineEvent[] Root, Dictionary<string, TimelineEvent[]> Groups, int Size, bool Partial)
+{
+    // Only the window identity travels to the phone. Source cursors stay in the bounded PC index.
+    internal HistoryWindow? Window { get; init; }
+}
 
 /// <summary>Desktop hierarchy over already projected events. It cannot read or execute a source.</summary>
 public static class LazyGroupProjection
@@ -24,9 +28,10 @@ public static class LazyGroupProjection
         var hash = Hash(new object[] { epoch, id, turnId, key, Revision(contents ?? "pending") }); return new(hash, "group") { Group = new(hash, key, kind, count, partial, categories) };
     }
     public static HistoryIndexEntry Build(string epoch, string id, HistoryTurn turn, string fingerprint, TimelineEvent[] source, bool partial, long now,
-        IReadOnlyDictionary<string, TimelineSourceEventKind>? sourceEventKinds = null)
+        IReadOnlyDictionary<string, TimelineSourceEventKind>? sourceEventKinds = null, bool olderWindow = false, bool hasEarlierWindow = false)
     {
         var live = turn.Status != "completed";
+        var partialCounts = partial || olderWindow || hasEarlierWindow;
         var events = source.Where(value => !live || value.Kind != "activity" || value.Activity?.Kind != "reasoning").ToArray();
         // A start timestamp alone is not proof of an ongoing operation after the turn ends.
         if (turn.Status != "inProgress")
@@ -49,7 +54,7 @@ public static class LazyGroupProjection
                 else
                 {
                     var categories = members.Select(value => Category(value, live)).Where(value => value is not null).Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
-                    var group = Group(epoch, id, turn.Id, "work:" + turn.Id + ":" + (live ? members[0] : members[^1]).Id, "actions", members.Length, categories, partial, members);
+                    var group = Group(epoch, id, turn.Id, "work:" + turn.Id + ":" + (live ? members[0] : members[^1]).Id, "actions", members.Length, categories, partialCounts, members);
                     var tools = members.Where(value => Category(value, live) == "tools").ToArray();
                     var github = tools.Length > 0 && tools.All(value => value.Activity?.ActionKind == "github");
                     var step = computer && running ? members.Last(value => value.Activity?.Status == "running")
@@ -72,7 +77,7 @@ public static class LazyGroupProjection
             : -1;
         var final = explicitFinal;
         // Older sources may omit phase. Preserve their terminal-assistant behavior.
-        if (!live && final < 0 && events.LastOrDefault() is { Kind: "message", Message.Role: "assistant" } last && sourceEventKinds?.ContainsKey(last.Id) != true)
+        if (!live && !olderWindow && final < 0 && events.LastOrDefault() is { Kind: "message", Message.Role: "assistant" } last && sourceEventKinds?.ContainsKey(last.Id) != true)
             final = events.Length - 1;
 
         TimelineEvent[]? root = null;
@@ -88,7 +93,7 @@ public static class LazyGroupProjection
                 var preceding = events[start..final];
                 TimelineEvent[] members = [..preceding, ..lateWork];
                 var count = preceding.Count(value => !Persistent(value)) + lateWork.Length;
-                var group = Group(epoch, id, turn.Id, "previous:" + turn.Id + ":" + events[final].Id, "work", count, [], partial, members);
+                var group = Group(epoch, id, turn.Id, "previous:" + turn.Id + ":" + events[final].Id, "work", count, [], partialCounts, members);
                 groups[group.Id] = Actions(members);
                 if (lateWork.Length > 0) trailing = trailing.Where(value => !TerminalSubagent(value)).ToArray();
                 root = [..events[..start], group, ..preceding.Where(Persistent).Select(value => value with { FoldedBy = group.Id }), events[final], ..Actions(trailing)];
@@ -118,6 +123,11 @@ public static class LazyGroupProjection
         var events = Clone(nodes[start..end]);
         if (Bytes(events) > 120000 && events.All(value => value.Message is null) || Bytes(events) > HistoryReadLimits.ResponseBytes - 8192) throw Unavailable();
         var olderCursor = start > 0 ? Encode(new { epoch = entry.Epoch, thread = entry.ThreadId, turn = entry.TurnId, group = groupId ?? "", revision, end = start }) : null;
+        if (groupId is null && entry.Window is { } window)
+        {
+            if (olderCursor is not null) olderCursor = "w." + window.Token + "." + olderCursor;
+            else if (window.NextSource is not null) olderCursor = "w." + window.Token;
+        }
         var page = new TimelinePage(1, entry.ThreadId, entry.TurnId, events, olderCursor, entry.Partial, "", entry.At) { Grouped = true, GroupId = groupId };
         // Anonymous data retains the legacy revision object's conditional field order.
         var data = new Dictionary<string, object?> { ["schemaVersion"] = 1, ["threadId"] = entry.ThreadId, ["turnId"] = entry.TurnId, ["events"] = events, ["olderCursor"] = olderCursor, ["truncated"] = page.Truncated, ["grouped"] = true }; if (groupId is not null) data["groupId"] = groupId;

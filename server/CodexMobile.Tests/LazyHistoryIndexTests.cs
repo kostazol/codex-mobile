@@ -47,6 +47,152 @@ internal sealed class LazyHistoryPeer : ICodexSource, ISourceSnapshotProvider, I
 
 public sealed class LazyHistoryIndexTests
 {
+    [Theory(Timeout = 30000)]
+    [InlineData("inProgress")]
+    [InlineData("completed")]
+    public async Task LongTurnsKeepLatestMessagesAndPageBackAcrossBoundedBuilds(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id, [LazyHistoryPeer.Turn(status: status)]));
+        const int last = 270;
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            var n = cursor is null ? last : int.Parse(cursor);
+            var item = new TimelineEvent("event-" + n, "message") { Message = new("event-" + n, "user", "Message " + n, false) };
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, [item], n > 0 ? (n - 1).ToString() : null));
+        };
+        await using var index = peer.CreateIndex();
+        var latest = (await index.HistoryAsync("chat", peer.Epoch, null, ct)).Turns.Single().Outline!;
+        Assert.Equal("event-270", latest.Events.Last().Id);
+        Assert.InRange(peer.EventCalls, 1, 60);
+        var ids = new List<string>();
+        var page = latest;
+        for (var i = 0; i <= last; i++)
+        {
+            ids.InsertRange(0, page.Events.Select(x => x.Id));
+            if (page.OlderCursor is null) break;
+            Assert.True(CursorRules.WithinBudget(page.OlderCursor));
+            page = await index.OutlineAsync("chat", "turn", peer.Epoch, page.OlderCursor, ct);
+        }
+        Assert.Null(page.OlderCursor);
+        Assert.Equal(Enumerable.Range(0, last + 1).Select(n => "event-" + n), ids);
+        Assert.Equal(last + 1, peer.EventCalls);
+        Assert.Equal(latest.Revision, (await index.OutlineAsync("chat", "turn", peer.Epoch, null, ct)).Revision);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SlowTurnRetainsNewestWindowAndRejectsForeignOrExpiredContinuation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            peer.Clock.Elapsed += 8001;
+            Assert.Null(cursor);
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, cursor: "internal-only"));
+        };
+        await using var index = peer.CreateIndex();
+        var latest = await index.OutlineAsync("chat", "turn", peer.Epoch, null, ct);
+        Assert.Equal("Published", latest.Events.Last().Message!.Text);
+        Assert.True(latest.Events.Single(x => x.Group != null).Group!.Partial);
+        Assert.NotNull(latest.OlderCursor);
+        Assert.DoesNotContain("internal-only", latest.OlderCursor);
+        async Task Reject(string id, string cursor)
+        {
+            var fault = await Assert.ThrowsAsync<ApiFault>(() => index.OutlineAsync(id, "turn", peer.Epoch, cursor, ct));
+            Assert.Equal("group_changed", fault.Code);
+        }
+        await Reject("other", latest.OlderCursor);
+        await Reject("chat", latest.OlderCursor + "x");
+        peer.Clock.Elapsed += 600001;
+        await Reject("chat", latest.OlderCursor);
+        var rebuilt = await index.OutlineAsync("chat", "turn", peer.Epoch, null, ct);
+        index.Invalidate("chat");
+        await Reject("chat", rebuilt.OlderCursor!);
+        Assert.Equal(2, peer.EventCalls);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ReadingEarlierSurvivesAnAppendButCannotCrossTurnCompletionOrReconnect()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        var status = "inProgress";
+        var offset = 0;
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id,
+            [LazyHistoryPeer.Turn(status: status) with { Messages = [new("tail", "assistant", offset.ToString(), false)] }]));
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            var n = cursor is null ? 64 + offset : int.Parse(cursor);
+            if (n == 62) peer.Clock.Elapsed += 2001;
+            var rows = Enumerable.Range((n - 1) * 30, 30).Select(i =>
+                new TimelineEvent("e" + i, "message") { Message = new("e" + i, "user", "body", false) }).ToArray();
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, rows, n > 61 ? (n - 1).ToString() : null));
+        };
+        await using var index = peer.CreateIndex();
+        Task<TimelinePage> Read(string? cursor = null) => index.OutlineAsync("chat", "turn", peer.Epoch, cursor, ct);
+        var latest = await Read();
+        Assert.Equal(60, latest.Events.Length);
+        Assert.NotNull(latest.OlderCursor);
+        offset++;
+        Assert.NotEqual(latest.Revision, (await Read()).Revision);
+        var earlier = await Read(latest.OlderCursor);
+        Assert.Equal(30, earlier.Events.Length);
+        Assert.NotNull(earlier.OlderCursor);
+        var oldest = await Read(earlier.OlderCursor);
+        Assert.Null(oldest.OlderCursor);
+        Assert.Equal(Enumerable.Range(1800, 120).Select(i => "e" + i), oldest.Events.Concat(earlier.Events).Concat(latest.Events).Select(e => e.Id));
+        status = "completed";
+        Assert.Equal("group_changed", (await Assert.ThrowsAsync<ApiFault>(() => Read(earlier.OlderCursor))).Code);
+        var completed = await Read();
+        peer.Version++;
+        Assert.Equal("group_changed", (await Assert.ThrowsAsync<ApiFault>(() => Read(completed.OlderCursor))).Code);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task LargeHistoryResumesAtFirstWholePageOutsideTheByteBudget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        var text = new string('z', 4 * 1024 * 1024);
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            var name = cursor ?? "latest";
+            var item = new TimelineEvent(name, "message") { Message = new(name, "assistant", text, false) };
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, [item], cursor is null ? "first" : null));
+        };
+        await using var index = peer.CreateIndex();
+        var latest = await index.OutlineAsync("chat", "turn", peer.Epoch, null, ct);
+        Assert.NotNull(latest.OlderCursor);
+        Assert.False(latest.Truncated);
+        Assert.Equal("latest", Assert.Single(latest.Events).Id);
+        Assert.Equal(text, latest.Events[0].Message!.Text);
+        var older = await index.OutlineAsync("chat", "turn", peer.Epoch, latest.OlderCursor, ct);
+        Assert.Null(older.OlderCursor);
+        Assert.Equal("first", Assert.Single(older.Events).Id);
+        Assert.Equal(text, older.Events[0].Message!.Text);
+        Assert.Equal(3, peer.EventCalls);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task HistoryRejectsAnOlderCursorCycleAcrossSlowWindows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            peer.Clock.Elapsed += 2500;
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, cursor: cursor == "a" ? "b" : "a"));
+        };
+        await using var index = peer.CreateIndex();
+        Task<TimelinePage> Read(string? cursor) => index.OutlineAsync("chat", "turn", peer.Epoch, cursor, ct);
+        var first = await Read(null);
+        var second = await Read(first.OlderCursor);
+        Assert.Equal("history_index_unavailable", (await Assert.ThrowsAsync<ApiFault>(() => Read(second.OlderCursor))).Code);
+        Assert.Equal(3, peer.EventCalls);
+    }
+
     [Fact(Timeout = 30000)]
     public async Task ScopedHistoryInvalidationFencesDetachedBuildsAndPreservesOtherCachedChats()
     {

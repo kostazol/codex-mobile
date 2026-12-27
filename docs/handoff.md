@@ -1,5 +1,19 @@
 # Local operation
 
+## Long single-turn history, 2026-12-27
+
+Bridge 0.11.136 returned a partial summary with an old question while the
+event route returned 503 `history_index_unavailable` on the same running
+turn. Indexing now returns bounded windows with opaque earlier continuations
+and retains their groups in the source-scoped cache. The Android contract
+and execution paths are unchanged.
+
+The 271-page and slow-source tests reproduced the fallback before the fix.
+The focused history run passed 47 cases, including HTTP disclosure, active
+appends, scoped cursor rejection, cycle detection and whole-message paging.
+Run `node scripts/mobile.mjs validation status` for the final impact result.
+Keep installed readback and physical phone observations separate.
+
 ## Android queue editing, 2026-12-27
 
 The old editor treated any queue revision as a changed message. Android

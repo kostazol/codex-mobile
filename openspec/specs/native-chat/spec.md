@@ -159,6 +159,18 @@ Android SHALL load only expanded groups and reuse unchanged loaded bodies.
 - **THEN** it retains its source order and independent native action. Polling
   keeps collapsed bodies closed.
 
+#### Scenario: A single turn exceeds one history indexing window
+- **WHEN** more source pages remain after a bounded read of a running or
+  completed turn
+- **THEN** history and event reads show the newest admitted messages and
+  actions in chronological order. A reader can page back across windows and
+  open a group from an earlier page without fetching other closed bodies.
+- **AND** an append to the same running turn preserves the issued reading
+  boundary. Completion, invalidation and source replacement fence old windows.
+  A missing window requires a fresh outline. A cyclic continuation fails.
+- **AND** each page keeps complete messages. Counts limited to a window are
+  marked partial. An earlier continuation alone does not imply lost text.
+
 #### Scenario: Retry or restore a group
 - **WHEN** source, cache or lifecycle changes interrupt loading
 - **THEN** errors remain retryable and stale responses cannot cross scope.

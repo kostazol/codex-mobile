@@ -1514,6 +1514,12 @@
       "id": "history.top-paging",
       "status": "verified",
       "checks": [
+        "LongTurnsKeepLatestMessagesAndPageBackAcrossBoundedBuilds",
+        "SlowActiveTurnKeepsLatestQuestionAndDisclosesOlderActionsThroughHttp",
+        "SlowTurnRetainsNewestWindowAndRejectsForeignOrExpiredContinuation",
+        "ReadingEarlierSurvivesAnAppendButCannotCrossTurnCompletionOrReconnect",
+        "LargeHistoryResumesAtFirstWholePageOutsideTheByteBudget",
+        "HistoryRejectsAnOlderCursorCycleAcrossSlowWindows",
         "LazyGroupsHashesHierarchyAndTopPaginationMatchActualLegacyIndexer",
         "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
         "ui: dev.codex.mobile.HistoryPagingScenarioTest / oneTopBoundarySupportsButtonAndRealGestureWithoutMovingTheReadMessage"

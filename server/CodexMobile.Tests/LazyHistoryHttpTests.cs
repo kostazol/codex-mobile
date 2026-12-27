@@ -107,6 +107,66 @@ public sealed class LazyHistoryHttpTests
         var live = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct); Assert.True(live.Turns[0].Outline!.Grouped); Assert.Contains(live.Turns[0].Outline!.Events, value => value.Group?.Kind == "actions");
     }
     [Fact(Timeout = 30000)]
+    public async Task SlowActiveTurnKeepsLatestQuestionAndDisclosesOlderActionsThroughHttp()
+    {
+        const string eventsRoute = "/v1/threads/chat/turns/turn/events?view=desktop";
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        var user = new HistoryMessage("user", "user", "Request", false);
+        var question = new HistoryMessage("latest", "assistant", "", false)
+        {
+            Questions = [new("choose", "Which version?", ["First", "Second"], false)]
+        };
+        static TimelineEvent Command(string id) => new(id, "activity")
+        {
+            Activity = new(id, "tool", "Terminal", "hidden-" + id, "completed", false)
+        };
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id,
+            [LazyHistoryPeer.Turn(status: "inProgress") with { Messages = [user] }]));
+        peer.Events = (id, turn, cursor, _) =>
+        {
+            if (cursor is null)
+            {
+                // The newest page alone takes longer than the full indexing budget.
+                peer.Clock.Elapsed += 8001;
+                return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, [
+                    new("update", "message") { Message = new("update", "assistant", "Comparing versions", false) },
+                    Command("recent"), new(question.Id, "message") { Message = question }
+                ], "older"));
+            }
+            Assert.Equal("older", cursor);
+            return Task.FromResult(LazyHistoryPeer.EventPage(id, turn, [
+                new(user.Id, "message") { Message = user }, Command("first"), Command("second")
+            ]));
+        };
+        await using var server = new ServerFixture { OverrideSource = peer, ConfigureServices = services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(peer.Clock);
+        } };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        static void AssertLatest(TimelinePage outline)
+        {
+            Assert.Equal("latest", outline.Events[^1].Id);
+            Assert.Equal("Which version?", Assert.Single(outline.Events[^1].Message!.Questions!).Question);
+            Assert.Contains(outline.Events, item => item.Group?.Kind == "actions");
+            Assert.NotNull(outline.OlderCursor);
+            Assert.DoesNotContain("hidden-", JsonSerializer.Serialize(outline, ApiJson.Wire));
+        }
+        var history = await Read<HistoryPage>(client, "/v1/threads/chat/turns?view=desktop", ct);
+        AssertLatest(Assert.Single(history.Turns).Outline!);
+        var latest = await Read<TimelinePage>(client, eventsRoute, ct);
+        AssertLatest(latest);
+        var earlier = await Read<TimelinePage>(client, eventsRoute + "&cursor=" + Uri.EscapeDataString(latest.OlderCursor!), ct);
+        Assert.DoesNotContain("hidden-", JsonSerializer.Serialize(earlier, ApiJson.Wire));
+        var group = Assert.Single(earlier.Events, item => item.Group?.Kind == "actions");
+        var details = await Read<TimelinePage>(client, "/v1/threads/chat/turns/turn/groups/" + group.Id, ct);
+        Assert.Equal(group.Id, details.GroupId);
+        Assert.Equal(new[] { "hidden-first", "hidden-second" }, details.Events.Select(item => item.Activity!.Text));
+    }
+
+    [Fact(Timeout = 30000)]
     public async Task InvalidHistoryQueriesAreRejectedBeforeSourceReadsAndRevocationAppliesToCachedGroups()
     {
         var ct = TestContext.Current.CancellationToken; var peer = new LazyHistoryPeer(); await using var server = new ServerFixture { OverrideSource = peer }; var (phone, session) = await server.Phone(); using var client = phone;

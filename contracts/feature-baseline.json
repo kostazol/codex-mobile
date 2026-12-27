@@ -3096,7 +3096,7 @@
     },
     {
       "id": "history.top-paging",
-      "behavior": "Older pages load only at the top without moving the read message.",
+      "behavior": "Older pages load only at the top without moving the read message. Long turns show the latest messages first and keep earlier pages and their action groups reachable across bounded reads.",
       "checks": [
         {
           "layer": "ui",

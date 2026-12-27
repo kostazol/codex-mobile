@@ -6,11 +6,45 @@ namespace CodexMobile.Core.History;
 
 public sealed partial class LazyHistoryIndex
 {
+    private HistoryIndexEntry? FindWindow(Scope scope, HistoryTurn turn, Func<HistoryIndexEntry, bool> matches)
+    {
+        var fingerprint = Revision(turn with { Outline = null });
+        lock (gate)
+        {
+            Check(scope);
+            foreach (var (key, hit) in entries)
+            {
+                var entry = hit.Entry;
+                if (entry.Window is not { } window || entry.ThreadId != scope.Id || entry.TurnId != turn.Id ||
+                    !window.Matches(turn, fingerprint) || clock.GetElapsedTime(hit.At) >= TimeSpan.FromMinutes(10) || !matches(entry))
+                    continue;
+                entries[key] = hit with { Order = ++useOrder };
+                return entry;
+            }
+            return null;
+        }
+    }
+
     public Task<TimelinePage> OutlineAsync(string id, string turnId, string epoch, string? cursor, CancellationToken ct)
     {
         TimelineQuery.Validate(id, turnId, cursor);
         return Own(id, epoch, ct, async (scope, token) =>
-        { var entry = await Entry(scope, id, await FindTurn(scope, id, turnId, token).ConfigureAwait(false)).WaitAsync(token).ConfigureAwait(false); return LazyGroupProjection.Response(entry, entry.Root, cursor); });
+        {
+            var turn = await FindTurn(scope, id, turnId, token).ConfigureAwait(false);
+            HistoryWindow? previous = null;
+            if (cursor?.StartsWith("w.", StringComparison.Ordinal) == true)
+            {
+                var parts = cursor.Split('.', 3);
+                var window = FindWindow(scope, turn, value => value.Window?.Token == parts[1])
+                    ?? throw LazyGroupProjection.Changed("This history window changed. Reload it.");
+                if (parts.Length == 3) return LazyGroupProjection.Response(window, window.Root, parts[2]);
+                previous = window.Window;
+                if (previous?.NextSource is null) throw LazyGroupProjection.Changed("There is no earlier history window.");
+                cursor = null;
+            }
+            var entry = await Entry(scope, id, turn, previous).WaitAsync(token).ConfigureAwait(false);
+            return LazyGroupProjection.Response(entry, entry.Root, cursor);
+        });
     }
     public Task<TimelinePage> GroupAsync(string id, string turnId, string groupId, string epoch, string? cursor, CancellationToken ct)
     {
@@ -18,7 +52,9 @@ public sealed partial class LazyHistoryIndex
         Interlocked.Increment(ref metricGroupReads);
         return Own(id, epoch, ct, async (scope, token) =>
         {
-            var entry = await Entry(scope, id, await FindTurn(scope, id, turnId, token).ConfigureAwait(false)).WaitAsync(token).ConfigureAwait(false);
+            var turn = await FindTurn(scope, id, turnId, token).ConfigureAwait(false);
+            var entry = FindWindow(scope, turn, value => value.Groups.ContainsKey(groupId))
+                ?? await Entry(scope, id, turn).WaitAsync(token).ConfigureAwait(false);
             if (!entry.Groups.TryGetValue(groupId, out var nodes)) throw LazyGroupProjection.Changed("This history group changed. Refresh its outline.");
             return LazyGroupProjection.Response(entry, nodes, cursor, groupId);
         });

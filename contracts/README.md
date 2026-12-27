@@ -475,6 +475,17 @@ only the root outline. Global earlier-turn metadata stays at the top; a selected
 body may expose its own earlier continuation. Source indexing is read-only,
 bounded and cached on the PC. Failures return unknown partial counts or explicit
 retry errors, never fabricated completeness or automatic raw-body fallback.
+
+For long turns the PC indexes up to 32 source pages per window and stops
+between pages after two seconds or before adding a page that would exceed
+8 MiB. Both the history outline and the event route return the newest window
+first. Use the opaque root `olderCursor` to page within it and then continue
+at the first unread source page. Command groups stay individually expandable.
+Counts spanning a window boundary are partial. A continuation alone does
+not set `truncated`. The PC keeps native cursors private and reuses the same
+bounded cache for earlier windows. An expired or invalidated window returns
+`409 group_changed`. Reload the outline before continuing.
+
 Native projection version 6 invalidates
 obsolete display snapshots only; pairing, drafts and server credentials survive.
 
