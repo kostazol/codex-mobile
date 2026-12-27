@@ -121,11 +121,30 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
             }
             else
             {
+                // The unconfigured legacy adapter retains its original wire format.
+                // A paired server always supplies settings, including during index warm-up.
+                var source = settings is null ? null : CatalogCodec.Revision(new { scope.Epoch, scope.Version });
+                string[]? excluded = null;
+                string? nativeCursor = null;
+                if (!string.IsNullOrEmpty(cursor))
+                {
+                    JsonElement decoded;
+                    try { decoded = CatalogCodec.Decode(cursor); }
+                    catch (Exception e) when (e is FormatException or JsonException or InvalidDataException)
+                    { throw new ApiFault(400, "invalid_cursor", "Invalid recent-list cursor."); }
+                    nativeCursor = CatalogCodec.Text(CatalogCodec.Field(decoded, "cursor"));
+                    var values = CatalogCodec.Field(decoded, "excluded");
+                    if (nativeCursor is null || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() > 32 ||
+                        values.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String))
+                        throw new ApiFault(400, "invalid_cursor", "Invalid recent-list cursor.");
+                    if (source is not null && CatalogCodec.Text(CatalogCodec.Field(decoded, "source")) != source) throw ExpiredCatalog();
+                    excluded = values.EnumerateArray().Select(value => value.GetString()!).ToArray();
+                }
                 // Native loaded IDs are independent of recent pagination. Acquire
                 // their metadata and current Desktop authority before exclusions.
                 var membershipRevision = projects.CaptureRevision(scope);
                 var loaded = await LoadedAsync(scope).ConfigureAwait(false);
-                var allowed = Enabled ? await ConfirmVisibleAsync(scope, loaded.Where(SearchVisible).Select(ThreadId)
+                var allowed = settings is not null ? await ConfirmVisibleAsync(scope, loaded.Where(SearchVisible).Select(ThreadId)
                     .Concat(CatalogObservations().Select(t => t.Id)), lifetime.Token).ConfigureAwait(false) : null;
                 if (allowed is not null) loaded = loaded.Where(t => allowed.Contains(ThreadId(t))).ToArray();
                 await RefreshObservationsAsync(scope, loaded).ConfigureAwait(false);
@@ -133,18 +152,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 if (allowed is not null) priority = priority.Where(t => allowed.Contains(t.Id)).ToArray();
                 var loadedPhases = loaded.ToDictionary(row => CatalogCodec.Text(CatalogCodec.Field(row, "id"))!,
                     SessionThreadObservations.Phase, StringComparer.Ordinal);
-                string[] excluded; string? nativeCursor = null;
-                if (!string.IsNullOrEmpty(cursor))
-                {
-                    try
-                    {
-                        var decoded = CatalogCodec.Decode(cursor); nativeCursor = CatalogCodec.Text(CatalogCodec.Field(decoded, "cursor")); var values = CatalogCodec.Field(decoded, "excluded");
-                        if (nativeCursor is null || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() > 32 || values.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String)) throw new InvalidDataException();
-                        excluded = values.EnumerateArray().Select(value => value.GetString()!).ToArray();
-                    }
-                    catch { throw new ApiFault(400, "invalid_cursor", "Invalid recent-list cursor."); }
-                }
-                else excluded = priority.Select(thread => thread.Id).ToArray();
+                excluded ??= priority.Select(thread => thread.Id).ToArray();
                 var input = new Dictionary<string, object?>
                 {
                     ["limit"] = 10, ["sortKey"] = "updated_at", ["sortDirection"] = "desc",
@@ -184,7 +192,9 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                 priority = decorated[recent.Length..];
                 recent = decorated[..recent.Length];
                 var nextValue = CatalogCodec.Field(result, "nextCursor"); var nextText = UsageProjection.Truthy(nextValue) ? CatalogCodec.Text(nextValue) ?? throw new ApiFault(502, "catalog_source_invalid", "Codex supplied an invalid chat cursor.") : null;
-                next = nextText is null ? null : CatalogCodec.Encode(new { cursor = nextText, excluded });
+                next = nextText is null ? null : source is null
+                    ? CatalogCodec.Encode(new { cursor = nextText, excluded })
+                    : CatalogCodec.Encode(new { cursor = nextText, excluded, source });
             }
             var ids = priority.Select(thread => thread.Id).ToHashSet(StringComparer.Ordinal); recent = recent.Where(thread => !ids.Contains(thread.Id)).ToArray();
             if (local is null && Scheduler is not null)

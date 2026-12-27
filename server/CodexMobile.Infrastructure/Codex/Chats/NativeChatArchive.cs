@@ -111,27 +111,18 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
 
     private async Task<bool> Listed(string id, string cwd, bool archived, NativeReadScope scope, CancellationToken ct)
     {
-        string? cursor = null; var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (var page = 0; page < 16; page++)
+        var result = await source.ReadAsync(scope, "thread/list", new
         {
-            var result = await source.ReadAsync(scope, "thread/list", new
-            {
-                archived, cwd, limit = 100, cursor, currentAccountOnly = scope.LimitCatalogToCurrentAccount, useStateDbOnly = true
-            }, ct).ConfigureAwait(false);
-            var data = Field(result, "data");
-            if (Bytes(result) > 4 * 1024 * 1024 || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 100) throw Unavailable();
-            foreach (var row in data.EnumerateArray())
-            {
-                if (Text(Field(row, "id")) is not { } found || !Identifier(found)) throw Unavailable();
-                if (found == id)
-                { if (Text(Field(row, "cwd")) != cwd) throw Unavailable(); return true; }
-            }
-            var next = Field(result, "nextCursor");
-            if (next.ValueKind == JsonValueKind.Null) return false;
-            cursor = Text(next);
-            if (cursor is not { Length: > 0 and <= 8192 } || !seen.Add(cursor)) throw Unavailable();
-        }
-        throw Unavailable();
+            archived, cwd, limit = 100, includedThreadIds = new[] { id },
+            currentAccountOnly = scope.LimitCatalogToCurrentAccount, useStateDbOnly = true
+        }, ct).ConfigureAwait(false);
+        var data = Field(result, "data");
+        if (Bytes(result) > 4 * 1024 * 1024 || data.ValueKind != JsonValueKind.Array ||
+            data.GetArrayLength() > 1 || Field(result, "nextCursor").ValueKind != JsonValueKind.Null)
+            throw Unavailable();
+        if (data.GetArrayLength() == 0) return false;
+        if (Text(Field(data[0], "id")) != id || Text(Field(data[0], "cwd")) != cwd) throw Unavailable();
+        return true;
     }
     private async Task<bool?> ArchiveState(string id, NativeReadScope scope, CancellationToken ct)
     {

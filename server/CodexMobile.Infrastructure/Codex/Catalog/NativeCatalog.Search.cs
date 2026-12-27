@@ -124,7 +124,7 @@ public sealed partial class NativeCatalog
                     var loadedPhases = validLoaded.ToDictionary(ThreadId, SessionThreadObservations.Phase, StringComparer.Ordinal);
                     var loadedPriority = Project(validLoaded, null, loadedPhases).Where(HasPriority).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
                     var additions = validLoaded.Where(row => loadedPriority.Contains(ThreadId(row))).ToArray();
-                    if (Enabled && additions.Length != 0)
+                    if (settings is not null && additions.Length != 0)
                         additions = await ConfirmSearchAdditionsAsync(scope, native, additions, budget.Token).ConfigureAwait(false);
                     native = native.Concat(additions).DistinctBy(ThreadId, StringComparer.Ordinal).ToArray();
                     var external = first ? await ExternalActivityAsync(scope, native, budget.Token, includeIdleQueues: false).ConfigureAwait(false) : null;
@@ -133,7 +133,7 @@ public sealed partial class NativeCatalog
                         var discovered = await DiscoverExternalActivityAsync(scope, native, Project(native, external, loadedPhases)
                             .Where(HasPriority).Take(32).ToArray(), budget.Token).ConfigureAwait(false);
                         var discoveredRows = discovered.Rows.Where(SearchVisible).ToArray();
-                        if (Enabled && discoveredRows.Length != 0)
+                        if (settings is not null && discoveredRows.Length != 0)
                             discoveredRows = await ConfirmSearchAdditionsAsync(scope, native, discoveredRows, budget.Token).ConfigureAwait(false);
                         foreach (var row in discoveredRows) external!.Phases[ThreadId(row)] = discovered.Phases[ThreadId(row)];
                         native = native.Concat(discoveredRows).DistinctBy(ThreadId, StringComparer.Ordinal).ToArray();

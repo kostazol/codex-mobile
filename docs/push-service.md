@@ -13,7 +13,7 @@ Use this request.
 
 The Android APK receives its Firebase configuration from the paired Bridge.
 For a first installation or an older Bridge, use the published
-[Windows Setup v0.11.141](https://github.com/kostazol/codex-mobile/releases/download/v0.11.141/CodexMobileSetup.exe)
+[Windows Setup v0.11.143](https://github.com/kostazol/codex-mobile/releases/download/v0.11.143/CodexMobileSetup.exe)
 and follow [the Windows installation guide](windows-installer.md).
 Configure a compatible Push relay and the Firebase settings after installation.
 

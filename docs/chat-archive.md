@@ -21,7 +21,10 @@ history and related files. This operation never substitutes permanent deletion.
 Both archive-state lists use the same history scope as the paired PC's
 feed. Changing the Codex login preserves visibility of local chats still
 listed by the current source. A chat must match its exact ID and working
-directory in exactly one of the two lists.
+directory in exactly one of the two lists. Request that ID with
+`includedThreadIds` in each list. Require a complete response with no other
+rows and an explicit null continuation. Unrelated history cannot exhaust a
+page scan or turn a partial result into permission to archive.
 
 The server verifies account/generation, runtime, latest turn, complete native
 and Desktop queues, pending input and goals before dispatch. Running work or an

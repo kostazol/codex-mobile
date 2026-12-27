@@ -18,6 +18,23 @@ internal static partial class NativeFileSystem
             : OperatingSystem.IsMacOS() ? DarwinFileSystem.CreateExclusiveDirectory(path) : OperatingSystem.IsLinux() && CreateLinuxDirectory(path, 448) == 0;
         if (!success) throw new IOException("Private state ownership is already held or unavailable.", new Win32Exception(Marshal.GetLastPInvokeError()));
     }
+    // A concurrent storage inventory can briefly hold the old Windows snapshot.
+    // Retry only the atomic rename of the already flushed file, never the command.
+    public static async Task PublishAsync(string temporary, string file, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { File.Move(temporary, file, overwrite: true); return; }
+            catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                error is IOException or UnauthorizedAccessException &&
+                (error.HResult & 0xFFFF) is 5 or 32 or 33)
+            {
+                await Task.Delay(20 << attempt, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
     public static void FlushDirectory(string path)
     {
         if (OperatingSystem.IsMacOS()) { DarwinFileSystem.FlushDirectory(path); return; }

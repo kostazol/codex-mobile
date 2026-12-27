@@ -207,6 +207,33 @@ public sealed class CommandJournalTests
     }
 
     [Fact]
+    public async Task OpenJournalReaderKeepsItsSnapshotAcrossAtomicReplacement()
+    {
+        using var directory = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var documents = new PrivateDocuments(directory.Root);
+        const string path = "operations.json";
+        var original = """{"schema":1,"rows":{}}"""u8.ToArray();
+        var replacement = """{"schema":1,"rows":{},"revision":2}"""u8.ToArray();
+        await documents.WriteAsync(path, original, ct);
+
+        await documents.WriteAsync("next.json", replacement, ct);
+        Task? publish = null;
+        var snapshot = await documents.ReadStreamAsync(path, async (stream, token) =>
+        {
+            publish = NativeFileSystem.PublishAsync(Path.Combine(directory.Root, "next.json"),
+                Path.Combine(directory.Root, path), token);
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes, token);
+            return bytes.ToArray();
+        }, ct);
+        Assert.Equal(original, snapshot);
+        Assert.NotNull(publish);
+        await publish;
+        Assert.Equal(replacement, await documents.ReadAsync(path, replacement.Length, ct));
+    }
+
+    [Fact]
     public async Task RealArchiveKeepsOldReceiptsAfterHotEvictionAndRejectsChecksumTampering()
     {
         using var directory = new TestDirectory(); var ct = TestContext.Current.CancellationToken;

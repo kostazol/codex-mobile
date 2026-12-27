@@ -187,8 +187,9 @@ uncertain operations SHALL NOT replay a potentially dispatched archive command.
   absence from the unarchived catalog, and returns the saved result on an exact
   retry or after a server restart.
 - **AND** both membership checks use the same PC history scope as the feed,
-  including after a login change. A missing or ambiguous match cannot
-  authorize an archive.
+  including after a login change. Both lists select the exact ID regardless
+  of folder size. A missing, partial or ambiguous match cannot authorize an
+  archive.
 
 #### Scenario: A writer or incomplete observation prevents safe archiving
 
@@ -536,6 +537,14 @@ The BFF MUST NOT expose raw private reasoning content or infer thoughts.
   leave a working indicator after completion.
 - **AND** priority membership and the catalog revision reflect that phase, with
   the existing native continuation cursor and no duplicate rows.
+
+#### Scenario: A login changes before the next direct recent page
+- **WHEN** the phone continues a native recent page from a retired source
+  while the catalog is warming up
+- **THEN** the server returns `project_snapshot_expired` before forwarding
+  the old cursor. The phone can restart at the first page.
+- **AND** the paired server confirms loaded and external active rows
+  against the current listing even with indexing disabled.
 
 #### Scenario: A direct native observation has cached running activity
 - **WHEN** the exact shared App Server read reports an older running chat is

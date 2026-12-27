@@ -62,8 +62,8 @@ public sealed class PrivateDocuments : IPrivateDocuments
                 await write(stream, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false); stream.Flush(true);
             }
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporary, file, true); NativeFileSystem.FlushDirectory(directory);
+            await NativeFileSystem.PublishAsync(temporary, file, cancellationToken).ConfigureAwait(false);
+            NativeFileSystem.FlushDirectory(directory);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

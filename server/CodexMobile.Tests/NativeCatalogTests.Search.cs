@@ -49,9 +49,7 @@ public sealed partial class NativeCatalogTests
         var page = await peer.Source.SearchThreadsAsync(epoch, "phone", null, new(), "match", ct);
         Assert.Null(page.CatalogState);
         Assert.Empty(page.Recent);
-        var expected = enabled ? new[] { "listed", "older", "external" }
-            : ["listed", "older", "other-loaded", "external", "other-external"];
-        Assert.Equal(expected, page.Priority.Select(row => row.Id));
+        Assert.Equal(new[] { "listed", "older", "external" }, page.Priority.Select(row => row.Id));
         var lookups = peer.Native.Requests.Where(r => r.GetProperty("method").GetString() == "thread/list")
             .Select(r => r.GetProperty("params")).Where(p => p.TryGetProperty("includedThreadIds", out _)).ToArray();
         Assert.All(lookups, input =>
@@ -63,8 +61,37 @@ public sealed partial class NativeCatalogTests
         });
         var ids = lookups.SelectMany(input => input.GetProperty("includedThreadIds").EnumerateArray())
             .Select(id => id.GetString()!).Order(StringComparer.Ordinal);
-        Assert.Equal(enabled ? new[] { "external", "older", "other-external", "other-loaded" } : [], ids);
+        Assert.Equal(new[] { "external", "older", "other-external", "other-loaded" }, ids);
         AssertMetadataOnlyCatalog(peer);
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectRecentPageRetiresItsCursorAndVerifiesLoadedRowsOnLoginChange(bool indexed)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var root = new TestDirectory();
+        await using var peer = new CatalogPeer(new CatalogState(root.Root),
+            cache: SearchCache(root.Root) with { EnableCatalog = indexed })
+        {
+            Threads = Enumerable.Range(0, 15).Select(i => SearchRow($"row-{i}", 20 - i)).ToArray()
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var page = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.NotNull(page.NextCursor);
+        Assert.Equal(5, (await peer.Source.ThreadsAsync(epoch, page.NextCursor, new(), ct)).Recent.Length);
+        var legacy = CatalogCodec.Encode(new { cursor = "t:10", excluded = System.Array.Empty<string>() });
+        await Fault("project_snapshot_expired", () => peer.Source.ThreadsAsync(epoch, legacy, new(), ct));
+        peer.Native.AccountId = "new-login";
+        var next = await peer.Source.IdentityAsync(ct);
+        Assert.NotEqual(epoch, next);
+        var calls = peer.Calls("thread/list");
+        await Fault("project_snapshot_expired", () => peer.Source.ThreadsAsync(next, page.NextCursor, new(), ct));
+        Assert.Equal(calls, peer.Calls("thread/list"));
+        peer.Loaded = ["removed"];
+        peer.Native.ThreadForId = id => SearchRow(id, 22, active: true);
+        Assert.Empty((await peer.Source.ThreadsAsync(next, null, new(), ct)).Priority);
     }
 
     [Theory(Timeout = 15000)]

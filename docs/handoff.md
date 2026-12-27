@@ -1,5 +1,21 @@
 # Local operation
 
+## Server regression pass and 0.11.143, 2026-12-28
+
+The paired server now retires direct recent cursors across logins and
+verifies loaded and Desktop additions even when indexing is disabled.
+Archive checks require two complete exact-ID replies. On Windows only the
+flushed file rename can retry a short access or sharing conflict. The
+previous diagnostic archive's storage error has no confirmed root cause.
+Keep existing uncertain receipts intact.
+
+The five focused suites passed. Run
+`node scripts/mobile.mjs validation run --module server --module apk --summary`
+on the frozen source, then verify the installed server with a quiet TEST
+chat, queue consumption and native archive readback. Retain the delivery,
+activation and live receipts locally. The release updates both servers.
+Android stays at 0.11.141 (153).
+
 ## PC history after a Codex account switch, 2026-12-28
 
 The 0.11.134 index applied a creator-account filter to the feed and folders.

@@ -1091,7 +1091,9 @@ attachment access. An authorized server-backed preview uses the existing viewer.
 
 Foreground refresh revalidates the current tail, never replays missed events. Native cursors
 are used unchanged for history. Recent-list cursors wrap the actual upstream cursor
-and stable exclusion set; they are not fabricated offsets over full history.
+and stable exclusion set with the issuing source generation. A direct recent
+cursor from an earlier login or without a generation returns HTTP 409
+`project_snapshot_expired`. Refresh from the first page.
 
 Bounds: ordinary request body 8 KiB, message requests 128 KiB / 16,000 text characters,
 transfer chunks 1 MiB requests / 512 KiB decoded, recent list 64 KiB,
@@ -1320,6 +1322,9 @@ Every fresh listing uses the verified source. Previous account caches, device
 credentials from another PC and pending writes cannot supply visible rows.
 Archive checks use the same local history scope for both lists and still
 require exact ID, working directory, authority and native confirmation.
+Both native requests select only that ID and require a complete result.
+Loaded and Desktop priority additions require current list membership
+even when the PC has no local index ready.
 
 For browsing and search, the optional `catalogState` is `current` for a verified
 catalog generation or `refreshing` while a server reconciles a previous

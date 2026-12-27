@@ -67,6 +67,7 @@ public sealed class NativeChatArchiveTests
         internal TaskCompletionSource DesktopAcknowledgement { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Resumes, Starts;
         internal bool HoldArchiveAcknowledgement, HoldArchiveVerification;
+        internal string? CatalogFault;
         internal Channel<JsonElement> HeldArchive { get; } = Channel.CreateUnbounded<JsonElement>();
         internal Channel<JsonElement> HeldVerification { get; } = Channel.CreateUnbounded<JsonElement>();
         internal readonly List<string> ArchivedIds = [];
@@ -99,7 +100,13 @@ public sealed class NativeChatArchiveTests
                         var archived = request.GetProperty("params").GetProperty("archived").GetBoolean();
                         if (Archived && archived && HoldArchiveVerification) { HeldVerification.Writer.TryWrite(request); break; }
                         var found = !MissingCatalog && (Contradictory || archived == Archived);
-                        if (CatalogIncomplete) stream.Reply(request, new { data = Array.Empty<object>() });
+                        if (CatalogFault == "large" && !request.GetProperty("params").TryGetProperty("includedThreadIds", out _))
+                            stream.Reply(request, new { data = new[] { new { id = "unrelated", cwd = Cwd } }, nextCursor = Guid.NewGuid().ToString() });
+                        else if (CatalogFault == "partial" && found)
+                            stream.Reply(request, new { data = new[] { new { id = Id, cwd = Cwd } }, nextCursor = "more" });
+                        else if (CatalogFault == "extra" && found)
+                            stream.Reply(request, new { data = new[] { new { id = "other", cwd = Cwd }, new { id = Id, cwd = Cwd } }, nextCursor = (string?)null });
+                        else if (CatalogIncomplete) stream.Reply(request, new { data = Array.Empty<object>() });
                         else stream.Reply(request, new { data = found ? new[] { new { id = Id, cwd = Cwd } } : [], nextCursor = (string?)null });
                         break;
                     case "thread/turns/list": stream.Reply(request, Turns); break;
@@ -391,6 +398,7 @@ public sealed class NativeChatArchiveTests
             var input = r.GetProperty("params");
             Assert.False(input.GetProperty("currentAccountOnly").GetBoolean());
             Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
+            Assert.Equal(Id, Assert.Single(input.GetProperty("includedThreadIds").EnumerateArray()).GetString());
             Assert.Equal(peer.Cwd, input.GetProperty("cwd").GetString());
         });
         Assert.Equal(persists, await peer.Archive.IsArchivedAsync(Id, authority.Epoch, ct));
@@ -901,7 +909,19 @@ public sealed class NativeChatArchiveTests
         Assert.DoesNotContain(peer.Native.Requests, request => request.GetProperty("method").GetString() is "thread/unsubscribe" or "thread/resume" or "turn/start" or "turn/interrupt");
     }
 
+    [Fact(Timeout = 10000)]
+    public async Task ArchiveMembershipDoesNotScanUnrelatedHistory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new Peer { CatalogFault = "large" };
+        var authority = await peer.Authority(ct);
+        Assert.False(await peer.Archive.IsArchivedAsync(Id, authority.Epoch, ct));
+        Assert.Equal(2, peer.Native.Requests.Count(r => r.GetProperty("method").GetString() == "thread/list"));
+    }
+
     [Theory(Timeout = 10000)]
+    [InlineData("partial")]
+    [InlineData("extra")]
     [InlineData("missing")]
     [InlineData("contradictory")]
     [InlineData("incomplete")]
@@ -909,6 +929,7 @@ public sealed class NativeChatArchiveTests
     {
         var ct = TestContext.Current.CancellationToken; await using var peer = new Peer(); var authority = await peer.Authority(ct);
         peer.MissingCatalog = condition == "missing"; peer.Contradictory = condition == "contradictory"; peer.CatalogIncomplete = condition == "incomplete";
+        peer.CatalogFault = condition;
         Assert.Null(await peer.Archive.IsArchivedAsync(Id, authority.Epoch, ct));
         Assert.Equal("archive_state_unavailable", (await Assert.ThrowsAsync<ApiFault>(() => peer.Archive.EnsureArchiveReadyAsync(Id, authority, ct))).Code);
         Assert.Equal(0, peer.Archives);
