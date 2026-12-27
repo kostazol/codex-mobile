@@ -48,7 +48,7 @@ private fun date(value: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT,
     }
 }
 
-@Composable private fun StatusModelSection(reply: SessionStatusReply?, speedTier: String?) {
+@Composable private fun StatusModelSection(reply: SessionStatusReply?, speedTier: String?, lastKnownTier: String?) {
     val unknown = stringResource(R.string.status_model_unknown)
     val replyLabel = when (reply?.active) {
         true -> R.string.status_model_replying
@@ -62,8 +62,14 @@ private fun date(value: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT,
             "status-model")
         StatusModelRow(stringResource(R.string.status_model_effort), reply?.effort?.let { turnEffortLabel(it) } ?: unknown,
             "status-effort")
+        reply?.speedTier?.let {
+            StatusModelRow(stringResource(R.string.status_reply_speed), turnSpeedLabel(it), "status-reply-speed")
+        }
         StatusModelRow(stringResource(R.string.status_model_speed), speedTier?.let { turnSpeedLabel(it) } ?: unknown,
             "status-speed")
+        lastKnownTier?.let {
+            StatusModelRow(stringResource(R.string.status_last_known_speed), turnSpeedLabel(it), "status-last-known-speed")
+        }
         HorizontalDivider(Modifier.padding(top = 6.dp))
     }
 }
@@ -84,7 +90,7 @@ private fun date(value: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT,
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.82f).testTag("session-status-details"), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (state.sessionStatusBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth().testTag("session-status-loading")) }
             if (state.sessionStatusError != null) item { Column { Text(stringResource(R.string.status_unavailable), color = MaterialTheme.colorScheme.error); TextButton(onClick = controller::refreshSessionStatus, modifier = Modifier.testTag("session-status-retry")) { Text(stringResource(R.string.status_refresh)) } } }
-            item { StatusModelSection(state.reply, state.speedTier) }
+            item { StatusModelSection(state.reply, state.speedTier, state.lastKnownTier) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.status_context_title), style = MaterialTheme.typography.titleMedium)

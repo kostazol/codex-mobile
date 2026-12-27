@@ -49,7 +49,7 @@ public static class ComposerEndpoints
             var http = context.HttpContext; var raw = await RequestFields.LimitedJsonAsync(http.Request, 4096, http.RequestAborted);
             RejectExtra(raw, ["operationId", "model", "effort", "tier", "expected"]);
             if (raw.ValueKind != JsonValueKind.Object || !raw.TryGetProperty("expected", out var expected)) throw ApiFault.InvalidRequest();
-            RejectExtra(expected, ["model", "effort", "tier"]);
+            RejectExtra(expected, ["model", "effort", "tier", "known"]);
             var normalized = Normalize(raw, true); using var document = JsonDocument.Parse(LegacyJson.Stringify(normalized)); var body = document.RootElement.Clone();
             ComposerSpeedCommand.Validate((string)http.Request.RouteValues["id"]!, body.Deserialize<ComposerSpeedChange>(ApiJson.Wire)!);
             http.Items[SpeedBody] = body; return await next(context);
@@ -79,6 +79,13 @@ public static class ComposerEndpoints
         var required = new HashSet<string>(root ? ["operationId", "model", "effort", "tier", "expected"] : ["model", "effort", "tier"], StringComparer.Ordinal); var result = new JsonObject();
         foreach (var field in raw.EnumerateObject())
         {
+            if (!root && field.Name == "known")
+            {
+                if (field.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || result.ContainsKey("known"))
+                    throw ApiFault.InvalidRequest();
+                result["known"] = field.Value.GetBoolean();
+                continue;
+            }
             if (!required.Remove(field.Name)) throw ApiFault.InvalidRequest();
             if (field.Name == "expected") result[field.Name] = Normalize(field.Value, false);
             else

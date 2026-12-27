@@ -219,6 +219,7 @@ class HistoryDesktopActivityScenarioTest {
             },
             speedChanges = listOf(ChatSpeedChange("speed", "live", "default", "priority", "request")))
         val details = mutableStateOf(false)
+        val status = mutableStateOf(state.sessionStatusUi())
         val actions = object : SessionStatusUiActions {
             override fun closeSessionStatus() { details.value = false }
             override fun refreshSessionStatus() {}
@@ -230,7 +231,7 @@ class HistoryDesktopActivityScenarioTest {
                     conversationRows(state).forEach { ConversationTimelineRow(it, state, fixture.controller) }
                     SessionStatusMenuItem(state.sessionStatusUi()) { details.value = true }
                 }
-                if (details.value) SessionStatusSheet(state.sessionStatusUi(), actions)
+                if (details.value) SessionStatusSheet(status.value, actions)
             }
             fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val divider = bounds("turn-settings:live")
@@ -247,7 +248,17 @@ class HistoryDesktopActivityScenarioTest {
             compose.onNodeWithText("Сейчас отвечает").assertIsDisplayed()
             compose.onNodeWithTag("status-model").assertIsDisplayed().assertTextEquals("Астра")
             compose.onNodeWithTag("status-effort").assertIsDisplayed().assertTextEquals("Очень высокий")
+            compose.onNodeWithTag("status-reply-speed").assertIsDisplayed().assertTextEquals("Обычная")
             compose.onNodeWithTag("status-speed").assertIsDisplayed().assertTextEquals("Быстрая")
+            compose.onNodeWithTag("status-last-known-speed").assertDoesNotExist()
+            compose.runOnIdle {
+                status.value = state.copy(composer = state.composer?.copy(speed = ComposerSpeed(
+                    lastKnownTier = "priority", desktopWritable = true))).sessionStatusUi()
+            }
+            compose.onNodeWithTag("status-reply-speed").assertTextEquals("Обычная")
+            compose.onNodeWithTag("status-speed").assertTextEquals("Нет данных")
+            compose.onNodeWithTag("status-last-known-speed").assertIsDisplayed().assertTextEquals("Быстрая")
+            compose.onNodeWithText("Последняя для модели").assertIsDisplayed()
         } finally { fixture.close() }
     }
 

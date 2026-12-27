@@ -2655,7 +2655,7 @@
     },
     {
       "id": "composer.speed-permission",
-      "behavior": "Changing speed/permissions preserves the draft and requires explicit submission.",
+      "behavior": "Changing speed/permissions preserves the draft and requires explicit submission. Shared Windows Desktop applies an explicit speed to the chat without sending a message, stopping a reply or committing a draft model.",
       "checks": [
         {
           "layer": "node",
@@ -2696,6 +2696,26 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "desktopSpeedAllowsExplicitNormalFromUnknownWithoutSendingOrInferringAChange"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "desktopSpeedCannotCommitDraftModelOrEffortEvenWhenTheTierIsKnown"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CommandTransportTest",
+          "test": "desktopSpeedUsesAnExplicitUnknownPreconditionAndKeepsKnownRequestsCompatible"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending"
         }
       ]
     },
@@ -2992,7 +3012,7 @@
     },
     {
       "id": "history.desktop-actions",
-      "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded. Group confirmed per-turn model, effort and speed changes in quiet separators. Observed chat speed changes stay with the visible conversation.",
+      "behavior": "Display Computer Use steps and context compaction in source order. Keep the compaction visible when prior work is closed and restore its position exactly once when expanded. Group confirmed per-turn model, effort and speed changes in quiet separators. Observed chat speed changes stay with the visible conversation. A matching local sampling request can supply the missing tier of a verified reply.",
       "checks": [
         {
           "layer": "ui",
@@ -3850,7 +3870,7 @@
     },
     {
       "id": "session.status",
-      "behavior": "Aligned chat options show only remaining quota percentages, retaining all actions and the four-quarter icon for the smaller window. Details show days, hours and minutes until the source reset deadline, its absolute local date, live monotonic updates and honest unknown/pending states without restoring quota. Read-only details distinguish the current or last reply model and effort from the confirmed chat speed and from unsent selections.",
+      "behavior": "Aligned chat options show only remaining quota percentages, retaining all actions and the four-quarter icon for the smaller window. Details show days, hours and minutes until the source reset deadline, its absolute local date, live monotonic updates and honest unknown/pending states without restoring quota. Read-only details distinguish the current or last reply model and effort from the confirmed chat speed and from unsent selections. Show a verified reply tier separately from the next-turn choice. A saved model preference is only a hint.",
       "checks": [
         {
           "layer": "jvm",
@@ -3896,6 +3916,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SessionStatusModelTest",
           "test": "chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "replySpeedDoesNotBorrowAChatSpeedOrAnEarlierTurn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionStatusModelTest",
+          "test": "lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed"
         }
       ]
     },

@@ -306,6 +306,34 @@ class ComposerReferenceScenarioTest {
         assertTrue(fixture.api.sent.isEmpty())
     }
 
+    @Test fun unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending() =
+        usingFixture("composer-reference-unknown-speed", locale = "ru", configure = { api ->
+            api.models = listOf(ComposerModel("reference-model-1", "GPT-6 Luna", efforts = listOf("medium", "high"),
+                defaultEffort = "medium", serviceTiers = listOf(ComposerServiceTier("priority", "Fast"))))
+            api.speed = ComposerSpeed(lastKnownTier = "priority", desktopWritable = true)
+        }) { fixture ->
+            focusEditor()
+            compose.onNodeWithTag("model-picker").performClick()
+            compose.onNodeWithTag("speed-menu").performScrollTo().assertIsEnabled().assertTextContains("Неизвестна").performClick()
+            compose.onNodeWithTag("speed-normal").assertIsEnabled().assert(!hasContentDescription("Выбрано"))
+            compose.onNodeWithTag("speed-priority").assertIsEnabled().assert(!hasContentDescription("Выбрано"))
+            assertTrue(fixture.api.speedChanges.isEmpty())
+            compose.onNodeWithTag("speed-menu-back").performClick()
+            compose.onNodeWithTag("effort-high").performScrollTo().performClick()
+            compose.onNodeWithTag("model-picker").performClick()
+            compose.onNodeWithTag("speed-menu").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("effort-medium").performScrollTo().performClick()
+            compose.onNodeWithTag("model-picker").performClick()
+            compose.onNodeWithTag("speed-menu").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("speed-priority").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { fixture.controller.state.value.sessionStatusUi().speedTier == "priority" }
+            val change = fixture.api.speedChanges.single()
+            assertEquals(ComposerSpeedExpected("reference-model-1", "medium", null, known = false), change.expected)
+            assertEquals("priority", change.tier)
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft")
+            assertTrue(fixture.api.sent.isEmpty())
+        }
+
     private fun focusEditor() {
         compose.onNodeWithTag("draft-input").performClick()
         compose.waitUntil(5000) { compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }

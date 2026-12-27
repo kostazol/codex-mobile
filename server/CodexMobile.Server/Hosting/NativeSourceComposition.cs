@@ -122,7 +122,9 @@ public static class NativeSourceComposition
             var titles = new NativeThreadTitles(context, metadataGeneration, Invalidate);
             var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
             var messages = new NativeMessages(context, observations, choices, sessions, messageOwner, Invalidate, clock, titles, wake, desktopQueue,
-                preferLoadedSession: sharedMode, predictionContext: sharedMode ? storedContext : null);
+                preferLoadedSession: sharedMode, predictionContext: sharedMode ? storedContext : null,
+                desktopSpeed: sharedMode && OperatingSystem.IsWindows() ? projectTools : null,
+                savedSpeed: sharedMode ? new DesktopSavedSpeed(settings.CodexHome) : null);
             var archiveIpc = ipc ?? new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock);
             var archive = new NativeChatArchive(context, sessions, archiveIpc, desktopQueue,
                 ownsDesktop: ipc is null, observations: observations, forgetMembership: catalog.ForgetArchived,

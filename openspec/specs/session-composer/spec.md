@@ -428,8 +428,20 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 #### Scenario: Distinguish unknown speed from Normal
 - **WHEN** the current session omits its service tier on creation, resume or update
 - **THEN** its speed is unknown. Only an explicit null or default tier confirms Normal.
-- **AND** a speed change needs current model, effort and tier evidence before
-  writing and matching evidence afterwards. Opening a chat never writes speed.
+- **AND** a speed change needs current model and effort, an observed tier
+  unless explicitly unknown on the shared Desktop path, and matching
+  readback afterwards. Opening a chat never writes speed.
+
+#### Scenario: Choose speed through the existing menu on shared Windows Desktop
+- **WHEN** a user explicitly chooses an available speed for the current model
+  and effort, even if the chat tier is still unknown
+- **THEN** the server rechecks the expected observation and calls the verified
+  Desktop speed tool for the local thread. It neither sends a message nor
+  interrupts the active turn. The selection applies to the next turn.
+- **AND** a changed selection, unsupported tool or mismatched confirmation
+  cannot produce success. An uncertain write is never silently repeated.
+- **AND** a draft model or effort cannot change the Desktop selection through
+  this command. The existing composer and picker layout stay unchanged.
 
 #### Scenario: Read the current model and reasoning effort
 - **WHEN** the expanded composer offers model settings in a new or existing chat

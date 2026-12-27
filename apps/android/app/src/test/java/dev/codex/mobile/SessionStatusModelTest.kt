@@ -17,7 +17,7 @@ class SessionStatusModelTest {
         composer = options, selectedModel = "draft", selectedEffort = "minimal")
 
     @Test fun currentAndCompletedRepliesUseTheirOwnModelAndEffort() {
-        val expected = SessionStatusReply(true, "actual", "Reply model", "high")
+        val expected = SessionStatusReply(true, "actual", "Reply model", "high", "priority")
         assertEquals(expected, state.sessionStatusUi().reply)
         val finished = state.copy(activity = activity.copy(phase = "idle"),
             history = history.copy(turns = listOf(reply.copy(status = "completed"))))
@@ -58,5 +58,32 @@ class SessionStatusModelTest {
         assertNull(state.copy(composer = null).sessionStatusUi().speedTier)
         val fast = options.copy(speed = ComposerSpeed(true, "fast"))
         assertEquals("priority", state.copy(history = null, composer = fast).sessionStatusUi().speedTier)
+    }
+
+    @Test fun replySpeedDoesNotBorrowAChatSpeedOrAnEarlierTurn() {
+        val previous = reply.copy(id = "previous", status = "completed")
+        fun withTier(tier: String?) = state.copy(history = history.copy(turns = listOf(previous,
+            reply.copy(settings = TurnSettings("actual", "high", tier))))).sessionStatusUi()
+        assertNull(withTier(null).reply?.speedTier)
+        assertNull(withTier("other").reply?.speedTier)
+        assertEquals("priority", withTier("fast").reply?.speedTier)
+        assertEquals("default", withTier("default").reply?.speedTier)
+        assertEquals("priority", state.copy(settingsBusy = true).sessionStatusUi().reply?.speedTier)
+    }
+
+    @Test fun lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed() {
+        val speed = ComposerSpeed(lastKnownTier = "fast", desktopWritable = true)
+        val unknown = state.copy(composer = options.copy(speed = speed))
+        val status = unknown.sessionStatusUi()
+        assertNull(status.speedTier)
+        assertEquals("priority", status.lastKnownTier)
+        assertNull(unknown.copy(composer = options.copy(speed = speed.copy(known = true))).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.copy(composer = options.copy(speed = speed.copy(lastKnownTier = "other"))).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.copy(composer = options.copy(speed = speed, queueOnly = true)).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.copy(settingsBusy = true).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.copy(composerErrorIsLoad = true).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.copy(speedObservationFailed = true).sessionStatusUi().lastKnownTier)
+        assertNull(unknown.speedTransition("chat", options))
+        assertNull(state.speedTransition("chat", options.copy(speed = speed)))
     }
 }

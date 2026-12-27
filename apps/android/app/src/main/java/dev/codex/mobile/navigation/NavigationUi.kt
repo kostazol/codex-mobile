@@ -1,9 +1,10 @@
 package dev.codex.mobile
 
-internal data class SessionStatusReply(val active: Boolean, val model: String?, val modelLabel: String?, val effort: String?)
+internal data class SessionStatusReply(val active: Boolean, val model: String?, val modelLabel: String?, val effort: String?,
+    val speedTier: String? = null)
 internal data class SessionStatusUiState(val selectedId: String?, val sessionStatus: SessionStatusPage?,
     val sessionStatusReceivedNanos: Long?, val sessionStatusBusy: Boolean, val sessionStatusError: String?,
-    val reply: SessionStatusReply?, val speedTier: String?)
+    val reply: SessionStatusReply?, val speedTier: String?, val lastKnownTier: String?)
 
 private fun ScreenState.sessionStatusReply(): SessionStatusReply? {
     if (retainedHistory || historyError != null) return null
@@ -22,12 +23,18 @@ private fun ScreenState.sessionStatusReply(): SessionStatusReply? {
     }
     val model = latest.settings?.model?.takeIf { it.isNotBlank() }
     val label = model?.let { id -> composer?.models?.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } }
-    return SessionStatusReply(active, model, label, latest.settings?.effort?.takeIf { it.isNotBlank() })
+    return SessionStatusReply(active, model, label, latest.settings?.effort?.takeIf { it.isNotBlank() },
+        latest.settings?.serviceTier?.let(::canonicalSpeedTier))
 }
 
-internal fun ScreenState.sessionStatusUi() = SessionStatusUiState(selectedId, sessionStatus,
-    sessionStatusReceivedNanos, sessionStatusBusy, sessionStatusError, sessionStatusReply(),
-    composer?.takeIf { selectedId != null && !settingsBusy && !composerErrorIsLoad && !speedObservationFailed }?.confirmedTier())
+internal fun ScreenState.sessionStatusUi(): SessionStatusUiState {
+    val options = composer?.takeIf {
+        selectedId != null && !it.queueOnly && !settingsBusy && !composerErrorIsLoad && !speedObservationFailed
+    }
+    return SessionStatusUiState(selectedId, sessionStatus, sessionStatusReceivedNanos, sessionStatusBusy,
+        sessionStatusError, sessionStatusReply(), options?.confirmedTier(),
+        options?.speed?.takeUnless { it.known }?.lastKnownTier?.let(::canonicalSpeedTier))
+}
 
 internal data class ChatMenuUiState(val selectedId: String?, val selectedChat: Chat?,
     val canCreateThreads: Boolean, val creating: Boolean, val status: SessionStatusUiState,

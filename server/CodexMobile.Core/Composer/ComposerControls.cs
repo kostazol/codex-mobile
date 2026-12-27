@@ -50,12 +50,13 @@ public sealed class ComposerSpeedCommand(IComposerSpeedSource source, CommandJou
     {
         HistoryQuery.Validate(id, null); OperationIdentifier.Validate(request.OperationId);
         static bool Label(string? value, bool required) => value is null ? !required : value.EnumerateRunes().Count() >= (required ? 1 : 0) && value.EnumerateRunes().Count() <= 200;
+        if (request.Expected.Known == false && request.Expected.Tier is not null) throw ApiFault.InvalidRequest();
         if (!Label(request.Model, true) || !Label(request.Effort, false) || !Label(request.Tier, false) || !Label(request.Expected.Model, true) || !Label(request.Expected.Effort, false) || !Label(request.Expected.Tier, false)) throw ApiFault.InvalidRequest();
     }
     private static bool Same(JsonElement expected, JsonElement actual)
     {
         if (expected.ValueKind != actual.ValueKind) return false;
-        if (expected.ValueKind == JsonValueKind.Null) return true;
+        if (expected.ValueKind is JsonValueKind.Null or JsonValueKind.True or JsonValueKind.False) return true;
         if (expected.ValueKind == JsonValueKind.String) return expected.Deserialize<string>(ApiJson.Wire) == actual.Deserialize<string>(ApiJson.Wire);
         if (expected.ValueKind != JsonValueKind.Object) return false;
         var names = expected.EnumerateObject().Select(field => field.Name).ToHashSet(StringComparer.Ordinal);

@@ -63,9 +63,22 @@ public sealed partial class NativeMessages
         }
         if (canSend && permissions.Known && permissions.Available.Length != 0) permissions = permissions with { CanSelect = true, UnavailableReason = null };
         string? Selected(string key) { var value = Text(settings, key); return owner is not null && string.IsNullOrEmpty(value) ? null : value; }
+        var known = settings.ContainsKey("serviceTier");
+        var selectedModel = Selected("model");
+        var speed = new ComposerSpeed(known, Text(settings, "serviceTier"));
+        if (owner is null && canSend && selectedModel is not null)
+        {
+            speed = speed with
+            {
+                DesktopWritable = desktopSpeed is not null && settings.ContainsKey("effort") && speed.SelectedTier != "flex",
+                LastKnownTier = !known && savedSpeed is not null
+                    ? await savedSpeed.ReadAsync(id, selectedModel, ct, scope.AccountId).ConfigureAwait(false) : null
+            };
+            source.Check(scope);
+        }
         var page = new ComposerOptions(choices.Models, choices.Plugins, choices.PluginsAvailable, choices.PluginsUnavailableReason,
-            new(settings.ContainsKey("serviceTier"), Text(settings, "serviceTier")), permissions, [new("default", "Default"), new("plan", "Plan")],
-            Selected("model"), Selected(owner is not null ? "reasoningEffort" : "effort"), mode == "plan" ? "plan" : "default", canSend, canStop, reason);
+            speed, permissions, [new("default", "Default"), new("plan", "Plan")],
+            selectedModel, Selected(owner is not null ? "reasoningEffort" : "effort"), mode == "plan" ? "plan" : "default", canSend, canStop, reason);
         return new(page, NativeThreadReads.Guard(owner), false);
     }
 

@@ -354,6 +354,7 @@ public sealed partial class DesktopProjectTools(IDesktopIpcTransportFactory tran
         var prefix = tool switch
         {
             "set_thread_archived" => "mobile-archive-",
+            "set_thread_speed" => "mobile-speed-",
             "automation_update" or "create_thread" => "mobile-schedule-",
             _ => "mobile-project-"
         };

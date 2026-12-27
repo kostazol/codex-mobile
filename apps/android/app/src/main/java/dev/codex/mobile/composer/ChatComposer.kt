@@ -670,8 +670,16 @@ private enum class DeliveryChoice { Review, Retry }
     val currentNormal = observed && (currentTier == null || currentTier == "default")
     val knownSpeed = currentNormal || currentFast || currentUltra || (observed && currentTier == "flex")
     val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
-    val speedEditable = editable && options?.canSend == true && knownSpeed && currentTier != "flex" && (fast != null || ultra != null)
-    val speedLabel = stringResource(when { !knownSpeed -> R.string.composer_speed_unknown; currentFast -> R.string.composer_speed_fast; currentUltra -> R.string.composer_speed_ultra; currentTier == "flex" -> R.string.composer_speed_flex; else -> R.string.composer_speed_normal })
+    val speedEditable = editable && model != null && (fast != null || ultra != null) &&
+        (knownSpeed || !observed) && options?.speedExpectation(model, effortId) != null
+    val speedLabel = stringResource(when {
+        !observed && speedEditable -> R.string.composer_speed_unconfirmed
+        !knownSpeed -> R.string.composer_speed_unknown
+        currentFast -> R.string.composer_speed_fast
+        currentUltra -> R.string.composer_speed_ultra
+        currentTier == "flex" -> R.string.composer_speed_flex
+        else -> R.string.composer_speed_normal
+    })
     val modelLabel = model?.label ?: modelId.takeUnless { state.newDraft } ?: stringResource(when {
         queued != null -> R.string.ui_original_model
         state.composerBusy -> R.string.ui_loading_model

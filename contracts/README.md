@@ -442,6 +442,17 @@ It reads only `model`, `effort` and `service_tier` from the matching payload.
 The bounded cache checks source generation, thread, path, requested turn IDs
 and file identity before reuse. Rollout paths and raw records stay on the PC.
 
+When that pair is verified and the rollout supplied no tier field, the
+server may read the active profile's existing indexed feedback log in
+read-only mode. At most 96 recent feedback records for the exact thread
+are considered, with a 32 KiB record limit, an 8192-character prefix
+limit, 50,000 SQLite instructions and a soft 100 ms budget. The latest
+matching sampling request must agree on thread, turn and model across
+the tracing spans and event. Its explicit service tier describes the
+request, without establishing billing or delivery. Unknown values stay
+unknown. This evidence is refreshed independently of rollout caching.
+No raw log data is returned or retained.
+
 An unavailable file, an incomplete or conflicting model/effort pair, or
 a turn outside the scan can leave `settings` absent. Missing, null, invalid
 or conflicting tier evidence omits only `serviceTier`. The server can drop
@@ -550,8 +561,10 @@ in current history for the selected thread. It labels an `inProgress` turn
 **Replying now** and a `completed` turn **Last reply**. Other states, a
 conflict with current activity on thread, turn ID or phase, or a saved
 snapshot alone leave the model and effort unknown.
-**Chat speed** comes from the computer's confirmed composer speed, even
-when it differs from the reply's tier. The sheet updates as evidence arrives.
+**Reply speed** appears when the same reply has a confirmed tier.
+**Next reply speed** uses the confirmed chat setting independently. A
+saved speed for the model may be shown separately when this is unknown.
+The sheet updates as evidence arrives.
 See docs/reference/session-status-20261031.md for source and UI semantics.
 
 Authenticated GET `/v1/threads/:id/working-directory` takes no query parameters.
@@ -1158,9 +1171,11 @@ interpret unknown as Normal. Speed uses only this scalar. A separate bounded
 permission projection retains policy fields privately on the PC; instructions
 and unrelated settings are discarded. Null clears the tier;
 the owner may report `default` after that clear. Omission preserves it.
-On a session read or notification a missing tier leaves speed unknown. A speed
-write and its confirmation both require explicit effort and tier fields, including
-when the expected or requested value is null.
+On a session read or notification a missing tier leaves speed unknown.
+An optional `speed.lastKnownTier` is a display hint for that model in the
+active local Desktop profile. It requires an exact creator, account,
+renderer and model match. It cannot confirm a reply, select a menu item,
+authorize a write or establish a change in history.
 
 Android treats `speed.known: true` with a null `selectedTier` or `default`
 as Normal. `fast` and `priority` both mean Fast. `ultrafast` and `flex`
@@ -1181,14 +1196,25 @@ neither changes a turn's recorded tier nor adds an event to the server API.
 
 `POST composer/speed` takes `operationId`, selected `model`, nullable `effort`,
 nullable `tier`, and `expected: { model, effort, tier }` from the latest observation.
-It validates the catalog and previous values, changes only those three next-turn
-fields through the existing owner, and requires matching readback. It never sends,
-stops, resumes or navigates. Flex sessions and unknown owners reject the change.
+It validates the catalog and previous values and requires matching readback.
+It never sends a message, stops a turn or navigates. Flex sessions and
+unknown owners reject the change. Session settings may be read via resume.
+
+With `speed.desktopWritable`, shared Windows Desktop owns the speed command.
+Only the chat's current model and effort are allowed. The optional boolean
+`expected.known` defaults to true. False requires a null expected tier, a
+still-unknown observation, explicit effort evidence and this Desktop route.
+It permits a deliberate speed choice without assuming Normal. Other writers
+require explicit tier evidence. The server verifies the local Desktop owner
+and advertised `codex_app/set_thread_speed` tool. It sends only the local host,
+thread and speed (standard, fast or ultrafast). Success requires a matching
+Desktop acknowledgement and independent session readback of model, effort
+and tier. A failed Desktop call never falls through to another writer.
 Extra setting keys are rejected before schema coercion. The command journal returns
 `action: settings` and prevents replay across retries/restarts; an unknown ACK or
-failed readback stays uncertain. The owner condition atomically checks model and
-effort, but has no tier condition: the tier precheck/readback is not an atomic CAS
-against a simultaneous Desktop speed change. Do not claim otherwise.
+failed readback stays uncertain. The older owner IPC checks model and effort
+atomically. The shared Desktop tool has no atomic comparison. Fresh checks
+before and after dispatch cannot exclude a simultaneous Desktop change.
 
 Additive `permissions` contains `known`, `current`, `available`, `canSelect`,
 and `unavailableReason`. The enum values are

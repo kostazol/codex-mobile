@@ -3,6 +3,8 @@
     <string name="status_model_replying">Replying now</string>
     <string name="status_model_last_reply">Last reply</string>
     <string name="status_model_effort">Reasoning effort</string>
-    <string name="status_model_speed">Chat speed</string>
+    <string name="status_reply_speed">Reply speed</string>
+    <string name="status_model_speed">Next reply speed</string>
+    <string name="status_last_known_speed">Last known for this model</string>
     <string name="status_model_unknown">No data</string>
 </resources>

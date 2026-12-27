@@ -28,12 +28,71 @@ public sealed partial class NativeMessages
             await source.RequireAsync(scope, owned).ConfigureAwait(false); var thread = await NativeThreadReads.Metadata(source, scope, id, owned).ConfigureAwait(false); SubagentProjection.RequireWritable(thread);
             var (owner, fallback) = await NativeOwnerRouting.HoldForMutationAsync(source, observations, owners, sessions, id, scope, thread, authority, owned).ConfigureAwait(false);
             using var hold = fallback;
-            if (owner is null) await SessionSpeed(id, request, scope, authority, owned).ConfigureAwait(false);
+            if (owner is null && desktopSpeed is not null)
+                await SharedDesktopSpeed(id, request, scope, authority, owned).ConfigureAwait(false);
+            else if (request.Expected.Known == false) throw SelectionConflict();
+            else if (owner is null) await SessionSpeed(id, request, scope, authority, owned).ConfigureAwait(false);
             else await DesktopSpeed(id, request, owner, thread, scope, authority, owned).ConfigureAwait(false);
             return true;
         }
         finally { composerReads.Invalidate(id); }
     }, ct);
+
+    private static ApiFault SelectionConflict() => new(409, "composer_settings_conflict",
+        "The chat settings changed. Refresh before choosing a speed.");
+
+    private async Task SharedDesktopSpeed(string id, ComposerSpeedChange input, NativeReadScope scope, CommandContext authority, CancellationToken ct)
+    {
+        var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false);
+        var model = choices.Models.FirstOrDefault(value => value.Id == input.Model);
+        if (model is null || (model.Efforts.Length == 0 ? input.Effort is not null :
+            input.Effort is null || !model.Efforts.Contains(input.Effort, StringComparer.Ordinal)))
+            throw new ApiFault(400, "invalid_model_selection", "Choose an available model and reasoning level.");
+        Tier(model, input.Tier);
+        var speed = input.Tier switch
+        {
+            null => "standard",
+            "priority" or "fast" => "fast",
+            "ultrafast" => "ultrafast",
+            _ => throw new ApiFault(400, "invalid_service_tier", "This speed is unavailable for the selected model.")
+        };
+        // Desktop owns the next-turn choice. A speed click must never commit a draft model or effort.
+        if (input.Model != input.Expected.Model || input.Effort != input.Expected.Effort) throw SelectionConflict();
+        async Task<NativeSessionReading> BeforeWrite()
+        {
+            var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
+            SubagentProjection.RequireWritable(session.Thread);
+            var settings = session.Settings;
+            if (!settings.ContainsKey("effort") || Text(settings, "model") != input.Model ||
+                Text(settings, "effort") != input.Effort || settings.ContainsKey("serviceTier") != (input.Expected.Known != false) ||
+                Text(settings, "serviceTier") != input.Expected.Tier || input.Expected.Tier == "flex") throw SelectionConflict();
+            return session;
+        }
+
+        var before = await BeforeWrite().ConfigureAwait(false);
+        await desktopSpeed!.SetSpeedAsync(id, before.TurnId ?? Guid.NewGuid().ToString(), input.OperationId, speed, async () =>
+        {
+            await BeforeWrite().ConfigureAwait(false);
+            await Admit(scope, authority, ct).ConfigureAwait(false);
+            authority.RequireDispatch();
+        }, ct).ConfigureAwait(false);
+        try
+        {
+            // A subscribed session receives thread/settings/updated. If it was never connected,
+            // read the settings via resume only after the explicit command, never on a passive read.
+            var observed = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
+            if (!SpeedConfirmed(observed.Settings, "effort", input))
+            {
+                await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false);
+                observed = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
+            }
+            await source.RequireAsync(scope, ct).ConfigureAwait(false);
+            if (SpeedConfirmed(observed.Settings, "effort", input)) return;
+        }
+        catch { /* An acknowledged Desktop write must not be sent again. */ }
+        throw SpeedUnknown();
+    }
+
     private async Task DesktopSpeed(string id, ComposerSpeedChange input, DesktopOwnerObservation owner, JsonElement thread, NativeReadScope scope, CommandContext authority, CancellationToken ct)
     {
         var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false);

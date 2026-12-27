@@ -59,6 +59,14 @@ that turn. The original history and its disclosure boundaries take priority.
 - **AND** the server returns only the verified fields. Paths, instructions
   and other rollout content stay private.
 
+#### Scenario: A sampling request supplies the missing reply speed
+- **WHEN** a verified model and effort have no tier field in the rollout
+- **THEN** a bounded read of the current profile's existing feedback log
+  may supply the last matching requested tier for that thread, turn and model.
+- **AND** an explicit or conflicting rollout field takes precedence. An
+  unrecognized latest observation cannot restore an older request's tier.
+  A missing log leaves the rest of history usable.
+
 #### Scenario: Evidence is partial or conflicting
 - **WHEN** a turn lacks a usable model or effort, or records disagree on either
 - **THEN** the server omits that turn's settings. Missing or conflicting

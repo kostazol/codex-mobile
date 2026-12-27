@@ -1429,7 +1429,16 @@
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / permissionPickerKeepsKeyboardAndDraftAndOnlySubmissionAppliesTheChoice",
         "jvm: dev.codex.mobile.StateTest / confirmedSpeedChangesStayWithTheChatAndNeverSend",
         "jvm: dev.codex.mobile.StateTest / transientSpeedObservationDoesNotBlockTheDraftOrInventAChange",
-        "jvm: dev.codex.mobile.StateTest / speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory"
+        "jvm: dev.codex.mobile.StateTest / speedEvidenceNeedsTwoKnownObservationsAndCurrentHistory",
+        "jvm: dev.codex.mobile.StateTest / desktopSpeedAllowsExplicitNormalFromUnknownWithoutSendingOrInferringAChange",
+        "jvm: dev.codex.mobile.StateTest / desktopSpeedCannotCommitDraftModelOrEffortEvenWhenTheTierIsKnown",
+        "jvm: dev.codex.mobile.CommandTransportTest / desktopSpeedUsesAnExplicitUnknownPreconditionAndKeepsKnownRequestsCompatible",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending",
+        "ActiveThreadSpeedRequiresDesktopAndSessionConfirmationWithoutSendingOrStopping",
+        "SpeedRejectsMissingHandlerAndUnrelatedAcknowledgement",
+        "OnlyAnExplicitTierForTheExactCreatorAndModelIsReturned",
+        "AmbiguousOrForeignDesktopPreferencesRemainUnknown",
+        "MissingProfileDataIsNeverCreatedAndCancellationPropagates"
       ]
     },
     {
@@ -1770,7 +1779,9 @@
         "jvm: dev.codex.mobile.SessionStatusModelTest / currentAndCompletedRepliesUseTheirOwnModelAndEffort",
         "jvm: dev.codex.mobile.SessionStatusModelTest / advancingActivityWaitsForTheExactTurnWithoutBorrowingPreviousOrDraftSettings",
         "jvm: dev.codex.mobile.SessionStatusModelTest / staleConflictingOrUnrelatedHistoryCannotIdentifyAReply",
-        "jvm: dev.codex.mobile.SessionStatusModelTest / chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier"
+        "jvm: dev.codex.mobile.SessionStatusModelTest / chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / replySpeedDoesNotBorrowAChatSpeedOrAnEarlierTurn",
+        "jvm: dev.codex.mobile.SessionStatusModelTest / lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed"
       ]
     },
     {
@@ -2391,7 +2402,8 @@
         "ObservedTurnSettingsRefreshTheHistoryETagWithoutResettingCompletedEventWindows",
         "HistoryObservesEachExactTurnWithoutInheritingCurrentOrConflictingSettings",
         "HistoryObservationCacheChecksSourceFileIdentityAndActiveProfileBeforeReuse",
-        "ColdEventLookupSkipsRolloutObservationAcrossPagesButDisplayedHistoryStillReadsIt"
+        "ColdEventLookupSkipsRolloutObservationAcrossPagesButDisplayedHistoryStillReadsIt",
+        "HistorySamplingEvidenceRefreshesCachedRolloutAndUsesTheNewestMatchingStep"
       ]
     },
     {

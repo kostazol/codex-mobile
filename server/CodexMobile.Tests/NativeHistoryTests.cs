@@ -7,6 +7,7 @@ using CodexMobile.Core.History;
 using CodexMobile.Core.Persistence;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.History;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -43,6 +44,99 @@ internal sealed class HistoryPeer : IAsyncDisposable
 }
 public sealed class NativeHistoryTests
 {
+    private static string SamplingLog(string turn, string tier = "priority", string model = "model-a") =>
+        """session{thread_id=chat}:input{codex.op="turn_input"}:dispatch{conversation.id=chat turn.id="TURN"}:turn{turn.id=TURN model=MODEL}:sampling{turn_id=TURN model=MODEL}: model="MODEL" effort=Some(High) tags_json="""
+            .Replace("TURN", turn, StringComparison.Ordinal).Replace("MODEL", model, StringComparison.Ordinal) +
+        JsonSerializer.Serialize(new { service_tier = tier, unrelated = "private-only" });
+
+    [Theory(Timeout = 30000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistorySamplingEvidenceRefreshesCachedRolloutAndUsesTheNewestMatchingStep(bool wal)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var profile = new TestDirectory();
+        var directory = Directory.CreateDirectory(Path.Combine(profile.Root, "sessions"));
+        var path = Path.Combine(directory.FullName, "rollout-chat.jsonl");
+        await File.WriteAllLinesAsync(path, [
+            """{"type":"session_meta","payload":{"id":"chat"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"first","model":"model-a","effort":"high"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"second","model":"model-a","effort":"high"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"explicit","model":"model-a","effort":"high","service_tier":"default"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"conflict","model":"model-a","effort":"high","service_tier":"priority"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"conflict","model":"model-a","effort":"high","service_tier":"default"}}""",
+            """{"type":"turn_context","payload":{"turn_id":"unknown","model":"model-a","effort":"high"}}"""
+        ], ct);
+        var stored = new NativeStoredContext(profile.Root);
+        var thread = JsonSerializer.SerializeToElement(new { id = "chat", path });
+        var turns = new[] { "first", "second", "explicit", "conflict", "absent", "unknown" }
+            .Select(id => JsonSerializer.SerializeToElement(new { id })).ToArray();
+        async Task<IReadOnlyDictionary<string, HistoryTurnSettings?>> Read() =>
+            (await stored.ReadHistorySettingsAsync("chat", thread, 1, turns, ct))!;
+        var before = await Read();
+        Assert.Null(before["first"]!.ServiceTier);
+        var database = Path.Combine(profile.Root, "logs_2.sqlite");
+        Assert.False(File.Exists(database));
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        db.Open();
+        if (wal) DesktopAutomationStoreTests.Execute(db, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+        DesktopAutomationStoreTests.Execute(db, """
+            CREATE TABLE logs (id INTEGER PRIMARY KEY, ts INTEGER, ts_nanos INTEGER, target TEXT, thread_id TEXT, feedback_log_body TEXT);
+            CREATE INDEX idx_logs_thread_id_ts ON logs(thread_id, ts DESC, ts_nanos DESC, id DESC);
+            """);
+        void Insert(string body, int seconds = 100, int nanos = 1, string chat = "chat", string target = "feedback_tags")
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "INSERT INTO logs(ts,ts_nanos,thread_id,target,feedback_log_body) VALUES($ts,$ns,$chat,$target,$body)";
+            command.Parameters.AddWithValue("$ts", seconds);
+            command.Parameters.AddWithValue("$ns", nanos);
+            command.Parameters.AddWithValue("$chat", chat);
+            command.Parameters.AddWithValue("$target", target);
+            command.Parameters.AddWithValue("$body", body);
+            command.ExecuteNonQuery();
+        }
+        Insert(SamplingLog("first"), nanos: 5);
+        Insert(SamplingLog("first", "default"), nanos: 2);
+        Insert(SamplingLog("first", "flex"), seconds: 99, nanos: 10);
+        Insert(SamplingLog("second", "ultrafast"));
+        Insert(SamplingLog("explicit"));
+        Insert(SamplingLog("conflict"));
+        Insert(SamplingLog("absent"));
+        Insert(SamplingLog("unknown", "future"));
+        var sampled = await Read();
+        Assert.Equal("priority", sampled["first"]!.ServiceTier);
+        Assert.Equal("ultrafast", sampled["second"]!.ServiceTier);
+        Assert.Equal("default", sampled["explicit"]!.ServiceTier);
+        Assert.Null(sampled["conflict"]!.ServiceTier);
+        Assert.Null(sampled["unknown"]!.ServiceTier);
+        Assert.False(sampled.ContainsKey("absent"));
+        Assert.DoesNotContain("private-only", JsonSerializer.Serialize(sampled, ApiJson.Wire));
+        Assert.Null(before["first"]!.ServiceTier);
+
+        Insert(SamplingLog("first", "default"), nanos: 5);
+        Insert(SamplingLog("second", "unset"));
+        var newer = await Read();
+        Assert.Equal("default", newer["first"]!.ServiceTier);
+        Assert.Null(newer["second"]!.ServiceTier);
+        Assert.Equal("priority", sampled["first"]!.ServiceTier);
+
+        var misleading = SamplingLog("second");
+        Insert(misleading, chat: "other");
+        Insert(misleading, target: "other");
+        Insert(SamplingLog("second", model: "model-b"));
+        Insert(misleading.Replace("turn_input", "review", StringComparison.Ordinal));
+        Insert(misleading.Replace("thread_id=chat", "thread_id=other", StringComparison.Ordinal));
+        Insert(misleading.Replace("turn_id=second", "turn_id=first", StringComparison.Ordinal));
+        Insert(misleading.Replace("turn.id=second", "turn.id=first", StringComparison.Ordinal));
+        Insert(misleading.Replace("private-only", new string('x', 32768), StringComparison.Ordinal));
+        var protectedPage = await Read();
+        Assert.Null(protectedPage["second"]!.ServiceTier);
+        Assert.Equal("default", protectedPage["first"]!.ServiceTier);
+
+        DesktopAutomationStoreTests.Execute(db, "DROP INDEX idx_logs_thread_id_ts");
+        Assert.Equal(new HistoryTurnSettings("model-a", "high"), (await Read())["first"]);
+    }
+
     [Fact(Timeout = 30000)]
     public async Task HistoryObservesEachExactTurnWithoutInheritingCurrentOrConflictingSettings()
     {

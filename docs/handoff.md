@@ -1,5 +1,19 @@
 # Local operation
 
+## Android and Desktop speed, 2026-12-27
+
+Android 0.11.141 (153) keeps the chat layout and existing picker. Status
+separates the observed reply tier, the next-turn choice and an optional
+saved model hint. A bounded read-only sampling log lookup can supply a
+missing reply tier. Shared Windows Desktop accepts speed changes via its
+local app tool with session readback and no turn submission.
+
+Focused Android and server checks passed. The installed Desktop accepted
+Fast and Standard on an isolated quiet test chat and the session reflected
+both. Only those two speeds are available on the approved diagnostic model.
+Use `node scripts/mobile.mjs validation status` for current build evidence.
+Keep installed and emulator receipts in the private task directory.
+
 ## Confirmed reply settings in history and status, 2026-12-27
 
 Android 0.11.140 (152) groups changes between adjacent verified turns. Status

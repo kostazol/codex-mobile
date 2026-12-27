@@ -210,6 +210,8 @@
         "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
         "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls",
         "ComposerReferenceScenarioTest#originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
+        "ComposerReferenceScenarioTest#speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft",
+        "ComposerReferenceScenarioTest#unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending",
         "ProjectCreationScenarioTest#folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject"
       ]
     },
@@ -711,6 +713,8 @@
         "server/**/Catalog/**",
         "server/**/*Native*.cs",
         "server/**/ManagedCodexExecutableTests.cs",
+        "server/**/DesktopSavedSpeedTests.cs",
+        "server/**/SharedDesktopSpeedTests.cs",
         "server/**/DesktopComposerSettingsTests.cs",
         "server/**/DesktopSubscriptionsTests.cs"
       ],
@@ -754,6 +758,10 @@
         "NativeQuestionAnswerTests",
         "NativeThreadTitleTests",
         "NativeTitleGenerationTests",
+        "DesktopSavedSpeedTests",
+        "SharedDesktopSpeedTests",
+        "NativeSpeedWriterTests",
+        "ComposerControlHttpTests",
         "NativeComposerControlTests",
         "NativeComposerPredictionHttpTests",
         "NewComposerHttpTests",

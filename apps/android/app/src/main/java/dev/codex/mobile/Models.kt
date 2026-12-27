@@ -147,10 +147,13 @@ data class ActivityDetailTarget(val threadId: String, val turnId: String, val it
 @Serializable data class AcknowledgedAnswer(val questionId: String, val turnId: String, val answer: String)
 @Serializable data class SkippedQuestion(val questionId: String, val turnId: String)
 @Serializable data class ComposerServiceTier(val id: String, val label: String, val description: String = "")
-@Serializable data class ComposerSpeed(val known: Boolean = false, val selectedTier: String? = null)
+@Serializable data class ComposerSpeed(val known: Boolean = false, val selectedTier: String? = null,
+    val lastKnownTier: String? = null, val desktopWritable: Boolean = false)
 @Serializable data class ComposerPermissions(val known: Boolean = false, val current: String? = null, val available: List<String> = emptyList(), val canSelect: Boolean = false, val unavailableReason: String? = null)
 internal val PERMISSION_PRESETS = setOf("default", "auto-review", "read-only", "full-access")
-@Serializable data class ComposerSpeedExpected(val model: String, val effort: String?, val tier: String?)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class ComposerSpeedExpected(val model: String, val effort: String?, val tier: String?,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val known: Boolean = true)
 @Serializable data class ComposerSpeedChange(val operationId: String, val model: String, val effort: String?, val tier: String?, val expected: ComposerSpeedExpected)
 @Serializable data class ComposerModel(val id: String, val label: String, val description: String = "", val efforts: List<String> = emptyList(), val defaultEffort: String? = null, val serviceTiers: List<ComposerServiceTier> = emptyList())
 @Serializable data class ComposerMode(val id: String, val label: String)

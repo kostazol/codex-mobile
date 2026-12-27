@@ -15,7 +15,8 @@ using static CodexMobile.Infrastructure.Codex.Composer.NativeMessageInput;
 namespace CodexMobile.Infrastructure.Codex.Composer;
 
 /// <summary>One native message engine for ordinary sends, deferred sends and question replies.</summary>
-public sealed partial class NativeMessages(NativeSourceContext source, IThreadObservations observations, NativeComposerCatalog catalog, NativeSessionConnection sessions, INativeMessageOwner? owners = null, Action<string, string>? invalidate = null, TimeProvider? time = null, NativeThreadTitles? titles = null, IDesktopQueueWake? desktopWake = null, IDesktopPendingQueue? desktopPending = null, bool preferLoadedSession = false, NativeStoredContext? predictionContext = null) : INativeAnswerSender, IAsyncDisposable
+public sealed partial class NativeMessages(NativeSourceContext source, IThreadObservations observations, NativeComposerCatalog catalog, NativeSessionConnection sessions, INativeMessageOwner? owners = null, Action<string, string>? invalidate = null, TimeProvider? time = null, NativeThreadTitles? titles = null, IDesktopQueueWake? desktopWake = null, IDesktopPendingQueue? desktopPending = null, bool preferLoadedSession = false, NativeStoredContext? predictionContext = null,
+    IDesktopSpeedTools? desktopSpeed = null, DesktopSavedSpeed? savedSpeed = null) : INativeAnswerSender, IAsyncDisposable
 {
     private readonly NativeActionLifetime actions = new();
     private readonly TimeProvider clock = time ?? TimeProvider.System;

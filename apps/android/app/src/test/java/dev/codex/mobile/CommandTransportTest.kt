@@ -61,6 +61,22 @@ class CommandTransportTest {
         assertNull(WireJson.decodeFromString<ComposerOptions>("{}").speed)
         assertFalse(WireJson.decodeFromString<ComposerOptions>("""{"speed":{"known":false,"selectedTier":null}}""").speed!!.known)
     }
+    @Test fun desktopSpeedUsesAnExplicitUnknownPreconditionAndKeepsKnownRequestsCompatible() {
+        val old = WireJson.decodeFromString<ComposerSpeed>("""{"known":false}""")
+        assertFalse(old.desktopWritable)
+        assertNull(old.lastKnownTier)
+        val incoming = WireJson.decodeFromString<ComposerOptions>(
+            """{"speed":{"known":false,"lastKnownTier":"priority","desktopWritable":true}}""")
+        assertEquals(ComposerSpeed(lastKnownTier = "priority", desktopWritable = true), incoming.speed)
+        fun encode(expected: ComposerSpeedExpected) = WireJson.parseToJsonElement(
+            WireJson.encodeToString(ComposerSpeedExpected.serializer(), expected)).jsonObject
+        val known = ComposerSpeedExpected("model", "low", null)
+        assertEquals(setOf("model", "effort", "tier"), encode(known).keys)
+        val unknown = encode(known.copy(known = false))
+        assertEquals("false", unknown.getValue("known").toString())
+        assertEquals(JsonNull, unknown.getValue("tier"))
+        assertFalse(unknown.containsKey("lastKnownTier"))
+    }
     @Test fun sequentialOwnerWorkCanExceedTheObservationTimeoutWithoutReplayingTheCommand() = runBlocking {
         val requests = AtomicInteger()
         val received = AtomicReference<String>()

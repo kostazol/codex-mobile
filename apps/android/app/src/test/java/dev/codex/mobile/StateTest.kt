@@ -671,6 +671,54 @@ class StateTest {
         c.background()
     }
 
+    @Test fun desktopSpeedAllowsExplicitNormalFromUnknownWithoutSendingOrInferringAChange() = runTest {
+        val api = SpeedApi()
+        api.speed = ComposerSpeed(lastKnownTier = "priority")
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com",
+            session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.draft("Unsent")
+        c.changeSpeed(null); c.changeSpeed("priority"); runCurrent()
+        assertTrue(api.changes.isEmpty())
+        api.speed = api.speed.copy(desktopWritable = true)
+        c.refreshComposer(); runCurrent()
+        assertTrue(api.changes.isEmpty())
+        c.changeSpeed(null); runCurrent()
+        val change = api.changes.single().second
+        assertEquals(ComposerSpeedExpected("model-a", "medium", null, known = false), change.expected)
+        assertNull(change.tier)
+        assertEquals("default", c.state.value.sessionStatusUi().speedTier)
+        assertNull(c.state.value.sessionStatusUi().lastKnownTier)
+        assertTrue(c.state.value.speedChanges.isEmpty())
+        assertEquals("Unsent", c.state.value.draft)
+        assertTrue(api.sent.isEmpty())
+        c.background()
+    }
+
+    @Test fun desktopSpeedCannotCommitDraftModelOrEffortEvenWhenTheTierIsKnown() = runTest {
+        val api = SpeedApi()
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com",
+            session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        for (known in listOf(false, true)) {
+            api.speed = ComposerSpeed(known = known, desktopWritable = true)
+            c.refreshComposer(); runCurrent()
+            c.effort("high"); c.changeSpeed("priority"); runCurrent()
+            assertEquals("high", c.state.value.selectedEffort)
+            c.model("model-b"); c.changeSpeed("priority"); runCurrent()
+            assertEquals("model-b", c.state.value.selectedModel)
+            assertTrue(api.changes.isEmpty())
+            c.model("model-a"); c.effort("medium")
+        }
+        c.changeSpeed("priority"); runCurrent()
+        assertEquals(ComposerSpeedExpected("model-a", "medium", null), api.changes.single().second.expected)
+        assertEquals("priority", c.state.value.sessionStatusUi().speedTier)
+        c.refreshComposer(); runCurrent()
+        assertEquals(listOf("priority"), c.state.value.speedChanges.map { it.to })
+        assertTrue(api.sent.isEmpty())
+        c.background()
+    }
+
     @Test fun speedChangePreservesDraftAndContextAndDoesNotSendOrRepeatPendingWrites() = runTest {
         val api = SpeedApi(); api.waitForWrite = CompletableDeferred()
         val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01", drafts = mapOf("chat-01" to "Keep this draft"))), backgroundScope) { 1000 }

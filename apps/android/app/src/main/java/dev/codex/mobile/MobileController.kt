@@ -1865,16 +1865,13 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val current = state.value
         val id = current.selectedId ?: return
         val options = current.composer?.takeUnless { it.queueOnly } ?: return
-        val observed = options.speed?.takeIf { it.known } ?: return
         val model = options.models.find { it.id == current.selectedModel } ?: return
-        val ownerModel = options.selectedModel ?: return
-        if (current.isSubagent || current.queueEdit != null || current.recordedDictation != null || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain || current.settingsBusy || settingsJobs[id]?.isActive == true || !options.canSend || observed.selectedTier == "flex") return
+        val expected = options.speedExpectation(model, current.selectedEffort) ?: return
+        if (current.isSubagent || current.queueEdit != null || current.recordedDictation != null || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain || current.settingsBusy || settingsJobs[id]?.isActive == true) return
         if (tier != null && model.serviceTiers.none { it.id == tier }) return
-        if (current.selectedEffort !in model.efforts && !(current.selectedEffort == null && model.efforts.isEmpty())) return
-        val normalizedTier = observed.selectedTier.takeUnless { it == "default" }
-        if (tier == normalizedTier && model.id == ownerModel && current.selectedEffort == options.selectedEffort) return
-        val request = ComposerSpeedChange(UUID.randomUUID().toString(), model.id, current.selectedEffort, tier,
-            ComposerSpeedExpected(ownerModel, options.selectedEffort, observed.selectedTier))
+        val normalizedTier = expected.tier.takeUnless { it == "default" }
+        if (expected.known && tier == normalizedTier && model.id == expected.model && current.selectedEffort == expected.effort) return
+        val request = ComposerSpeedChange(UUID.randomUUID().toString(), model.id, current.selectedEffort, tier, expected)
         val generation = selectionGeneration; val epoch = accountGeneration
         composerJob?.cancel()
         mutable.value = current.copy(settingsBusy = true, composerBusy = false, composerError = null, composerErrorIsLoad = false,

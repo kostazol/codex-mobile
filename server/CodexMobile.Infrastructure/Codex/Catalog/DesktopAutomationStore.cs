@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using CodexMobile.Core;
-using CodexMobile.Infrastructure.Media;
 using Microsoft.Data.Sqlite;
 
 namespace CodexMobile.Infrastructure.Codex.Catalog;
@@ -157,38 +155,8 @@ public sealed class DesktopAutomationStore(string profileHome)
             if (!Path.IsPathFullyQualified(profileHome)) throw Unavailable();
             var root = Path.GetFullPath(profileHome);
             var path = Path.Combine(root, "sqlite", "codex.db");
-            using var file = StableMediaFile.Open(root, path);
-            var header = new byte[20];
-            if (await file.ReadAtAsync(header, 0, ct).ConfigureAwait(false) != header.Length ||
-                !header.AsSpan(0, 16).SequenceEqual("SQLite format 3\0"u8) || header[18] != header[19] || header[18] is not (1 or 2))
-                throw Unavailable();
-
-            // Even a read-only open can create missing WAL files. Require the existing pair
-            // and keep both identities pinned. An immutable connection would miss live commits.
-            var live = header[18] == 2;
-            RejectSidecar(path + "-journal");
-            if (!live) { RejectSidecar(path + "-wal"); RejectSidecar(path + "-shm"); }
-            using var wal = live ? StableMediaFile.Open(root, path + "-wal") : null;
-            using var shm = live ? StableMediaFile.Open(root, path + "-shm") : null;
-            var uri = new Uri(path).AbsoluteUri + "?mode=ro&readonly_shm=1";
-            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            return await ProfileSqliteReader.ReadAsync(root, path, command =>
             {
-                DataSource = uri, Mode = SqliteOpenMode.ReadOnly, Pooling = false, Cache = SqliteCacheMode.Private, DefaultTimeout = 1
-            }.ToString());
-            db.Open();
-            db.EnableExtensions(false);
-            // Bound SQLite's allocations before a malformed value can reach the managed reader.
-            SQLitePCL.raw.sqlite3_limit(db.Handle!, SQLitePCL.raw.SQLITE_LIMIT_LENGTH, 1024 * 1024);
-            var start = Stopwatch.GetTimestamp();
-            SQLitePCL.raw.sqlite3_progress_handler(db.Handle!, 1000, _ =>
-                ct.IsCancellationRequested || Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(1) ? 1 : 0, null);
-            try
-            {
-                using var command = db.CreateCommand();
-                command.CommandText = "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;";
-                command.ExecuteNonQuery();
-                using var transaction = db.BeginTransaction(deferred: true);
-                command.Transaction = transaction;
                 command.CommandText = "PRAGMA user_version";
                 if (command.ExecuteScalar() is not 34L) throw Unavailable();
                 command.CommandText = """
@@ -196,15 +164,8 @@ public sealed class DesktopAutomationStore(string profileHome)
                     AND name IN ('automations', 'automation_runs')
                     """;
                 if (command.ExecuteScalar() is not 2L) throw Unavailable();
-                var result = read(command);
-                ct.ThrowIfCancellationRequested();
-                file.RequireSameObject();
-                wal?.RequireSameObject();
-                shm?.RequireSameObject();
-                transaction.Commit();
-                return result;
-            }
-            finally { SQLitePCL.raw.sqlite3_progress_handler(db.Handle!, 0, null, null); }
+                return read(command);
+            }, ct).ConfigureAwait(false);
         }
         catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or
                                       NotSupportedException or ArgumentException or FormatException or OverflowException)
@@ -212,10 +173,5 @@ public sealed class DesktopAutomationStore(string profileHome)
             ct.ThrowIfCancellationRequested();
             throw Unavailable();
         }
-    }
-
-    private static void RejectSidecar(string path)
-    {
-        if (Path.Exists(path) || new FileInfo(path).LinkTarget is not null) throw Unavailable();
     }
 }

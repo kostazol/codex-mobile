@@ -416,8 +416,12 @@ chat's history, activity and composer observations arrive.
 
 #### Scenario: The chat speed differs from the reply's service tier
 - **WHEN** the computer confirms the current chat speed
-- **THEN** the sheet displays that speed independently of turn settings.
-  An unknown speed, an unconfirmed write or a failed composer read leaves
+- **THEN** the sheet displays that next-turn choice independently of the
+  current or last reply's recorded speed. A reply speed row appears only
+  with evidence for that same reply. A saved speed for the active user and
+  model may appear as a separate hint when chat speed is unknown. The hint
+  cannot select a menu item or create a history transition.
+- **AND** an unknown speed, an unconfirmed write or a failed composer read leaves
   the speed unavailable. Reading the sheet never changes a setting or sends
   a message.
 

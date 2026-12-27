@@ -14,6 +14,8 @@ internal sealed class DesktopCompatibilityFault : ApiFault
         "ChatGPT Desktop uses an unsupported local protocol. " + RequiredChange, version);
     internal static DesktopCompatibilityFault QueueHandler() => new(422,
         "ChatGPT Desktop no longer provides a compatible queue handler. " + RequiredChange + " No message was queued. Your draft has been kept.");
+    internal static DesktopCompatibilityFault SpeedHandler() => new(422,
+        "ChatGPT Desktop no longer provides a compatible speed handler. " + RequiredChange + " No speed command was accepted.");
     internal static DesktopCompatibilityFault ArchiveHandler() => new(422,
         "ChatGPT Desktop no longer provides a compatible archive handler. " + RequiredChange + " No archive command was accepted.");
     internal static DesktopCompatibilityFault ExternalOwner(int status = 503) => new(status,
