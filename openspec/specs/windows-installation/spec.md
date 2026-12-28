@@ -156,10 +156,11 @@ managed App Server package selection.
   package version, and running App Server version and executable SHA-256
   against the public compatibility catalog
 - **AND** Bridge uses its validated local cache and a conditional download of
-  the public catalog. While running, it retries a missing combination after
-  30 minutes and revalidates known entries after 60 minutes, subject to
-  failure backoff. It retains the last valid catalog across network or
-  validation failures.
+  the public catalog. While running, it retries missing or incompatible
+  combinations after 30 minutes, subject to failure backoff. A verified
+  exact combination remains valid in the cache until a different catalog
+  is received or an observed version or executable identity changes.
+  It retains the last valid catalog across network or validation failures.
 - **AND** a missing entry or an unverified executable identity shows an
   unverified result. A recorded incompatibility shows a warning that may name
   a published fix. The catalog result never authorizes or triggers an install,

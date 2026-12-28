@@ -20,8 +20,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     internal const int MaximumCatalogBytes = 96 * 1024;
     private const int MaximumCacheBytes = 132 * 1024;
     private const int MaximumEntries = 256;
-    private static readonly TimeSpan FoundLifetime = TimeSpan.FromHours(1);
-    private static readonly TimeSpan MissingLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan UnverifiedLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(24);
     private static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 5 };
     private const string Component = "(?:0|[1-9][0-9]{0,4})";
@@ -122,8 +121,8 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
         if (Volatile.Read(ref disposed) != 0 || now < retryAt) return false;
         var snapshot = ReadState();
         if (manual || snapshot is null) return true;
-        var lifetime = snapshot.Findings.ContainsKey(identity) ? FoundLifetime : MissingLifetime;
-        return now - snapshot.CheckedAt >= lifetime;
+        if (snapshot.Findings.GetValueOrDefault(identity)?.Status == BridgeCompatibilityStatus.Verified) return false;
+        return now - snapshot.CheckedAt >= UnverifiedLifetime;
     }
 
     private async Task<bool> RefreshAsync(bool manual, CancellationToken ct)

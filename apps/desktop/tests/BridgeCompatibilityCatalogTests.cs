@@ -79,17 +79,22 @@ internal static partial class Program
                     "A missing result made a request before the thirty-minute interval.");
                 clock.Advance(TimeSpan.FromMinutes(1));
                 Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 0,
-                    "A known result expired with the shorter missing-result lifetime.");
+                    "A verified combination prompted an automatic refresh.");
                 Check(await reopened.LookupAsync(differentBuild) is null && conditionalPeer.Requests == 1,
                     "A cache miss did not refresh after its lifetime.");
                 Check(await reopened.LookupAsync(differentBuild) is null && conditionalPeer.Requests == 1,
                     "A 304 did not refresh the miss lifetime.");
-                clock.Advance(TimeSpan.FromMinutes(59));
-                Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 1,
-                    "A known result was fetched before the one-hour interval.");
+                clock.Advance(TimeSpan.FromDays(30));
+                Check(await reopened.LookupAsync(identity) is { Status: BridgeCompatibilityStatus.Verified } &&
+                    conditionalPeer.Requests == 1, "A verified combination expired without a manual check.");
+                Check(await reopened.LookupAsync(olderDesktop) is { Status: BridgeCompatibilityStatus.Incompatible } &&
+                    conditionalPeer.Requests == 2, "A known incompatible combination did not refresh.");
+                clock.Advance(TimeSpan.FromMinutes(29));
+                Check(await reopened.LookupAsync(olderDesktop) is { Status: BridgeCompatibilityStatus.Incompatible } &&
+                    conditionalPeer.Requests == 2, "A known incompatible combination retried before thirty minutes.");
                 clock.Advance(TimeSpan.FromMinutes(1));
-                Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 2,
-                    "A known result did not revalidate after one hour.");
+                Check(await reopened.LookupAsync(olderDesktop) is { Status: BridgeCompatibilityStatus.Incompatible } &&
+                    conditionalPeer.Requests == 3, "A known incompatible combination did not retry after thirty minutes.");
             }
 
             // A new combination can be published minutes after a user checks for it.
@@ -143,6 +148,8 @@ internal static partial class Program
                 clock.Advance(TimeSpan.FromDays(2));
                 for (var attempt = 1; attempt <= 5; attempt++)
                 {
+                    Check(await rejecting.LookupAsync(differentBuild) is null && rejectingPeer.Requests == attempt,
+                        "A missing combination did not attempt the scheduled refresh.");
                     Check(await rejecting.LookupAsync(identity) is { Status: BridgeCompatibilityStatus.Verified },
                         "A failed GitHub refresh replaced last-good compatibility.");
                     Check(await rejecting.LookupAsync(differentBuild) is null && rejectingPeer.Requests == attempt,
@@ -150,7 +157,7 @@ internal static partial class Program
                     if (attempt < 5) clock.Advance(TimeSpan.FromHours(4));
                 }
                 clock.Advance(TimeSpan.FromHours(8));
-                Check(await rejecting.LookupAsync(identity) is not null && rejectingPeer.Requests == 5,
+                Check(await rejecting.LookupAsync(differentBuild) is null && rejectingPeer.Requests == 5,
                     "A rate-limited response ignored Retry-After.");
                 Check(await rejecting.RefreshNowAsync(identity) is
                     { Revalidated: false, Finding.Status: BridgeCompatibilityStatus.Verified } && rejectingPeer.Requests == 5,
@@ -162,7 +169,10 @@ internal static partial class Program
             var correctionPeer = new CatalogPeer((_, _) => Task.FromResult(CatalogResponse(Payload(corrected), correctedTag)));
             using (var correcting = new BridgeCompatibilityCatalog(cacheFile, correctionPeer, clock))
             {
-                Check(await correcting.LookupAsync(identity) is { Status: BridgeCompatibilityStatus.Incompatible, FixedBridgeVersion: null } &&
+                Check(await correcting.LookupAsync(identity) is { Status: BridgeCompatibilityStatus.Verified } &&
+                    correctionPeer.Requests == 0, "A confirmed combination caused an automatic correction check.");
+                Check(await correcting.RefreshNowAsync(identity) is
+                    { Revalidated: true, Finding: { Status: BridgeCompatibilityStatus.Incompatible, FixedBridgeVersion: null } } &&
                     correcting.GetCached(olderDesktop) is null, "A valid correction did not replace the exact prior catalog.");
             }
 

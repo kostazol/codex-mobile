@@ -2,8 +2,9 @@
 
 ## Bridge compatibility catalog refresh
 
-The shared-mode catalog uses a 30-minute missing-result lifetime and a
-60-minute known-result lifetime. Check now revalidates even a fresh result
+The shared-mode catalog checks missing or incompatible combinations every
+30 minutes. Confirmed combinations remain cached without periodic requests.
+Check now revalidates even a fresh result
 before querying the release channel, and reports a catalog refresh failure
 separately. Conditional requests, exact identity, concurrent refresh
 coalescing, rate-limit backoff and the last valid catalog remain enforced.

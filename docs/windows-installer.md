@@ -244,8 +244,9 @@ Bridge release carrying the fix. Startup, restart and the existing connection
 continue to use the launcher's ordinary local preflight.
 
 Bridge checks the catalog automatically and caches the last valid response.
-It retries an unknown combination after 30 minutes and revalidates known
-entries after 60 minutes, subject to failure backoff. **Check now** requests
+It retries an unknown or incompatible combination after 30 minutes,
+subject to failure backoff. A verified exact combination uses the cached
+result without periodic requests. **Check now** requests
 immediate conditional revalidation of the catalog as well as a release check.
 It updates the displayed compatibility and reports when the catalog could
 not be refreshed. The request retrieves one public file and matching takes
