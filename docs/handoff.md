@@ -1,5 +1,25 @@
 # Local operation
 
+## Shared Windows compatibility, 2026-12-28
+
+The [Windows acceptance record](reference/shared-compatibility-desktop-26-1218-6710-20261228.md)
+qualifies Bridge 0.11.143 with ChatGPT Desktop 26.1218.6710.0 and managed
+App Server 0.180.0. Navigation, attachment, project and history checks
+passed on the emulator. Only the exact shared combination is covered.
+The installed Bridge retains its existing shared connection and provisioning
+baseline.
+
+Keep the original diagnostic results in `.local/shared-verification-20261228`
+and the matching installation results in `.local/release-142-1228`.
+The first question expired before submission. The bounded follow-up passed.
+For Computer Use, retain the original failed attribution assertion and
+`consent-reconciliation.json`. Native closure leaves the response uncertain.
+All owned chats were archived and temporary pairings revoked.
+
+The catalog-only delivery uses `node scripts/mobile.mjs validation run --summary`,
+`deliver prepare` and `deliver publish --confirm-owner-publication`. After
+publication, verify the live catalog and the installed Bridge's automatic refresh.
+
 ## Server regression pass and 0.11.143, 2026-12-28
 
 The paired server now retires direct recent cursors across logins and

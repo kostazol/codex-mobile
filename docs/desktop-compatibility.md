@@ -377,6 +377,13 @@ verification and runtime protocol errors continue to use their existing paths.
 
 ## Current verification record
 
+On 28 December 2026, Windows Bridge `0.11.143` passed the
+[shared checks for ChatGPT Desktop 26.1218.6710.0 and App Server 0.180.0](reference/shared-compatibility-desktop-26-1218-6710-20261228.md).
+The record covers sending, FIFO delivery, model selection, questions,
+Send Now, Stop, archive, project assignments and a workspace download.
+Computer Use reported closure of the exact request after Decline. The
+receipt remains `uncertain` because closure cannot identify the winning reply.
+
 On 14 December 2026, ChatGPT Desktop `26.1209.5187.0` connected to managed
 App Server `0.177.4` through installed Bridge `0.11.92-preview.4`. The
 managed binary matched the official Windows x64 release digest. Authenticated
