@@ -14,7 +14,11 @@ candidate. Deliver the Windows UI change through the normal Bridge update
 procedure. The published catalog already covers the installed 0.11.143 tuple.
 Windows Setup 0.11.144 carries these changes. After updating, qualify the
 exact installed 0.11.144 tuple before publishing its catalog entry.
-Verify Check now against a fresh cached catalog and the newly published entry.
+The [0.11.144 installation and shared acceptance](reference/shared-compatibility-bridge-0-11-144-20261228.md)
+passed. The new catalog entry includes this exact combination. Keep Setup,
+activation, archive, pairing revocation and endpoint receipts under
+`.local/release-144-1228`. Verify Check now in the actual installed window
+after the catalog publication.
 
 ## Shared Windows compatibility, 2026-12-28
 

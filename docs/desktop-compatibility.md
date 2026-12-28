@@ -377,6 +377,12 @@ verification and runtime protocol errors continue to use their existing paths.
 
 ## Current verification record
 
+On 28 December 2026, [Windows Bridge 0.11.144](reference/shared-compatibility-bridge-0-11-144-20261228.md)
+passed fresh shared-mode FIFO, priority, archive and authenticated read checks
+with ChatGPT Desktop 26.1218.6710.0 and managed App Server 0.180.0.
+The Windows UI now checks unverified or incompatible combinations automatically
+and revalidates the catalog when the user selects Check now.
+
 On 28 December 2026, Windows Bridge `0.11.143` passed the
 [shared checks for ChatGPT Desktop 26.1218.6710.0 and App Server 0.180.0](reference/shared-compatibility-desktop-26-1218-6710-20261228.md).
 The record covers sending, FIFO delivery, model selection, questions,
