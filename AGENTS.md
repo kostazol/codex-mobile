@@ -282,6 +282,17 @@ When a download link in `docs/wiki/` changes, reconcile the matching public
 GitHub Wiki page after artifact publication and verify that it links to the
 correct asset. Preserve unrelated Wiki edits and release histories.
 
+Every Windows Bridge release with shared-mode support includes qualification
+of the new Bridge version against the owner's current shared Desktop and
+managed App Server. Reserve this work when choosing the release version.
+Follow the [Windows catalog release procedure](docs/desktop-compatibility.md#qualify-the-new-bridge-before-release).
+Qualify the exact candidate before exposing the release publicly, prepare
+its catalog entry and evidence, and publish the catalog as part of the same
+owner-authorized delivery. A previous Bridge version's row cannot serve the
+new version. The final package and public catalog must both be ready before
+announcing the update. For an authorized installation, confirm the verified
+status in the actual Bridge window, including Check now when affected.
+
 The established open-source repository is `kostazol/codex-mobile`, configured
 in `config/delivery.json`. Before publication, verify the live repository
 identity, visibility, remote `main`, exact unpublished committed diff and

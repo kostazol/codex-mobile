@@ -15,10 +15,15 @@ procedure. The published catalog already covers the installed 0.11.143 tuple.
 Windows Setup 0.11.144 carries these changes. After updating, qualify the
 exact installed 0.11.144 tuple before publishing its catalog entry.
 The [0.11.144 installation and shared acceptance](reference/shared-compatibility-bridge-0-11-144-20261228.md)
-passed. The new catalog entry includes this exact combination. Keep Setup,
+passed. The new catalog entry is published for this exact combination. Keep Setup,
 activation, archive, pairing revocation and endpoint receipts under
-`.local/release-144-1228`. Verify Check now in the actual installed window
-after the catalog publication.
+`.local/release-144-1228`. The real installed Check now readback started
+with a missing row in a fresh cache and fetched the verified entry in
+under two seconds. The window displayed the verified status and the host
+and backend identities were preserved. Keep the `check-now-*.json` receipt.
+Future Windows releases follow the [catalog release procedure](desktop-compatibility.md#qualify-the-new-bridge-before-release)
+so the new version's qualification and catalog publication are prepared
+before distribution.
 
 ## Shared Windows compatibility, 2026-12-28
 

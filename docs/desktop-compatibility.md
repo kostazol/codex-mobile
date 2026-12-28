@@ -375,6 +375,41 @@ it automatically. Publish a new Windows release when delivering a Bridge or
 Setup behavior change. The bundled provisioning baseline, the package
 verification and runtime protocol errors continue to use their existing paths.
 
+### Qualify the new Bridge before release
+
+The public catalog matches the exact Bridge version as well as the upstream
+versions and executable digest. A new Windows Setup therefore needs its own
+qualification even when the owner remains on the same Desktop and App Server.
+
+1. Choose the unused release version and freeze the candidate Setup and its
+   source. Qualify that candidate against the owner's observed shared tuple.
+   Reuse matching operation evidence for unchanged implementation and obtain
+   fresh installed readback for the new package. When an authorized owner
+   installation is necessary for live acceptance, treat it as candidate
+   qualification. Follow the [state-preserving Setup procedure](pc-server-lifecycle.md#windows-setup-update).
+2. Record the observed tuple, package and App Server digests, date, and
+   verified functions in an immutable evidence commit. Prepare the new
+   catalog row before making the Windows release available. Retain all
+   existing entries. An unexercised or incompatible tuple must keep its
+   truthful status.
+3. Coordinate publication of the artifact and compatibility entry under
+   the same release request. If the source-bound Setup was built before the
+   evidence commit, keep the exact admitted artifact source for its release
+   tag and prepare the validated catalog-only descendant before publication.
+   The standard delivery workflow must publish the catalog before making
+   the new public release available. Extend the delivery workflow when
+   needed to preserve both source bindings and that ordering.
+4. Read back the live public catalog and the release. For an authorized
+   owner installation, confirm the current installed version and the
+   verified label in Updates. If Check now changed, exercise the actual
+   button with a fresh cache and verify the fetched entry and resulting
+   label. Complete this in the same delivery task.
+
+If qualification is blocked by an unavailable owner or an unverified
+operation, report the exact missing proof and the applicable compatibility
+verdict. Resolve the release decision with the owner when this prevents
+qualifying the expected shared combination.
+
 ## Current verification record
 
 On 28 December 2026, [Windows Bridge 0.11.144](reference/shared-compatibility-bridge-0-11-144-20261228.md)
