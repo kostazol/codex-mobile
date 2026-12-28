@@ -338,33 +338,41 @@ internal sealed partial class StatusWindow : Form
             CompatibilityWarningObserved?.Invoke(warning.Text);
     }
 
-    private async Task RefreshAppServerAsync()
+    private async Task<bool?> RefreshAppServerAsync(bool manual = false)
     {
-        if (!showManagedVersions || stopping || IsDisposed) return;
+        if (!showManagedVersions || stopping || IsDisposed) return null;
         var read = appServerRead ??= ManagedAppServerStatus.ReadAsync(supervisor.Settings, lifetime.Token);
         try
         {
             var observed = await read;
-            if (stopping || IsDisposed) return;
+            if (stopping || IsDisposed) return null;
             if (ReferenceEquals(appServerRead, read)) appServerRead = null;
             appServer = observed;
             if (compatibilityCatalog is { } catalog && desktop.Mode == DesktopMode.Shared)
             {
                 var identity = CompatibilityIdentity();
                 ShowCatalogCompatibility(identity is null ? null : catalog.GetCached(identity));
-                if (identity is null) return;
+                if (identity is null) return false;
+                if (manual)
+                {
+                    var result = await catalog.RefreshNowAsync(identity, lifetime.Token);
+                    if (stopping || IsDisposed || CompatibilityIdentity() != identity) return false;
+                    ShowCatalogCompatibility(result.Finding);
+                    return result.Revalidated;
+                }
                 var finding = await catalog.LookupAsync(identity, lifetime.Token);
                 if (!stopping && !IsDisposed && CompatibilityIdentity() == identity)
                     ShowCatalogCompatibility(finding);
-                return;
+                return null;
             }
 
             var untestedVersion = installedCompatibility is { } tested ? observed.UntestedVersion(tested.Version) : null;
             UpdateVersionLabels(untestedVersion);
             UpdateActions();
             if (untestedVersion is not null) CompatibilityWarningObserved?.Invoke(warning.Text);
+            return null;
         }
-        catch (OperationCanceledException) when (stopping || IsDisposed) { }
+        catch (OperationCanceledException) when (stopping || IsDisposed) { return null; }
         finally { if (ReferenceEquals(appServerRead, read)) appServerRead = null; }
     }
 
@@ -383,9 +391,9 @@ internal sealed partial class StatusWindow : Form
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
             checkUpdates.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
-            var release = await client.FindLatestAsync(deadline.Token);
+            var compatibilityRefreshed = await RefreshAppServerAsync(manual: reportResult);
             if (IsDisposed || stopping || updating) return;
-            await RefreshAppServerAsync();
+            var release = await client.FindLatestAsync(deadline.Token);
             if (IsDisposed || stopping || updating) return;
             if (candidate != release)
             {
@@ -396,9 +404,22 @@ internal sealed partial class StatusWindow : Form
             backgroundDownloadFailed = false;
             releaseChecked = checkedRelease = true;
             checkFailed = false;
-            if (reportResult && Visible && (release is null || !CanInstallBridge(release)))
+            if (reportResult && Visible)
             {
-                MessageBox.Show(this, UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления."), Text);
+                var noUpdate = release is null || !CanInstallBridge(release);
+                if (noUpdate || compatibilityRefreshed == false)
+                {
+                    var message = noUpdate
+                        ? UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления.")
+                        : UiText.Text("A Bridge update is available.", "Доступно обновление Bridge.");
+                    if (compatibilityRefreshed == false)
+                        message += Environment.NewLine + Environment.NewLine + UiText.Text(
+                            "Could not refresh the compatibility catalog. The last available status is displayed.",
+                            "Не удалось обновить каталог совместимости. Показан последний доступный статус.");
+                    else if (compatibilityRefreshed == true)
+                        message += Environment.NewLine + Environment.NewLine + warning.Text;
+                    MessageBox.Show(this, message, Text);
+                }
             }
         }
         catch (Exception error) when (IsUpdateFailure(error))

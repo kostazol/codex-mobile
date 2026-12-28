@@ -31,6 +31,10 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /await supervisor.ChangePortAsync\(/);
   assert.match(window, /Clipboard.SetText\(supervisor.Settings.Address\)/);
   assert.match(window, /checkUpdates\.Click[^\n]+CheckForUpdatesAsync\(\)/);
+  assert.match(window, /releaseTimer\.Tick[^\n]+CheckForUpdatesAsync\(reportResult: false\)/);
+  assert.match(window, /var compatibilityRefreshed = await RefreshAppServerAsync\(manual: reportResult\);[\s\S]*?var release = await client\.FindLatestAsync/);
+  assert.match(window, /if \(manual\)[\s\S]*?await catalog\.RefreshNowAsync\(identity, lifetime\.Token\)/);
+  assert.match(window, /if \(compatibilityRefreshed == false\)[\s\S]*?Could not refresh the compatibility catalog/);
   assert.match(window, /CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;/);
   assert.doesNotMatch(window, /CanUseConnectionActions =>[^\n]+checkingUpdates/);
   const releaseCheck = window.split('private async Task CheckForUpdatesAsync')[1].split('private async Task InstallBridgeUpdateAsync')[0];

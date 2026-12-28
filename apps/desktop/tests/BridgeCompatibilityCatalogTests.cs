@@ -50,12 +50,15 @@ internal static partial class Program
                 Check(catalog.GetCached(identity) is null && remote.Requests == 0, "A cache-only lookup contacted GitHub.");
                 var first = catalog.LookupAsync(identity);
                 var second = catalog.LookupAsync(olderDesktop);
+                var manual = catalog.RefreshNowAsync(identity);
                 Check(remote.Requests == 1, "Concurrent cache misses did not coalesce.");
                 canReply.SetResult();
                 Check(await first is { Status: BridgeCompatibilityStatus.Verified, FixedBridgeVersion: null },
                     "The verified exact combination did not match.");
                 Check(await second is { Status: BridgeCompatibilityStatus.Incompatible, FixedBridgeVersion: "0.11.93-preview.7" },
                     "The exact known failure lost its fixed version.");
+                Check(await manual is { Revalidated: true, Finding.Status: BridgeCompatibilityStatus.Verified },
+                    "A manual check did not reuse the automatic request already in flight.");
                 Check(await catalog.LookupAsync(differentBuild) is null &&
                     await catalog.LookupAsync(identity with { AppServerVersion = "0.177.5" }) is null &&
                     await catalog.LookupAsync(identity with { AppServerSha256 = new string('b', 64) }) is null &&
@@ -71,13 +74,49 @@ internal static partial class Program
             using (var reopened = new BridgeCompatibilityCatalog(cacheFile, conditionalPeer, clock))
             {
                 Check(reopened.GetCached(identity)?.Evidence.AbsoluteUri == evidence, "The last-good catalog was not persisted.");
-                clock.Advance(TimeSpan.FromHours(6));
+                clock.Advance(TimeSpan.FromMinutes(29));
+                Check(await reopened.LookupAsync(differentBuild) is null && conditionalPeer.Requests == 0,
+                    "A missing result made a request before the thirty-minute interval.");
+                clock.Advance(TimeSpan.FromMinutes(1));
                 Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 0,
                     "A known result expired with the shorter missing-result lifetime.");
                 Check(await reopened.LookupAsync(differentBuild) is null && conditionalPeer.Requests == 1,
                     "A cache miss did not refresh after its lifetime.");
                 Check(await reopened.LookupAsync(differentBuild) is null && conditionalPeer.Requests == 1,
                     "A 304 did not refresh the miss lifetime.");
+                clock.Advance(TimeSpan.FromMinutes(59));
+                Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 1,
+                    "A known result was fetched before the one-hour interval.");
+                clock.Advance(TimeSpan.FromMinutes(1));
+                Check(await reopened.LookupAsync(identity) is not null && conditionalPeer.Requests == 2,
+                    "A known result did not revalidate after one hour.");
+            }
+
+            // A new combination can be published minutes after a user checks for it.
+            var manualCache = Path.Combine(directory.FullName, "manual-windows-shared.json");
+            File.Copy(cacheFile, manualCache);
+            var manualCanReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var manualPeer = new CatalogPeer(async (request, ct) =>
+            {
+                Check(request.Headers.IfNoneMatch.Single().ToString() == firstTag &&
+                    request.Headers.CacheControl?.NoCache == true, "A manual check did not require conditional revalidation.");
+                await manualCanReply.Task.WaitAsync(ct);
+                return CatalogResponse(Payload(verified, incompatible, Row(differentBuild, "verified")), correctedTag);
+            });
+            using (var manual = new BridgeCompatibilityCatalog(manualCache, manualPeer, clock))
+            {
+                Check(await manual.LookupAsync(differentBuild) is null && manualPeer.Requests == 0,
+                    "The automatic lookup ignored the fresh cache.");
+                var first = manual.RefreshNowAsync(differentBuild);
+                var second = manual.RefreshNowAsync(differentBuild);
+                Check(manualPeer.Requests == 1, "Overlapping manual refreshes did not coalesce.");
+                manualCanReply.SetResult();
+                Check(await first is { Revalidated: true, Finding.Status: BridgeCompatibilityStatus.Verified } &&
+                    await second is { Revalidated: true, Finding.Status: BridgeCompatibilityStatus.Verified },
+                    "Check now did not replace the fresh missing entry using the updated catalog.");
+                Check(await manual.LookupAsync(differentBuild) is { Status: BridgeCompatibilityStatus.Verified } &&
+                    await manual.LookupAsync(differentBuild with { AppServerSha256 = new string('b', 64) }) is null &&
+                    manualPeer.Requests == 1, "The updated match was lost or accepted a different executable.");
             }
 
             var foreignUrl = Row(identity, "verified");
@@ -113,6 +152,9 @@ internal static partial class Program
                 clock.Advance(TimeSpan.FromHours(8));
                 Check(await rejecting.LookupAsync(identity) is not null && rejectingPeer.Requests == 5,
                     "A rate-limited response ignored Retry-After.");
+                Check(await rejecting.RefreshNowAsync(identity) is
+                    { Revalidated: false, Finding.Status: BridgeCompatibilityStatus.Verified } && rejectingPeer.Requests == 5,
+                    "A manual request ignored Retry-After or reported stale data as fresh.");
             }
 
             var corrected = Row(identity, "incompatible");
@@ -130,6 +172,9 @@ internal static partial class Program
             Check(await offline.LookupAsync(identity) is { Status: BridgeCompatibilityStatus.Incompatible, FixedBridgeVersion: null } &&
                 await offline.LookupAsync(differentBuild) is null && offlinePeer.Requests == 1,
                 "The persisted correction did not survive an offline restart.");
+            Check(await offline.RefreshNowAsync(identity) is
+                { Revalidated: false, Finding.Status: BridgeCompatibilityStatus.Incompatible } && offlinePeer.Requests == 1,
+                "A failed refresh lost the last verified incompatibility or reported a successful check.");
         }
         finally { directory.Delete(recursive: true); }
     }

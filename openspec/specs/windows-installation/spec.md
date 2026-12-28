@@ -156,15 +156,26 @@ managed App Server package selection.
   package version, and running App Server version and executable SHA-256
   against the public compatibility catalog
 - **AND** Bridge uses its validated local cache and a conditional download of
-  the public catalog. It retries an unverified combination after a bounded
-  delay, revalidates known entries periodically, and retains the last valid
-  catalog across network or validation failures
+  the public catalog. While running, it retries a missing combination after
+  30 minutes and revalidates known entries after 60 minutes, subject to
+  failure backoff. It retains the last valid catalog across network or
+  validation failures.
 - **AND** a missing entry or an unverified executable identity shows an
   unverified result. A recorded incompatibility shows a warning that may name
   a published fix. The catalog result never authorizes or triggers an install,
   a restart or a change to native package selection
 - **AND** the user can copy the observed versions and the separate Setup
   provisioning baseline from **Version details**.
+
+#### Scenario: Check compatibility immediately
+
+- **WHEN** the user selects **Check now** in the shared Windows Bridge
+- **THEN** Bridge revalidates the public catalog immediately, even when its
+  cached result is fresh, using the existing conditional HTTP request and
+  honoring failure backoff. Concurrent checks share a single catalog request.
+- **AND** the result updates the status for the current exact combination.
+  The manual check reports an unsuccessful catalog refresh and preserves
+  the previous valid result. It also checks for Bridge releases independently.
 
 #### Scenario: Record compatibility of an existing Bridge
 

@@ -244,9 +244,12 @@ Bridge release carrying the fix. Startup, restart and the existing connection
 continue to use the launcher's ordinary local preflight.
 
 Bridge checks the catalog automatically and caches the last valid response.
-It retries an unknown combination after six hours and revalidates known entries
-daily, subject to backoff. The request retrieves one public file and matching
-takes place on the PC. Setup's bundled App Server baseline and checksum support
+It retries an unknown combination after 30 minutes and revalidates known
+entries after 60 minutes, subject to failure backoff. **Check now** requests
+immediate conditional revalidation of the catalog as well as a release check.
+It updates the displayed compatibility and reports when the catalog could
+not be refreshed. The request retrieves one public file and matching takes
+place on the PC. Setup's bundled App Server baseline and checksum support
 offline installation and verified package provisioning. An existing App Server
 keeps its selected version and update policy. The **Bridge** section verifies
 and offers Bridge releases independently.

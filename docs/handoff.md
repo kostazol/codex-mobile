@@ -1,5 +1,17 @@
 # Local operation
 
+## Bridge compatibility catalog refresh
+
+The shared-mode catalog uses a 30-minute missing-result lifetime and a
+60-minute known-result lifetime. Check now revalidates even a fresh result
+before querying the release channel, and reports a catalog refresh failure
+separately. Conditional requests, exact identity, concurrent refresh
+coalescing, rate-limit backoff and the last valid catalog remain enforced.
+
+Run `node scripts/mobile.mjs validation run --summary` on the frozen
+candidate. Deliver the Windows UI change through the normal Bridge update
+procedure. The published catalog already covers the installed 0.11.143 tuple.
+
 ## Shared Windows compatibility, 2026-12-28
 
 The [Windows acceptance record](reference/shared-compatibility-desktop-26-1218-6710-20261228.md)

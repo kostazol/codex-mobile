@@ -12,14 +12,16 @@ public enum BridgeCompatibilityStatus { Verified, Incompatible }
 
 public sealed record BridgeCompatibilityFinding(BridgeCompatibilityStatus Status, DateOnly VerifiedOn, Uri Evidence, string? FixedBridgeVersion);
 
+public sealed record BridgeCompatibilityCheckResult(BridgeCompatibilityFinding? Finding, bool Revalidated);
+
 public sealed class BridgeCompatibilityCatalog : IDisposable
 {
     internal static readonly Uri Source = new("https://raw.githubusercontent.com/kostazol/codex-mobile/main/compatibility/windows-shared.json");
     internal const int MaximumCatalogBytes = 96 * 1024;
     private const int MaximumCacheBytes = 132 * 1024;
     private const int MaximumEntries = 256;
-    private static readonly TimeSpan FoundLifetime = TimeSpan.FromDays(1);
-    private static readonly TimeSpan MissingLifetime = TimeSpan.FromHours(6);
+    private static readonly TimeSpan FoundLifetime = TimeSpan.FromHours(1);
+    private static readonly TimeSpan MissingLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(24);
     private static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 5 };
     private const string Component = "(?:0|[1-9][0-9]{0,4})";
@@ -40,6 +42,8 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     private bool loaded;
     private DateTimeOffset retryAt;
     private int failures;
+    private long refreshSequence;
+    private bool lastRefreshSucceeded;
     private int disposed;
 
     private sealed record Snapshot(DateTimeOffset CheckedAt, string? ETag, byte[] Body,
@@ -64,16 +68,39 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
         lock (stateLock) return ReadState()?.Findings.GetValueOrDefault(identity);
     }
 
-    public async Task<BridgeCompatibilityFinding?> LookupAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default)
+    public async Task<BridgeCompatibilityFinding?> LookupAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default) =>
+        (await CheckAsync(identity, manual: false, ct).ConfigureAwait(false)).Finding;
+
+    public Task<BridgeCompatibilityCheckResult> RefreshNowAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default) =>
+        CheckAsync(identity, manual: true, ct);
+
+    private async Task<BridgeCompatibilityCheckResult> CheckAsync(BridgeCompatibilityIdentity identity, bool manual, CancellationToken ct)
     {
-        if (!ValidIdentity(identity)) return null;
-        if (!NeedsRefresh(identity)) return GetCached(identity);
+        if (!ValidIdentity(identity)) return new(null, false);
+        long sequence;
+        lock (stateLock)
+        {
+            if (!NeedsRefresh(identity, manual)) return new(GetCached(identity), false);
+            sequence = refreshSequence;
+        }
 
         await refresh.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (NeedsRefresh(identity)) await RefreshAsync(ct).ConfigureAwait(false);
-            return GetCached(identity);
+            lock (stateLock)
+            {
+                // A timer or another manual request may already have checked the same catalog.
+                if (refreshSequence != sequence) return new(GetCached(identity), lastRefreshSucceeded);
+                if (!NeedsRefresh(identity, manual)) return new(GetCached(identity), false);
+            }
+
+            var revalidated = await RefreshAsync(manual, ct).ConfigureAwait(false);
+            lock (stateLock)
+            {
+                refreshSequence++;
+                lastRefreshSucceeded = revalidated;
+                return new(GetCached(identity), revalidated);
+            }
         }
         finally { refresh.Release(); }
     }
@@ -88,25 +115,24 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
         return state;
     }
 
-    private bool NeedsRefresh(BridgeCompatibilityIdentity identity)
+    // Called with stateLock held.
+    private bool NeedsRefresh(BridgeCompatibilityIdentity identity, bool manual)
     {
-        lock (stateLock)
-        {
-            var now = clock.GetUtcNow();
-            if (Volatile.Read(ref disposed) != 0 || now < retryAt) return false;
-            var snapshot = ReadState();
-            if (snapshot is null) return true;
-            var lifetime = snapshot.Findings.ContainsKey(identity) ? FoundLifetime : MissingLifetime;
-            return now - snapshot.CheckedAt >= lifetime;
-        }
+        var now = clock.GetUtcNow();
+        if (Volatile.Read(ref disposed) != 0 || now < retryAt) return false;
+        var snapshot = ReadState();
+        if (manual || snapshot is null) return true;
+        var lifetime = snapshot.Findings.ContainsKey(identity) ? FoundLifetime : MissingLifetime;
+        return now - snapshot.CheckedAt >= lifetime;
     }
 
-    private async Task RefreshAsync(CancellationToken ct)
+    private async Task<bool> RefreshAsync(bool manual, CancellationToken ct)
     {
         Snapshot? previous;
         lock (stateLock) previous = ReadState();
         using var request = new HttpRequestMessage(HttpMethod.Get, Source);
         if (previous?.ETag is { } tag) request.Headers.IfNoneMatch.ParseAdd(tag);
+        if (manual) request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         TimeSpan? suggestedDelay = null;
@@ -131,7 +157,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
             if (next is null)
             {
                 RecordFailure(suggestedDelay);
-                return;
+                return false;
             }
 
             lock (stateLock)
@@ -141,6 +167,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
                 retryAt = default;
             }
             WriteCache(next);
+            return true;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -150,6 +177,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
         {
             RecordFailure(suggestedDelay);
         }
+        return false;
     }
 
     private TimeSpan? DelayFrom(RetryConditionHeaderValue? retry) =>
