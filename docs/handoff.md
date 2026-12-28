@@ -12,6 +12,9 @@ coalescing, rate-limit backoff and the last valid catalog remain enforced.
 Run `node scripts/mobile.mjs validation run --summary` on the frozen
 candidate. Deliver the Windows UI change through the normal Bridge update
 procedure. The published catalog already covers the installed 0.11.143 tuple.
+Windows Setup 0.11.144 carries these changes. After updating, qualify the
+exact installed 0.11.144 tuple before publishing its catalog entry.
+Verify Check now against a fresh cached catalog and the newly published entry.
 
 ## Shared Windows compatibility, 2026-12-28
 
