@@ -241,6 +241,17 @@ public download links and the matching asset bytes.
 For standalone artifact releases, choose an unused stable version. Publish
 matching versions jointly when the owner requests multiple platforms.
 
+For the public Windows Bridge, `deliver prepare` also generates and freezes
+the compatibility catalog companion. If compatibility inputs changed, add
+`--bridge-activation <installed-readback-json> --bridge-acceptance <live-acceptance-json>`
+using the candidate qualification receipts. See the [catalog release procedure](desktop-compatibility.md#qualify-the-new-bridge-before-release).
+The publication command checks the companion and its fresh security receipt
+without running the functional pipeline again. It publishes the catalog on
+main and reads it back before exposing the draft release. The artifact tag
+continues to identify the exact admitted Setup build source. Retry the same
+prepared publication if the companion security or public catalog readback
+fails. The next impact plan starts at the published companion tip.
+
 ### Joint Android and server release
 
 Start the request with `node scripts/mobile.mjs deliver begin --targets apk,bridge,macos`.

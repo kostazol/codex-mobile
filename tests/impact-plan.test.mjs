@@ -93,6 +93,18 @@ test('accepted baseline includes clean committed changes and ignores local draft
  await put(root,file,'val quota=2');git(root,['add',file]);git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','candidate']);git(root,['tag','v99-preview.1']);
  const plan=await createImpactPlan(root);assert.equal(plan.base,base);assert(plan.modules.includes('status'));assert(plan.changed.includes(file));
 }));
+test('a Bridge publication baseline follows its verified catalog companion while retaining the artifact source',()=>fixture(async(root,base)=>{
+ await put(root,'compatibility/windows-shared.json','{"schema":1,"entries":[]}');
+ git(root,['add','compatibility/windows-shared.json']);
+ git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','catalog companion']);
+ const publicSource=git(root,['rev-parse','HEAD']).trim();
+ const delivered=JSON.stringify({schema:1,state:'published',passed:true,source:base,publicSource,apkSha256:'a'.repeat(64)});
+ const delivery='.local/impact-validation/deliveries/'+hash(delivered)+'.json';
+ await put(root,delivery,delivered);
+ await put(root,'.local/impact-validation/published-baseline.json',JSON.stringify({schema:1,state:'published',source:publicSource,apkSha256:'a'.repeat(64),delivery:{file:delivery,sha256:hash(delivered)}}));
+ assert.equal(resolveImpactBase(root),publicSource);
+ assert.deepEqual((await createImpactPlan(root)).changed,[]);
+}));
 test('a legacy release baseline validates the full public tree until an exact local publication exists',()=>fixture(async(root,base)=>{
  await put(root,'contracts/validation-baseline.json',JSON.stringify({schema:1,state:'published',source:'b'.repeat(40),sourceHistory:'legacy',apkSha256:'c'.repeat(64),versionCode:51}));
  assert.equal((await createImpactPlan(root)).base,base);

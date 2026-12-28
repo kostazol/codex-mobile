@@ -146,23 +146,41 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   return { root, plan, validate };
 }
 
-function syntheticGit({ alreadyTagged = false, releaseTag = tag } = {}) {
+function syntheticGit({ alreadyTagged = false, releaseTag = tag, publicationRepository = repository,
+  publicSource = source, head = source, main = source } = {}) {
   const pushes = [];
+  const calls = [];
   const invoke = (_, args) => {
-    if (args[0] === 'rev-parse') return source;
-    if (args[0] === 'remote') return 'https://github.com/' + repository + '.git';
+    calls.push(args);
+    if (args[0] === 'rev-parse') {
+      if (args[1] === 'HEAD') return head;
+      return source;
+    }
+    if (args[0] === 'remote') return 'https://github.com/' + publicationRepository + '.git';
     if (args[0] === 'ls-remote') {
-      if (args.includes('refs/heads/main')) return source + '\trefs/heads/main\n';
+      if (args.includes('refs/heads/main')) return main + '\trefs/heads/main\n';
       return alreadyTagged ? source + '\trefs/tags/' + releaseTag + '^{}\n' : '';
     }
-    if (args[0] === 'push') pushes.push(args);
+    if (args[0] === 'merge') {
+      assert.deepEqual(args, ['merge', '--ff-only', publicSource]);
+      head = publicSource;
+      return '';
+    }
+    if (args[0] === 'push') {
+      pushes.push(args);
+      const ref = args.find(arg => arg.endsWith(':refs/heads/main'));
+      assert.ok(ref);
+      main = ref.slice(0, -':refs/heads/main'.length);
+      if (args.includes('refs/tags/' + releaseTag)) alreadyTagged = true;
+    }
     else assert.ok(['status', 'merge-base', 'tag'].includes(args[0]), args.join(' '));
     return '';
   };
-  return { invoke, pushes };
+  return { invoke, pushes, calls, head: () => head, main: () => main };
 }
 
-function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, visibility = 'PRIVATE', nameWithOwner = repository, ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag } = {}) {
+function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, visibility = 'PRIVATE', nameWithOwner = repository,
+  ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag, onPublish } = {}) {
   const assets = new Map();
   const calls = [];
   let draft = true;
@@ -184,7 +202,7 @@ function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, vis
         return '';
       case 'view':
         if (args[2] === '--repo') assert.ok(latest && !draft && !prerelease, 'A stable release must become latest');
-        return JSON.stringify({ tagName: releaseTag, isDraft: draft, isPrerelease: prerelease, name: title, body, url: 'https://github.com/' + repository + '/releases/tag/' + releaseTag,
+        return JSON.stringify({ tagName: releaseTag, isDraft: draft, isPrerelease: prerelease, name: title, body, url: 'https://github.com/' + nameWithOwner + '/releases/tag/' + releaseTag,
           assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
       case 'download':
         for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
@@ -193,7 +211,10 @@ function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, vis
         return '';
       case 'edit':
         if (args.includes('--notes-file')) readNotes(args);
-        if (args.includes('--draft=false')) draft = false;
+        if (args.includes('--draft=false')) {
+          onPublish?.();
+          draft = false;
+        }
         if (args.includes('--latest')) latest = true;
         return '';
       default: assert.fail(args.join(' '));
@@ -614,6 +635,120 @@ test('Bridge-only publication completes the release target and retains the prior
   assert.equal(result.apkSha256, '0'.repeat(64));
   assert.equal(result.versionCode, 98);
   assert.ok(Number.isInteger(result.timing.deliveryCommandMs));
+});
+
+const catalogRepository = 'kostazol/codex-mobile';
+const catalogPublicSource = 'b'.repeat(40);
+
+test('public Bridge publication requires a prepared compatibility companion and keeps the release private until catalog readback', async t => {
+  const releaseTag = 'v0.11.99';
+  const { root, directory, receiptPath, receipt } = await setupFixture(t, releaseTag);
+  const channel = { schema: 1, repository: catalogRepository, private: false };
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), JSON.stringify(channel));
+  await writeFile(receiptPath, JSON.stringify({ ...receipt, updateChannel: channel,
+    ownerPushConfigured: false, sourcePathsNormalized: true }));
+  await writeFile(path.join(directory, 'published-baseline.json'), JSON.stringify({ apkSha256: '0'.repeat(64), versionCode: 98 }));
+  const request = await beginDeliveryRequest(root, { targets: ['bridge'] });
+  const notesFile = await writeNotes(root);
+  const admission = { sourceSha256, proofs: [{ stage: 'synthetic' }] };
+  const reportSource = 'd'.repeat(40);
+  const reportPath = 'docs/reference/bridge-compatibility-v0.11.99.md';
+  const companion = {
+    publicSource: catalogPublicSource, reportSource, catalogSha256: hash('catalog'), reportSha256: hash('report'),
+    reportPath, rows: [{
+      platform: 'win-x64', mode: 'shared', bridgeVersion: '0.11.99', desktopVersion: '26.1218.6710.0',
+      appServerVersion: '0.180.0', appServerSha256: '1'.repeat(64), status: 'verified', verifiedOn: '2026-12-28',
+      evidence: 'https://github.com/' + catalogRepository + '/blob/' + reportSource + '/' + reportPath
+    }]
+  };
+  const git = syntheticGit({ publicationRepository: catalogRepository, publicSource: catalogPublicSource, releaseTag });
+  let catalogReadback = false;
+  const remote = syntheticRelease({ visibility: 'PUBLIC', nameWithOwner: catalogRepository, releaseTag,
+    onPublish: () => assert.ok(catalogReadback, 'The release became visible before catalog readback') });
+  const securityReport = { passed: true };
+  const validation = [];
+  const validate = async (targetRoot, raw, options) => {
+    assert.equal(targetRoot, root);
+    assert.deepEqual(raw, admission);
+    validation.push(options?.securityReport ?? null);
+    return null;
+  };
+  const prepareCompatibility = async (targetRoot, options) => {
+    assert.equal(targetRoot, root);
+    assert.equal(options.source, source);
+    assert.equal(options.sourceSha256, sourceSha256);
+    assert.equal(options.tag, releaseTag);
+    assert.equal(options.repository, catalogRepository);
+    assert.equal(options.bridge.sha256, receipt.sha256);
+    return companion;
+  };
+  const plan = await prepareDelivery(root, { tag: releaseTag, bridgeSetup: receiptPath, notesFile }, {
+    admit: async () => admission, validate, repositoryGit: git.invoke, prepareCompatibility
+  });
+  assert.equal(plan.source, source);
+  assert.equal(plan.publicSource, catalogPublicSource);
+  assert.deepEqual(plan.bridgeCompatibility, companion);
+  assert.equal(git.head(), source, 'Preparing the release should preserve the artifact source checkout');
+  const prepared = (await readDeliveryRequest(root, request.id)).candidate;
+  assert.equal(prepared.source, source);
+  assert.equal(prepared.publicSource, catalogPublicSource);
+  assert.equal(prepared.compatibilitySha256, hash(stable(companion)));
+
+  let securityRefreshes = 0, securityReady = false;
+  const options = {
+    ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
+    verifyCompatibility: async (targetRoot, actualPlan) => {
+      assert.equal(targetRoot, root);
+      assert.equal(actualPlan.source, source);
+    },
+    refreshCompatibilitySecurity: async () => {
+      assert.equal(git.head(), catalogPublicSource, 'Security should verify the actual catalog companion');
+      securityRefreshes++;
+      if (!securityReady) throw Error('Synthetic catalog security check failed');
+      return securityReport;
+    },
+    readbackCompatibility: async (targetRoot, actualPlan) => {
+      assert.equal(targetRoot, root);
+      assert.deepEqual(actualPlan.bridgeCompatibility, companion);
+      assert.equal(git.main(), catalogPublicSource, 'The companion should already be present on main');
+      if (!catalogReadback) throw Error('Synthetic public catalog unavailable');
+    }
+  };
+  await assert.rejects(() => publishDelivery(root, { ...plan, bridgeCompatibility: undefined }, options), /compatibility|catalog/i);
+  assert.deepEqual(git.pushes, []);
+  await assert.rejects(() => publishDelivery(root, {
+    ...plan, bridgeCompatibility: { ...companion, catalogSha256: hash('tampered catalog') }
+  }, options), /compatibility|catalog/i);
+  assert.deepEqual(git.pushes, []);
+  await assert.rejects(() => publishDelivery(root, plan, options), /catalog security check failed/);
+  assert.deepEqual(git.pushes, [], 'Failed catalog security must prevent source and release publication');
+  assert.ok(!remote.calls.includes('create'));
+  securityReady = true;
+  await assert.rejects(() => publishDelivery(root, plan, options), /public catalog unavailable/);
+  assert.ok(remote.draft());
+  assert.equal((await readDeliveryRequest(root, request.id)).completions.bridge, undefined);
+  assert.equal(git.head(), catalogPublicSource);
+  assert.ok(git.pushes.some(args => args.includes(catalogPublicSource + ':refs/heads/main') &&
+    args.includes('refs/tags/' + releaseTag)));
+  assert.ok(git.calls.some(args => args[0] === 'tag' && args[1] === '-a' && args[2] === releaseTag && args[3] === source));
+
+  catalogReadback = true;
+  const completed = await publishDelivery(root, plan, options);
+  assert.equal(completed.source, source, 'The release artifact source must stay bound to the tag');
+  assert.equal(completed.publicSource, catalogPublicSource, 'The published main commit should include the catalog');
+  const baseline = JSON.parse(await readFile(path.join(directory, 'published-baseline.json'), 'utf8'));
+  assert.equal(baseline.source, catalogPublicSource, 'The next release starts from the published catalog companion');
+  assert.equal(git.main(), catalogPublicSource);
+  assert.equal(remote.draft(), false);
+  assert.equal(git.calls.filter(args => args[0] === 'merge').length, 1, 'A draft retry must reuse the prepared companion');
+  assert.equal(git.calls.filter(args => args[0] === 'tag' && args[1] === '-a').length, 1);
+  assert.ok(securityRefreshes >= 1);
+  assert.ok(validation.includes(securityReport), 'The admitted release must use a current security report for the catalog commit');
+  assert.equal(remote.calls.filter(call => call === 'create').length, 1);
+  assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
+  assert.deepEqual(completed.timing.pendingTargets, []);
+  assert.equal((await readDeliveryRequest(root, request.id)).completions.bridge.bridgeSha256, plan.bridge.sha256);
 });
 
 test('a Bridge request retains an admitted APK as validation evidence without publishing it', async t => {

@@ -286,12 +286,16 @@ Every Windows Bridge release with shared-mode support includes qualification
 of the new Bridge version against the owner's current shared Desktop and
 managed App Server. Reserve this work when choosing the release version.
 Follow the [Windows catalog release procedure](docs/desktop-compatibility.md#qualify-the-new-bridge-before-release).
-Qualify the exact candidate before exposing the release publicly, prepare
-its catalog entry and evidence, and publish the catalog as part of the same
-owner-authorized delivery. A previous Bridge version's row cannot serve the
-new version. The final package and public catalog must both be ready before
-announcing the update. For an authorized installation, confirm the verified
-status in the actual Bridge window, including Check now when affected.
+Use automatic catalog preparation in `deliver prepare` and publication in
+`deliver publish`. Reuse qualification only when the compatibility inputs
+match the previous verified release. If they changed, provide the existing
+installed activation and live acceptance receipts through `--bridge-activation`
+and `--bridge-acceptance`. The tool generates the evidence and exact catalog
+entry and verifies it before the release leaves draft. Do not start a
+separate catalog validation or publication request. The final package and
+public catalog must both be ready before announcing the update. For an
+authorized installation, confirm the verified status in Updates, including
+Check now when affected.
 
 The established open-source repository is `kostazol/codex-mobile`, configured
 in `config/delivery.json`. Before publication, verify the live repository

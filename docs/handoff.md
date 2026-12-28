@@ -1,5 +1,20 @@
 # Local operation
 
+## Automatic Bridge catalog publication
+
+The public Windows release now prepares a catalog companion from the existing
+candidate qualification receipts or matching verified compatibility inputs.
+The release tag retains the exact Setup build commit. The publishing command
+checks the generated metadata, obtains the current security receipt, pushes
+the catalog companion to main and checks the public catalog before exposing
+the release. It does not rerun the functional validation pipeline.
+
+Use the [catalog release procedure](desktop-compatibility.md#qualify-the-new-bridge-before-release).
+If the compatibility inputs or the owner's upstream versions changed, pass
+the existing candidate activation and live acceptance receipts to
+`deliver prepare` with `--bridge-activation` and `--bridge-acceptance`.
+Retry the frozen publication after a failed security or public catalog check.
+
 ## Bridge compatibility catalog refresh
 
 The shared-mode catalog checks missing or incompatible combinations every
