@@ -11,7 +11,13 @@ authority. Accepted previews are in-memory until history catches up. The origina
 Remote reference describes pending text and Sending/Failed states. Current
 original first-send runtime behavior has not been verified.
 
-Run `node scripts/mobile.mjs validation run --summary` against the frozen change.
+The complete impact validation passed on the signed 0.11.145 APK (154),
+attempt `cfaae4b2-b0bb-43ca-a12b-755f6d3917c4`. The artifact is retained at
+`artifacts/codex-mobile-0.11.145.apk`. SHA-256:
+`9eededa59df96623cd9eef5e845b5bf06baf02f59399a2a21e3b701d6828b6ec`.
+The physical-phone experience remains unverified. For the Android-only release,
+refresh admission for the publication links and use `deliver prepare --tag
+v0.11.145 --notes-file <release-notes.md>` followed by the authorized publish.
 
 ## Automatic Bridge catalog publication
 
