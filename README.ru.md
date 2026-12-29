@@ -9,7 +9,7 @@
 - **Телефон привязывается к ПК.** При смене аккаунта сохраняются подключение и история Codex на компьютере.
 - **Провайдера модели выбираете вы.** Codex на ПК может работать через ChatGPT или поддерживаемый API. При работе через API платная подписка ChatGPT не обязательна.
 
-**Стабильные выпуски.** [Скачать APK 0.11.145 для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.145/codex-mobile-0.11.145.apk) · [Скачать установщик Bridge 0.11.144 для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.144/CodexMobileSetup.exe) · [Описание выпуска](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.145) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
+**Стабильные выпуски.** [Скачать APK 0.11.146 для Android](https://github.com/kostazol/codex-mobile/releases/download/v0.11.146/codex-mobile-0.11.146.apk) · [Скачать установщик Bridge 0.11.144 для Windows](https://github.com/kostazol/codex-mobile/releases/download/v0.11.144/CodexMobileSetup.exe) · [Описание выпуска](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.146) · [Все релизы](https://github.com/kostazol/codex-mobile/releases)
 
 ## Как это работает
 

@@ -14,8 +14,13 @@ the existing recovery and draft rules. No PC server change is required.
 The original Remote 1.2026.293 static reference includes a pending reply
 Sending state. The owner's connected tray exception remains the design target.
 APKPure's accessible listing on 2026-12-29 showed 1.2026.349; current original
-runtime behavior remains unverified. Run `node scripts/mobile.mjs validation run
---summary` on the frozen candidate.
+runtime behavior remains unverified. The complete impact validation passed on
+the signed 0.11.146 APK (155), attempt `799b10a5-f13f-465a-9278-4bffdd3e5ccf`.
+The artifact is retained at `artifacts/codex-mobile-0.11.146.apk`, SHA-256
+`c2ce74e6f81d62abe5ad60735ecb5891a26a5747704765a8864872eaf3bacede`.
+The physical-phone experience remains unverified. For the Android-only release,
+refresh admission for the publication links and use `deliver prepare --tag
+v0.11.146 --notes-file <release-notes.md>` followed by the authorized publish.
 
 ## Immediate outgoing message feedback
 
