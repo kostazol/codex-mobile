@@ -76,7 +76,7 @@ class DispatchOwnershipScenarioTest {
                 compose.onNodeWithTag("queue-outgoing-$operationId").assertIsDisplayed()
                 compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
                 compose.onNodeWithText("Old held request").assertIsDisplayed()
-                compose.onNodeWithTag("queue-outgoing-status-$operationId").assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
+                compose.onNodeWithTag("queue-outgoing-status-$operationId", useUnmergedTree = true).assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
             }
             compose.runOnIdle { controller.logout() }
             compose.waitUntil(5000) { controller.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending } }
@@ -141,7 +141,7 @@ class DispatchOwnershipScenarioTest {
             assertEquals(true, disk.load().pendingCommands["shared-chat"]?.expectedQueuePreview)
             val tag = "queue-outgoing-${request.operationId}"
             compose.onNodeWithTag(tag).assertIsDisplayed()
-            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}").assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
+            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}", useUnmergedTree = true).assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
             compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
             compose.onNodeWithTag("queue-more-${request.operationId}").assertDoesNotExist()
             compose.onNodeWithTag(tag).performClick()
@@ -151,7 +151,7 @@ class DispatchOwnershipScenarioTest {
             peer.release.complete(Unit)
             compose.waitUntil(5000) { !controller.state.value.sending && !controller.state.value.pendingSend }
             compose.onNodeWithTag(tag).assertIsDisplayed()
-            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}").assertTextEquals(compose.activity.getString(R.string.message_queued_syncing))
+            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}", useUnmergedTree = true).assertTextEquals(compose.activity.getString(R.string.message_queued_syncing))
             compose.onNodeWithTag(tag).performClick()
             compose.runOnIdle {
                 peer.queueRows = listOf(QueueItem("published-row", request, emptyList(), "queued", createdAt = 2))
@@ -166,6 +166,9 @@ class DispatchOwnershipScenarioTest {
             compose.onNodeWithTag("queue-item-published-row").assertIsDisplayed()
             compose.onNodeWithTag("queue-more-published-row").assertIsDisplayed()
             assertEquals(1, peer.sends.size)
+        } catch (failure: Throwable) {
+            runCatching { captureFailure("outgoing-queue", controller) }
+            throw failure
         } finally { peer.release.complete(Unit); compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin() }
     }
 
