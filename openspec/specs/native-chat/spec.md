@@ -1339,6 +1339,8 @@ be presented as the request when their matching attachment structure is verified
   HTML file in the source thread's dated visualization directory
 - **THEN** the PC server projects an opaque openable link for that item.
   Both the default and wide layouts use the same attachment routes.
+- **AND** an optional string title is accepted without changing the source
+  filename, attachment identity or file authorization.
 - **AND** Android presents a labeled preview button that opens a local viewer.
 - **AND** the viewer supports locally supplied visualization controls in a
   frame isolated from app credentials and external resources.

@@ -28,14 +28,18 @@ public sealed class VisualizationAttachmentTests
     private const string Before = "Device layouts are ready.";
     private const string After = "Choose the layout with a list and a detail card.";
 
-    private static string Marker(string path) => "\uE200visualize\uE202" +
-        JsonSerializer.Serialize(new { path = path.Replace('\\', '/'), mode = "wide" }) + "\uE201";
+    private static string Marker(string path, bool titled = false) => "\uE200visualize\uE202" +
+        (titled
+            ? JsonSerializer.Serialize(new { path = path.Replace('\\', '/'), mode = "wide", title = "Interactive design · Overview" })
+            : JsonSerializer.Serialize(new { path = path.Replace('\\', '/'), mode = "wide" })) + "\uE201";
 
     private static JsonElement Item(string text) => JsonSerializer.SerializeToElement(new
     { id = ItemId, type = "agentMessage", phase = "final_answer", text });
 
-    [Fact(Timeout = 30000)]
-    public async Task StandaloneVisualizationUsesOpaqueHistoryLinkAndAuthenticatedDownload()
+    [Theory(Timeout = 30000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StandaloneVisualizationUsesOpaqueHistoryLinkAndAuthenticatedDownload(bool titled)
     {
         var ct = TestContext.Current.CancellationToken;
         using var directory = new TestDirectory();
@@ -48,7 +52,7 @@ public sealed class VisualizationAttachmentTests
         await File.WriteAllBytesAsync(file, bytes, ct);
 
         await using var native = new NativeSourcePeer();
-        await using var server = Serve(native, workspace, home, Item(Before + "\n\n" + Marker(file) + "\n\n" + After), out var downloaded);
+        await using var server = Serve(native, workspace, home, Item(Before + "\n\n" + Marker(file, titled) + "\n\n" + After), out var downloaded);
         using var anonymous = server.CreateClient();
         var (phone, _) = await server.Phone();
         using var client = phone;
@@ -247,7 +251,7 @@ public sealed class VisualizationAttachmentTests
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await File.WriteAllTextAsync(file, "Synthetic file", ct);
 
-        var marker = Marker(file);
+        var marker = Marker(file, titled: true);
         var literal = scenario switch
         {
             "inline-code" => "An example: `" + marker + "`.",
@@ -294,6 +298,27 @@ public sealed class VisualizationAttachmentTests
             Assert.True(a.CanOpen);
             Assert.Contains(a.LinkTarget!, message.Text);
         });
+    }
+
+    [Fact]
+    public void VisualizationTitleDoesNotChangeAttachmentIdentityOrGrantWorkspaceAccess()
+    {
+        using var directory = new TestDirectory();
+        var file = Path.Combine(directory.Root, "visualizations", "2026", "12", "29", ThreadId, Name).Replace('\\', '/');
+        var context = new AttachmentContext(CodexHome: directory.Root, ThreadId: ThreadId);
+        var path = JsonSerializer.Serialize(file);
+        var untitled = MessageProjection.Project(Item(Marker(file)), ItemId, context);
+        var expected = Assert.Single(untitled.Attachments!);
+        var title = JsonSerializer.Serialize("Overview [private](private.md) `layout`");
+        var titled = MessageProjection.Project(Item("\uE200visualize\uE202{\"title\":" + title + ",\"path\":" + path + "}\uE201"), ItemId, context);
+        Assert.Equal(expected, Assert.Single(titled.Attachments!));
+        Assert.Equal(untitled.Text, titled.Text);
+
+        foreach (var extra in new[] { ",\"title\":42", ",\"title\":\"A\",\"title\":\"B\"", ",\"unknown\":\"A\"" })
+        {
+            var malformed = MessageProjection.Project(Item("\uE200visualize\uE202{\"path\":" + path + extra + "}\uE201"), ItemId, context);
+            Assert.Empty(malformed.Attachments ?? []);
+        }
     }
 
     [Fact]

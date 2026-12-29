@@ -847,7 +847,9 @@ code examples and malformed directives remain readable source text. This is a
 presentation correction; it adds no route or phone-supplied filesystem authority.
 
 The PC source converts a standalone assistant `visualize` directive (default
-or wide) into an opaque `codex-visualization:<digest>` link to its HTML attachment.
+or wide, with an optional string title) into an opaque
+`codex-visualization:<digest>` link to its HTML attachment. The filename and
+attachment identity are derived from the source path, independent of the title.
 Android presents a labeled preview button.
 The button opens the authenticated HTML attachment in a dedicated local viewer.
 Visualization scripts and controls run in an isolated frame without app

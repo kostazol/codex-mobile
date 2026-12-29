@@ -33,6 +33,18 @@ The physical-phone experience remains unverified. For the Android-only release,
 refresh admission for the publication links and use `deliver prepare --tag
 v0.11.148 --notes-file <release-notes.md>` followed by the authorized publish.
 
+## Optional visualization title
+
+The visualization directive now accepts the optional string `title` in both
+default and wide mode. A titled directive previously reached Android as a raw
+marker and displayed the preview-unavailable status despite an existing HTML
+file. The attachment name, opaque identity and same-thread authorization still
+derive from the source path. Coverage includes authenticated preview/download,
+duplicate and invalid title fields, and source-path isolation.
+
+Run `node scripts/mobile.mjs validation run --summary` for admission, then
+apply the compatible local server update and read the original history again.
+
 ## Queue-aware outgoing feedback
 
 Android 0.11.146 places an expected queue submission immediately in the

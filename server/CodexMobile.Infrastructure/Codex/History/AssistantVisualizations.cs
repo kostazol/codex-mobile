@@ -167,10 +167,12 @@ internal static class AssistantVisualizations
             if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
             string? path = null;
             var wide = false;
+            var hasTitle = false;
             foreach (var property in document.RootElement.EnumerateObject())
             {
                 if (property.NameEquals("path") && path is null && property.Value.ValueKind == JsonValueKind.String) path = property.Value.GetString();
                 else if (property.NameEquals("mode") && !wide && property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() == "wide") wide = true;
+                else if (property.NameEquals("title") && !hasTitle && property.Value.ValueKind == JsonValueKind.String) hasTitle = true;
                 else return null;
             }
             return path is { Length: > 0 and <= MaximumPathLength } && !AttachmentText.Controls(path) ? path : null;
