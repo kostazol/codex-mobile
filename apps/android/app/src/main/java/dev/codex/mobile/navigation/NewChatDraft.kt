@@ -31,10 +31,14 @@ data class NewChatDraft(
     val uploads: Map<String, Attachment> = emptyMap(),
     val uploadOperations: Map<String, String> = emptyMap(),
     val effortChosen: Boolean = false,
+    val submittedAt: Long? = null,
 ) {
     val hasContent get() = text.isNotBlank() || files.isNotEmpty() || creation != null || thread != null || message != null
     val hasPayload get() = text.isNotBlank() || files.isNotEmpty()
     val destinationLocked get() = creation != null || thread != null || message != null
+    val hasSubmission get() = submittedAt != null || destinationLocked
+    internal val previewTitle get() = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(160)
+        ?: files.firstOrNull()?.name?.take(160).orEmpty()
     internal val modelChoice: NewChatModelChoice?
         get() {
             val model = selection.model?.takeIf { it.isNotBlank() } ?: return null
@@ -69,17 +73,47 @@ data class LastMobileDestination(
     val modelChoiceProject: String? = null,
 )
 
+/** A confirmed first send stays reachable until the source catalog includes its thread. */
+@Serializable
+data class NewChatShortcut(val destination: NewChatDestination, val chat: Chat)
+
 internal data class NewChatDraftState(
     val drafts: Map<String, NewChatDraft> = emptyMap(), val activeId: String? = null,
-    val options: ComposerOptions? = null, val optionsBusy: Boolean = false, val busy: Boolean = false,
-    val error: String? = null, val recording: RecordedDictationState? = null,
+    val options: ComposerOptions? = null, val optionsBusy: Boolean = false, val editorBusy: Boolean = false,
+    val editorError: String? = null, val recording: RecordedDictationState? = null,
     // Only the active editor holds an edit that cannot fit in the private store.
     val unsavedText: String? = null,
-    val submitting: Boolean = false,
+    val submittingIds: Set<String> = emptySet(),
+    val submissionErrors: Map<String, String> = emptyMap(),
+    val shortcuts: Map<String, NewChatShortcut> = emptyMap(),
 ) {
     val active get() = drafts[activeId]
     val editorText get() = unsavedText ?: active?.text.orEmpty()
+    val submitting get() = activeId?.let { it in submittingIds } == true
+    val busy get() = editorBusy || submitting
+    val error get() = editorError ?: submissionErrors[activeId]
 }
+
+private fun NewChatDestination.matchesFeed(origin: String?, project: String?) =
+    (origin == null || this.origin == origin) && (project == null || projectFilter == project)
+
+internal fun NewChatDraftState.matchingDrafts(origin: String?, project: String?, query: String,
+    serverNames: Map<String, String>): List<NewChatDraft> = drafts.values.filter { draft ->
+    val target = draft.destination
+    val label = serverNames[target.origin] ?: target.origin
+    draft.hasContent && target.matchesFeed(origin, project) && (query.isBlank() ||
+        listOf(draft.text, draft.thread?.title.orEmpty(), target.projectName.orEmpty(), label, draft.files.joinToString { it.name })
+            .any { it.contains(query.trim(), ignoreCase = true) })
+}.sortedByDescending { it.updatedAt }
+
+internal fun NewChatDraftState.matchingShortcuts(origin: String?, project: String?, query: String,
+    serverNames: Map<String, String>, visibleSourceChats: Set<Pair<String, String>>): List<Map.Entry<String, NewChatShortcut>> =
+    shortcuts.entries.filter { (_, shortcut) ->
+        val target = shortcut.destination
+        target.matchesFeed(origin, project) && (target.origin to shortcut.chat.id) !in visibleSourceChats &&
+            (shortcut.chat.matchesCatalogQuery(query.trim()) ||
+                (serverNames[target.origin] ?: target.origin).contains(query.trim(), ignoreCase = true))
+    }.sortedByDescending { it.value.chat.updatedAt }
 
 internal fun SavedState.newChatProfile(origin: String): SavedState? =
     takeIf { serverUrl == origin && session != null } ?: inactiveServers.find { it.serverUrl == origin && it.session != null }

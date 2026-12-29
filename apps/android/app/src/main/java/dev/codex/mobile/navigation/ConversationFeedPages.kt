@@ -145,6 +145,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable internal fun ChatFeed(
     state: ScreenState,
     controller: MobileController,
+    newChats: NewChatDraftState,
     input: FeedInput,
     sources: Map<String, CrossServerActiveSource>,
     origins: List<String>,
@@ -157,8 +158,7 @@ import kotlinx.coroutines.withTimeoutOrNull
     older: () -> Unit,
     openProjects: () -> Unit,
     onFolderUnavailable: () -> Unit,
-    modifier: Modifier,
-    draftRows: LazyListScope.(String?, String?, String) -> Unit
+    modifier: Modifier
 ) {
     val query = input.query.trim()
     val origin = connection?.origin
@@ -203,23 +203,48 @@ import kotlinx.coroutines.withTimeoutOrNull
     val retainedChat = state.selectedChat.takeIf { activeCatalog && state.retainedHistory }
     val page = history?.page ?: savedPage
     val observed = origin?.let(sources::get)?.takeIf { it.status == CrossServerActiveStatus.Available }
-    val allRows = remember(visibleSources, state.serverNames, query) {
+    val localDrafts = newChats.matchingDrafts(origin, folder?.id, query, state.serverNames)
+    val boundThreads = localDrafts.mapNotNull { draft -> draft.thread?.id?.let { draft.destination.origin to it } }.toSet()
+    fun withoutLocalDraft(chats: List<Chat>) = if (origin == null) chats else chats.filterNot { (origin to it.id) in boundThreads }
+    val allRows = remember(visibleSources, state.serverNames, query, boundThreads) {
         groupQuickServerChatRows(visibleSources) { (pc, chat) ->
-            chat.matchesCatalogQuery(query) || state.serverLabel(pc).contains(query, ignoreCase = true)
+            (pc to chat.id) !in boundThreads && (chat.matchesCatalogQuery(query) || state.serverLabel(pc).contains(query, ignoreCase = true))
         }
     }
     val rows = if (origin == null) allRows else {
         val selected = remote?.page
-        if (remote == null && folder == null) groupChatRows(origin, page?.priority ?: observed?.chats.orEmpty(),
-            ((page?.recent ?: observed?.recent.orEmpty()) +
+        if (remote == null && folder == null) groupChatRows(origin, withoutLocalDraft(page?.priority ?: observed?.chats.orEmpty()),
+            withoutLocalDraft((page?.recent ?: observed?.recent.orEmpty()) +
                 listOfNotNull(retainedChat.takeIf { page == null }))
                 .distinctBy(Chat::id).sortedByDescending(Chat::updatedAt), query)
         else if (remote == null) {
             val activity = (observed?.recent.orEmpty() + observed?.chats.orEmpty()).associateBy(Chat::id)
             fun addActivity(chat: Chat): Chat = activity[chat.id]?.let { chat.copy(phase = it.phase, queued = it.queued) } ?: chat
-            groupChatRows(origin, page?.priority.orEmpty().map(::addActivity), page?.recent.orEmpty().map(::addActivity), query)
+            groupChatRows(origin, withoutLocalDraft(page?.priority.orEmpty()).map(::addActivity),
+                withoutLocalDraft(page?.recent.orEmpty()).map(::addActivity), query)
         }
-        else groupChatRows(origin, selected?.priority.orEmpty(), selected?.recent.orEmpty())
+        else groupChatRows(origin, withoutLocalDraft(selected?.priority.orEmpty()), withoutLocalDraft(selected?.recent.orEmpty()))
+    }
+    val visibleSourceChats = (rows.priority + rows.recent).flatMap { row ->
+        (listOf(row.chat) + row.runs).map { row.origin to it.id }
+    }.toSet()
+    val localShortcuts = newChats.matchingShortcuts(origin, folder?.id, query, state.serverNames, visibleSourceChats)
+    // Keep a newly accepted shortcut until the corresponding catalog row is
+    // represented in the feed, even when a different window has caught up first.
+    val catalogChats = if (origin == null) visibleSources.filter { it.status == CrossServerActiveStatus.Available && !it.refreshing }
+        .flatMap { source -> (source.chats + source.recent).map { source.origin to it.id } }
+    else {
+        val sourcePage = if (remote != null) remote.page else page
+        val sourceChats = when {
+            sourcePage != null && !sourcePage.refreshing -> sourcePage.priority + sourcePage.recent
+            remote == null && folder == null && sourcePage == null && observed != null && !observed.refreshing -> observed.chats + observed.recent
+            else -> emptyList()
+        }
+        sourceChats.map { origin to it.id }
+    }
+    val representedCatalogChats = visibleSourceChats.intersect(catalogChats.toSet())
+    LaunchedEffect(representedCatalogChats, newChats.shortcuts) {
+        if (newChats.shortcuts.isNotEmpty()) controller.confirmNewChatCatalogRows(representedCatalogChats)
     }
     val loading = if (origin == null) visibleSources.any { it.status == CrossServerActiveStatus.Loading }
         else history?.busy == true || (page == null && history?.error == null)
@@ -255,8 +280,8 @@ import kotlinx.coroutines.withTimeoutOrNull
                 input.remote = SearchFeedPage(remote.connection, remote.query)
             }
         } }
+        newChatDraftRows(newChats, localDrafts, localShortcuts, origin, folder?.id, controller::resumeNewChatDraft, state.serverNames)
         if (remote == null) {
-            draftRows(origin, folder?.id, query)
             if (query.isNotEmpty() && folder == null) item(key = "feed-matching-projects") {
                 TextButton(openProjects, modifier = Modifier.padding(horizontal = 12.dp).testTag("feed-matching-projects")) {
                     Text(stringResource(R.string.feed_matching_projects))
@@ -282,7 +307,7 @@ import kotlinx.coroutines.withTimeoutOrNull
         val exhausted = if (remote == null) {
             !loading && problem == null && (origin != null || unavailable.size < visibleSources.size)
         } else remote.page?.searchCoverage == "complete" && !remote.busy && remote.error == null
-        if (rows.priority.isEmpty() && rows.recent.isEmpty() && exhausted && !refreshing) item {
+        if (rows.priority.isEmpty() && rows.recent.isEmpty() && localDrafts.isEmpty() && localShortcuts.isEmpty() && exhausted && !refreshing) item {
             Text(stringResource(when {
                 remote != null && folder != null -> R.string.feed_no_matches_folder
                 remote != null -> R.string.feed_no_matches_pc

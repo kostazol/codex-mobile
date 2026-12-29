@@ -611,13 +611,19 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             PushNavigation.Defer -> return false
             PushNavigation.Ignore -> Unit
             is PushNavigation.Open -> {
+                newChatCoordinator.boundDraft(saved.serverUrl, target.threadId)?.let { return reopenNewChatDraft(it, recoverReceipt = true) }
+                if (!dismissVisibleNewChat()) return false
                 val alreadySelected = state.value.selectedId == target.threadId
                 select(target.threadId)
                 if (alreadySelected && visible && completion != null) foreground(preserveHistory = true)
                 queuePushPrediction(completion)
                 chatOpened()
             }
-            is PushNavigation.Switch -> switchServer(target.origin, target.threadId, completion = completion)
+            is PushNavigation.Switch -> {
+                newChatCoordinator.boundDraft(target.origin, target.threadId)?.let { return reopenNewChatDraft(it, recoverReceipt = true) }
+                if (!dismissVisibleNewChat()) return false
+                switchServer(target.origin, target.threadId, completion = completion)
+            }
         }
         return true
     }
@@ -630,6 +636,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     internal fun openServerChat(origin: String, chat: Chat) {
         if (!canChangeServer()) return
+        newChatCoordinator.boundDraft(origin, chat.id)?.let { reopenNewChatDraft(it); return }
+        if (!dismissVisibleNewChat()) return
         if (origin != saved.serverUrl) {
             switchServer(origin, chat.id, chat)
         } else {
@@ -724,6 +732,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal suspend fun observeQuickServerActivity(connections: List<FeedConnection>,
         updated: (FeedConnection, FeedRead) -> Unit) = quickServerActivity.observe(connections) { connection, page ->
         if (browseConnection(connection.origin) == connection) updated(connection, page)
+    }
+
+    internal fun confirmNewChatCatalogRows(rows: Set<Pair<String, String>>) {
+        rows.groupBy({ it.first }, { it.second }).forEach { (origin, ids) ->
+            browseConnection(origin)?.let { newChatCoordinator.catalogObserved(it, ids.toSet()) }
+        }
     }
 
     internal suspend fun observeComputerReachability(
@@ -993,7 +1007,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearFeatureRuntime(kotlinx.coroutines.currentCoroutineContext()[Job])
         serverSelectionGeneration++
         saved = SavedState(keepAwake = removed.keepAwake, theme = removed.theme, inactiveServers = removed.inactiveServers,
-            newChatDrafts = removed.newChatDrafts - abandoned.map { it.id }, lastMobileDestinations = removed.lastMobileDestinations - removed.serverUrl)
+            newChatDrafts = removed.newChatDrafts - abandoned.map { it.id },
+            newChatShortcuts = removed.newChatShortcuts.filterValues { it.destination.origin != removed.serverUrl },
+            lastMobileDestinations = removed.lastMobileDestinations - removed.serverUrl)
         newChatCoordinator.pairingRemoved(removed.serverUrl)
         if (removed.session != null) sessionOwner.pairingRemoved(removed)
         val epoch = accountGeneration
@@ -1173,12 +1189,28 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     internal fun resumeNewChatDraft(id: String) {
         if (!canChangeServer()) return
-        cancelRecordedDictation()
-        newChatCoordinator.resume(id)
+        newChatDrafts.value.shortcuts[id]?.let { shortcut ->
+            if (saved.newChatProfile(shortcut.destination.origin)?.let(shortcut.destination::matches) == true)
+                openServerChat(shortcut.destination.origin, shortcut.chat)
+            return
+        }
+        newChatDrafts.value.drafts[id]?.let { reopenNewChatDraft(it) }
     }
-    internal fun closeNewChatDraft() {
+    private fun reopenNewChatDraft(draft: NewChatDraft, recoverReceipt: Boolean = false): Boolean {
+        if (saved.newChatProfile(draft.destination.origin)?.let(draft.destination::matches) != true) return false
+        if (newChatDrafts.value.activeId != draft.id && !dismissVisibleNewChat()) return false
+        cancelRecordedDictation()
+        if (!newChatCoordinator.resume(draft.id)) return false
+        // A notification may arrive before the first-message acknowledgement.
+        // Checking a reserved receipt cannot submit the first message again.
+        if (recoverReceipt && draft.message != null && !newChatDrafts.value.submitting) newChatCoordinator.submit()
+        return true
+    }
+    private fun dismissVisibleNewChat(): Boolean = newChatDrafts.value.activeId == null || closeNewChatDraft()
+    internal fun closeNewChatDraft(): Boolean {
+        if (newChatDrafts.value.editorBusy) return false
         cancelNewChatDictation()
-        newChatCoordinator.close()
+        return newChatCoordinator.close()
     }
     internal fun startNewChatDictation() = newChatVoice.startMain()
     internal fun cancelNewChatDictation() { newChatVoice.cancel() }
@@ -1544,6 +1576,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         } catch (error: Exception) { failure(error, false, background = true); throw error }
     }
     fun select(id: String?) {
+        if (id != null) newChatCoordinator.boundDraft(saved.serverUrl, id)?.let { reopenNewChatDraft(it); return }
+        if (!dismissVisibleNewChat()) return
         if (id != null && id == state.value.selectedId) return
         navigationWindows.clear()
         changeSelection(id, knownChat(id), null, emptyList())

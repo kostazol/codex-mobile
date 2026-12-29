@@ -311,7 +311,12 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
             val retained = if (draft != null) state.newChatDrafts + (id to draft) else state.newChatDrafts - id
             val next = state.copy(newChatDrafts = retained)
             if (acceptedDestination == null) return next
-            return next.recordMobileDestination(acceptedDestination).rememberFirstMessageChoice(requireNotNull(expected))
+            val sent = requireNotNull(expected)
+            val thread = requireNotNull(sent.thread)
+            val chat = thread.copy(title = sent.previewTitle.ifBlank { thread.title }, updatedAt = acceptedDestination.sentAt)
+            val shortcut = NewChatShortcut(sent.destination.copy(sourceThreadId = null), chat)
+            val shortcuts = next.newChatShortcuts + (sent.id to shortcut)
+            return next.copy(newChatShortcuts = shortcuts).recordMobileDestination(acceptedDestination).rememberFirstMessageChoice(sent)
         }
         commit(verify, ::update) { latest, _ -> update(latest) }
     }

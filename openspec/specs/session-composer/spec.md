@@ -113,8 +113,26 @@ show the explicit model and reasoning effort before the first send.
   first-message operation with both values on that exact PC and thread.
 - **AND** if the pair becomes unavailable after the user taps Send, Android
   shows a supported replacement before it accepts another tap to submit.
-- **AND** accepted send opens that conversation and retires the draft, retaining
-  the outgoing message until its matching source history row is displayed.
+- **AND** accepted send retires the draft, retaining the outgoing message until
+  its matching source history row is displayed. It opens the conversation
+  automatically only while the user is still viewing that draft.
+
+#### Scenario: Leave and reopen a chat while its first send is in flight
+- **WHEN** the user sends the first message and leaves the new chat editor
+- **THEN** Android immediately provides a distinct local chat row in All and
+  the matching PC and project scopes, with a readable title and creation or
+  sending status. The user can reopen it, navigate elsewhere or start another
+  new chat while its own submission continues.
+- **AND** the submission retains its exact pairing, destination and operation
+  independently of the visible editor. Completion cannot replace another
+  open draft or conversation.
+- **AND** an unresolved or refused attempt remains reachable for receipt
+  recovery or editing and retry under the existing delivery rules. Opening a
+  matching server row or notification for a bound thread also exposes its
+  pending draft.
+- **AND** an accepted first send remains reachable after closing or restarting
+  Android through a persisted shortcut to the exact thread until a matching
+  source catalog row appears in the feed, with no duplicate displayed row.
 
 #### Scenario: A creation or first-message acknowledgement is missing
 - **WHEN** an acknowledgement is lost or the process stops between stages

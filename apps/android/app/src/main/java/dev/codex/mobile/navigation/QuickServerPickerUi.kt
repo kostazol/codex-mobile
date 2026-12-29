@@ -38,11 +38,11 @@ import androidx.lifecycle.repeatOnLifecycle
     controller: MobileController,
     feed: ConversationFeedState,
     switcher: Boolean,
+    newChats: NewChatDraftState,
     closeSwitcher: () -> Unit,
     openSettings: () -> Unit,
     showTasks: (String, String?) -> Unit,
-    startDraft: (String?, Project?) -> Unit,
-    draftRows: LazyListScope.(String?, String?, String) -> Unit
+    startDraft: (String?, Project?) -> Unit
 ) {
     val origins = state.savedServers.ifEmpty { listOf(state.serverUrl) }
     val connections = origins.mapNotNull(controller::browseConnection)
@@ -123,7 +123,7 @@ import androidx.lifecycle.repeatOnLifecycle
                         }
                     } else {
                         ChatFeed(
-                            state, controller, input, sources, origins, connection, folder, connection?.let { feed.catalogs[it]?.page },
+                            state, controller, newChats, input, sources, origins, connection, folder, connection?.let { feed.catalogs[it]?.page },
                             openChat = { pc, chat ->
                                 if (connections.any { it.origin == pc && it == controller.browseConnection(pc) }) {
                                     focus.clearFocus()
@@ -143,8 +143,7 @@ import androidx.lifecycle.repeatOnLifecycle
                                     feed.folder = null
                                 }
                             },
-                            modifier = Modifier.weight(1f),
-                            draftRows = draftRows
+                            modifier = Modifier.weight(1f)
                         )
                     }
                     if (state.serverSwitchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())

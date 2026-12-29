@@ -216,6 +216,43 @@ class ProjectCreationStateTest {
         assertEquals("file", store.value.attachments["old"]?.single()?.id)
         assertNull(store.value.pendingCreation)
     }
+
+    @Test fun notificationForTheBoundNewChatChecksItsFirstMessageReceiptWithoutResending() = runTest {
+        val receipts = mutableListOf<MessageRequest>()
+        val api = object : CreationApi() {
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                messages += body
+                throw ApiFailure(0, "First message acknowledgement lost.")
+            }
+            override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult {
+                assertEquals("new-0", id)
+                receipts += body
+                return CommandResult(body.operationId, "accepted", "send")
+            }
+        }
+        val store = CreationStore()
+        val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent()
+        controller.startNewChatDraft(projectFilter = PROJECTLESS_FILTER); runCurrent()
+        controller.sendFirst(); runCurrent()
+        val local = requireNotNull(controller.newChatDrafts.value.active)
+        val request = requireNotNull(local.message)
+        assertTrue(controller.closeNewChatDraft()); runCurrent()
+        assertEquals("old", controller.state.value.selectedId)
+        // A catalog row bound to the pending first send must reopen the reservation.
+        controller.openServerChat(store.value.serverUrl, requireNotNull(local.thread)); runCurrent()
+        assertEquals(local.id, controller.newChatDrafts.value.activeId)
+        assertEquals("old", controller.state.value.selectedId)
+        assertTrue(controller.closeNewChatDraft()); runCurrent()
+        val binding = requireNotNull(controller.state.value.pushUiBinding())
+        assertTrue(controller.openPushTarget(binding.serverId, binding.deviceId, "new-0", binding.profileId))
+        runCurrent()
+        assertEquals(listOf(request), receipts)
+        assertEquals(listOf(request), api.messages)
+        assertEquals("new-0", controller.state.value.selectedId)
+        assertNull(controller.newChatDrafts.value.activeId)
+        assertTrue(store.value.newChatDrafts.isEmpty())
+    }
     @Test fun projectlessMenuCreationRetainsSourceAndUncertainRequestAcrossRecreation() = runTest {
         val source = originalChat.copy(id = "free", project = null, projectId = null, projectMembershipKnown = true)
         var lose = true

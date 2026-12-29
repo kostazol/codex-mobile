@@ -9,4 +9,7 @@
     <string name="new_chat_discard_confirm">Удалить этот черновик?</string>
     <string name="new_chat_draft_label">Черновик</string>
     <string name="new_chat_message_unconfirmed">Можно проверить доставку первого сообщения без повторной отправки.</string>
+    <string name="new_chat_submission_unconfirmed">Требуется подтверждение</string>
+    <string name="new_chat_submission_retry">Требуется отправка</string>
+    <string name="new_chat_sent_syncing">Отправлено · синхронизация чата…</string>
 </resources>

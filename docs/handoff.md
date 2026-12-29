@@ -1,5 +1,18 @@
 # Local operation
 
+## Background first send and local conversation row
+
+Android 0.11.148 (156) keeps a new conversation reachable from the feed
+immediately after Send, while its creation and first-message operation continue
+on the captured pairing. Leaving the editor permits other conversations and
+new drafts. Pending rows preserve the text and operation state for reopening
+or safe receipt recovery. On acceptance a durable shortcut links to the real
+conversation until the matching catalog row catches up; background completion
+does not change the user's current selection. No PC server change is required.
+The separate local Bridge visualization-title work remains on its original
+branch. Validate the frozen Android source with
+`node scripts/mobile.mjs validation run --summary` and retain the signed APK.
+
 ## Queue-aware outgoing feedback
 
 Android 0.11.146 places an expected queue submission immediately in the

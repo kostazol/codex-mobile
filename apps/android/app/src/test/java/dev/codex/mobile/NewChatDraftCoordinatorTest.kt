@@ -70,6 +70,114 @@ class NewChatDraftCoordinatorTest {
         assertTrue(fixture.officePeer.creations.isEmpty())
     }
 
+    @Test fun closingDuringCreationKeepsTheLocalChatAndBackgroundAcceptanceDoesNotReplaceAnotherDraft() = runTest {
+        val fixture = Fixture()
+        val gate = CompletableDeferred<Unit>()
+        fixture.homePeer.beforeCreation = { gate.await() }
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.updateText("First background conversation")
+        val firstId = requireNotNull(drafts.state.value.activeId)
+        drafts.submit(); runCurrent()
+        assertTrue(drafts.state.value.submitting)
+        assertNotNull(fixture.disk.saved.newChatDrafts.getValue(firstId).creation)
+        assertTrue(drafts.close())
+        runCurrent()
+        assertNull(drafts.state.value.activeId)
+        assertTrue(firstId in drafts.state.value.submittingIds)
+        assertEquals(firstId, drafts.state.value.matchingDrafts(null, null, "First background", emptyMap()).single().id)
+
+        drafts.start(fixture.destination(fixture.office)); runCurrent()
+        val secondId = requireNotNull(drafts.state.value.activeId)
+        // An empty second editor is not persisted until it gets content.
+        assertFalse(secondId in fixture.disk.saved.newChatDrafts)
+        gate.complete(Unit); runCurrent()
+        assertEquals(secondId, drafts.state.value.activeId)
+        assertEquals("", drafts.state.value.active?.text)
+        assertFalse(drafts.state.value.busy)
+        assertTrue(fixture.opened.isEmpty())
+        assertEquals(1, fixture.homePeer.messages.size)
+        assertFalse(firstId in fixture.disk.saved.newChatDrafts)
+        val shortcut = fixture.disk.saved.newChatShortcuts.getValue(firstId)
+        assertEquals(fixture.home, shortcut.destination.origin)
+        assertEquals("created", shortcut.chat.id)
+        assertEquals("First background conversation", shortcut.chat.title)
+
+        // The accepted summary survives a phone restart before the catalog catches up.
+        val restored = fixture.start(backgroundScope)
+        assertEquals(firstId, restored.state.value.matchingShortcuts(null, null, "First background", emptyMap(), emptySet()).single().key)
+        assertTrue(restored.state.value.matchingShortcuts(fixture.office, null, "", emptyMap(), emptySet()).isEmpty())
+        val target = shortcut.destination
+        restored.catalogObserved(FeedConnection(target.origin, target.serverId, target.deviceId, "other-account"), setOf(shortcut.chat.id))
+        assertTrue(firstId in restored.state.value.shortcuts)
+        restored.catalogObserved(FeedConnection(target.origin, target.serverId, target.deviceId, target.accountEpoch), setOf(shortcut.chat.id))
+        runCurrent()
+        assertFalse(firstId in restored.state.value.shortcuts)
+        restored.close(); runCurrent()
+        assertFalse(firstId in fixture.disk.saved.newChatShortcuts)
+    }
+
+    @Test fun backgroundFirstSendRefusalKeepsTheCreatedThreadAndAllowsAnExplicitRetry() = runTest {
+        val fixture = Fixture()
+        val peer = fixture.homePeer
+        val gate = CompletableDeferred<Unit>()
+        peer.beforeMessage = { gate.await() }
+        peer.refuseMessage = true
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.updateText("Keep this first message")
+        val id = requireNotNull(drafts.state.value.activeId)
+        drafts.submit(); runCurrent()
+        assertNotNull(fixture.disk.saved.newChatDrafts[id]?.message)
+        assertEquals(id, drafts.boundDraft(fixture.home, "created")?.id)
+        assertTrue(drafts.close())
+        gate.complete(Unit); runCurrent()
+        assertNull(drafts.state.value.activeId)
+        assertEquals("Settings changed.", drafts.state.value.submissionErrors[id])
+        assertNull(fixture.disk.saved.newChatDrafts[id]?.message)
+        assertEquals("created", fixture.disk.saved.newChatDrafts[id]?.thread?.id)
+        assertTrue(fixture.opened.isEmpty())
+        assertTrue(drafts.resume(id)); runCurrent()
+        assertEquals("Settings changed.", drafts.state.value.error)
+        assertEquals("Keep this first message", drafts.state.value.active?.text)
+        peer.refuseMessage = false
+        drafts.updateText("Corrected first message"); drafts.submit(); runCurrent()
+        assertEquals(listOf("Keep this first message", "Corrected first message"), peer.messages.map { it.text })
+        assertEquals(1, peer.creations.size)
+        assertEquals(listOf(fixture.home to "created"), fixture.opened)
+    }
+
+    @Test fun twoBackgroundNewChatsKeepIndependentDestinationsAndCompleteInEitherOrder() = runTest {
+        val fixture = Fixture()
+        val homeGate = CompletableDeferred<Unit>()
+        val officeGate = CompletableDeferred<Unit>()
+        fixture.homePeer.beforeMessage = { homeGate.await() }
+        fixture.officePeer.beforeMessage = { officeGate.await() }
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.updateText("Home conversation")
+        val homeId = requireNotNull(drafts.state.value.activeId)
+        drafts.submit(); runCurrent()
+        assertTrue(drafts.close())
+        drafts.start(fixture.destination(fixture.office)); runCurrent()
+        drafts.updateText("Office conversation")
+        val officeId = requireNotNull(drafts.state.value.activeId)
+        drafts.submit(); runCurrent()
+        assertTrue(drafts.close())
+        assertEquals(setOf(homeId, officeId), drafts.state.value.submittingIds)
+        officeGate.complete(Unit); runCurrent()
+        assertEquals(setOf(homeId), drafts.state.value.submittingIds)
+        assertEquals(fixture.office, drafts.state.value.shortcuts.getValue(officeId).destination.origin)
+        assertEquals(homeId, drafts.boundDraft(fixture.home, "created")?.id)
+        assertNull(drafts.boundDraft(fixture.office, "created"))
+        homeGate.complete(Unit); runCurrent()
+        assertTrue(drafts.state.value.submittingIds.isEmpty())
+        assertEquals(setOf(homeId, officeId), drafts.state.value.shortcuts.keys)
+        assertTrue(fixture.opened.isEmpty())
+        assertEquals("Home conversation", fixture.homePeer.messages.single().text)
+        assertEquals("Office conversation", fixture.officePeer.messages.single().text)
+    }
+
     @Test fun confirmedFirstMessageSeedsTheCreatedChatEvenWhenTheComputerStillShowsItsDefault() = runTest {
         val fixture = Fixture()
         val peer = fixture.homePeer
@@ -509,6 +617,8 @@ class NewChatDraftCoordinatorTest {
         val desktopSettings = mutableMapOf<String, SavedDesktopComposerSettings>()
         var newComposerSettings: NewChatModelChoice? = null
         var beforeComposer: suspend (String) -> Unit = {}
+        var beforeCreation: suspend () -> Unit = {}
+        var beforeMessage: suspend () -> Unit = {}
         var queueOnly = false
         var loseCreation = false
         var loseMessage = false
@@ -548,6 +658,7 @@ class NewChatDraftCoordinatorTest {
             assertEquals(session.accessToken, token)
             inspectCreation(request)
             creations += request
+            beforeCreation()
             if (loseCreation && creations.size == 1) throw ApiFailure(0, "Creation acknowledgement lost.")
             return CreateThreadResult(request.operationId, "accepted", "create",
                 Chat("created", "New chat", 1000, "idle", projectId = request.projectId))
@@ -558,6 +669,7 @@ class NewChatDraftCoordinatorTest {
             assertEquals("created", id)
             inspectMessage(body)
             messages += body
+            beforeMessage()
             if (refuseMessage) throw ApiFailure(409, "Settings changed.", code = "composer_settings_conflict")
             if (loseMessage) throw ApiFailure(0, "Message acknowledgement lost.")
             return CommandResult(body.operationId, "accepted", "send")

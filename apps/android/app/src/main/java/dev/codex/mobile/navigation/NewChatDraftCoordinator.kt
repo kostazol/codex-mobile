@@ -29,42 +29,79 @@ internal class NewChatDraftCoordinator(
         set(value) { mutable.value = value }
     private var catalogJob: Job? = null
     private var operationJob: Job? = null
+    private val submissions = mutableMapOf<String, Job>()
 
     fun restore() {
         val active = view.active
         val retained = storage.value.newChatDrafts
-        view = view.copy(drafts = if (active == null || active.id in retained) retained else retained + (active.id to active))
+        val shortcuts = storage.value.newChatShortcuts.filterValues { shortcut ->
+            storage.value.newChatProfile(shortcut.destination.origin)?.let(shortcut.destination::matches) == true
+        }
+        view = view.copy(drafts = if (active == null || active.id in retained) retained else retained + (active.id to active), shortcuts = shortcuts)
     }
 
     fun pairingRemoved(origin: String) {
-        if (view.active?.destination?.origin != origin) { restore(); return }
-        catalogJob?.cancel()
-        operationJob?.cancel()
-        view = NewChatDraftState(drafts = storage.value.newChatDrafts)
+        val removed = view.drafts.values.filter { it.destination.origin == origin }.map { it.id }.toSet()
+        removed.forEach { submissions.remove(it)?.cancel() }
+        view = view.copy(submittingIds = view.submittingIds - removed, submissionErrors = view.submissionErrors - removed)
+        if (view.active?.destination?.origin == origin) {
+            catalogJob?.cancel()
+            operationJob?.cancel()
+            clearEditor()
+        } else restore()
     }
 
     fun start(target: NewChatDestination) {
-        if (view.busy || view.active != null) return
+        if (view.editorBusy || view.active != null) return
         val draft = NewChatDraft(UUID.randomUUID().toString(), target, now())
-        view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, error = null, unsavedText = null)
+        view = view.copy(activeId = draft.id, drafts = view.drafts + (draft.id to draft), options = null, editorError = null, unsavedText = null)
         refresh()
     }
 
-    fun resume(id: String) {
-        if (view.busy || id !in storage.value.newChatDrafts) return
-        view = view.copy(activeId = id, drafts = storage.value.newChatDrafts, options = null, error = null, unsavedText = null)
-        refresh()
-    }
-
-    fun close() {
-        if (view.busy) return
+    fun resume(id: String): Boolean {
+        if (view.activeId == id) return true
+        if (view.editorBusy || id !in storage.value.newChatDrafts) return false
         catalogJob?.cancel()
-        view = NewChatDraftState(drafts = storage.value.newChatDrafts)
+        view = view.copy(activeId = id, drafts = storage.value.newChatDrafts, options = null, optionsBusy = false,
+            editorError = null, recording = null, unsavedText = null)
+        if (!view.submitting) refresh()
+        return true
+    }
+
+    fun close(): Boolean {
+        if (view.editorBusy) return false
+        clearEditor()
         scope.launch {
             try { storage.persist() }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { scheduleSave() }
         }
+        return true
+    }
+
+    private fun clearEditor() {
+        catalogJob?.cancel()
+        view = view.copy(activeId = null, options = null, optionsBusy = false, editorBusy = false,
+            editorError = null, unsavedText = null, recording = null)
+        restore()
+    }
+
+    fun boundDraft(origin: String, threadId: String): NewChatDraft? = view.drafts.values.firstOrNull { draft ->
+        draft.destination.origin == origin && draft.thread?.id == threadId &&
+            storage.value.newChatProfile(origin)?.let(draft.destination::matches) == true
+    }
+
+    fun catalogObserved(connection: FeedConnection, ids: Set<String>) {
+        val previous = storage.value.newChatShortcuts
+        val remaining = previous.filterValues { shortcut ->
+            val destination = shortcut.destination
+            !(destination.origin == connection.origin && destination.serverId == connection.serverId &&
+                destination.accountEpoch == connection.accountEpoch && destination.deviceId == connection.deviceId && shortcut.chat.id in ids)
+        }
+        if (remaining == previous) return
+        storage.value = storage.value.copy(newChatShortcuts = remaining)
+        restore()
+        scheduleSave()
     }
 
     fun updateText(text: String) {
@@ -128,7 +165,7 @@ internal class NewChatDraftCoordinator(
         refresh()
     }
 
-    fun showError(message: String?) { view = view.copy(error = message) }
+    fun showError(message: String?) { view = view.copy(editorError = message) }
     fun recorded(recording: RecordedDictationState?) { view = view.copy(recording = recording) }
 
     private fun edit(change: (NewChatDraft) -> NewChatDraft) {
@@ -142,13 +179,15 @@ internal class NewChatDraftCoordinator(
         val current = storage.value
         val retained = if (draft.hasContent) current.newChatDrafts + (draft.id to draft) else current.newChatDrafts - draft.id
         storage.value = current.copy(newChatDrafts = retained)
-        view = view.copy(drafts = retained + (draft.id to draft), error = null)
+        view = view.copy(drafts = retained + (draft.id to draft), editorError = null,
+            submissionErrors = view.submissionErrors - draft.id)
         scheduleSave()
     }
 
     private fun publishCommitted(draft: NewChatDraft?) {
         val retained = storage.value.newChatDrafts
-        view = view.copy(drafts = if (draft == null) retained else retained + (draft.id to draft))
+        val active = if (draft?.id == view.activeId) draft else view.active
+        view = view.copy(drafts = if (active == null || active.id in retained) retained else retained + (active.id to active))
     }
 
     fun refresh() {
@@ -157,7 +196,7 @@ internal class NewChatDraftCoordinator(
         catalogJob?.cancel()
         val target = draft.destination
         val thread = draft.thread
-        view = view.copy(optionsBusy = true, error = null)
+        view = view.copy(optionsBusy = true, editorError = null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val source = captured(target, requireCreation = thread == null && draft.creation == null)
@@ -178,7 +217,7 @@ internal class NewChatDraftCoordinator(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (view.activeId == draft.id && view.active?.destination == target)
-                    view = view.copy(error = error.message ?: "The selected PC is unavailable.")
+                    view = view.copy(editorError = error.message ?: "The selected PC is unavailable.")
             } finally {
                 if (catalogJob == currentCoroutineContext()[Job]) view = view.copy(optionsBusy = false)
             }
@@ -278,8 +317,8 @@ internal class NewChatDraftCoordinator(
         if (view.busy || draft.creation != null || draft.message != null) return
         run {
             if (draft.hasContent) storage.commitNewChatDraft(draft, null)
-            catalogJob?.cancel()
-            view = NewChatDraftState(drafts = storage.value.newChatDrafts)
+            view = view.copy(submissionErrors = view.submissionErrors - draft.id)
+            clearEditor()
             files?.remove(draft.files)
         }
     }
@@ -291,11 +330,17 @@ internal class NewChatDraftCoordinator(
         if (initial.message == null && initial.creation == null &&
             view.options?.supportsDraftChoice(initial.modelChoice) != true) return
         catalogJob?.cancel()
-        run(submitting = true) {
+        runSubmission(initial.id) {
+            val marked = initial.copy(submittedAt = initial.submittedAt ?: now(), updatedAt = now())
+            storage.commitNewChatDraft(initial, marked, { verify(target) })
+            publishCommitted(marked)
             val source = captured(target, requireCreation = initial.thread == null && initial.creation == null)
             val verifyOwner = source.captureOwner()
             fun verified() { verify(target); verifyOwner() }
-            var draft = initial
+            var draft = marked
+            fun showOptions(options: ComposerOptions) {
+                if (view.activeId == initial.id) view = view.copy(options = options.copy(speed = null, canStop = false))
+            }
             suspend fun save(next: NewChatDraft) {
                 storage.commitNewChatDraft(draft, next, ::verified)
                 publishCommitted(next)
@@ -320,20 +365,20 @@ internal class NewChatDraftCoordinator(
                 val thread = checkNotNull(draft.thread)
                 val receipt = source.authorized { messageReceipt(it, thread.id, pending) }
                 if (receipt == null || !receipt.isAcceptedSend(pending)) {
-                    showError("Delivery is still unconfirmed. The draft and exact request have been kept.")
-                    return@run
+                    submissionError(initial.id, "Delivery is still unconfirmed. The draft and exact request have been kept.")
+                    return@runSubmission
                 }
                 complete(draft, thread, ::verified)
-                return@run
+                return@runSubmission
             }
 
             if (draft.creation == null && draft.thread == null) {
                 val options = source.authorized { newComposer(it) }
-                view = view.copy(options = options.copy(speed = null, canStop = false))
+                showOptions(options)
                 if (!options.supportsDraftChoice(draft.modelChoice)) {
                     val next = resolveChoice(draft, options)
                     if (next != draft) save(next)
-                    return@run
+                    return@runSubmission
                 }
                 options.validateSelection(draft.selection)
                 prepareFiles(options)
@@ -349,8 +394,8 @@ internal class NewChatDraftCoordinator(
                 }
                 require(result.operationId == request.operationId && result.action == "create")
                 if (result.status != "accepted") {
-                    showError("Chat creation is still unconfirmed. Retry checks the same creation request.")
-                    return@run
+                    submissionError(initial.id, "Chat creation is still unconfirmed. Retry checks the same creation request.")
+                    return@runSubmission
                 }
                 val thread = checkNotNull(result.thread)
                 require(thread.id.isNotBlank() && thread.projectId == request.projectId && (!request.projectless || thread.project == null))
@@ -360,12 +405,12 @@ internal class NewChatDraftCoordinator(
 
             val thread = checkNotNull(draft.thread)
             val options = source.authorized { composer(it, thread.id) }
-            view = view.copy(options = options.copy(speed = null, canStop = false))
+            showOptions(options)
             val choice = draft.modelChoice?.takeIf(options::supportsDraftChoice)
             if (choice == null) {
                 val next = resolveChoice(draft, options)
                 if (next != draft) save(next)
-                return@run
+                return@runSubmission
             }
             check(!options.queueOnly && options.canSend) { options.unavailableReason ?: "The new chat cannot accept the first message. Refresh and retry." }
             options.validateSelection(draft.selection)
@@ -381,8 +426,8 @@ internal class NewChatDraftCoordinator(
                 throw error
             }
             if (!receipt.isAcceptedSend(message)) {
-                showError("Delivery is unconfirmed. Retry checks the exact request without sending again.")
-                return@run
+                submissionError(initial.id, "Delivery is unconfirmed. Retry checks the exact request without sending again.")
+                return@runSubmission
             }
             complete(draft, thread, ::verified)
         }
@@ -392,23 +437,50 @@ internal class NewChatDraftCoordinator(
         storage.commitNewChatDraft(draft, null, verify,
             acceptedDestination = LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice,
                 draft.destination.projectFilter.takeIf { draft.modelChoice != null }))
-        catalogJob?.cancel()
         accepted(draft, thread)
-        view = NewChatDraftState(drafts = storage.value.newChatDrafts)
-        open(draft.destination.origin, thread)
+        view = view.copy(submissionErrors = view.submissionErrors - draft.id)
+        if (view.activeId == draft.id) {
+            clearEditor()
+            open(draft.destination.origin, thread)
+        } else restore()
         files?.remove(draft.files)
     }
 
-    private fun run(submitting: Boolean = false, block: suspend () -> Unit) {
+    private fun submissionError(id: String, message: String) {
+        if (id in view.drafts) view = view.copy(submissionErrors = view.submissionErrors + (id to message))
+    }
+
+    private fun runSubmission(id: String, block: suspend () -> Unit) {
+        if (id in submissions || view.busy) return
+        view = view.copy(submittingIds = view.submittingIds + id, editorError = null,
+            submissionErrors = view.submissionErrors - id, optionsBusy = false)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try { block() }
+            catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                submissionError(id, error.message ?: "The selected PC could not confirm the action. The draft has been kept.")
+            } finally {
+                if (submissions[id] == currentCoroutineContext()[Job]) {
+                    submissions.remove(id)
+                    view = view.copy(submittingIds = view.submittingIds - id)
+                    if (view.activeId == id && view.options == null) refresh()
+                }
+            }
+        }
+        submissions[id] = job
+        job.start()
+    }
+
+    private fun run(block: suspend () -> Unit) {
         if (operationJob?.isActive == true || view.busy) return
-        view = view.copy(busy = true, error = null, submitting = submitting)
+        view = view.copy(editorBusy = true, editorError = null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try { block() }
             catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 showError(error.message ?: "The selected PC could not confirm the action. The draft has been kept.")
             } finally {
-                view = view.copy(busy = false, submitting = false)
+                if (operationJob == currentCoroutineContext()[Job]) view = view.copy(editorBusy = false)
             }
         }
         operationJob = job

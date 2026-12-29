@@ -240,10 +240,9 @@ class MainActivity : ComponentActivity() {
     }
     val explicitChatOpen by controller.chatOpenRevision.collectAsStateWithLifecycle()
     var seenChatOpen by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(explicitChatOpen, newChats.busy) {
-        if (explicitChatOpen != 0 && explicitChatOpen != seenChatOpen && !newChats.busy) {
+    LaunchedEffect(explicitChatOpen) {
+        if (explicitChatOpen != 0 && explicitChatOpen != seenChatOpen) {
             seenChatOpen = explicitChatOpen
-            if (newDraft) controller.closeNewChatDraft()
             closeNavigation()
         }
     }
@@ -411,16 +410,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } else if (overview && !newDraft && scheduledTasks == null) {
-            ConversationFeed(state, controller, feed, switcher,
+            ConversationFeed(state, controller, feed, switcher, newChats,
                 closeSwitcher = ::closeNavigation,
                 openSettings = { openSettings(SettingsPage.Overview) },
                 showTasks = showTasks,
                 startDraft = { origin, project ->
                     controller.startNewChatDraft(origin, project?.id, projectName = project?.name)
                 }
-            ) { origin, project, query ->
-                newChatDraftRows(newChats, origin, project, query, controller::resumeNewChatDraft)
-            }
+            )
         }
     }
     if (!settings && (!overview || feed.projects == null && !feed.chats.searching) &&
@@ -433,7 +430,18 @@ class MainActivity : ComponentActivity() {
             controller.openServerChat(origin, chat)
         }
     }
-    if (newDraft) NewChatDraftScreen(newChats, state, controller)
+    if (newDraft) NewChatDraftScreen(newChats, state, controller) { target ->
+        if (target != null) {
+            settingsPages = arrayListOf()
+            settingsSearch = false
+            scheduledTasks = null
+            openChats()
+            if (feed.folder?.let { it.origin != target.origin || it.project.id != target.projectFilter } == true) feed.folder = null
+            if (feed.folder == null) feed.projects = null
+            if (feed.selected != null && feed.selected != target.origin) feed.selected = null
+            (feed.folder?.chats ?: feed.chats).closeSearch()
+        }
+    }
     if (state.sessionStatusVisible) SessionStatusSheet(state.sessionStatusUi(), controller.sessionStatusUiActions)
     if (state.subagentsVisible) SubagentsSheet(state.subagentsUi(), controller.subagentsUiActions)
     if (state.chatCreation != null) ChatCreationDialog(state.chatCreation, controller.chatCreationUiActions)

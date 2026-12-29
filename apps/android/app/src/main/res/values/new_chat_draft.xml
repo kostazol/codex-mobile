@@ -9,4 +9,7 @@
     <string name="new_chat_discard_confirm">Discard this draft?</string>
     <string name="new_chat_draft_label">Draft</string>
     <string name="new_chat_message_unconfirmed">Check the exact first message for a delivery receipt. The message will not be sent again.</string>
+    <string name="new_chat_submission_unconfirmed">Confirmation needed</string>
+    <string name="new_chat_submission_retry">Send needs attention</string>
+    <string name="new_chat_sent_syncing">Sent · syncing chat…</string>
 </resources>

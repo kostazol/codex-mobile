@@ -273,6 +273,7 @@ internal const val MAX_GOAL_DRAFT_LENGTH = 16_000
     @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pinnedProjects: List<Project> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDrafts: Map<String, NewChatDraft> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatShortcuts: Map<String, NewChatShortcut> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDefault: NewChatDefault? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val messageEdits: Map<String, SavedMessageEdit> = emptyMap(),
@@ -292,9 +293,9 @@ internal fun validServerName(value: String): Boolean =
     value.length <= MAX_SERVER_NAME_LENGTH && value.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }
 
 internal fun SavedState.activateServer(profile: SavedState): SavedState {
-    val previous = copy(inactiveServers = emptyList(), newChatDrafts = emptyMap(), lastMobileDestinations = emptyMap())
+    val previous = copy(inactiveServers = emptyList(), newChatDrafts = emptyMap(), newChatShortcuts = emptyMap(), lastMobileDestinations = emptyMap())
     return profile.copy(keepAwake = keepAwake, theme = theme,
-        newChatDrafts = newChatDrafts, lastMobileDestinations = lastMobileDestinations,
+        newChatDrafts = newChatDrafts, newChatShortcuts = newChatShortcuts, lastMobileDestinations = lastMobileDestinations,
         inactiveServers = inactiveServers.filterNot { it.serverUrl == profile.serverUrl } +
             listOfNotNull(previous.takeIf { it.session != null && it.serverUrl != profile.serverUrl }))
 }
@@ -409,6 +410,7 @@ private fun preservesPrivateIntent(value: SavedState, retained: SavedState): Boo
         retained.pendingBranch != value.pendingBranch || retained.pendingCreation != value.pendingCreation ||
         retained.pendingRenames != value.pendingRenames || retained.questionDrafts != value.questionDrafts.filterValues { it.isNotEmpty() } ||
         retained.goalDrafts != value.goalDrafts || retained.newChatDrafts != value.newChatDrafts ||
+        retained.newChatShortcuts != value.newChatShortcuts ||
         retained.lastMobileDestinations != value.lastMobileDestinations)
 }
 

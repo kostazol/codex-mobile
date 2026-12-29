@@ -1038,6 +1038,14 @@ ordinary message request. The draft
 catalog performs no thread metadata, resume,
 settings or attachment mutations. Older servers can return 404 or 501.
 
+After the first Send tap, Android exposes its own pending chat row in the
+matching feed scopes. Leaving the editor does not cancel that submission or
+change its source binding. A confirmed first send persists the real thread
+shortcut alongside retiring the draft. The shortcut is reconciled with the
+exact paired catalog row when it becomes visible. A known thread with unresolved
+first delivery continues to open its local recovery draft, including from a
+notification.
+
 The message receipt route accepts the original message body so the server can
 apply the send route's normalization and compare the complete intent, including
 the chat and operation UUID. It looks up the exact authenticated device and

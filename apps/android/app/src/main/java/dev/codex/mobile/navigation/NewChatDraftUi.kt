@@ -21,8 +21,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,13 +47,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState, controller: MobileController) {
+internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState, controller: MobileController,
+    onClosed: (NewChatDestination?) -> Unit = {}) {
     val draft = newChats.active ?: return
     val target = draft.destination
     val coordinator = controller.newChatCoordinator
@@ -64,11 +68,12 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
         draft.message?.operationId ?: draft.id, draft.message?.text ?: draft.text, draft.files.map { it.name },
         if (newChats.submitting) OutgoingStatus.Sending else OutgoingStatus.Unconfirmed) else null
     val canDiscard = !newChats.busy && !hasPendingRequest && draft.hasContent
+    val error = newChats.error
     val composerActions = remember(controller) { NewChatComposerActions(controller) }
 
     fun close() {
         keyboard?.hide()
-        controller.closeNewChatDraft()
+        if (controller.closeNewChatDraft()) onClosed(target.takeIf { draft.hasSubmission || newChats.submitting })
     }
 
     BackHandler { close() }
@@ -104,7 +109,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
                         .semantics { heading() }.testTag("new-chat-title"))
                 Surface(Modifier.align(Alignment.CenterStart), shape = CircleShape, color = colors.surfaceContainer,
                     border = BorderStroke(1.dp, colors.outlineVariant)) {
-                    IconButton(onClick = ::close, enabled = !newChats.busy,
+                    IconButton(onClick = ::close, enabled = !newChats.editorBusy,
                         modifier = Modifier.size(48.dp).testTag("new-chat-back")) {
                         ChatIcon(ChatGlyph.Back, stringResource(R.string.new_chat_close))
                     }
@@ -118,7 +123,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
                     when {
                         newChats.busy && outgoing == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
-                        newChats.error != null -> ErrorCard(newChats.error,
+                        error != null -> ErrorCard(error,
                             { if (hasPendingRequest) coordinator.submit() else coordinator.refresh() },
                             actionLabel = stringResource(if (hasPendingRequest) R.string.new_chat_retry else R.string.ui_retry))
                         hasPendingRequest && !newChats.busy -> ErrorCard(
@@ -198,25 +203,55 @@ private fun draftProjectName(target: NewChatDestination) = when (target.projectF
     else -> target.projectName ?: target.projectFilter
 }
 
-internal fun LazyListScope.newChatDraftRows(state: NewChatDraftState, origin: String?, projectFilter: String?, query: String,
+internal fun LazyListScope.newChatDraftRows(state: NewChatDraftState, matching: List<NewChatDraft>,
+    shortcuts: List<Map.Entry<String, NewChatShortcut>>, origin: String?, projectFilter: String?,
     onOpen: (String) -> Unit, serverNames: Map<String, String> = emptyMap()) {
-    val matching = state.drafts.values.asSequence().filter { draft ->
-        val destination = draft.destination
-        val label = serverNames[destination.origin] ?: destination.origin
-        draft.hasContent && (origin == null || destination.origin == origin) &&
-            (projectFilter == null || projectFilter == destination.projectFilter) &&
-            (query.isBlank() || listOf(draft.text, destination.projectName.orEmpty(), label, draft.files.joinToString { it.name })
-                .any { it.contains(query.trim(), ignoreCase = true) })
-    }.sortedByDescending { it.updatedAt }.toList()
     items(matching, key = { "new-chat-draft-${it.id}" }) { draft ->
         val target = draft.destination
         val pc = serverNames[target.origin] ?: target.origin.removePrefix("https://").removePrefix("http://")
         val snippet = draft.text.trim().ifBlank { draft.files.firstOrNull()?.name.orEmpty() }
         val project = draftProjectName(target)
-        val details = listOfNotNull(snippet.takeIf { it.isNotBlank() }, pc.takeIf { origin == null }, project.takeIf { projectFilter == null })
-            .joinToString(" · ")
-        OptionRow(stringResource(R.string.new_chat_draft_label), details.takeIf { it.isNotEmpty() }, false,
-            "resume-new-chat-${draft.id}") { onOpen(draft.id) }
+        val context = listOfNotNull(pc.takeIf { origin == null }, project.takeIf { projectFilter == null })
+        val sending = draft.id in state.submittingIds
+        if (sending || draft.hasSubmission) {
+            val status = stringResource(when {
+                sending && draft.thread == null -> R.string.new_chat_creating
+                sending -> R.string.message_sending
+                draft.creation != null || draft.message != null -> R.string.new_chat_submission_unconfirmed
+                else -> R.string.new_chat_submission_retry
+            })
+            LocalNewChatRow(draft.previewTitle.ifBlank { stringResource(R.string.new_chat) }, status, context,
+                "resume-new-chat-${draft.id}", sending) { onOpen(draft.id) }
+        } else {
+            val details = (listOfNotNull(snippet.takeIf { it.isNotBlank() }) + context).joinToString(" · ")
+            OptionRow(stringResource(R.string.new_chat_draft_label), details.takeIf { it.isNotEmpty() }, false,
+                "resume-new-chat-${draft.id}") { onOpen(draft.id) }
+        }
+    }
+    items(shortcuts, key = { "new-chat-draft-${it.key}" }) { (id, shortcut) ->
+        val target = shortcut.destination
+        val pc = serverNames[target.origin] ?: target.origin.removePrefix("https://").removePrefix("http://")
+        val context = listOfNotNull(pc.takeIf { origin == null }, draftProjectName(target).takeIf { projectFilter == null })
+        LocalNewChatRow(shortcut.chat.title, stringResource(R.string.new_chat_sent_syncing), context,
+            "resume-new-chat-$id", false) { onOpen(id) }
+    }
+}
+
+@Composable
+private fun LocalNewChatRow(title: String, status: String, context: List<String>, tag: String, sending: Boolean, click: () -> Unit) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).clickable(onClick = click)
+            .semantics { stateDescription = status }.testTag(tag)) {
+        Column(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+            Text((listOf(status) + context).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
