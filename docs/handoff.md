@@ -42,8 +42,23 @@ file. The attachment name, opaque identity and same-thread authorization still
 derive from the source path. Coverage includes authenticated preview/download,
 duplicate and invalid title fields, and source-path isolation.
 
-Run `node scripts/mobile.mjs validation run --summary` for admission, then
-apply the compatible local server update and read the original history again.
+Normal impact validation passed on the frozen source `b9f58f4a`, attempt
+`25a36d46-7092-4018-a1d7-fe8ff28130fc`. The local Windows Bridge
+0.11.147 was installed from that source. The retained-launcher update preserved
+the active Desktop, managed App Server, seven independent process identities,
+permanent pairing, startup supervision and rollback inventory. Public HTTPS
+history for the original affected chat now contains an openable opaque link.
+The authenticated preview, metadata and download match the original HTML
+exactly. The temporary diagnostic device was revoked.
+
+Keep the activation and successful attachment readback in
+`.local/visualization-title-repro/`, the source-bound Setup receipt in
+`artifacts/windows-installer/setup-m7uIzZ/` and the installed rollback package.
+The affected history and attachment reads are compatible with the observed
+Desktop 26.1218.14179.0 and managed App Server 0.180.0. Full live qualification
+for this new tuple and rendering on the physical phone remain unverified.
+No public release was requested. The next user check is to reopen the original
+chat on the phone and open the visualization.
 
 ## Queue-aware outgoing feedback
 
