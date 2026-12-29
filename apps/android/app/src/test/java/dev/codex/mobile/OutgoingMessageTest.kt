@@ -13,6 +13,9 @@ class OutgoingMessageTest {
     private val request = MessageRequest("operation", previous.text)
     private val pending = PendingCommand(request.operationId, "send", request)
 
+    private fun phase(value: String) = reading.copy(activityCurrent = true,
+        activity = ActivityPage(1, "chat", phase = value, items = emptyList(), revision = value, observedAt = 1))
+
     private fun row(turn: Turn, message: Message) = ConversationRow("event:${message.id}", turn,
         TimelineEvent(message.id, "message", message = message))
 
@@ -54,5 +57,74 @@ class OutgoingMessageTest {
         val message = Message("actual", "user", "Same text")
         val turn = Turn("turn", "inProgress", messages = listOf(message))
         assertEquals(mapOf("one" to "actual"), outgoingMatches(listOf(one, two), listOf(row(turn, message)), null))
+    }
+
+    @Test fun ordinarySubmissionChoosesTheObservedWaitingRouteButExplicitNowDoesNot() {
+        val ordinary = request.copy(delivery = "queue")
+        assertTrue(phase("running").expectsQueue(ordinary))
+        assertTrue(phase("waiting").expectsQueue(ordinary))
+        assertFalse(phase("idle").expectsQueue(ordinary))
+        assertFalse(phase("running").expectsQueue(ordinary.copy(delivery = "now")))
+        assertFalse(phase("waiting").expectsQueue(ordinary.copy(delivery = "prediction")))
+        assertTrue(phase("idle").copy(composer = ComposerOptions(queueOnly = true)).expectsQueue(ordinary))
+        assertTrue(reading.copy(composer = ComposerOptions(canStop = true)).expectsQueue(ordinary))
+        assertFalse(phase("idle").copy(composer = ComposerOptions(canStop = true)).expectsQueue(ordinary))
+        val existing = QueueItem("row", MessageRequest("previous", "Already waiting"), emptyList(), "queued", createdAt = 1)
+        val queue = QueuePage(1, "chat", listOf(existing), "queue", 1)
+        assertTrue(phase("idle").copy(queue = queue, queueCurrent = true).expectsQueue(ordinary))
+        assertFalse(phase("idle").copy(queue = queue, queueCurrent = false).expectsQueue(ordinary))
+    }
+
+    @Test fun pendingQueuePreviewStaysInTheQueueUntilTheExactAcknowledgementAndReadback() {
+        val projection = OutgoingMessages()
+        val queuedRequest = request.copy(delivery = "queue")
+        val reservation = pending.copy(message = queuedRequest)
+        projection.observe(owner, phase("running"), CommandObservation(running = true, pending = reservation))
+        val local = projection.state.value.getValue(owner).single()
+        assertTrue(local.inQueue)
+        assertEquals(OutgoingStatus.Sending, local.status)
+        // A change in the observed phase must not move an in-flight message into history.
+        projection.observe(owner, phase("idle"), CommandObservation(pending = reservation.copy(uncertain = true)))
+        assertTrue(projection.state.value.getValue(owner).single().inQueue)
+        val wrongRow = QueueItem("other", queuedRequest.copy(operationId = "other"), emptyList(), "queued", createdAt = 1)
+        val returned = QueueItem("server-row", queuedRequest, emptyList(), "queued", createdAt = 2)
+        val newMessage = previous.copy(id = "other-message")
+        val newTurn = Turn("new-turn", "inProgress", messages = listOf(newMessage))
+        assertTrue(outgoingMatches(projection.state.value.getValue(owner), listOf(row(newTurn, newMessage)),
+            QueuePage(1, "chat", listOf(wrongRow), "queue", 1)).isEmpty())
+        projection.accept(owner, queuedRequest, "queue")
+        projection.observe(owner, phase("idle"), CommandObservation())
+        val accepted = projection.state.value.getValue(owner)
+        assertTrue(accepted.single().inQueue)
+        assertEquals(OutgoingStatus.Queued, accepted.single().status)
+        assertTrue(outgoingMatches(accepted, emptyList(), null).isEmpty())
+        projection.retire(owner, outgoingMatches(accepted, emptyList(), QueuePage(1, "chat", listOf(returned), "queue", 2)))
+        assertNull(projection.state.value[owner])
+    }
+
+    @Test fun actualAcceptanceCorrectsAChangedTurnWithoutResubmitting() {
+        val projection = OutgoingMessages()
+        val queuedRequest = request.copy(delivery = "queue")
+        val reservation = pending.copy(message = queuedRequest)
+        projection.observe(owner, phase("running"), CommandObservation(running = true, pending = reservation))
+        assertTrue(projection.state.value.getValue(owner).single().inQueue)
+        projection.accept(owner, queuedRequest, "send")
+        assertFalse(projection.state.value.getValue(owner).single().inQueue)
+        val idleProjection = OutgoingMessages()
+        idleProjection.observe(owner, phase("idle"), CommandObservation(running = true, pending = reservation))
+        assertFalse(idleProjection.state.value.getValue(owner).single().inQueue)
+        idleProjection.accept(owner, queuedRequest, "queue")
+        assertTrue(idleProjection.state.value.getValue(owner).single().inQueue)
+    }
+
+    @Test fun restoredReservationsRetainTheirOriginalPreviewPlacement() {
+        val queuedRequest = request.copy(delivery = "queue")
+        val originallyQueued = pending.copy(message = queuedRequest, expectedQueuePreview = true)
+        val queuedProjection = OutgoingMessages()
+        queuedProjection.observe(owner, phase("idle"), CommandObservation(pending = originallyQueued))
+        assertTrue(queuedProjection.state.value.getValue(owner).single().inQueue)
+        val directProjection = OutgoingMessages()
+        directProjection.observe(owner, phase("running"), CommandObservation(pending = originallyQueued.copy(expectedQueuePreview = false)))
+        assertFalse(directProjection.state.value.getValue(owner).single().inQueue)
     }
 }

@@ -45,7 +45,7 @@ internal interface CommandStorage {
 internal data class CommandContext(val threadId: String?, val visible: Boolean, val isSubagent: Boolean,
     val capabilities: Capabilities?, val composer: ComposerOptions?, val settingsBusy: Boolean,
     val editingQueue: Boolean, val draft: String, val selection: ComposerSelection, val attachments: List<DraftAttachment>,
-    val completedTurns: List<String> = emptyList())
+    val completedTurns: List<String> = emptyList(), val expectsOrdinaryQueue: Boolean = false)
 internal data class CommandObservation(val running: Boolean = false, val pendingSend: Boolean = false,
     val pendingStop: Boolean = false, val uncertain: Boolean = false, val error: String? = null,
     val compatibilityIssue: DesktopCompatibilityIssue? = null, val pending: PendingCommand? = null)
@@ -249,7 +249,8 @@ internal class CommandCoordinator(
         val next = pending ?: PendingCommand(operation, action, if (action == "send") explicitMessage ?: MessageRequest(operation, text,
             selection.model, selection.effort, pluginIds = selection.pluginIds, attachmentIds = attachments.map { it.id },
             delivery = delivery, permission = selection.permission) else null,
-            completedBeforeSend = if (action == "send") reading.completedTurns.distinct().takeLast(64) else emptyList())
+            completedBeforeSend = if (action == "send") reading.completedTurns.distinct().takeLast(64) else emptyList(),
+            expectedQueuePreview = if (action == "send") delivery == "queue" && reading.expectsOrdinaryQueue else null)
         val requestOwner = owner
         storage.reserveCommand(id, next)
         view = view.copy(running = true, pendingSend = action == "send", pendingStop = action == "stop", pending = next)

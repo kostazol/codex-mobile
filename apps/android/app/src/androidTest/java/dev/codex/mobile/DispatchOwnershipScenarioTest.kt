@@ -26,6 +26,9 @@ class DispatchOwnershipScenarioTest {
         val sends = CopyOnWriteArrayList<MessageRequest>(); val changes = CopyOnWriteArrayList<QueueMutation>()
         var readReceipt: (suspend (MessageRequest) -> CommandResult?)? = null
         private val item = QueueItem("queued-row", MessageRequest("source-operation", "Original queued text", "model-a", "low"), emptyList(), "queued", createdAt = 1, canSendNow = true)
+        var queueRows = listOf(item)
+        var queueRevision = "queue"
+        var sendAction = "send"
         private suspend fun hold() { job.set(currentCoroutineContext().job); entered.complete(Unit); if (retired) withContext(NonCancellable) { release.await() } else release.await() }
         override suspend fun pair(secret: String, operationId: String) = session
         override suspend fun refresh(token: String, operationId: String) = session
@@ -33,8 +36,8 @@ class DispatchOwnershipScenarioTest {
         override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), listOf(Chat("shared-chat", "Synthetic queued work", 1, "running"), Chat("other", "Other synthetic work", 1, "idle")), revision = "catalog", observedAt = 1000, activityCoverage = "complete"))
         override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id, emptyList(), revision = "history", observedAt = 1000))
         override suspend fun composer(token: String, id: String) = ComposerOptions(models = listOf(ComposerModel("model-a", "Synthetic model", efforts = listOf("low"), defaultEffort = "low")), selectedModel = "model-a", selectedEffort = "low", canSend = true)
-        override suspend fun queue(token: String, id: String, revision: String?) = Reply(QueuePage(1, id, listOf(item), "queue", 1000, source = "codex"))
-        override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult { sends += body; hold(); return CommandResult(body.operationId, "accepted", "send") }
+        override suspend fun queue(token: String, id: String, revision: String?) = Reply(QueuePage(1, id, queueRows, queueRevision, 1000, source = "codex"))
+        override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult { sends += body; hold(); return CommandResult(body.operationId, "accepted", sendAction) }
         override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult? = readReceipt?.invoke(body)
         override suspend fun changeQueue(token: String, id: String, mutation: QueueMutation): QueuePage { changes += mutation; hold(); return QueuePage(1, id, listOf(item), "changed", 1000, source = "codex") }
         override suspend fun logout(token: String) {}
@@ -69,9 +72,11 @@ class DispatchOwnershipScenarioTest {
             if (queue) edit("Old held edit") else compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
             compose.waitUntil(5000) { old.entered.isCompleted }
             if (!queue) {
-                compose.onNodeWithTag("outgoing-message").assertIsDisplayed()
+                val operationId = old.sends.single().operationId
+                compose.onNodeWithTag("queue-outgoing-$operationId").assertIsDisplayed()
+                compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
                 compose.onNodeWithText("Old held request").assertIsDisplayed()
-                compose.onNodeWithTag("message-sending").assertIsDisplayed()
+                compose.onNodeWithTag("queue-outgoing-status-$operationId").assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
             }
             compose.runOnIdle { controller.logout() }
             compose.waitUntil(5000) { controller.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending } }
@@ -95,6 +100,8 @@ class DispatchOwnershipScenarioTest {
             compose.waitUntil(5000) { fresh.entered.isCompleted }
             if (!queue) {
                 compose.onNodeWithText("Old held request").assertDoesNotExist()
+                compose.onNodeWithTag("queue-outgoing-${fresh.sends.single().operationId}").assertIsDisplayed()
+                compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
                 compose.onNodeWithText("New independent request").assertIsDisplayed()
             }
             old.release.complete(Unit); compose.waitUntil(5000) { old.job.get()?.isCompleted == true }
@@ -114,6 +121,53 @@ class DispatchOwnershipScenarioTest {
     }
     @Test fun oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest() = runBlocking { exercise(false) }
     @Test fun oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit() = runBlocking { exercise(true) }
+
+    @Test fun activeSubmissionAppearsInEmptyQueueUntilTheExactServerRowArrives() = runBlocking {
+        val peer = Peer("outgoing-queue", false).apply { queueRows = emptyList(); sendAction = "queue" }
+        val disk = store("outgoing-queue", peer)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peer }, disk, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.openRetainedChat()
+            compose.waitUntil(5000) { controller.state.value.let { it.composer?.canSend == true && it.queueCurrent && it.catalogCurrent && it.queueUi().working } }
+            compose.onNodeWithTag("mobile-queue").assertDoesNotExist()
+            compose.onNodeWithTag("draft-input").performTextReplacement("Follow up while the agent is working")
+            compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { peer.entered.isCompleted }
+            val request = peer.sends.single()
+            assertEquals("queue", request.delivery)
+            assertEquals(true, disk.load().pendingCommands["shared-chat"]?.expectedQueuePreview)
+            val tag = "queue-outgoing-${request.operationId}"
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}").assertTextEquals(compose.activity.getString(R.string.message_queue_sending))
+            compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
+            compose.onNodeWithTag("queue-more-${request.operationId}").assertDoesNotExist()
+            compose.onNodeWithTag(tag).performClick()
+            compose.onNodeWithTag("queue-outgoing-detail-${request.operationId}").assertIsDisplayed()
+            compose.onNodeWithTag("queue-preview-close").performClick()
+
+            peer.release.complete(Unit)
+            compose.waitUntil(5000) { !controller.state.value.sending && !controller.state.value.pendingSend }
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+            compose.onNodeWithTag("queue-outgoing-status-${request.operationId}").assertTextEquals(compose.activity.getString(R.string.message_queued_syncing))
+            compose.onNodeWithTag(tag).performClick()
+            compose.runOnIdle {
+                peer.queueRows = listOf(QueueItem("published-row", request, emptyList(), "queued", createdAt = 2))
+                peer.queueRevision = "published"
+                controller.refreshQueue()
+            }
+            compose.waitUntil(5000) { controller.state.value.queue?.items?.singleOrNull()?.message?.operationId == request.operationId }
+            compose.onNodeWithTag("queue-detail-published-row").assertIsDisplayed()
+            compose.onNodeWithTag("queue-preview-close").performClick()
+            compose.onNodeWithTag(tag).assertDoesNotExist()
+            compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
+            compose.onNodeWithTag("queue-item-published-row").assertIsDisplayed()
+            compose.onNodeWithTag("queue-more-published-row").assertIsDisplayed()
+            assertEquals(1, peer.sends.size)
+        } finally { peer.release.complete(Unit); compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin() }
+    }
 
     private suspend fun verifyRestoredReceipt(uncertain: Boolean) {
         val peer = Peer("receipt", false)

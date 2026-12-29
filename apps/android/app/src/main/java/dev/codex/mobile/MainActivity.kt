@@ -552,7 +552,9 @@ class MainActivity : ComponentActivity() {
     val outgoingOwner = state.outgoingOwner()
     val outgoing = outgoingOwner?.let { outgoingByOwner[it] }.orEmpty()
     val matches = outgoingMatches(outgoing, rows.asReversed(), state.queue?.takeIf { it.threadId == chatId })
-    val visibleOutgoing = outgoing.filterNot { it.operationId in matches }.asReversed()
+    val unmatchedOutgoing = outgoing.filterNot { it.operationId in matches }
+    val visibleOutgoing = unmatchedOutgoing.filterNot { it.inQueue }.asReversed()
+    val queueOutgoing = unmatchedOutgoing.filter { it.inQueue }
     val latestOutgoingCount by rememberUpdatedState(visibleOutgoing.size)
     LaunchedEffect(outgoingOwner, outgoing, matches) {
         if (outgoingOwner != null) controller.outgoingMessages.retire(outgoingOwner, matches)
@@ -562,8 +564,9 @@ class MainActivity : ComponentActivity() {
     val newerHidden = !savedUngrouped && newestTurn != null && historySlice(state).turns.lastOrNull()?.id != newestTurn
     val composer = state.composerUi(predictionsVisible).let { ui ->
         val request = state.pendingCommand?.message
-        if (request == null) ui else ui.copy(draft = ui.draft.takeUnless { it == request.text }.orEmpty(),
-            attachments = ui.attachments.filterNot { it.id in request.attachmentIds })
+        ui.copy(queueUi = ui.queueUi.copy(outgoing = queueOutgoing),
+            draft = if (request == null) ui.draft else ui.draft.takeUnless { it == request.text }.orEmpty(),
+            attachments = if (request == null) ui.attachments else ui.attachments.filterNot { it.id in request.attachmentIds })
     }
     val composerActions = controller.composerUiActions
     val restoredIndex = state.historyPosition.anchorKey?.let { key -> rows.indexOfFirst { it.containsHistoryAnchor(key) }.takeIf { it >= 0 } }
@@ -682,7 +685,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    val showPrediction = followLatest && atLatest && !newerHidden && visibleOutgoing.isEmpty()
+    val showPrediction = followLatest && atLatest && !newerHidden && unmatchedOutgoing.isEmpty()
     val awayFromLatest by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 250 } }
     val historyDescription = listOf(semanticCount(R.plurals.semantic_turns, history?.turns?.size ?: 0), historyFreshnessDescription(state.freshness)).joinToString("; ")
     val imeVisible = rememberImeVisibility()

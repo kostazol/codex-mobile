@@ -208,7 +208,7 @@ private enum class DeliveryChoice { Review, Retry }
             controller.dismissPrediction(predictionTarget)
     }
     val openSheet: (String) -> Unit = { keyboard?.hide(); sheet = it }
-    val hasQueue = state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
+    val hasQueue = state.queueUi.outgoing.isNotEmpty() || state.queueUi.queue?.takeIf { it.threadId == state.selectedId }?.let { it.items.isNotEmpty() || it.legacyItems.isNotEmpty() } == true || !LocalConversationRecovery.current && state.queueUi.queueError != null || state.queueUi.queueMutationError != null || state.queueUi.pendingQueueMutation
     val hasTray = hasQueue || state.goal.hasGoalTray()
     ChatGoalDialog(state.goal, controller.goalActions)
     val compactShell = !hasTray && queueEdit == null && !expanded && state.selectedPluginIds.isEmpty() && state.attachments.isEmpty() && recording == null

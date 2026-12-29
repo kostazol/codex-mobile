@@ -307,9 +307,20 @@ Storage retries SHALL retain the operation ID, payload binding and known outcome
 - **THEN** the conversation immediately displays its exact text and attachment
   names with a sending status. The submitted input is readable and the saved
   reservation remains the delivery authority.
+- **AND** an ordinary submission expected to wait, based on the observed chat
+  activity, current queue, or queue-only owner, appears immediately in the
+  connected queue with an adding-to-queue status and a readable preview.
+  The local row has no queue mutation actions before a source row exists.
+  An idle ordinary submission with an empty queue, and explicit immediate
+  delivery, appear in the conversation history.
 - **AND** confirmed acceptance retains the preview until a matching visible
   history message or exact queue operation appears. A previous identical prompt
   does not replace the new outgoing message.
+- **AND** the initial preview location is retained with the local reservation
+  through navigation, recreation and recovery. A change in observed activity
+  during submission does not move the pending preview. The actual accepted
+  action determines its final location when the owner's state changes during
+  dispatch.
 - **AND** a definite refusal returns the editable draft, while an unresolved
   delivery retains the preview and existing receipt or explicit review actions.
   A local preview never authorizes cancellation, editing the in-flight request

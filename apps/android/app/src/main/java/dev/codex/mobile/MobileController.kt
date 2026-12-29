@@ -173,7 +173,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             val reading = state.value
             CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn || reading.messageEdit?.saving == true, reading.queueEdit != null,
                 reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId),
-                completedTurns = freshNotificationHistory(reading)?.turns.orEmpty().filter { it.status == "completed" }.map { it.id })
+                completedTurns = freshNotificationHistory(reading)?.turns.orEmpty().filter { it.status == "completed" }.map { it.id },
+                expectsOrdinaryQueue = reading.expectsOrdinaryQueue())
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,
         refreshDraft = { id -> if (state.value.selectedId == id) mutable.value = mutable.value.copy(draft = saved.drafts[id].orEmpty(), attachments = visibleAttachments(id)) },
         refresh = { foreground() }, revoked = ::clearPrivate,

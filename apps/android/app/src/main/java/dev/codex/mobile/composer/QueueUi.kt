@@ -6,15 +6,37 @@ internal data class QueueUiState(
     val queueMutationUncertain: Boolean, val queueMutationError: String?, val queueEdit: QueueEditState?,
     val queueEditError: String?, val queueEditCanSave: Boolean, val recordedDictation: RecordedDictationState?,
     val composer: ComposerOptions?, val working: Boolean, val goal: GoalUiState,
+    val outgoing: List<OutgoingMessage> = emptyList(),
 )
 
-internal fun ScreenState.queueUi(): QueueUiState {
+private fun ScreenState.observedQueuePhase(): String? {
     val currentChat = if (catalogCurrent) catalog?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
     val currentProjectChat = if (projectChatsCurrent) projectChats?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
-    val phase = activity?.takeIf { activityCurrent && it.threadId == selectedId }?.phase ?: (currentChat ?: currentProjectChat)?.phase
+    val knownPhases = setOf("running", "waiting", "idle")
+    return activity?.takeIf { activityCurrent && it.threadId == selectedId && it.phase in knownPhases }?.phase
+        ?: currentChat?.phase?.takeIf { it in knownPhases }
+        ?: currentProjectChat?.phase?.takeIf { it in knownPhases }
+}
+
+/** Ordinary submission can start an idle turn or join the native waiting queue. */
+internal fun ScreenState.expectsQueue(request: MessageRequest): Boolean {
+    return request.delivery == "queue" && expectsOrdinaryQueue()
+}
+
+internal fun ScreenState.expectsOrdinaryQueue(): Boolean {
+    if (composer?.queueOnly == true) return true
+    if (queueCurrent && queue?.takeIf { it.threadId == selectedId }?.let { it.items.isNotEmpty() || !it.hasCompleteOrder } == true) return true
+    return when (observedQueuePhase()) {
+        "running", "waiting" -> true
+        "idle" -> false
+        else -> composer?.canStop == true
+    }
+}
+
+internal fun ScreenState.queueUi(): QueueUiState {
     return QueueUiState(selectedId, queue, queueCurrent, queueError, queueMutating, pendingQueueMutation,
         queueMutationUncertain, queueMutationError, queueEdit, queueEditError, queueEditCanSave,
-        recordedDictation, composer, phase in setOf("running", "waiting"), goalUi())
+        recordedDictation, composer, observedQueuePhase() in setOf("running", "waiting"), goalUi())
 }
 internal fun QueueUiState.hasGoalTray() = goal.hasGoalTray()
 

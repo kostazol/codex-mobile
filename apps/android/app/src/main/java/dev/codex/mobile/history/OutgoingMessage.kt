@@ -12,7 +12,9 @@ internal fun ScreenState.outgoingOwner(threadId: String? = selectedId): Outgoing
 
 internal data class OutgoingMessage(val operationId: String, val text: String, val files: List<String>,
     val status: OutgoingStatus, val previousMessages: Set<String> = emptySet(), val previousTurns: Set<String> = emptySet(),
-    val activeTurn: String? = null, val hasBoundary: Boolean = true)
+    val activeTurn: String? = null, val hasBoundary: Boolean = true, val expectsQueue: Boolean = false) {
+    val inQueue get() = status == OutgoingStatus.Queued || expectsQueue && status in setOf(OutgoingStatus.Sending, OutgoingStatus.Unconfirmed)
+}
 
 private fun ConversationRow.userMessages(): List<Message> =
     (if (savedUngrouped) turn.messages else listOfNotNull(event?.message)).filter { it.role == "user" }
@@ -38,7 +40,8 @@ internal class OutgoingMessages {
         val message = existing?.copy(status = status) ?: OutgoingMessage(request.operationId, request.text,
             request.attachmentIds.map { id -> reading.attachments.find { it.id == id }?.name.orEmpty() }, status,
             previousMessages = previousMessages, previousTurns = previousTurns, activeTurn = activeTurn,
-            hasBoundary = command.running && history != null)
+            hasBoundary = command.running && history != null,
+            expectsQueue = command.pending?.expectedQueuePreview ?: reading.expectsQueue(request))
         replace(owner, accepted + message)
     }
 
@@ -78,7 +81,7 @@ internal fun outgoingMatches(messages: List<OutgoingMessage>, rows: List<Convers
             put(outgoing.operationId, null)
             continue
         }
-        if (!outgoing.hasBoundary && outgoing.status in setOf(OutgoingStatus.Sending, OutgoingStatus.Unconfirmed)) continue
+        if ((outgoing.inQueue || !outgoing.hasBoundary) && outgoing.status in setOf(OutgoingStatus.Sending, OutgoingStatus.Unconfirmed)) continue
         val matching = rows.asSequence().filter { it.turn.id !in outgoing.previousTurns || it.turn.id == outgoing.activeTurn }
             .flatMap { it.userMessages().asSequence() }.firstOrNull { message ->
                 message.id !in outgoing.previousMessages && message.id !in consumed && !message.truncated &&

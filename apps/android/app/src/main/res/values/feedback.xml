@@ -45,4 +45,5 @@
     <string name="message_delivery_unconfirmed">Delivery unconfirmed</string>
     <string name="message_sent_syncing">Sent · syncing history…</string>
     <string name="message_queued_syncing">Queued · syncing…</string>
+    <string name="message_queue_sending">Adding to queue…</string>
 </resources>

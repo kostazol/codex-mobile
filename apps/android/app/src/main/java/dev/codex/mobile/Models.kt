@@ -241,7 +241,8 @@ data class ChatCreationState(val request: CreateThreadRequest, val busy: Boolean
 data class BranchState(val pending: PendingBranch, val busy: Boolean = false, val error: String? = null, val uncertain: Boolean = false, val created: Chat? = null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class PendingCommand(val operationId: String, val action: String, val message: MessageRequest? = null, val uncertain: Boolean = false,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val completedBeforeSend: List<String> = emptyList())
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val completedBeforeSend: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val expectedQueuePreview: Boolean? = null)
 @Serializable data class GoalPage(val threadId: String, val revision: String, val goal: ThreadGoal? = null, val actions: List<String> = emptyList(), val unavailableReason: String? = null, val editUnavailableReason: String? = null, val canCreate: Boolean = false, val unavailableCode: String? = null)
 @Serializable data class GoalMutation(val operationId: String, val expectedRevision: String, val action: String, val objective: String? = null)
 @Serializable data class RenameThreadRequest(val operationId: String, val name: String)

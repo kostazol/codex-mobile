@@ -1,5 +1,22 @@
 # Local operation
 
+## Queue-aware outgoing feedback
+
+Android 0.11.146 places an expected queue submission immediately in the
+connected queue above the editor with an adding-to-queue indicator. It shares
+the existing readable queue preview and has no mutation actions until the
+source returns a matching operation. Idle direct sends and explicit immediate
+actions use the conversation history. The local reservation retains the initial
+placement through recovery; the actual accepted action determines the final location if the
+owner's phase changed during dispatch. Unknown delivery and refusal retain
+the existing recovery and draft rules. No PC server change is required.
+
+The original Remote 1.2026.293 static reference includes a pending reply
+Sending state. The owner's connected tray exception remains the design target.
+APKPure's accessible listing on 2026-12-29 showed 1.2026.349; current original
+runtime behavior remains unverified. Run `node scripts/mobile.mjs validation run
+--summary` on the frozen candidate.
+
 ## Immediate outgoing message feedback
 
 Android 0.11.145 displays the exact locally reserved message and file names

@@ -3,12 +3,14 @@ package dev.codex.mobile
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,19 +30,25 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun ChatQueue(state: QueueUiState, controller: QueueUiActions, maxListHeight: Dp = 220.dp, attached: Boolean = false) {
     val page = state.queue?.takeIf { it.threadId == state.selectedId }
     val items = page?.items.orEmpty()
+    val outgoing = state.outgoing
     val legacyItems = page?.legacyItems.orEmpty()
     val completeOrder = page?.hasCompleteOrder == true
     val queueOnly = state.composer?.queueOnly == true
     val queueColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF212121) else MaterialTheme.colorScheme.surfaceContainerLow
     var previewId by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
+    var previewOperationId by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
     var menuId by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
     var removeAfterReview by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
     var removeSavedAfterReview by rememberSaveable(state.selectedId) { mutableStateOf<String?>(null) }
     var reviewMutation by rememberSaveable(state.selectedId) { mutableStateOf(false) }
     val hasGoal = attached && state.hasGoalTray()
-    if (!hasGoal && items.isEmpty() && legacyItems.isEmpty() && state.queueError == null && state.queueMutationError == null && !state.pendingQueueMutation && removeAfterReview == null && removeSavedAfterReview == null && !reviewMutation) return
+    if (!hasGoal && items.isEmpty() && outgoing.isEmpty() && legacyItems.isEmpty() && state.queueError == null && state.queueMutationError == null && !state.pendingQueueMutation && removeAfterReview == null && removeSavedAfterReview == null && !reviewMutation) return
     val canChange = state.queueCurrent && !state.queueMutating && !state.pendingQueueMutation && !state.queueMutationUncertain && state.queueEdit == null
     val working = state.working
+    val listState = rememberLazyListState()
+    LaunchedEffect(outgoing.lastOrNull()?.operationId) {
+        if (outgoing.isNotEmpty()) listState.scrollToItem(items.size + outgoing.lastIndex)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = if (attached) 0.dp else 16.dp, vertical = if (attached) 0.dp else 4.dp).testTag("mobile-queue"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (legacyItems.isNotEmpty()) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("queue-recovery-summary"), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.ui_legacy_message_count, legacyItems.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -60,11 +68,11 @@ import androidx.compose.ui.unit.dp
             state.pendingQueueMutation -> TextButton(onClick = controller::retryQueueMutation, enabled = !state.queueMutating, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-mutation-retry")) { Text(stringResource(R.string.ui_retry_queue_change)) }
             state.queueMutationError != null -> TextButton(onClick = controller::refreshQueue, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-refresh")) { Text(stringResource(R.string.ui_refresh_queue)) }
         }
-        if (hasGoal || items.isNotEmpty() || legacyItems.isNotEmpty()) {
+        if (hasGoal || items.isNotEmpty() || outgoing.isNotEmpty() || legacyItems.isNotEmpty()) {
             if (!state.queueCurrent && (items.isNotEmpty() || legacyItems.isNotEmpty())) Text(stringResource(R.string.ui_saved_queue), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Surface(shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = if (attached) 0.dp else 20.dp, bottomStart = if (attached) 0.dp else 20.dp), color = queueColor, contentColor = MaterialTheme.colorScheme.onSurface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxListHeight).testTag("queue-list"), verticalArrangement = Arrangement.spacedBy(0.dp), contentPadding = PaddingValues(0.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxListHeight).testTag("queue-list"), state = listState, verticalArrangement = Arrangement.spacedBy(0.dp), contentPadding = PaddingValues(0.dp)) {
                 itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
                     val status = when (item.state) { "queued" -> stringResource(R.string.ui_queued); "dispatching" -> stringResource(R.string.ui_sending); "uncertain" -> stringResource(R.string.ui_delivery_review); "failed" -> stringResource(R.string.ui_failed); else -> stringResource(R.string.ui_status_unavailable) }
                     val edit = item.canMutate && item.state == "queued" && item.editable
@@ -84,7 +92,7 @@ import androidx.compose.ui.unit.dp
                     val description = listOf(protocolStateDescription(item.state), observedDescription(state.queueCurrent),
                         stringResource(R.string.semantic_shared_queue)).joinToString("; ")
                     Surface(color = queueColor, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().testTag("queue-item-${item.id}").semantics { stateDescription = description }) {
-                        Row(Modifier.combinedClickable(onClick = { previewId = item.id }, onLongClick = { menuId = item.id }).padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.combinedClickable(onClick = { previewOperationId = null; previewId = item.id }, onLongClick = { menuId = item.id }).padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (item.state == "dispatching") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             else ChatIcon(ChatGlyph.Queue, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -99,7 +107,7 @@ import androidx.compose.ui.unit.dp
                             Box {
                                 IconButton(onClick = { menuId = item.id }, modifier = Modifier.size(48.dp).testTag("queue-more-${item.id}")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_queue_actions), modifier = Modifier.size(16.dp)) }
                                 DropdownMenu(expanded = menuId == item.id, onDismissRequest = { menuId = null }, modifier = Modifier.testTag("queue-actions-${item.id}"), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_view_message)) }, onClick = { menuId = null; previewId = item.id }, modifier = Modifier.testTag("queue-view-${item.id}"))
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_view_message)) }, onClick = { menuId = null; previewOperationId = null; previewId = item.id }, modifier = Modifier.testTag("queue-view-${item.id}"))
                                     if (edit) DropdownMenuItem(text = { Text(stringResource(R.string.ui_edit_message)) }, onClick = { menuId = null; controller.beginQueueEdit(item.id) }, enabled = canChange && state.recordedDictation == null, modifier = Modifier.testTag("queue-edit-${item.id}"))
                                     if (sendNow) DropdownMenuItem(text = { Text(if (item.state == "failed") stringResource(R.string.ui_retry) else if (working) stringResource(R.string.ui_steer) else stringResource(R.string.ui_send_now)) }, onClick = { menuId = null; controller.sendQueuedNow(item.id) }, enabled = canChange, modifier = Modifier.testTag("queue-send-now-${item.id}"))
                                     if (moveFront) DropdownMenuItem(
@@ -119,7 +127,11 @@ import androidx.compose.ui.unit.dp
                             }
                         }
                     }
-                    if (index < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (index < items.lastIndex || outgoing.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                itemsIndexed(outgoing, key = { _, message -> "outgoing:${message.operationId}" }) { index, message ->
+                    OutgoingQueueRow(message, queueColor) { previewId = null; previewOperationId = message.operationId }
+                    if (index < outgoing.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 if (legacyItems.isNotEmpty()) item(key = "saved-messages-heading") {
                     Text(stringResource(R.string.ui_saved_messages_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -147,23 +159,28 @@ import androidx.compose.ui.unit.dp
                 }
             }
             if (hasGoal) {
-                if (items.isNotEmpty() || legacyItems.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (items.isNotEmpty() || outgoing.isNotEmpty() || legacyItems.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ChatGoal(state.goal, controller.goalActions)
             }
             }
             }
         }
     }
-    items.find { it.id == previewId }?.let { item ->
-        AlertDialog(onDismissRequest = { previewId = null }, title = { Text(stringResource(R.string.ui_queued_message)) },
-            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("queue-detail-${item.id}"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ChatMarkdown(item.message.text.ifBlank { stringResource(R.string.ui_message_attachments) })
-                val files = item.previewAttachments.map { it.name } + item.attachments.map { it.name }
-                files.distinct().forEach { name -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ChatIcon(ChatGlyph.File, null, Modifier.size(20.dp)); Text(name, style = MaterialTheme.typography.bodyMedium) } }
-                val model = state.composer?.models?.find { it.id == item.message.model }?.label ?: item.message.model
-                val detail = listOfNotNull(model, item.message.effort?.let(::effortLabel)).joinToString(" · ")
+    val item = items.find { it.id == previewId || it.message.operationId == previewOperationId }
+    val localPreview = outgoing.find { it.operationId == previewOperationId }
+    if (item != null || localPreview != null) {
+        fun dismissPreview() { previewId = null; previewOperationId = null }
+        val text = item?.message?.text ?: localPreview?.text.orEmpty()
+        val files = if (item != null) item.previewAttachments.map { it.name } + item.attachments.map { it.name } else localPreview?.files.orEmpty()
+        val tag = if (item != null) "queue-detail-${item.id}" else "queue-outgoing-detail-${localPreview?.operationId}"
+        AlertDialog(onDismissRequest = ::dismissPreview, title = { Text(stringResource(R.string.ui_queued_message)) },
+            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag(tag), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ChatMarkdown(text.ifBlank { stringResource(R.string.ui_message_attachments) })
+                files.distinct().forEach { name -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ChatIcon(ChatGlyph.File, null, Modifier.size(20.dp)); Text(name.ifBlank { stringResource(R.string.ui_file) }, style = MaterialTheme.typography.bodyMedium) } }
+                val model = state.composer?.models?.find { it.id == item?.message?.model }?.label ?: item?.message?.model
+                val detail = listOfNotNull(model, item?.message?.effort?.let(::effortLabel)).joinToString(" · ")
                 if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } }, confirmButton = { TextButton(onClick = { previewId = null }, modifier = Modifier.testTag("queue-preview-close")) { Text(stringResource(R.string.ui_close)) } })
+            } }, confirmButton = { TextButton(onClick = ::dismissPreview, modifier = Modifier.testTag("queue-preview-close")) { Text(stringResource(R.string.ui_close)) } })
     }
     if (removeAfterReview != null) AlertDialog(onDismissRequest = { removeAfterReview = null }, title = { Text(stringResource(R.string.ui_delivery_remove_title)) }, text = { Text(stringResource(R.string.ui_queue_remove_note)) },
         confirmButton = { TextButton(onClick = { removeAfterReview?.let(controller::removeQueuedAfterReview); removeAfterReview = null }, enabled = canChange && items.any { it.canMutate && it.id == removeAfterReview && it.state == "uncertain" }, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-remove-reviewed-confirm")) { Text(stringResource(R.string.ui_remove_reviewed)) } }, dismissButton = { TextButton(onClick = { removeAfterReview = null }) { Text(stringResource(R.string.ui_cancel)) } })
@@ -171,4 +188,29 @@ import androidx.compose.ui.unit.dp
         confirmButton = { TextButton(onClick = { removeSavedAfterReview?.let { controller.removeSavedQueued(it, reviewed = true) }; removeSavedAfterReview = null }, enabled = canChange && legacyItems.any { it.canMutate && it.id == removeSavedAfterReview && it.state == "uncertain" }, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-remove-saved-reviewed-confirm")) { Text(stringResource(R.string.ui_remove_reviewed)) } }, dismissButton = { TextButton(onClick = { removeSavedAfterReview = null }) { Text(stringResource(R.string.ui_cancel)) } })
     if (reviewMutation) AlertDialog(onDismissRequest = { reviewMutation = false }, title = { Text(stringResource(R.string.ui_queue_check_title)) }, text = { Text(stringResource(R.string.ui_queue_review_note)) },
         confirmButton = { TextButton(onClick = { controller.confirmQueueMutationReviewed(); reviewMutation = false }, modifier = Modifier.heightIn(min = 48.dp).testTag("queue-mutation-reviewed-confirm")) { Text(stringResource(R.string.ui_queue_reviewed)) } }, dismissButton = { TextButton(onClick = { reviewMutation = false }) { Text(stringResource(R.string.ui_cancel)) } })
+}
+
+@Composable
+private fun OutgoingQueueRow(message: OutgoingMessage, queueColor: Color, onClick: () -> Unit) {
+    val status = stringResource(when (message.status) {
+        OutgoingStatus.Sending -> R.string.message_queue_sending
+        OutgoingStatus.Unconfirmed -> R.string.message_delivery_unconfirmed
+        OutgoingStatus.Accepted -> R.string.message_sent_syncing
+        OutgoingStatus.Queued -> R.string.message_queued_syncing
+    })
+    Surface(color = queueColor, contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().testTag("queue-outgoing-${message.operationId}").semantics { stateDescription = status }) {
+        Row(Modifier.clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (message.status == OutgoingStatus.Sending || message.status == OutgoingStatus.Queued)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else ChatIcon(ChatGlyph.Queue, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(inlineMarkdown(message.text.ifBlank { stringResource(R.string.ui_message_attachments) }, queueColor, MaterialTheme.colorScheme.onSurface),
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, modifier = Modifier.testTag("queue-outgoing-status-${message.operationId}"), style = MaterialTheme.typography.labelSmall,
+                    color = if (message.status == OutgoingStatus.Unconfirmed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
