@@ -60,6 +60,9 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
     var discard by rememberSaveable(draft.id) { mutableStateOf(false) }
     val canChangeDestination = !draft.destinationLocked && !newChats.busy && newChats.recording == null
     val hasPendingRequest = draft.creation != null || draft.message != null
+    val outgoing = if (newChats.submitting || hasPendingRequest) OutgoingMessage(
+        draft.message?.operationId ?: draft.id, draft.message?.text ?: draft.text, draft.files.map { it.name },
+        if (newChats.submitting) OutgoingStatus.Sending else OutgoingStatus.Unconfirmed) else null
     val canDiscard = !newChats.busy && !hasPendingRequest && draft.hasContent
     val composerActions = remember(controller) { NewChatComposerActions(controller) }
 
@@ -72,8 +75,8 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
     val synthesized = ScreenState(
         selectedId = draft.id,
         serverUrl = target.origin,
-        draft = newChats.editorText,
-        attachments = draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
+        draft = newChats.editorText.takeUnless { outgoing != null }.orEmpty(),
+        attachments = if (outgoing != null) emptyList() else draft.files.map { DraftAttachment(it.id, it.name, it.mimeType, it.size) },
         composer = (newChats.options ?: ComposerOptions()).copy(
             fileUpload = newChats.options?.fileUpload?.takeIf { it.protocol == "chunks-v1" }
                 ?: FileUploadPolicy("chunks-v1", 0),
@@ -114,11 +117,11 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
             Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.BottomStart) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
                     when {
-                        newChats.busy -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
+                        newChats.busy && outgoing == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(8.dp))
                         newChats.error != null -> ErrorCard(newChats.error,
                             { if (hasPendingRequest) coordinator.submit() else coordinator.refresh() },
                             actionLabel = stringResource(if (hasPendingRequest) R.string.new_chat_retry else R.string.ui_retry))
-                        hasPendingRequest -> ErrorCard(
+                        hasPendingRequest && !newChats.busy -> ErrorCard(
                             stringResource(if (draft.message == null) R.string.new_chat_uncertain else R.string.new_chat_message_unconfirmed),
                             coordinator::submit, actionLabel = stringResource(R.string.new_chat_retry))
                     }
@@ -128,6 +131,7 @@ internal fun NewChatDraftScreen(newChats: NewChatDraftState, state: ScreenState,
                         keyboard?.hide()
                         picker = "project"
                     }
+                    outgoing?.let { OutgoingMessageCard(it) }
                 }
             }
             key(draft.id) {

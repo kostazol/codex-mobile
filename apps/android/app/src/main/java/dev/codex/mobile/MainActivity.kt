@@ -548,20 +548,33 @@ class MainActivity : ComponentActivity() {
     var expandedWork by rememberSaveable(chatId) { mutableStateOf(state.historyPosition.expandedWork) }
     val rows = remember(state.selectedId, state.history, state.timelines, state.historyGroups, state.questionAnswerReceipts, state.questions?.threadId, state.questions?.questions, state.activity?.turnId, state.historyPosition, savedUngrouped, savedActivity, state.speedChanges, expandedWork) { conversationRows(state, expandedWork.toSet()).asReversed() }
     val latestRows by rememberUpdatedState(rows)
+    val outgoingByOwner by controller.outgoingMessages.state.collectAsStateWithLifecycle()
+    val outgoingOwner = state.outgoingOwner()
+    val outgoing = outgoingOwner?.let { outgoingByOwner[it] }.orEmpty()
+    val matches = outgoingMatches(outgoing, rows.asReversed(), state.queue?.takeIf { it.threadId == chatId })
+    val visibleOutgoing = outgoing.filterNot { it.operationId in matches }.asReversed()
+    val latestOutgoingCount by rememberUpdatedState(visibleOutgoing.size)
+    LaunchedEffect(outgoingOwner, outgoing, matches) {
+        if (outgoingOwner != null) controller.outgoingMessages.retire(outgoingOwner, matches)
+    }
     val history = state.history
     val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
     val newerHidden = !savedUngrouped && newestTurn != null && historySlice(state).turns.lastOrNull()?.id != newestTurn
-    val composer = state.composerUi(predictionsVisible)
+    val composer = state.composerUi(predictionsVisible).let { ui ->
+        val request = state.pendingCommand?.message
+        if (request == null) ui else ui.copy(draft = ui.draft.takeUnless { it == request.text }.orEmpty(),
+            attachments = ui.attachments.filterNot { it.id in request.attachmentIds })
+    }
     val composerActions = controller.composerUiActions
     val restoredIndex = state.historyPosition.anchorKey?.let { key -> rows.indexOfFirst { it.containsHistoryAnchor(key) }.takeIf { it >= 0 } }
     val list = rememberLazyListState(
-        initialFirstVisibleItemIndex = restoredIndex ?: if (savedUngrouped) state.historyPosition.index else 0,
+        initialFirstVisibleItemIndex = restoredIndex?.plus(visibleOutgoing.size) ?: if (savedUngrouped && !state.historyPosition.followLatest) state.historyPosition.index + visibleOutgoing.size else 0,
         initialFirstVisibleItemScrollOffset = if (restoredIndex != null || savedUngrouped) state.historyPosition.offset else 0,
     )
     var followLatest by remember(chatId) { mutableStateOf(state.historyPosition.followLatest) }
     fun saveReadingPosition(follow: Boolean, expanded: List<String>? = null) {
         if (chatId == null || !currentServer()) return
-        val index = list.firstVisibleItemIndex
+        val index = (list.firstVisibleItemIndex - latestOutgoingCount).coerceAtLeast(0)
         val offset = list.firstVisibleItemScrollOffset
         controller.rememberHistoryPosition(chatId, index, offset, follow,
             latestRows.getOrNull(index)?.key.takeUnless { follow }, expanded)
@@ -618,7 +631,7 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(rows, disclosureAnchor, state.historyGroups) {
         disclosureAnchor?.let { (key, offset) ->
             val target = rows.indexOfFirst { it.key == key }
-            if (target >= 0) list.requestScrollToItem(target, -offset)
+            if (target >= 0) list.requestScrollToItem(target + visibleOutgoing.size, -offset)
             val row = rows.getOrNull(target)
             val group = row?.remoteGroup
             val loading = group != null && row.expanded && state.historyGroups[group.id]?.let { it.page == null && it.error == null } != false
@@ -640,7 +653,7 @@ class MainActivity : ComponentActivity() {
                 if (!scrolling) saveReadingPosition(followLatest)
             }
     }
-    LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull()) {
+    LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull(), visibleOutgoing.firstOrNull()?.operationId) {
         if (followLatest && !list.isScrollInProgress) list.scrollToItem(0)
     }
     LaunchedEffect(list, state.selectedId) {
@@ -669,7 +682,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    val showPrediction = followLatest && atLatest && !newerHidden
+    val showPrediction = followLatest && atLatest && !newerHidden && visibleOutgoing.isEmpty()
     val awayFromLatest by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 250 } }
     val historyDescription = listOf(semanticCount(R.plurals.semantic_turns, history?.turns?.size ?: 0), historyFreshnessDescription(state.freshness)).joinToString("; ")
     val imeVisible = rememberImeVisibility()
@@ -678,8 +691,9 @@ class MainActivity : ComponentActivity() {
     val footerHeight = (maxHeight - headerInset).coerceAtLeast(0.dp)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (history == null && !state.historyBusy) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (history == null && !state.historyBusy && visibleOutgoing.isEmpty()) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize().nestedScroll(earlierGesture).testTag("history-list").semantics { stateDescription = historyDescription }, state = list, reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerInset + 12.dp + with(density) { disclosureTopSpace.toDp() }, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (savedUngrouped && rows.none { it.serverProjected }) 24.dp else 8.dp, Alignment.Bottom)) {
+                items(visibleOutgoing, key = { "outgoing-${it.operationId}" }) { message -> OutgoingMessageCard(message) }
                 items(rows, key = { it.key }) { row -> Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = null, fadeOutSpec = null)) { ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup = { key ->
                     anchorDisclosure(key)
                 }) { key ->
@@ -718,9 +732,6 @@ class MainActivity : ComponentActivity() {
                     if (!state.isSubagent) {
                         ChatQuestions(state.questionsUi(), controller.questionsUiActions)
                     }
-                    if (state.sending && state.pendingSend) Text(stringResource(R.string.message_sending),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("message-sending"))
                 }
                 ConversationProblems(state.conversationProblemsUi(expandedWork.toSet()), controller::retryConversationProblems)
                 state.messageEdit?.takeUnless { it.visible }?.let { edit ->

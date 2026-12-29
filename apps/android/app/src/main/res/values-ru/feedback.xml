@@ -42,4 +42,7 @@
     <string name="goal_pending_short">Изменение цели требует проверки</string>
     <string name="goal_rebase">Я проверил новую цель · оставить мой текст</string>
     <string name="message_sending">Отправляется…</string>
+    <string name="message_delivery_unconfirmed">Доставка не подтверждена</string>
+    <string name="message_sent_syncing">Отправлено · загружается история…</string>
+    <string name="message_queued_syncing">В очереди · синхронизация…</string>
 </resources>

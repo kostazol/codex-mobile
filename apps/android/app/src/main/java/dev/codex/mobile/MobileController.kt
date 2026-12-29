@@ -58,6 +58,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val mutable = MutableStateFlow(ScreenState())
     @Volatile private var downloadSelection = 0L
     val state = mutable.asStateFlow()
+    internal val outgoingMessages = OutgoingMessages()
     internal val dictationUiActions: DictationUiActions = ControllerDictationUiActions(this)
     internal val messageMediaUiActions: MessageMediaUiActions = ControllerMessageMediaUiActions(this)
     internal val goalUiActions: GoalUiActions = ControllerGoalUiActions(this)
@@ -104,7 +105,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private val sessions = sessionOwner.sessions
     internal val newChatCoordinator = NewChatDraftCoordinator(sessions, persistence, scope, now, newChatFiles,
-        ::scheduleSave, ::openCreatedServerChat)
+        ::scheduleSave, ::openCreatedServerChat, outgoingMessages::acceptFirst)
     internal val newChatDrafts get() = newChatCoordinator.state
     private val dictationProviderGate = Mutex()
     private var dictationProviderSettings: DictationProviderSettings? = null
@@ -177,8 +178,15 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         refreshDraft = { id -> if (state.value.selectedId == id) mutable.value = mutable.value.copy(draft = saved.drafts[id].orEmpty(), attachments = visibleAttachments(id)) },
         refresh = { foreground() }, revoked = ::clearPrivate,
         storageFailed = { mutable.value = mutable.value.copy(historyError = LOCAL_STATE_SAVE_ERROR) }, reportError = ::composerError,
-        changed = { next -> mutable.value = mutable.value.copy(sending = next.running, pendingSend = next.pendingSend, pendingStop = next.pendingStop,
-            commandUncertain = next.uncertain, commandCompatibilityIssue = next.compatibilityIssue, pendingCommand = next.pending) },
+        changed = { next ->
+            val reading = state.value
+            reading.outgoingOwner()?.let { outgoingMessages.observe(it, reading, next) }
+            mutable.value = mutable.value.copy(sending = next.running, pendingSend = next.pendingSend, pendingStop = next.pendingStop,
+                commandUncertain = next.uncertain, commandCompatibilityIssue = next.compatibilityIssue, pendingCommand = next.pending)
+        },
+        acceptedMessage = { id, request, action ->
+            state.value.outgoingOwner(id)?.let { outgoingMessages.accept(it, request, action) }
+        },
         acceptedSend = { id, completed ->
             notificationTarget()?.let { (binding, epoch) -> conversationNotifications.messageAccepted(binding, epoch, id, completed) }
             rememberMobileSendDestination(id)
@@ -977,6 +985,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     private suspend fun clearPrivate(message: String? = null) {
         val removed = saved
+        outgoingMessages.clearOrigin(removed.serverUrl)
         val abandoned = removed.newChatDrafts.values.filter { it.destination.origin == removed.serverUrl }
         if (newChatDrafts.value.active?.destination?.origin == removed.serverUrl) cancelNewChatDictation()
         sessions.invalidate()

@@ -75,6 +75,7 @@ internal data class NewChatDraftState(
     val error: String? = null, val recording: RecordedDictationState? = null,
     // Only the active editor holds an edit that cannot fit in the private store.
     val unsavedText: String? = null,
+    val submitting: Boolean = false,
 ) {
     val active get() = drafts[activeId]
     val editorText get() = unsavedText ?: active?.text.orEmpty()

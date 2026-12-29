@@ -139,6 +139,7 @@
         "apps/android/**/History*.kt",
         "apps/android/**/ChatMarkdown.kt",
         "apps/android/**/ChatMessage.kt",
+        "apps/android/**/OutgoingMessage*.kt",
         "apps/android/**/res/**/history_desktop_markup.xml",
         "apps/android/**/res/**/history_settings.xml",
         "apps/android/**/ChatTimeline.kt",
@@ -163,6 +164,7 @@
       ],
       "jvm": [
         "HistoryPresentationTest",
+        "OutgoingMessageTest",
         "CompactHistoryWorkTest",
         "HistoryMarkdownTest",
         "HistoryOwnershipStateTest",

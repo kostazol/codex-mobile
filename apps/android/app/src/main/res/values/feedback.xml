@@ -42,4 +42,7 @@
     <string name="goal_pending_short">Goal change needs review</string>
     <string name="goal_rebase">I reviewed the updated goal · keep my draft</string>
     <string name="message_sending">Sending…</string>
+    <string name="message_delivery_unconfirmed">Delivery unconfirmed</string>
+    <string name="message_sent_syncing">Sent · syncing history…</string>
+    <string name="message_queued_syncing">Queued · syncing…</string>
 </resources>

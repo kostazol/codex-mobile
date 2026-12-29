@@ -20,6 +20,7 @@ internal class NewChatDraftCoordinator(
     private val files: NewChatFiles?,
     private val scheduleSave: () -> Unit,
     private val open: (String, Chat) -> Unit,
+    private val accepted: (NewChatDraft, Chat) -> Unit = { _, _ -> },
 ) {
     private val mutable = MutableStateFlow(NewChatDraftState())
     val state = mutable.asStateFlow()
@@ -290,7 +291,7 @@ internal class NewChatDraftCoordinator(
         if (initial.message == null && initial.creation == null &&
             view.options?.supportsDraftChoice(initial.modelChoice) != true) return
         catalogJob?.cancel()
-        run {
+        run(submitting = true) {
             val source = captured(target, requireCreation = initial.thread == null && initial.creation == null)
             val verifyOwner = source.captureOwner()
             fun verified() { verify(target); verifyOwner() }
@@ -392,21 +393,22 @@ internal class NewChatDraftCoordinator(
             acceptedDestination = LastMobileDestination(draft.destination.copy(sourceThreadId = null), now(), draft.modelChoice,
                 draft.destination.projectFilter.takeIf { draft.modelChoice != null }))
         catalogJob?.cancel()
+        accepted(draft, thread)
         view = NewChatDraftState(drafts = storage.value.newChatDrafts)
         open(draft.destination.origin, thread)
         files?.remove(draft.files)
     }
 
-    private fun run(block: suspend () -> Unit) {
+    private fun run(submitting: Boolean = false, block: suspend () -> Unit) {
         if (operationJob?.isActive == true || view.busy) return
-        view = view.copy(busy = true, error = null)
+        view = view.copy(busy = true, error = null, submitting = submitting)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try { block() }
             catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 showError(error.message ?: "The selected PC could not confirm the action. The draft has been kept.")
             } finally {
-                view = view.copy(busy = false)
+                view = view.copy(busy = false, submitting = false)
             }
         }
         operationJob = job

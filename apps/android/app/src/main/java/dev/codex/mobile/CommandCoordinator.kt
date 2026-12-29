@@ -67,6 +67,7 @@ internal class CommandCoordinator(
     private val changed: (CommandObservation) -> Unit,
     private val acceptedSend: (String, List<String>) -> Unit = { _, _ -> },
     private val sentAttachments: (String, List<String>) -> Unit = { _, _ -> },
+    private val acceptedMessage: (String, MessageRequest, String) -> Unit = { _, _, _ -> },
 ) {
     private class Owner {
         val jobs = mutableMapOf<String, Job>()
@@ -173,6 +174,7 @@ internal class CommandCoordinator(
 
     private fun publishAcceptance(id: String, pending: PendingCommand, result: CommandResult) {
         if (pending.action == "send") {
+            pending.message?.let { acceptedMessage(id, it, result.action) }
             acceptedSend(id, pending.completedBeforeSend.takeIf { pending.message?.let { result.isAcceptedSend(it) } == true }.orEmpty())
             sentAttachments(id, pending.message?.attachmentIds.orEmpty())
         }

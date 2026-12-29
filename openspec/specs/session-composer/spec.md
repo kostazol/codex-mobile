@@ -103,16 +103,18 @@ show the explicit model and reasoning effort before the first send.
 - **THEN** Android locks the exact destination and input, prepares attachments
   there and durably reserves creation with explicit project or projectless
   intent. Duplicate taps share the same operation.
-- **AND** Android shows progress while creation, delivery or a requested receipt
-  check is in flight. A saved request becomes actionable once the attempt ends
-  with an unresolved result.
+- **AND** Android immediately shows the submitted text and file names in a
+  readable outgoing message with a sending status while creation, delivery or
+  a requested receipt check is in flight. A saved request becomes actionable
+  once the attempt ends with an unresolved result.
 - **AND** Android verifies the creation receipt and saves the real thread before
   retiring the creation operation. It verifies live composer choices and
   rejects conflicts, including queue-only ownership, before reserving a separate
   first-message operation with both values on that exact PC and thread.
 - **AND** if the pair becomes unavailable after the user taps Send, Android
   shows a supported replacement before it accepts another tap to submit.
-- **AND** accepted send opens that conversation and retires the draft.
+- **AND** accepted send opens that conversation and retires the draft, retaining
+  the outgoing message until its matching source history row is displayed.
 
 #### Scenario: A creation or first-message acknowledgement is missing
 - **WHEN** an acknowledgement is lost or the process stops between stages
@@ -294,10 +296,24 @@ allow an old completion to release, replay or publish into a newer operation.
   restore outcome remains fenced against repeat admission.
 
 ### Requirement: Durable command settlement
+
 Command reservation SHALL reach private persistent storage before owner dispatch.
 A failed reservation SHALL remain retryable without inventing delivery. Accepted
 results and confirmed refusals SHALL NOT be acknowledged before persistence.
 Storage retries SHALL retain the operation ID, payload binding and known outcome.
+
+#### Scenario: Display a submitted message while the PC acknowledges it
+- **WHEN** Android reserves an ordinary send, steer or queue submission
+- **THEN** the conversation immediately displays its exact text and attachment
+  names with a sending status. The submitted input is readable and the saved
+  reservation remains the delivery authority.
+- **AND** confirmed acceptance retains the preview until a matching visible
+  history message or exact queue operation appears. A previous identical prompt
+  does not replace the new outgoing message.
+- **AND** a definite refusal returns the editable draft, while an unresolved
+  delivery retains the preview and existing receipt or explicit review actions.
+  A local preview never authorizes cancellation, editing the in-flight request
+  or submitting it again.
 
 #### Scenario: Reservation cannot be saved
 - **WHEN** the PC cannot save a new command reservation

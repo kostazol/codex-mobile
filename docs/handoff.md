@@ -1,5 +1,18 @@
 # Local operation
 
+## Immediate outgoing message feedback
+
+Android 0.11.145 displays the exact locally reserved message and file names
+in a selectable history card during sending, first-chat creation and receipt
+recovery. Accepted sends retain the card until a matching timeline row or queue
+operation appears. A confirmed refusal restores the editable draft. The local
+projection is scoped to the paired source and thread and does not change write
+authority. Accepted previews are in-memory until history catches up. The original
+Remote reference describes pending text and Sending/Failed states. Current
+original first-send runtime behavior has not been verified.
+
+Run `node scripts/mobile.mjs validation run --summary` against the frozen change.
+
 ## Automatic Bridge catalog publication
 
 The public Windows release now prepares a catalog companion from the existing

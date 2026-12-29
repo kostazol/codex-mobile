@@ -68,6 +68,11 @@ class DispatchOwnershipScenarioTest {
             compose.waitUntil(5000) { controller.state.value.composer?.canSend == true && controller.state.value.queueCurrent }
             if (queue) edit("Old held edit") else compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
             compose.waitUntil(5000) { old.entered.isCompleted }
+            if (!queue) {
+                compose.onNodeWithTag("outgoing-message").assertIsDisplayed()
+                compose.onNodeWithText("Old held request").assertIsDisplayed()
+                compose.onNodeWithTag("message-sending").assertIsDisplayed()
+            }
             compose.runOnIdle { controller.logout() }
             compose.waitUntil(5000) { controller.state.value.let { it.session == null && !it.privateClearBusy && !it.privateClearPending } }
             compose.runOnIdle { controller.pair("https://new.example.invalid", "synthetic-enrollment") }
@@ -88,6 +93,10 @@ class DispatchOwnershipScenarioTest {
                 compose.onNodeWithTag("send-message").assertIsDisplayed().assertIsEnabled().performClick()
             }
             compose.waitUntil(5000) { fresh.entered.isCompleted }
+            if (!queue) {
+                compose.onNodeWithText("Old held request").assertDoesNotExist()
+                compose.onNodeWithText("New independent request").assertIsDisplayed()
+            }
             old.release.complete(Unit); compose.waitUntil(5000) { old.job.get()?.isCompleted == true }
             compose.runOnIdle { controller.select("other") }; compose.waitUntil(5000) { controller.state.value.selectedId == "other" }
             compose.runOnIdle { controller.select("shared-chat") }

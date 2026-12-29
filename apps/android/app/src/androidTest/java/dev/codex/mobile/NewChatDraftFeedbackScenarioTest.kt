@@ -30,10 +30,19 @@ class NewChatDraftFeedbackScenarioTest {
         val loseSendReply = CompletableDeferred<Unit>()
         val receiptRequested = AtomicReference<MessageRequest>()
         val releaseReceipt = CompletableDeferred<Unit>()
+        val releaseHistory = CompletableDeferred<Unit>()
         val sends = AtomicInteger()
         val peer = object : MobileApi by reference {
             override suspend fun identity(token: String) = reference.identity(token).copy(capabilities = session.capabilities)
             override suspend fun newComposer(token: String) = reference.composer(token, thread.id)
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                if (id != thread.id) return reference.history(token, id, cursor, revision)
+                releaseHistory.await()
+                val message = Message("first-user", "user", "First message")
+                val turn = Turn("first-turn", "inProgress", messages = listOf(message), outline = TimelinePage(1, id,
+                    "first-turn", listOf(TimelineEvent(message.id, "message", message = message)), revision = "first-outline", observedAt = 1, grouped = true))
+                return Reply(HistoryPage(1, id, listOf(turn), revision = "first-history", observedAt = 1))
+            }
             override suspend fun createThread(token: String, request: CreateThreadRequest): CreateThreadResult {
                 creationStarted.complete(Unit)
                 releaseCreation.await()
@@ -75,6 +84,9 @@ class NewChatDraftFeedbackScenarioTest {
             compose.waitUntil(5000) { creationStarted.isCompleted }
             assertNotNull(controller.newChatDrafts.value.active?.creation)
             assertTrue(controller.newChatDrafts.value.busy)
+            compose.onNodeWithTag("outgoing-message").assertIsDisplayed()
+            compose.onNodeWithText("First message").assertIsDisplayed()
+            compose.onNodeWithTag("message-sending").assertIsDisplayed()
             compose.onNodeWithTag("send-message").assertIsNotEnabled()
             retry.assertDoesNotExist()
 
@@ -82,19 +94,30 @@ class NewChatDraftFeedbackScenarioTest {
             compose.waitUntil(5000) { sendStarted.isCompleted }
             val pending = requireNotNull(controller.newChatDrafts.value.active?.message)
             assertTrue(controller.newChatDrafts.value.busy)
+            compose.onNodeWithText("First message").assertIsDisplayed()
             compose.onNodeWithTag("send-message").assertIsNotEnabled()
             retry.assertDoesNotExist()
 
             loseSendReply.complete(Unit)
             compose.waitUntil(5000) { !controller.newChatDrafts.value.busy }
+            compose.onNodeWithText("First message").assertIsDisplayed()
+            compose.onNodeWithTag("outgoing-message-status").assertIsDisplayed()
             retry.assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitUntil(5000) { receiptRequested.get() != null }
             assertEquals(pending, receiptRequested.get())
             retry.assertDoesNotExist()
             releaseReceipt.complete(Unit)
             compose.waitUntil(5000) { controller.newChatDrafts.value.active == null }
+            compose.waitUntil(5000) { controller.state.value.selectedId == thread.id }
+            compose.onNodeWithText("First message").assertIsDisplayed()
+            compose.onNodeWithTag("outgoing-message-status").assertIsDisplayed()
+            releaseHistory.complete(Unit)
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("history-message-first-user").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
+            compose.onNodeWithText("First message").assertIsDisplayed()
             assertEquals(1, sends.get())
         } finally {
+            releaseHistory.complete(Unit)
             compose.runOnIdle { controller.background() }
             scope.cancel()
         }
