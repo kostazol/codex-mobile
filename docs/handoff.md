@@ -1,5 +1,21 @@
 # Local operation
 
+## Bridge shared account switching 0.11.158
+
+A shared managed App Server can select ChatGPT or an accountless `codex-lb`
+route while preserving the same device pairing. Bridge verifies the live
+Codex profile and provider before choosing the latter, even if a previous
+OAuth sign-in remains stored. Switching sources fences pending work from
+the former account and returning to ChatGPT revalidates the native sign-in.
+ChatGPT quota and dictation remain account features. The dedicated
+provider-only installation retains its explicit mode.
+
+The local baseline on Bridge 0.11.156 reproduced a healthy listener with
+`codex_account_missing` in the same profile that natively confirmed the
+accountless provider. Validate the new package with
+`node scripts/mobile.mjs validation run --summary` and use the preserved-pairing
+readback on the installed profile after the guarded Windows Setup update.
+
 ## Windows Bridge 0.11.156
 
 Bridge checks releases and compatibility in parallel with separate 90 and

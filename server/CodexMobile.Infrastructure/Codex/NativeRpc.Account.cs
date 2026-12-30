@@ -192,7 +192,7 @@ public sealed partial class NativeRpc
         {
             account = await ReadNativeAccount(Admission.IdentityRead).ConfigureAwait(false);
             if (IsAccountlessProvider(account))
-                return await ReadLocalCodexLbAsync(connection, cancellationToken).ConfigureAwait(false);
+                return await ReadLocalCodexLbAsync(connection, cancellationToken, Admission.Identity).ConfigureAwait(false);
         }
 
         var synchronized = localAccount is not null && mode == NativeRpcMode.Shared &&

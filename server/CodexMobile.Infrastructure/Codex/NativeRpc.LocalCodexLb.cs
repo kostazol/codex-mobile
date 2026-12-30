@@ -49,10 +49,11 @@ public sealed partial class NativeRpc
         }
     }
 
-    private async Task<NativeAccountObservation> ReadLocalCodexLbAsync(Connection connection, CancellationToken cancellationToken)
+    private async Task<NativeAccountObservation> ReadLocalCodexLbAsync(Connection connection, CancellationToken cancellationToken,
+        Admission firstRead = Admission.IdentityRead)
     {
         if (!connection.LocalCodexLbHomeVerified) throw LocalCodexLbHomeMismatch();
-        var before = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.IdentityRead).ConfigureAwait(false));
+        var before = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: firstRead).ConfigureAwait(false));
         // Once the first route was observed, an incomplete comparison must fail closed.
         var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false);
         if (!IsAccountlessProvider(account)) throw CodexLbUnavailable();
