@@ -242,7 +242,13 @@ class ComposerReferenceScenarioTest {
             compose.onNodeWithTag("effort-medium").assertIsEnabled().assertIsDisplayed()
             compose.onNodeWithTag("model-menu").assertIsEnabled().assertIsDisplayed()
             compose.onNodeWithTag("speed-menu").performScrollTo().assertIsEnabled().assertIsDisplayed()
-            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            // The non-focusable popup retains the IME's input connection. System
+            // Back may close the keyboard and collapse the composer; choosing the
+            // already-selected effort dismisses the menu without changing the draft.
+            compose.onNodeWithTag("effort-medium").performScrollTo().assertIsEnabled().performTouchInput { click(center) }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("model-settings-menu").fetchSemanticsNodes().isEmpty() }
+            focusEditor()
+            assertCenteredModelRow(label, "Средний", "send-message", ellipsized = true)
             compose.onNode(inPicker and hasText(label), useUnmergedTree = true).performTouchInput { click(center) }
             compose.onNodeWithTag("model-settings-menu").assertIsDisplayed()
             assertTrue(fixture.api.sent.isEmpty())
