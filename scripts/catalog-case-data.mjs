@@ -4,7 +4,14 @@ import path from 'node:path';
 // Build tooling only. The finished backend uses the generated integer tables
 // and C# algorithm; it never starts Node to normalize a project name or cursor.
 export function catalogCaseData() {
-  if (process.versions.unicode !== '16.0') throw Error('Review the legacy search casing contract before changing its Unicode version.');
+  if (!['16.0','17.0'].includes(process.versions.unicode)) throw Error('Review the legacy search casing contract before changing its Unicode version.');
+  // Node 24 uses Unicode 17. Keep the frozen Unicode 16 oracle independent
+  // of the host. Deltas cover every scalar and every UTF-16 uppercase unit.
+  // server-migration.test.mjs compares the entire generated table byte for byte.
+  const addedLower = /[\ua7ce\ua7d2\ua7d4\u{16ea0}-\u{16eb8}]/u;
+  const addedUpper = /[\ua7cf\ua7d3\ua7d5]/u;
+  const addedCased = /[\ua7ce\ua7cf\ua7d2\ua7d4\ua7f1\u{16ea0}-\u{16eb8}\u{16ebb}-\u{16ed3}]/u;
+  const addedIgnorable = /[\u1acf-\u1add\u1ae0-\u1aeb\ua7f1\u{10ec5}\u{10efa}\u{10efb}\u{11b60}\u{11b62}-\u{11b64}\u{11b66}\u{11dd9}\u{16ff2}\u{16ff3}\u{1e6e3}\u{1e6e6}\u{1e6ee}\u{1e6ef}\u{1e6f5}\u{1e6ff}]/u;
   const lower = [], cased = [], ignorable = [], changes = [], upperUnits = [];
   const ranges = (predicate, output) => {
     let start;
@@ -16,14 +23,18 @@ export function catalogCaseData() {
   };
   for (let point = 0; point < 0x110000; point++) {
     const input = String.fromCodePoint(point), result = input.toLowerCase();
-    if (input === result) continue;
+    if (input === result || addedLower.test(input)) continue;
     const values = [...result];
     if (values.length !== 1 && point !== 0x130) throw Error('A new full lowercase expansion requires review.');
     if (point !== 0x130) lower.push(point, result.codePointAt(0));
     changes.push({ input, expected: result });
   }
-  ranges(value => /\p{Cased}/u.test(value), cased); ranges(value => /\p{Case_Ignorable}/u.test(value), ignorable);
-  for (let unit=0;unit<=0xffff;unit++) { const input=String.fromCharCode(unit), expected=input.toUpperCase(); if(input!==expected)upperUnits.push({unit,expected}); }
+  ranges(value => value === '\u0295' || (/\p{Cased}/u.test(value) && !addedCased.test(value)), cased);
+  ranges(value => /\p{Case_Ignorable}/u.test(value) && !addedIgnorable.test(value), ignorable);
+  for (let unit=0;unit<=0xffff;unit++) {
+    const input=String.fromCharCode(unit), expected=input.toUpperCase();
+    if(input!==expected && !addedUpper.test(input)) upperUnits.push({unit,expected});
+  }
   const array = (name, values) => `    internal static readonly int[] ${name} = [\n${Array.from({ length: Math.ceil(values.length / 16) }, (_, i) => '        ' + values.slice(i * 16, i * 16 + 16).map(value => '0x' + value.toString(16)).join(', ') + ',').join('\n')}\n    ];\n`;
   const escaped=value=>Array.from({length:value.length},(_,i)=>'\\u'+value.charCodeAt(i).toString(16).padStart(4,'0')).join('');
   const upper='    internal static readonly System.Collections.Generic.IReadOnlyDictionary<char,string> UpperUnit = new System.Collections.Generic.Dictionary<char,string>\n    {\n'+upperUnits.map(({unit,expected})=>`        ['\\u${unit.toString(16).padStart(4,'0')}'] = "${escaped(expected)}",`).join('\n')+'\n    };\n';
