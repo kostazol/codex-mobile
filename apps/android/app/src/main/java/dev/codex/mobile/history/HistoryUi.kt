@@ -64,7 +64,8 @@ internal fun ScreenState.historyPagingUi(): HistoryPagingUiState {
 
 internal data class ConversationProblemsUiState(val selectedId: String?, val serverSelectionGeneration: Int,
     val readRecoveryPending: Boolean, val messages: List<String>, val requiresPcServerChanges: Boolean,
-    val backgroundRetryOnly: Boolean, val earlierOnly: Boolean = false)
+    val backgroundRetryOnly: Boolean, val earlierOnly: Boolean = false,
+    val failedArea: ConversationReadArea? = null, val activityConfirmedAt: Long? = null)
 internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = historyPosition.expandedWork.toSet()): ConversationProblemsUiState {
     val compatibility = currentDesktopCompatibilityIssues()
     val failures = conversationReadFailures(this, expandedWork)
@@ -73,7 +74,11 @@ internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = hist
         failures.isNotEmpty() && failures.all { it.backgroundRetry }
     return ConversationProblemsUiState(selectedId, serverSelectionGeneration, readRecoveryPending,
         messages.map { it.trim().replace(Regex("\\s+"), " ") }.distinct(), compatibility.isNotEmpty(), backgroundRetryOnly,
-        earlierOnly = onlyEarlierReadsFailed(failures))
+        earlierOnly = onlyEarlierReadsFailed(failures),
+        failedArea = failures.map { it.area }.distinct().singleOrNull(),
+        activityConfirmedAt = selectedActivitySync()?.confirmedAt?.takeIf {
+            !activityCurrent && (activityError != null || historyError != null) && it in 1..253402300799999L
+        })
 }
 
 internal interface HistoryTimelineUiActions {

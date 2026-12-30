@@ -1,5 +1,6 @@
 package dev.codex.mobile
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -11,6 +12,45 @@ import org.junit.Test
 
 class ChatStatusScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun agentTimingAndSingleReadRecoverySeparateLostContactFromCompletion() {
+        val now = System.currentTimeMillis()
+        val page = ActivityPage(1, "chat", "turn", "running", emptyList(), revision = "live", observedAt = now,
+            progress = ActivityProgress("step", "Reading project"))
+        val sync = ActivityObservation().confirmActivity(page, false, now, System.nanoTime())
+        val turn = Turn("turn", "inProgress", startedAt = now - 90_000, messages = emptyList())
+        var state by mutableStateOf(ScreenState(selectedId = "chat", activity = page, activityCurrent = true, activitySync = sync,
+            history = HistoryPage(1, "chat", listOf(turn), revision = "h", observedAt = now)))
+        var retries = 0
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                CompositionLocalProvider(LocalConversationRecovery provides true) {
+                    Column {
+                        ChatActivityProgress(state.activityProgressUi()) { error("Unexpected separate activity retry") }
+                        ConversationProblems(state.conversationProblemsUi()) { retries++ }
+                    }
+                }
+            }
+        }
+        val time = android.text.format.DateFormat.getTimeFormat(compose.activity).format(java.util.Date(now))
+        compose.onNodeWithTag("activity-timing").assertIsDisplayed().assertTextContains(time, substring = true)
+        compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(activityCurrent = false, activityError = FAILURE_OFFLINE, historyError = FAILURE_OFFLINE) }
+        compose.onNodeWithTag("activity-timing").assertDoesNotExist()
+        compose.onNodeWithTag("activity-headline").assertTextContains("Reading project", substring = true)
+        compose.onNodeWithTag("activity-retry").assertDoesNotExist()
+        compose.onNodeWithTag("activity-confirmed", useUnmergedTree = true).assertIsDisplayed().assertTextContains(time, substring = true)
+        compose.onNodeWithText(compose.activity.getString(R.string.sync_offline), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("conversation-retry").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, retries)
+            state = state.copy(activityCurrent = true, activityError = null, historyError = null)
+        }
+        compose.onNodeWithTag("conversation-problems").assertDoesNotExist()
+        compose.onNodeWithTag("activity-timing").assertIsDisplayed()
+        compose.runOnIdle { state = state.copy(activity = page.copy(phase = "idle")) }
+        compose.onNodeWithTag("activity-progress").assertDoesNotExist()
+    }
 
     @Test fun longTitlesKeepTheirLiveStatusVisibleInRecentAndPriorityWithLargeText() {
         val title = "Почему-то не открываются картинки и документы в сообщениях, разберись с причиной и исправь отображение ".repeat(3)

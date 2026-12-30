@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -592,11 +593,17 @@ class MainActivity : ComponentActivity() {
         initialFirstVisibleItemScrollOffset = if (restoredIndex != null || savedUngrouped) state.historyPosition.offset else 0,
     )
     var followLatest by remember(chatId) { mutableStateOf(state.historyPosition.followLatest) }
-    var seekingPrompt by remember(chatId) { mutableStateOf(false) }
-    var promptError by remember(chatId) { mutableStateOf<String?>(null) }
-    var noPrompt by remember(chatId) { mutableStateOf(false) }
-    var promptAttempt by remember(chatId) { mutableIntStateOf(0) }
-    var promptJob by remember(chatId) { mutableStateOf<Job?>(null) }
+    var seekingPrompt by remember(chatId, serverGeneration) { mutableStateOf(false) }
+    var promptError by remember(chatId, serverGeneration) { mutableStateOf<String?>(null) }
+    var noPrompt by remember(chatId, serverGeneration) { mutableStateOf(false) }
+    var promptAttempt by remember(chatId, serverGeneration) { mutableIntStateOf(0) }
+    var promptJob by remember(chatId, serverGeneration) { mutableStateOf<Job?>(null) }
+    var historyFindOpen by remember(chatId, serverGeneration) { mutableStateOf(false) }
+    var historyQuery by remember(chatId, serverGeneration) { mutableStateOf("") }
+    var searchTarget by remember(chatId, serverGeneration) { mutableStateOf<LatestPromptTarget?>(null) }
+    var ownTarget by remember(chatId, serverGeneration) { mutableStateOf<LatestPromptTarget?>(null) }
+    var lastSeek by remember(chatId, serverGeneration) { mutableStateOf(HistorySeek()) }
+    var panelSeek by remember(chatId, serverGeneration) { mutableStateOf(false) }
     var latestJump by remember(chatId) { mutableStateOf<Job?>(null) }
     var latestJumpActive by remember(chatId) { mutableStateOf(false) }
     fun cancelPrompt() {
@@ -622,11 +629,13 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(dragging) {
         if (dragging) {
             cancelPrompt()
+            ownTarget = null
             latestJump?.cancel()
             pagingDragRequested = false; pagingHasDrag = true
         }
     }
-    LaunchedEffect(conversationVisible) { if (!conversationVisible) cancelPrompt() }
+    LaunchedEffect(conversationVisible) { if (!conversationVisible) { cancelPrompt(); historyFindOpen = false; searchTarget = null; ownTarget = null } }
+    BackHandler(historyFindOpen && conversationVisible) { cancelPrompt(); historyFindOpen = false; searchTarget = null }
     fun loadFromGesture() {
         if (!pagingDragRequested && currentServer() && !seekingPrompt && !latestJumpActive) { pagingDragRequested = true; readingMode(false); controller.loadEarlierHistory(explicit = false) }
     }
@@ -647,6 +656,7 @@ class MainActivity : ComponentActivity() {
     var disclosureAnchor by remember(chatId) { mutableStateOf<Pair<String, Int>?>(null) }
     fun revealLatest(animate: Boolean = true) {
         cancelPrompt()
+        ownTarget = null
         latestJump?.cancel()
         readingMode(true)
         controller.revealLatestHistory()
@@ -667,14 +677,17 @@ class MainActivity : ComponentActivity() {
         latestJump = job; job.start()
     }
     val promptResources = LocalResources.current
-    fun seekPrompt() {
+    fun seekHistory(request: HistorySeek, inPanel: Boolean) {
         if (chatId == null || !currentServer() || seekingPrompt) return
         latestJump?.cancel()
         val attempt = ++promptAttempt
+        lastSeek = request; panelSeek = inPanel
         seekingPrompt = true; promptError = null; noPrompt = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val target = visibleLatestPrompt(state, rows) ?: controller.seekLatestPrompt(state.historyThreadOwner())
+                val localResult = if (request.query == null) visibleHistorySearch(state, rows, request)
+                    else withContext(Dispatchers.Default) { visibleHistorySearch(state, rows, request) }
+                val target = if (localResult != null) localResult.target else controller.seekHistoryTarget(state.historyThreadOwner(), request)
                 if (promptAttempt != attempt || !currentServer()) return@launch
                 if (target == null) { noPrompt = true; return@launch }
                 followLatest = false
@@ -691,6 +704,8 @@ class MainActivity : ComponentActivity() {
                     if (room > 0) list.scrollToItem(item.index, -room)
                 }
                 saveReadingPosition(false)
+                ownTarget = target
+                if (request.query != null) searchTarget = target
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -701,7 +716,7 @@ class MainActivity : ComponentActivity() {
                         "latest_prompt_timeout" -> R.string.history_prompt_timeout
                         "latest_prompt_changed", "group_changed" -> R.string.history_prompt_changed
                         "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> R.string.history_prompt_incomplete
-                        else -> R.string.history_prompt_unavailable
+                        else -> if (inPanel) R.string.history_search_unavailable else R.string.history_prompt_unavailable
                     }
                     promptError = promptResources.getString(resource)
                 }
@@ -711,8 +726,25 @@ class MainActivity : ComponentActivity() {
         }
         promptJob = job; job.start()
     }
+    fun seekPrompt() = seekHistory(HistorySeek(), false)
+    fun seekText(direction: HistorySeekDirection, restart: Boolean = false) {
+        val query = historyQuery.trim().takeIf { it.isNotEmpty() } ?: return
+        if (restart) searchTarget = null
+        seekHistory(HistorySeek(query, direction, searchTarget?.key), true)
+    }
+    fun seekOwn(direction: HistorySeekDirection) {
+        // A gesture may place the viewport on a group or a nested event. Use
+        // the nearest root boundary rather than a key hidden inside its body.
+        val index = (list.firstVisibleItemIndex - visibleOutgoing.size).coerceAtLeast(0)
+        val viewportAnchor = if (followLatest) null else rows.drop(index).firstNotNullOfOrNull { row ->
+            val root = state.timelines[row.turn.id]?.page ?: row.turn.outline
+            row.key.takeIf { key -> root?.events?.any { timelineEventKey(row.turn.id, it.id) == key || it.group?.key == key } == true }
+        }
+        seekHistory(HistorySeek(direction = direction, anchorKey = ownTarget?.key ?: viewportAnchor), true)
+    }
     fun anchorDisclosure(key: String) {
         cancelPrompt()
+        ownTarget = null
         val layout = list.layoutInfo
         // A short, bottom-aligned conversation has unused space above it. Keep
         // that space as scrollable padding when a disclosure starts growing;
@@ -738,7 +770,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     DisposableEffect(chatId, list, serverGeneration) {
-        onDispose { saveReadingPosition(latestFollowLatest) }
+        onDispose { promptJob?.cancel(); saveReadingPosition(latestFollowLatest) }
     }
     LaunchedEffect(list, chatId) {
         var wasScrolling = false
@@ -792,10 +824,12 @@ class MainActivity : ComponentActivity() {
     val footerHeight = (maxHeight - headerInset).coerceAtLeast(0.dp)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (history == null && !state.historyBusy && visibleOutgoing.isEmpty()) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (history == null && !state.historyBusy && visibleOutgoing.isEmpty() && state.historyError == null) Text(stringResource(R.string.ui_no_messages), Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.fillMaxSize().nestedScroll(earlierGesture).testTag("history-list").semantics { stateDescription = historyDescription }, state = list, reverseLayout = true, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerInset + 12.dp + with(density) { disclosureTopSpace.toDp() }, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (savedUngrouped && rows.none { it.serverProjected }) 24.dp else 8.dp, Alignment.Bottom)) {
                 items(visibleOutgoing, key = { "outgoing-${it.operationId}" }) { message -> OutgoingMessageCard(message) }
-                items(rows, key = { it.key }) { row -> Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = null, fadeOutSpec = null)) { ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup = { key ->
+                items(rows, key = { it.key }) { row -> Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = null, fadeOutSpec = null).then(
+                    if (historyFindOpen && searchTarget?.key == row.key) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)).testTag("history-search-match") else Modifier
+                )) { ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup = { key ->
                     anchorDisclosure(key)
                 }) { key ->
                     anchorDisclosure(key)
@@ -807,7 +841,7 @@ class MainActivity : ComponentActivity() {
                 } } }
                 if (history != null) item(key = "history-earlier-boundary") {
                     HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions, onLoadLatest = { revealLatest() }) {
-                        if (currentServer()) { cancelPrompt(); readingMode(false); controller.loadEarlierHistory() }
+                        if (currentServer()) { cancelPrompt(); ownTarget = null; readingMode(false); controller.loadEarlierHistory() }
                     }
                 }
             }
@@ -817,19 +851,25 @@ class MainActivity : ComponentActivity() {
             if (awayFromLatest || newerHidden) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
                 IconButton(onClick = { revealLatest() }, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
             }
+            if (history != null && !historyFindOpen) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)) {
+                IconButton(onClick = { cancelPrompt(); historyFindOpen = true }, modifier = Modifier.testTag("history-search-open")) {
+                    ChatIcon(ChatGlyph.Search, stringResource(R.string.history_search_open))
+                }
+            }
             if (history != null && history.turns.isNotEmpty()) Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp), horizontalAlignment = Alignment.End) {
-                if (promptError != null || noPrompt) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                if (!panelSeek && (promptError != null || noPrompt)) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 4.dp).testTag("last-prompt-status")) {
                     Column(Modifier.padding(10.dp)) {
                         Text(promptError?.let { userErrorText(it) } ?: stringResource(R.string.history_prompt_none), style = MaterialTheme.typography.bodySmall)
                         if (promptError != null) TextButton(onClick = ::seekPrompt, modifier = Modifier.testTag("last-prompt-retry")) { Text(stringResource(R.string.ui_retry)) }
                     }
                 }
-                if (seekingPrompt) Text(stringResource(R.string.history_prompt_loading), style = MaterialTheme.typography.labelSmall,
+                if (seekingPrompt && !panelSeek) Text(stringResource(R.string.history_prompt_loading), style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.testTag("last-prompt-loading").background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(8.dp))
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp) {
-                    IconButton(onClick = { if (seekingPrompt) cancelPrompt() else seekPrompt() }, modifier = Modifier.testTag("scroll-to-last-prompt")) {
-                        if (seekingPrompt) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    IconButton(enabled = !seekingPrompt || !panelSeek, onClick = { if (seekingPrompt) cancelPrompt() else seekPrompt() }, modifier = Modifier.testTag("scroll-to-last-prompt")) {
+                        if (seekingPrompt && !panelSeek) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 1.5.dp)
                             ChatIcon(ChatGlyph.Close, stringResource(R.string.history_prompt_cancel), Modifier.size(13.dp))
                         }
@@ -838,6 +878,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (historyFindOpen) HistoryFindPanel(historyQuery, onQuery = { value ->
+            cancelPrompt(); historyQuery = value; searchTarget = null
+        }, hasMatch = searchTarget != null, busy = seekingPrompt && panelSeek, available = !seekingPrompt,
+            error = promptError.takeIf { panelSeek }, noResult = noPrompt.takeIf { panelSeek } == true, lastSeek = lastSeek,
+            onFind = { seekText(HistorySeekDirection.Older, restart = true) }, onOlderMatch = { seekText(HistorySeekDirection.Older) },
+            onNewerMatch = { seekText(HistorySeekDirection.Newer) }, onOlderRequest = { seekOwn(HistorySeekDirection.Older) },
+            onNewerRequest = { seekOwn(HistorySeekDirection.Newer) }, onRetry = { seekHistory(lastSeek, true) }, onCancel = ::cancelPrompt,
+            onClose = { cancelPrompt(); historyFindOpen = false; searchTarget = null })
         Box(Modifier.heightIn(max = footerHeight)) {
             Column {
                 // Measure the editor first. Supporting controls share the remaining

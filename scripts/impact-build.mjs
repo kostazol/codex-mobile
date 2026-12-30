@@ -28,11 +28,11 @@ export async function requirePreparedImpactApk(root,{retainedBuild,entry}={}){
 
 // Called only by the runner, under its validation lock, after verifying the
 // raw proof against the current stage key. Check both siblings before writing.
-export async function restoreBuildCache(root,raw){
+export async function restoreBuildCache(root,raw,{preview=false}={}){
  const build={schema:2,compileInputs:raw.compileInputs,key:raw.key,apkSha256:raw.candidateApkSha256,testsSha256:raw.instrumentationApkSha256};
- return checkOutputs(root,build,raw,{restore:true,locked:true});
+ return checkOutputs(root,build,raw,{restore:true,locked:true,preview});
 }
-async function checkOutputs(root,build,raw,{restore,locked=false}){
+async function checkOutputs(root,build,raw,{restore,locked=false,preview=false}){
  const protectedState=[path.join(root,'.local/bff')];
  const inputs=build.compileInputs?.sha256;
  if(build.schema!==2||!/^[a-f0-9]{64}$/.test(build.key??'')||inputs!==(await compileInputs(root)).sha256)
@@ -58,7 +58,7 @@ async function checkOutputs(root,build,raw,{restore,locked=false}){
  }
  // Only restore absent Gradle outputs from the admitted pair. Existing bytes
  // must match even when their sibling has been cleaned.
- if(missing.length){
+ if(missing.length&&!preview){
   const file=path.join(root,'.local/validation-runner.lock');
   const lock=locked?null:await open(file,'wx');
   try{

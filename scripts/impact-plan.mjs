@@ -67,6 +67,19 @@ async function readInputs(root,files) {
 }
 function dependencies(manifest,ids){const all=new Set(ids);function add(id){for(const dep of [...manifest.modules[id].dependsOn??[],...Object.keys(manifest.modules).filter(x=>manifest.modules[x].consumers?.includes(id))])if(!all.has(dep)){all.add(dep);add(dep);}}for(const id of ids)add(id);return all;}
 const uniq=values=>[...new Set(values)].sort();
+function selectNodeChecks(entries,inventory,changed){
+  const tests=inventory.filter(file=>/^tests\/.*\.test\.(?:mjs|ts)$/.test(file));
+  const selected=new Set();
+  for(const pattern of uniq(entries.flatMap(entry=>entry.node??[]))){
+    const matchesPattern=tests.filter(file=>matches(pattern,file));
+    if(!matchesPattern.length)throw Error('Impact test pattern has no files: '+pattern);
+    for(const file of matchesPattern)selected.add(file);
+  }
+  // Changed and new test files are still run even when their owner declares a narrower list.
+  const changedPaths=new Set(changed);
+  for(const test of tests)if(changedPaths.has(test))selected.add(test);
+  return [...selected].sort();
+}
 // Reviewed forward changes to the complete app build script. An unfamiliar
 // script, including one with matching text in a Kotlin string, keeps full scope.
 const reviewedAndroidTestGradleStates=[
@@ -120,9 +133,13 @@ export async function createImpactPlan(root,{base,modules=[],files:specifiedFile
   const changedJvm=files.filter(f=>/apps\/android\/.*\/src\/test\/.*Test\.kt$/.test(f)).map(f=>path.basename(f,'.kt'));
   const changedCSharp=[];for(const f of files.filter(f=>/^server\/CodexMobile.Tests\/.*Tests?\.cs$/.test(f)))try{changedCSharp.push(...[...(await readFile(path.join(root,f),'utf8')).matchAll(/\bclass\s+([A-Za-z0-9_]+Tests?)\b/g)].map(x=>x[1]));}catch(e){if(e.code!=='ENOENT')throw e;try{changedCSharp.push(...[...git(root,['show',baseline+':'+f]).matchAll(/\bclass\s+([A-Za-z0-9_]+Tests?)\b/g)].map(x=>x[1]));}catch{}}
   const jvm=uniq([...entries.flatMap(x=>x.jvm??[]),...changedJvm]),csharp=uniq([...entries.flatMap(x=>x.csharp??[]),...changedCSharp]);
-  const nodePatterns=uniq(entries.flatMap(x=>x.node??[]));
-  const node=uniq([...allFiles.filter(f=>nodePatterns.some(p=>matches(p,f))),...files.filter(f=>/^tests\/.*\.test\.(?:mjs|ts)$/.test(f)&&allFiles.includes(f))]);
-  for(const pattern of nodePatterns)if(!node.some(f=>matches(pattern,f)))throw Error('Impact test pattern has no files: '+pattern);
+  const node=selectNodeChecks(entries,allFiles,files);
+  // Git still lists tracked files deleted from the working tree. Reject a
+  // missing selector at planning time, before any compiled output can be used.
+  await Promise.all(node.map(async file=>{
+    const info=await lstat(path.join(root,file)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    if(!info?.isFile()||info.isSymbolicLink())throw Error('Impact test pattern has no files: '+file);
+  }));
   const changedNative=[];
   for(const f of files.filter(f=>/apps\/android\/.*\/src\/androidTest\/.*\.kt$/.test(f)))try{changedNative.push(...nativeClassesInSource(await readFile(path.join(root,f),'utf8')).filter(x=>x.methods.length).map(x=>x.suite));}catch(e){if(e.code!=='ENOENT')throw e;try{changedNative.push(...nativeClassesInSource(git(root,['show',baseline+':'+f])).filter(x=>x.methods.length).map(x=>x.suite));}catch{}}
   const native=uniq([...entries.flatMap(x=>x.native??[]),...changedNative.filter(x=>x!=='LivePushScenarioTest')]),nativeDotnet=uniq(entries.flatMap(x=>x.nativeDotnet??[]));

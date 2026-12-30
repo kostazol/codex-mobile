@@ -5483,6 +5483,104 @@
           "test": "onlyExplicitNullFromTheServerConfirmsNoProject"
         }
       ]
+    },
+    {
+      "id": "tooling.validation-forecast",
+      "behavior": "A read-only forecast explains planned reuse. Reviewed Node test groups retain independent evidence and isolated fixtures may overlap a separate local worker. Source-only release and security receipt changes select their required tests without emulator work.",
+      "checks": [
+        {
+          "layer": "node",
+          "suite": "impact-plan.test.mjs",
+          "test": "publication and security receipt changes run their exact Node profiles and final security without an emulator"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-plan.test.mjs",
+          "test": "reviewed delivery paths do not suppress conservative fallback or Android changes"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-plan.test.mjs",
+          "test": "Node selectors must name actual test entries instead of matching only helper files"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-plan.test.mjs",
+          "test": "activity and history synchronization sources and localized strings select their owning APK features"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-scheduling.test.mjs",
+          "test": "reviewed Node groups preserve every suite and invalidate only consumers of a changed helper"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-scheduling.test.mjs",
+          "test": "local scanner and delivery fixtures overlap only their independent peer and CI stays serial"
+        },
+        {
+          "layer": "node",
+          "suite": "impact-reuse-execution.test.mjs",
+          "test": "explain verifies the cached pair and expiry without restoring files or changing admission"
+        }
+      ]
+    },
+    {
+      "id": "history.search",
+      "behavior": "Find message text and move between standalone requests in both directions within one chat. Preserve the draft, skip closed groups and signal incomplete reads separately from an exhausted search.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "historyTextSearchNavigatesRootAndHistoryPagesWithoutOpeningGroups"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "requestNavigationSkipsQuestionOnlyRepliesAndDoesNotWrap"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending"
+        }
+      ]
+    },
+    {
+      "id": "activity.sync",
+      "behavior": "Show elapsed work and observed progress separately from PC read confirmations. A failed read retains the last known phase with one recovery action.",
+      "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ActivityCoordinatorTest",
+          "test": "unchangedActivityConfirmsTheConnectionWithoutInventingProgressAndFailuresRetainOnlyThisChat"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "durationRequiresMatchingCurrentTurnAndUsesElapsedTimeInsteadOfPhoneClock"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "failedStatusReadPreservesLastPhaseWithoutMakingItCurrentOrClaimingCompletion"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ChatStatusPresentationTest",
+          "test": "anUnchangedOutlineAndAUserPromptAreNotNewAgentSteps"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ConversationReadProblemsTest",
+          "test": "onlyAnUnconfirmedAgentGetsALastContactLabelAndFailuresNameTheirOwnSource"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ChatStatusScenarioTest",
+          "test": "agentTimingAndSingleReadRecoverySeparateLostContactFromCompletion"
+        }
+      ]
     }
   ]
 }

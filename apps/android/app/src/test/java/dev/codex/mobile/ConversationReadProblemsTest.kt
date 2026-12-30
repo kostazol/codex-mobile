@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationReadProblemsTest {
+    @Test fun onlyAnUnconfirmedAgentGetsALastContactLabelAndFailuresNameTheirOwnSource() {
+        val page = ActivityPage(1, "chat", "turn", "running", emptyList(), revision = "a", observedAt = 1000)
+        val sync = ActivityObservation().confirmActivity(page, false, 3000, 0)
+        val state = ScreenState(selectedId = "chat", activity = page, activitySync = sync)
+        val failed = state.copy(activityError = FAILURE_DNS, queueError = FAILURE_DNS)
+        val outage = failed.conversationProblemsUi()
+        assertEquals(R.string.sync_dns, outage.problemTitle())
+        assertEquals(3000L, outage.activityConfirmedAt)
+        assertEquals(listOf(FAILURE_DNS), outage.messages)
+        assertNull(failed.copy(selectedId = "another").conversationProblemsUi().activityConfirmedAt)
+        val queue = state.copy(activityCurrent = true, queueError = "Unavailable").conversationProblemsUi()
+        assertEquals(R.string.sync_queue, queue.problemTitle())
+        assertNull(queue.activityConfirmedAt)
+        assertEquals(R.string.sync_history, state.copy(historyError = "Unavailable").conversationProblemsUi().problemTitle())
+        assertEquals(R.string.sync_activity, state.copy(activityError = "Unavailable").conversationProblemsUi().problemTitle())
+        assertEquals(R.string.sync_save, state.copy(historyError = "Could not save local state.").conversationProblemsUi().problemTitle())
+        assertEquals(R.string.sync_tls, state.copy(activityError = FAILURE_TLS).conversationProblemsUi().problemTitle())
+        assertEquals(R.string.sync_timeout, state.copy(activityError = FAILURE_TIMEOUT).conversationProblemsUi().problemTitle())
+    }
+
     @Test fun obsoleteEarlierPageFailuresDoNotLeaveAnUnretryableProblem() {
         val history = HistoryPage(1, "chat", emptyList(), nextCursor = "older", revision = "h", observedAt = 1)
         val state = ScreenState(selectedId = "chat", history = history, olderError = "Earlier page failed")

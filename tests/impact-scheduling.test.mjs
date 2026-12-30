@@ -9,11 +9,49 @@ import {validateProof,readJson} from '../scripts/impact-proof.mjs';
 import {runImpactValidation as runRealValidation,admitImpactValidation as admitRealValidation,impactStages,stageExecutionKey} from '../scripts/impact-validation.mjs';
 import {serverTestArguments} from '../scripts/server-test-arguments.mjs';
 import {checkMigrationInventory} from '../scripts/impact-executors/specs.mjs';
+import {parallelPeer} from '../scripts/impact-stages.mjs';
+import {explainImpactValidation} from '../scripts/impact-validation.mjs';
 
 const runImpactValidation=(root,plan,options={})=>runRealValidation(root,plan,{...validationHooks,...options});
 const admitImpactValidation=(root,options={})=>admitRealValidation(root,{...validationHooks,...options});
 
 const foundation='tests/server-migration.test.mjs',otherNode='tests/impact-plan.test.mjs';
+test('reviewed Node groups preserve every suite and invalidate only consumers of a changed helper',()=>fixture(async root=>{
+ const suites=['security-scanners','impact-bridge-delivery','security-policy','performance-evidence','new-unclassified']
+  .map(name=>'tests/'+name+'.test.mjs');
+ const helper='scripts/scanner-fixture.mjs';
+ for(const file of suites)await put(root,file,file===suites[0]?"import '../scripts/scanner-fixture.mjs'":"export const input=1;");
+ await put(root,helper,'export const version=1;');
+ await put(root,'contracts/test-impact.json',JSON.stringify({schema:1,modules:{review:{target:'source',owns:['**'],node:suites}}}));
+ const plan=await createImpactPlan(root);
+ const stages=await impactStages(root,plan);
+ const nodes=stages.filter(s=>s.kind==='node');
+ assert.deepEqual(nodes.flatMap(s=>s.files).sort(),[...suites].sort());
+ assert.deepEqual(nodes.find(s=>s.id==='node').files,[suites[4]]);
+ const options={...validationHooks,executeStage:fakeStage,collectStage:async()=>({passed:true})};
+ await runRealValidation(root,plan,options);
+ const before=await explainImpactValidation(root,plan,options);
+ assert.deepEqual(before.nodeGroups,{selected:5,rerun:0});
+ await put(root,helper,'export const version=2;');
+ const updated=await createImpactPlan(root);
+ const after=await explainImpactValidation(root,updated,options);
+ const misses=after.stages.filter(s=>s.suites&&s.action==='run');
+ assert.deepEqual(misses.map(s=>s.stage),['node-scanners','node']);
+ assert(misses.every(s=>s.reason==='inputs-changed'));
+ assert(misses.every(s=>s.changed.includes('inputs')));
+ const rerun=await runRealValidation(root,updated,options);
+ assert.deepEqual(rerun.actions.filter(s=>s.stage.startsWith('node')&&s.state==='executed').map(s=>s.stage),misses.map(s=>s.stage));
+}));
+
+test('local scanner and delivery fixtures overlap only their independent peer and CI stays serial',async()=>{
+ const pair=(a,b,options)=>parallelPeer({id:a,kind:'node'},{id:b},options);
+ for(const [a,b] of [['node-scanners','apk-build'],['node-delivery','security']]){
+  assert.equal(pair(a,b),true);
+  assert.equal(pair(a,b,{ci:true}),false);
+ }
+ for(const [a,b] of [['node-scanners','security'],['node','apk-build'],['node-windows-startup','security'],['apk-build','security']])
+  assert.equal(pair(a,b),false);
+});
 test('specification preflight rejects stale migration coverage and tracks both inventory files',()=>fixture(async root=>{
  const executor='scripts/impact-executors/specs.mjs';
  await put(root,executor,await readFile(new URL('../'+executor,import.meta.url)));

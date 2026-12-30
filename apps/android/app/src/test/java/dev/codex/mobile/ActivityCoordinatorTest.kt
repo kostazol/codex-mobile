@@ -23,6 +23,48 @@ private class ActivityHarness(api: MobileApi, scope: CoroutineScope) {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActivityCoordinatorTest {
+    @Test fun unchangedActivityConfirmsTheConnectionWithoutInventingProgressAndFailuresRetainOnlyThisChat() = runTest {
+        var page = ActivityPage(1, "old", "turn", "running", emptyList(), revision = "a", observedAt = 900,
+            progress = ActivityProgress("step", "Checking"))
+        var fail = false
+        val api = object : ObservationApi() {
+            override suspend fun activity(token: String, id: String, revision: String?): Reply<ActivityPage> {
+                if (fail) throw ApiFailure(0, FAILURE_TIMEOUT, retryable = true)
+                return if (revision == page.revision) Reply(notModified = true) else Reply(page)
+            }
+        }
+        val h = ActivityHarness(api, backgroundScope)
+        fun read(): ActivityObservation { h.feature.refresh(); runCurrent(); return h.feature.state.value }
+        val first = read()
+        assertEquals(1000L, first.sync?.confirmedAt)
+        assertEquals(900L, first.sync?.progressAt)
+        h.time += 5_000
+        val confirmed = read()
+        assertEquals(6000L, confirmed.sync?.confirmedAt)
+        assertEquals(first.sync?.progressAt, confirmed.sync?.progressAt)
+        assertEquals(1, h.commits)
+        h.time += 5_000
+        fail = true
+        val stale = read()
+        assertFalse(stale.current)
+        assertEquals(confirmed.sync, stale.sync)
+        assertEquals(FAILURE_TIMEOUT, stale.error)
+        fail = false
+        page = page.copy(revision = "b", observedAt = 10_900, goalKnown = true)
+        val restored = read()
+        assertTrue(restored.current)
+        assertNull(restored.error)
+        assertEquals(first.sync?.progressAt, restored.sync?.progressAt)
+        h.time += 5_000
+        page = page.copy(revision = "c", observedAt = 15_900, progress = ActivityProgress("next", "Done"))
+        assertEquals(15_900L, read().sync?.progressAt)
+        page = page.copy(revision = "d", turnId = "new-turn", progress = null)
+        assertNull(read().sync?.progressAt)
+        h.feature.restore(null)
+        assertNull(h.feature.state.value.sync)
+        h.feature.clear()
+    }
+
     @Test fun activityAndDetailRevocationsFinishSuspendingPrivateCleanup() = runTest {
         for (detail in listOf(false, true)) {
             val api = object : ObservationApi() {

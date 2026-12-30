@@ -9,7 +9,7 @@ import {beginDeliveryRequest} from '../scripts/delivery-timeline.mjs';
 import {distributionPaths} from '../scripts/distribution.mjs';
 import {createImpactPlan} from '../scripts/impact-plan.mjs';
 import {gradleInvocation} from '../scripts/impact-command.mjs';
-import {runImpactValidation,admitImpactValidation} from '../scripts/impact-validation.mjs';
+import {runImpactValidation,admitImpactValidation,explainImpactValidation} from '../scripts/impact-validation.mjs';
 import {collectImpactStage} from '../scripts/impact-collect.mjs';
 import {validateProof,readJson} from '../scripts/impact-proof.mjs';
 
@@ -31,6 +31,31 @@ async function assertAdmissionPending(root,execution,state) {
  assert.equal(admission.finishedAt,execution.finishedAt);
  assert.deepEqual(admission.pendingManual,execution.pendingManual);
 }
+
+test('explain verifies the cached pair and expiry without restoring files or changing admission',()=>fixture(async root=>{
+ await minimalClient(root);
+ const clock={value:Date.now()-30000},counts={},options=hooks(clock,counts),plan=await createImpactPlan(root);
+ const forecast=()=>explainImpactValidation(root,plan,options);
+ assert.equal((await forecast()).apk,'run');
+ await runImpactValidation(root,plan,options);
+ await admitImpactValidation(root,options);
+ const prior=await readFile(admissionFile(root));
+ const executions={...counts};
+ assert((await forecast()).stages.every(x=>x.action==='reuse'));
+ clock.value+=20000;
+ const expired=await forecast();
+ assert.deepEqual(expired.stages.filter(x=>x.action==='run').map(x=>x.reason),['security-expired']);
+ const file=path.join(root,distributionPaths.apk);
+ await unlink(file);
+ const cleaned=await forecast();
+ assert.equal(cleaned.apk,'restore');
+ assert.equal(cleaned.stages.find(x=>x.stage==='native-apk').action,'deferred');
+ await assert.rejects(readFile(file),{code:'ENOENT'});
+ await put(root,distributionPaths.apk,'different');
+ assert.equal((await forecast()).apk,'run');
+ assert.deepEqual(await readFile(admissionFile(root)),prior);
+ assert.deepEqual(counts,executions);
+}));
 
 test('identical and security-expiry runs launch zero additional compile/native executors and retain original raw provenance',()=>fixture(async root=>{
  await minimalClient(root);const clock={value:Date.now()},counts={},options=hooks(clock,counts),plan=await createImpactPlan(root);

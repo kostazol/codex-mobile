@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /** All text comes from the bounded activity contract, including reasoning summaries. */
 @Composable internal fun ChatActivityPanel(turnId: String, items: List<ActivityItem>, truncated: Boolean, state: ActivityUiState, controller: ActivityUiActions, current: Boolean = true) {
@@ -177,11 +179,12 @@ import androidx.compose.ui.unit.dp
     val progress = state.progress
     if (!active && readError == null && (progress == null || (state.activityCurrent && phase == "idle"))) return
     val description = listOf(protocolStateDescription(phase), observedDescription(state.activityCurrent, R.string.semantic_details_unavailable)).joinToString("; ")
-    ActivityProgressRow(spinning = phase == "running",
+    ActivityProgressRow(spinning = phase == "running" && !state.lastKnown,
         modifier = Modifier.testTag("activity-progress").semantics { stateDescription = description }) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val headline = when {
                 progress != null && !state.activityCurrent -> stringResource(R.string.ui_last_observed, progress.text)
+                state.lastKnown -> stringResource(R.string.ui_last_observed_badge, protocolStateDescription(phase))
                 progress != null && !active -> stringResource(R.string.ui_last_step, progress.text)
                 progress != null -> progress.text
                 phase == "running" -> currentItem?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ui_working)
@@ -189,7 +192,8 @@ import androidx.compose.ui.unit.dp
                 else -> stringResource(R.string.ui_activity_updates_failed)
             }
             Text(headline, maxLines = if (progress != null) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = if (progress != null) Modifier.testTag("activity-headline") else Modifier)
-            if (progress != null && phase == "waiting") Text(stringResource(R.string.ui_waiting_input), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (progress != null && phase == "waiting" && !state.lastKnown) Text(stringResource(R.string.ui_waiting_input), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state.timing?.let { ActivityTimingLabel(it) }
             if (progress?.truncated == true) Text(stringResource(R.string.ui_progress_shortened), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("activity-headline-truncated"))
             val preview = if (progress == null) currentItem?.text?.lineSequence()?.firstOrNull { it.isNotBlank() } else null
             if (preview != null) Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -197,4 +201,29 @@ import androidx.compose.ui.unit.dp
         }
         if (readError != null) TextButton(onClick = retry, modifier = Modifier.testTag("activity-retry")) { Text(stringResource(R.string.ui_retry)) }
     }
+}
+
+@Composable internal fun activityTimeText(timestamp: Long): String {
+    val context = LocalContext.current
+    val date = java.util.Date(timestamp)
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(date)
+    if (android.text.format.DateUtils.isToday(timestamp)) return time
+    return android.text.format.DateFormat.getDateFormat(context).format(date) + " " + time
+}
+
+@Composable private fun ActivityTimingLabel(timing: ActivityTiming) {
+    val step = timing.progressAt?.let { stringResource(R.string.activity_step_seen, activityTimeText(it)) }
+    val elapsed = timing.elapsedMs?.let { base ->
+        // Keep the ticker local to the active readout. A failed read removes it.
+        var seconds by remember(timing) { mutableLongStateOf(base / 1000) }
+        LaunchedEffect(timing) {
+            while (true) {
+                seconds = statusObservationNow(base, timing.receivedNanos, System.nanoTime()) / 1000
+                delay(1000)
+            }
+        }
+        stringResource(R.string.activity_elapsed, android.text.format.DateUtils.formatElapsedTime(seconds))
+    }
+    Text(listOfNotNull(elapsed, step).joinToString(" · "), modifier = Modifier.testTag("activity-timing"),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

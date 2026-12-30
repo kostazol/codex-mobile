@@ -168,6 +168,71 @@ class HistoryCoordinatorTest {
         } finally { h.stop() }
     }
 
+    @Test fun historyTextSearchNavigatesRootAndHistoryPagesWithoutOpeningGroups() = runTest {
+        val reads = mutableListOf<String>()
+        val group = HistoryGroup("a".repeat(64), "previous:new-turn:newest", "work", 1)
+        val latest = root("new-turn", listOf(Message("newest", "assistant", "A NEEDLE in the latest answer")), "new", "earlier-events")
+            .let { it.copy(events = listOf(TimelineEvent(group.id, "group", group = group)) + it.events) }
+        val earlier = root("new-turn", listOf(Message("middle", "user", "Needle in my request")), "earlier")
+        val old = root("old-turn", listOf(Message("oldest", "assistant", "Old needle")), "old")
+        val api = object : OwnedHistoryApi() {
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                reads += "history:$cursor"
+                return if (cursor == null) Reply(page(listOf(Turn("new-turn", "completed", messages = emptyList(), outline = latest)), "h", "previous-turns"))
+                else Reply(page(listOf(Turn("old-turn", "completed", messages = emptyList(), outline = old)), "older"))
+            }
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                reads += "$turnId:$cursor"; assertEquals("earlier-events", cursor); return Reply(earlier)
+            }
+            override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?) =
+                throw AssertionError("Search must not open work groups")
+        }
+        val h = ReadingHarness(api, backgroundScope)
+        try {
+            val search = HistorySeek("nEeDlE")
+            val newest = LatestPromptTarget("new-turn", "newest")
+            val middle = LatestPromptTarget("new-turn", "middle")
+            val oldest = LatestPromptTarget("old-turn", "oldest")
+            assertEquals(newest, h.reader.seekHistoryTarget(search))
+            assertEquals(listOf("history:null"), reads)
+            assertEquals(middle, h.reader.seekHistoryTarget(search.copy(anchorKey = newest.key)))
+            assertEquals(listOf("history:null", "history:null", "new-turn:earlier-events"), reads)
+            assertEquals(oldest, h.reader.seekHistoryTarget(search.copy(anchorKey = middle.key)))
+            assertEquals(listOf("old-turn", "new-turn"), h.page?.turns?.map { it.id })
+            assertEquals(middle, h.reader.seekHistoryTarget(search.copy(anchorKey = oldest.key, direction = HistorySeekDirection.Newer)))
+            assertEquals(newest, h.reader.seekHistoryTarget(search.copy(anchorKey = middle.key, direction = HistorySeekDirection.Newer)))
+            val before = h.page; val loaded = h.loaded
+            assertNull(h.reader.seekHistoryTarget(search.copy(anchorKey = newest.key, direction = HistorySeekDirection.Newer)))
+            assertNull(h.reader.seekHistoryTarget(search.copy(query = "no such text")))
+            assertSame(before, h.page); assertEquals(loaded, h.loaded)
+        } finally { h.stop() }
+    }
+
+    @Test fun requestNavigationSkipsQuestionOnlyRepliesAndDoesNotWrap() = runTest {
+        val first = Message("first", "user", "First request")
+        val formReply = Message("form-reply", "user", "Yes", questionReplies = listOf(QuestionReply("form", "Continue?", "Yes")))
+        val followUp = Message("follow-up", "user", "Follow-up")
+        val current = root("old-turn", listOf(first, formReply, followUp, Message("latest", "assistant", "Latest work")), "root")
+        val api = object : OwnedHistoryApi() {
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?) =
+                Reply(page(listOf(Turn("old-turn", "completed", messages = emptyList(), outline = current)), "current"))
+        }
+        val h = ReadingHarness(api, backgroundScope)
+        try {
+            val older = LatestPromptTarget("old-turn", first.id)
+            val newer = LatestPromptTarget("old-turn", followUp.id)
+            assertEquals(newer, h.reader.seekLatestPrompt())
+            assertEquals(older, h.reader.seekHistoryTarget(HistorySeek(anchorKey = newer.key)))
+            assertEquals(newer, h.reader.seekHistoryTarget(HistorySeek(direction = HistorySeekDirection.Newer, anchorKey = older.key)))
+            val before = h.page; val loaded = h.loaded
+            assertNull(h.reader.seekHistoryTarget(HistorySeek(anchorKey = older.key)))
+            assertNull(h.reader.seekHistoryTarget(HistorySeek(direction = HistorySeekDirection.Newer, anchorKey = newer.key)))
+            val missing = runCatching { h.reader.seekHistoryTarget(HistorySeek(anchorKey = "event:old-turn:missing")) }.exceptionOrNull() as ApiFailure
+            assertEquals("latest_prompt_changed", missing.code)
+            assertSame(before, h.page); assertEquals(loaded, h.loaded)
+        } finally { h.stop() }
+    }
+
     @Test fun staleLastPromptCursorRestartsOnlyFromTheLatestHistory() = runTest {
         val reads = mutableListOf<String>()
         var latestReads = 0

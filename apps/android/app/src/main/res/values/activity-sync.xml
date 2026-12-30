@@ -1,0 +1,18 @@
+<resources>
+    <string name="activity_elapsed">Elapsed %1$s</string>
+    <string name="activity_step_seen">Last step seen at %1$s</string>
+    <string name="sync_confirmed">Agent status confirmed at %1$s</string>
+    <string name="sync_timeout">The PC didn’t respond in time</string>
+    <string name="sync_dns">Couldn’t resolve the PC address</string>
+    <string name="sync_tls">Secure connection failed</string>
+    <string name="sync_offline">Can’t reach the PC</string>
+    <string name="sync_busy">The PC is busy</string>
+    <string name="sync_limited">Too many requests</string>
+    <string name="sync_save">Couldn’t save on this phone</string>
+    <string name="sync_history">Couldn’t load chat history</string>
+    <string name="sync_catalog">Couldn’t update the chat list</string>
+    <string name="sync_activity">Couldn’t refresh agent status</string>
+    <string name="sync_questions">Couldn’t load questions</string>
+    <string name="sync_queue">Couldn’t refresh the queue</string>
+    <string name="sync_details">Couldn’t load activity details</string>
+</resources>

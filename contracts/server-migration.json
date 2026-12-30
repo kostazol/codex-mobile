@@ -2489,6 +2489,40 @@
       "checks": [
         "jvm: dev.codex.mobile.ConversationCatalogWireTest / onlyExplicitNullFromTheServerConfirmsNoProject"
       ]
+    },
+    {
+      "id": "tooling.validation-forecast",
+      "status": "pending",
+      "checks": [
+        "node: impact-plan.test.mjs / publication and security receipt changes run their exact Node profiles and final security without an emulator",
+        "node: impact-plan.test.mjs / reviewed delivery paths do not suppress conservative fallback or Android changes",
+        "node: impact-plan.test.mjs / Node selectors must name actual test entries instead of matching only helper files",
+        "node: impact-plan.test.mjs / activity and history synchronization sources and localized strings select their owning APK features",
+        "node: impact-scheduling.test.mjs / reviewed Node groups preserve every suite and invalidate only consumers of a changed helper",
+        "node: impact-scheduling.test.mjs / local scanner and delivery fixtures overlap only their independent peer and CI stays serial",
+        "node: impact-reuse-execution.test.mjs / explain verifies the cached pair and expiry without restoring files or changing admission"
+      ]
+    },
+    {
+      "id": "history.search",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / historyTextSearchNavigatesRootAndHistoryPagesWithoutOpeningGroups",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / requestNavigationSkipsQuestionOnlyRepliesAndDoesNotWrap",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending"
+      ]
+    },
+    {
+      "id": "activity.sync",
+      "status": "pending",
+      "checks": [
+        "jvm: dev.codex.mobile.ActivityCoordinatorTest / unchangedActivityConfirmsTheConnectionWithoutInventingProgressAndFailuresRetainOnlyThisChat",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / durationRequiresMatchingCurrentTurnAndUsesElapsedTimeInsteadOfPhoneClock",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / failedStatusReadPreservesLastPhaseWithoutMakingItCurrentOrClaimingCompletion",
+        "jvm: dev.codex.mobile.ChatStatusPresentationTest / anUnchangedOutlineAndAUserPromptAreNotNewAgentSteps",
+        "jvm: dev.codex.mobile.ConversationReadProblemsTest / onlyAnUnconfirmedAgentGetsALastContactLabelAndFailuresNameTheirOwnSource",
+        "ui: dev.codex.mobile.ChatStatusScenarioTest / agentTimingAndSingleReadRecoverySeparateLostContactFromCompletion"
+      ]
     }
   ],
   "additionalRoutes": [

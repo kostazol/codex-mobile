@@ -245,6 +245,43 @@ uncertain operations SHALL NOT replay a potentially dispatched archive command.
   holder refuses a new writer before its first command, and other chats remain
   independent in both observation modes and for Desktop-routed Bridge commands.
 
+### Requirement: Search within the selected conversation
+
+Android SHALL offer case-insensitive message search and both directions of
+navigation among standalone user requests. A match identifies a message in
+one selected conversation. Search SHALL leave the draft and closed work
+groups untouched and SHALL NOT send or repeat a command.
+
+#### Scenario: Find an earlier message
+
+- **WHEN** the reader searches the selected chat for text
+- **THEN** the newest matching standalone user or assistant message is
+  highlighted, with previous and next actions in conversation order.
+  Multiple occurrences in one message give one destination.
+- **AND** gaps require bounded read-only root and turn paging. Stopping at
+  a limit, cancellation or a failed read cannot establish absence. A stale
+  result cannot move another chat. The query stays on the device.
+
+#### Scenario: Follow the user's requests
+
+- **WHEN** the reader moves to an older or newer request
+- **THEN** the nearest standalone request in that direction is selected,
+  skipping question-only replies, without wrapping at the ends.
+
+### Requirement: Separate progress from synchronization
+
+Android SHALL distinguish the last observed agent step from the most recent
+successful status read and show elapsed time only for a matching active turn
+with a valid time reference.
+
+#### Scenario: Confirm an unchanged step and then lose contact
+
+- **WHEN** a successful unchanged read is followed by a failed status refresh
+- **THEN** the confirmation advances without manufacturing a new agent step.
+  The last known phase is not presented as live or completed. The compact
+  recovery surface identifies the failing read and shows the previous
+  confirmation when available. Recovery uses the existing read-only retry.
+
 ### Requirement: Explicit project navigation
 The BFF SHALL expose authenticated bounded project metadata and filtered chat pages
 using explicit source membership. Android SHALL offer projects and projectless

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_search_open">Find in chat and navigate your requests</string>
+    <string name="history_search_input">Find in chat</string>
+    <string name="history_search_find">Find newest match</string>
+    <string name="history_search_older">Earlier match</string>
+    <string name="history_search_newer">Later match</string>
+    <string name="history_search_close">Close chat search</string>
+    <string name="history_search_requests">Your requests</string>
+    <string name="history_search_request_older">Earlier user request</string>
+    <string name="history_search_request_newer">Later user request</string>
+    <string name="history_search_loading">Searching chat history…</string>
+    <string name="history_search_cancel">Cancel</string>
+    <string name="history_search_unavailable">Could not display the history result. Try again.</string>
+    <string name="history_search_no_match">No matching message found in chat history.</string>
+    <string name="history_search_no_older">No earlier matching message.</string>
+    <string name="history_search_no_newer">No later matching message.</string>
+    <string name="history_search_no_older_request">No earlier user request.</string>
+    <string name="history_search_no_newer_request">No later user request.</string>
+    <string name="history_search_match">Matching message highlighted</string>
+</resources>

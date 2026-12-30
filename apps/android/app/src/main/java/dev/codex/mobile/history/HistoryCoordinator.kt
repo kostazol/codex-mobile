@@ -54,6 +54,7 @@ internal class HistoryCoordinator(
         var earlier: Job? = null
         var requestedLatest: Job? = null
         var prompt: Deferred<LatestPromptTarget?>? = null
+        var promptRequest: HistorySeek? = null
         var extendedHistory = false
     }
     private var owner = Owner()
@@ -201,9 +202,12 @@ internal class HistoryCoordinator(
         requestOwner.earlier = job; job.start()
     }
 
-    suspend fun seekLatestPrompt(): LatestPromptTarget? {
+    suspend fun seekLatestPrompt(): LatestPromptTarget? = seekHistoryTarget(HistorySeek())
+
+    suspend fun seekHistoryTarget(request: HistorySeek): LatestPromptTarget? {
         val id = context().threadId ?: return null
         val requestOwner = owner
+        if (requestOwner.promptRequest != request) requestOwner.prompt?.cancel()
         val job = requestOwner.prompt?.takeIf { it.isActive } ?: scope.async<LatestPromptTarget?>(requestOwner.lifetime, start = CoroutineStart.LAZY) {
             val running = currentCoroutineContext()[Job]
             val verifySession = sessions.captureOwner()
@@ -217,7 +221,7 @@ internal class HistoryCoordinator(
                     withTimeout(PROMPT_SEARCH_TIMEOUT_MS) {
                         listOfNotNull(requestOwner.latest, requestOwner.earlier).joinAll()
                         verify()
-                        LatestPromptFinder(sessions, ReadingComputation(computationDispatcher)).find(id, { context().activeTurnId }, ::verify)
+                        LatestPromptFinder(sessions, ReadingComputation(computationDispatcher)).find(id, { context().activeTurnId }, ::verify, request)
                     }
                 } catch (_: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
@@ -249,9 +253,9 @@ internal class HistoryCoordinator(
                 if (failure is ApiFailure && failure.status == 401 && owns(requestOwner, id)) updates.failed(failure, false)
                 throw failure
             } finally {
-                if (requestOwner.prompt == running) requestOwner.prompt = null
+                if (requestOwner.prompt == running) { requestOwner.prompt = null; requestOwner.promptRequest = null }
             }
-        }.also { requestOwner.prompt = it; it.start() }
+        }.also { requestOwner.prompt = it; requestOwner.promptRequest = request; it.start() }
         try { return job.await() }
         catch (failure: CancellationException) {
             if (requestOwner === owner && !currentCoroutineContext().isActive) job.cancel()

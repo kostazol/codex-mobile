@@ -1,0 +1,18 @@
+<resources>
+    <string name="activity_elapsed">Прошло %1$s</string>
+    <string name="activity_step_seen">Шаг замечен в %1$s</string>
+    <string name="sync_confirmed">Статус агента подтверждён в %1$s</string>
+    <string name="sync_timeout">Компьютер не ответил вовремя</string>
+    <string name="sync_dns">Не удалось найти адрес компьютера</string>
+    <string name="sync_tls">Ошибка защищённого соединения</string>
+    <string name="sync_offline">Нет связи с компьютером</string>
+    <string name="sync_busy">Компьютер занят</string>
+    <string name="sync_limited">Слишком много запросов</string>
+    <string name="sync_save">Не удалось сохранить данные на телефоне</string>
+    <string name="sync_history">Не удалось загрузить историю чата</string>
+    <string name="sync_catalog">Не удалось обновить список чатов</string>
+    <string name="sync_activity">Не удалось обновить статус агента</string>
+    <string name="sync_questions">Не удалось загрузить вопросы</string>
+    <string name="sync_queue">Не удалось обновить очередь</string>
+    <string name="sync_details">Не удалось загрузить подробности работы</string>
+</resources>

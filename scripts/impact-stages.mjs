@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';import path from 'node:path';import {nativeSelection} from './impact-selectors.mjs';import {executionIdentity} from './impact-inputs.mjs';import {hash,stable} from './impact-util.mjs';import {distributionPaths} from './distribution.mjs';import {gitInputFiles,securityInputDigest,gitHistoryIdentity} from './security-scans.mjs';import {validationInputs} from './validation-inputs.mjs';
+import {nodeGroups} from './impact-node-groups.mjs';
 export async function stageExecutionKey(root,stage){const identity=await executionIdentity(root,stage,stage._plan??{inputs:[]});if(stage.kind==='security')identity.security={source:await securityInputDigest(root,await gitInputFiles(root)),history:gitHistoryIdentity(root)};
  if(['native','legacy-ui','live','performance','performance-check'].includes(stage.kind)){identity.apk=hash(await readFile(path.join(root,distributionPaths.apk)));identity.tests=hash(await readFile(path.join(root,distributionPaths.testApk)));for(const [name,file]of Object.entries(stage._upgrade??{}))if(file)identity[name]=hash(await readFile(file));}
  if(stage.kind==='neutral-push')identity.apk=hash(await readFile(path.join(root,distributionPaths.apk)));
@@ -9,7 +10,21 @@ export async function stageExecutionKey(root,stage){const identity=await executi
    throw Error('Performance admission requires both original cohort execution IDs');
   identity.performanceExecutionIds=ids;
  }
+ // Explanations use only section digests. The entire identity remains the
+ // sole cache key and no path, key material or report body enters the stamp.
+ stage.sections=Object.fromEntries(Object.entries(identity).filter(([,v])=>v!==undefined)
+  .map(([name,value])=>[name,hash(stable(value))]));
  return hash(stable(identity));}
+// Scanner fixtures own private snapshots. Delivery tests only use synthetic
+// repositories. Never overlap two Gradle invocations, two security scanners,
+// startup supervision, or two workers writing the same generated fixtures.
+export function parallelPeer(first, next, {ci=false}={}) {
+ if(ci||!next)return false;
+ if(next.id==='jvm-lint')return first.kind==='server'||first.id==='node-csharp'&&first.files.length===1;
+ return first.id==='node-scanners'&&next.id==='apk-build'||
+   first.id==='node-delivery'&&next.id==='security';
+}
+
 export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests}={}) {
  const stages=[],push=(id,kind,data={})=>stages.push({id,kind,...data});
  push('specs','specs');
@@ -18,7 +33,12 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  const startupSuites=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs','tests/service-lifecycle.test.mjs'];
  const startupFiles=process.platform==='win32'?plan.checks.node.filter(file=>startupSuites.includes(file)):[];
  if(startupFiles.length)push('node-windows-startup','node',{files:startupFiles});
- const nodeFiles=plan.checks.node.filter(file=>!startupFiles.includes(file));
+ const groups=nodeGroups(plan.checks.node.filter(file=>!startupFiles.includes(file)));
+ const nodeFiles=groups.get('node')??[];
+ const addGroup=id=>{if(groups.has(id))push(id,'node',{files:groups.get(id)});};
+ addGroup('node-security');
+ addGroup('node-performance');
+ if(!plan.targets.client)addGroup('node-scanners');
  const hasFoundation=nodeFiles.includes(foundation);
  const hasJvm=plan.targets.apk&&plan.checks.jvm.length>0;
  const jvmClasses=plan.broadApk?['*']:plan.checks.jvm;
@@ -43,6 +63,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  if(plan.checks.desktop)push('desktop','desktop');
  if(plan.targets.client) {
   if(hasJvm&&!pairFoundation&&!pairServer)push('jvm-lint','jvm',{classes:jvmClasses});
+  addGroup('node-scanners');
   push('apk-build','build');
  }
  const common=['DistributionScenarioTest','ProcessRestoreTest'];
@@ -81,6 +102,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  else if(plan.checks.liveFcm)push('live-fcm',ci?'manual':'live');
  if(plan.checks.performance&&ci)push('controlled-performance','manual');
  if(plan.checks.performance&&!ci){for(const mode of ['before','measure'])push('performance-'+mode,'performance',{mode});push('performance-admission','performance-check');}
+ addGroup('node-delivery');
  push('security','security');
  // Execution and admission hash fresh inputs at the point of use. Planning only
  // needs the selected workers and can run before the candidate APKs exist.

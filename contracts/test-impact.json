@@ -139,6 +139,8 @@
         "apps/android/**/History*.kt",
         "apps/android/**/LatestPrompt.kt",
         "apps/android/**/res/**/history-paging.xml",
+        "apps/android/app/src/main/res/values/history-search.xml",
+        "apps/android/app/src/main/res/values-ru/history-search.xml",
         "apps/android/**/ChatMarkdown.kt",
         "apps/android/**/ChatMessage.kt",
         "apps/android/**/OutgoingMessage*.kt",
@@ -392,6 +394,9 @@
     "activity": {
       "owns": [
         "apps/android/**/Activity*.kt",
+        "apps/android/app/src/main/java/dev/codex/mobile/ActivitySync.kt",
+        "apps/android/app/src/main/res/values/activity-sync.xml",
+        "apps/android/app/src/main/res/values-ru/activity-sync.xml",
         "apps/android/**/ChatActivity*.kt",
         "apps/android/**/Timeline*.kt",
         "apps/android/**/Observation*.kt",
@@ -974,6 +979,7 @@
     "windows-installer": {
       "owns": [
         "config/app-server-compatibility.json",
+        "scripts/delivery-bridge.mjs",
         "scripts/windows-installer/**",
         "tests/windows-installer*"
       ],
@@ -983,6 +989,47 @@
       ],
       "node": [
         "tests/windows-installer.test.mjs"
+      ]
+    },
+    "macos-packaging": {
+      "owns": [
+        "scripts/delivery-macos.mjs",
+        "scripts/macos-installer.mjs",
+        "scripts/macos-installer.lock.json",
+        "scripts/server-macos-package.mjs",
+        "scripts/macos-server/**",
+        "tests/impact-macos-gui.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/impact-macos-delivery.test.mjs",
+        "tests/impact-macos-gui.test.mjs",
+        "tests/impact-bridge-delivery.test.mjs"
+      ]
+    },
+    "release-delivery": {
+      "owns": [
+        "scripts/delivery.mjs",
+        "scripts/delivery-bridge.mjs",
+        "scripts/delivery-bridge-compatibility.mjs",
+        "scripts/delivery-candidate.mjs",
+        "scripts/delivery-macos.mjs",
+        "scripts/delivery-notes.mjs",
+        "scripts/delivery-timeline.mjs",
+        "tests/impact-bridge-catalog.test.mjs",
+        "tests/impact-bridge-delivery.test.mjs",
+        "tests/impact-macos-delivery.test.mjs"
+      ],
+      "target": "source",
+      "description": "Release preparation, retained artifacts, publication, and catalog companion tooling.",
+      "node": [
+        "tests/impact-bridge-catalog.test.mjs",
+        "tests/impact-bridge-delivery.test.mjs",
+        "tests/impact-macos-delivery.test.mjs",
+        "tests/impact-execution.test.mjs",
+        "tests/impact-reuse-execution.test.mjs",
+        "tests/impact-reuse-v2.test.mjs",
+        "tests/security-delivery.test.mjs"
       ]
     },
     "tooling": {
@@ -1039,8 +1086,20 @@
       "target": "source",
       "node": [
         "tests/security-scanners.test.mjs",
-        "tests/security-policy.test.mjs"
+        "tests/security-policy.test.mjs",
+        "tests/security-delivery.test.mjs"
       ]
+    },
+    "security-delivery": {
+      "owns": [
+        "scripts/security-delivery.mjs",
+        "tests/security-delivery.test.mjs"
+      ],
+      "target": "source",
+      "node": [
+        "tests/security-delivery.test.mjs"
+      ],
+      "security": true
     },
     "documentation": {
       "owns": [
@@ -1216,10 +1275,13 @@
       "server-common",
       "desktop",
       "windows-installer",
+      "macos-packaging",
+      "release-delivery",
       "relay",
       "performance",
       "tooling",
       "dependencies",
+      "security-delivery",
       "documentation",
       "release-metadata",
       "android-tests",

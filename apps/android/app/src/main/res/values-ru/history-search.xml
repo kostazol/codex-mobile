@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_search_open">Поиск по чату и переход между своими запросами</string>
+    <string name="history_search_input">Найти в чате</string>
+    <string name="history_search_find">Найти последнее совпадение</string>
+    <string name="history_search_older">Предыдущее совпадение</string>
+    <string name="history_search_newer">Следующее совпадение</string>
+    <string name="history_search_close">Закрыть поиск по чату</string>
+    <string name="history_search_requests">Ваши запросы</string>
+    <string name="history_search_request_older">Предыдущий запрос пользователя</string>
+    <string name="history_search_request_newer">Следующий запрос пользователя</string>
+    <string name="history_search_loading">Поиск по истории чата…</string>
+    <string name="history_search_cancel">Отменить</string>
+    <string name="history_search_unavailable">Не удалось показать результат поиска. Повторите попытку.</string>
+    <string name="history_search_no_match">В истории чата нет подходящих сообщений.</string>
+    <string name="history_search_no_older">Предыдущих совпадений нет.</string>
+    <string name="history_search_no_newer">Следующих совпадений нет.</string>
+    <string name="history_search_no_older_request">Предыдущих запросов нет.</string>
+    <string name="history_search_no_newer_request">Следующих запросов нет.</string>
+    <string name="history_search_match">Найденное сообщение выделено</string>
+</resources>

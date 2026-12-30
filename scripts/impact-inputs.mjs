@@ -5,6 +5,7 @@ import {hash,stable,matches,sourceFiles,git} from './impact-util.mjs';
 import {environment} from './bootstrap.mjs';
 import {assertReleasePath} from './release-paths.mjs';
 import {pushConfigPath} from './push-config.mjs';
+import {nodeGroupInputs} from './impact-node-groups.mjs';
 export const executionSchema=2;
 export const handlers={specs:'specs',node:'node',server:'server',desktop:'desktop',jvm:'jvm',build:'build',native:'native','legacy-ui':'native',live:'native','neutral-push':'neutral-push',performance:'performance','performance-check':'performance-admission',security:'security'};
 export function handlerFile(stage){const kind=handlers[stage.kind];if(!kind)throw Error('Unknown execution kind '+stage.kind);return 'scripts/impact-executors/'+kind+'.mjs';}
@@ -68,7 +69,9 @@ export async function compileInputs(root){const files=await sourceFiles(root),cl
 export async function stageInputs(root,stage,plan){const files=await sourceFiles(root),entry=handlerFile(stage);let chosen=[...common,...files.filter(frozenOracle),...plan.unknown??[],'scripts/impact-executor.mjs',entry];
  if(stage.kind==='specs')chosen.push(...files.filter(f=>f.startsWith('openspec/')));
  else if(stage.kind==='node') {
-  chosen.push(...stage.files,...plan.inputs.filter(x=>!x.file.endsWith('.md')&&!x.file.startsWith('openspec/')&&!x.file.startsWith('apps/android/')).map(x=>x.file));
+  const scoped=nodeGroupInputs(stage,files);
+  const dependencies=scoped??plan.inputs.filter(x=>!x.file.endsWith('.md')&&!x.file.startsWith('openspec/')&&!x.file.startsWith('apps/android/')).map(x=>x.file);
+  chosen.push(...stage.files,...dependencies,'scripts/impact-node-reporter.mjs');
   if(stage.csharpClasses)chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')));
  }
  else if(stage.kind==='jvm')chosen.push(...files.filter(f=>compiled(f)||tsSource(f)||f.startsWith('apps/android/app/src/test/')||f.startsWith('contracts/fixtures/')),...await generatedFixtures(root));

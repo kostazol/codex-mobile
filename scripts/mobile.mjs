@@ -230,6 +230,6 @@ try {
       await queueFixtures();
       run(process.execPath, ['scripts/ui.mjs', ...args], { env: await environment() }); break;
     case 'ui-baseline': run(process.execPath, ['scripts/ui-baseline.mjs', ...args]); break;
-    default: throw new Error(`Unknown command ${command}. Use validation plan|run|admit|status, recheck server|apk|all|<feature>, deliver preflight|retain|begin|prepare|publish|status|server-ready, release-validate [--full], bootstrap [--ui] [--performance], doctor [--ui], security-bootstrap, security, reference-bootstrap, reference, reference-runtime, composer-acceptance, verify, apk, inspect-apk <candidate.apk> [baseline.apk], feature-check, performance [--measure-unoptimized|--collect-baseline], performance-lock, bff, server-preview-check, pair, revoke, storage-status, storage-backup, storage-maintain or ui.`);
+    default: throw new Error(`Unknown command ${command}. Use validation plan|explain|run|admit|status, recheck server|apk|all|<feature>, deliver preflight|retain|begin|prepare|publish|status|server-ready, release-validate [--full], bootstrap [--ui] [--performance], doctor [--ui], security-bootstrap, security, reference-bootstrap, reference, reference-runtime, composer-acceptance, verify, apk, inspect-apk <candidate.apk> [baseline.apk], feature-check, performance [--measure-unoptimized|--collect-baseline], performance-lock, bff, server-preview-check, pair, revoke, storage-status, storage-backup, storage-maintain or ui.`);
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -48,7 +48,8 @@ export async function validateProof(root,reference,{stage,key,verifiedText}={}) 
  if(!sha256.test(reference?.id??'')||reference.file!==impactDirectory+'/proofs/'+reference.id+'.json')throw Error('Invalid proof reference');
  await assertReleasePath(path.join(root,reference.file),protectedState(root));
  const bytes=await readFile(path.join(root,reference.file));if(hash(bytes)!==reference.id)throw Error('Modified execution proof');const proof=JSON.parse(bytes);
- if(proof.schema!==1||proof.kind!=='executed'||proof.passed!==true||!Array.isArray(proof.outputs)||!proof.outputs.length||stage&&proof.stage!==stage||key&&proof.key!==key)throw Error('Failed or incompatible execution proof');
+ if(proof.schema!==1||proof.kind!=='executed'||proof.passed!==true||!Array.isArray(proof.outputs)||!proof.outputs.length||stage&&proof.stage!==stage)throw Error('Failed or incompatible execution proof');
+ if(key&&proof.key!==key)throw Object.assign(Error('Failed or incompatible execution proof'),{code:'INPUTS_CHANGED'});
  const batchSize=8;
  for(let start=0;start<proof.outputs.length;start+=batchSize){
   const batch=proof.outputs.slice(start,start+batchSize);

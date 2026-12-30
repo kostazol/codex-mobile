@@ -1,5 +1,20 @@
 # Local operation
 
+## Android chat navigation and validation cost
+
+Android 0.11.152 (versionCode 160) adds local text search, previous and next
+request navigation and separate activity and contact indicators. One search
+uses the existing 48-read, 30-second and retained-window limits. Hidden group
+bodies are not searched. Timing describes observations, not an exact event log.
+The Android and tooling changes require no PC service or API update.
+
+Focused selection, cache, forecast and Android checks passed during development.
+Use the final impact receipt for the signed APK and emulator results. Physical
+phone behavior remains unverified. Keep the 0.11.151 joint release evidence.
+For a future change, preview reuse with `node scripts/mobile.mjs validation explain --summary`.
+On owner request for this APK start `node scripts/mobile.mjs deliver begin --targets apk`
+and use the retained 0.11.152 candidate. This task does not publish a release.
+
 ## Delivery recovery, chat history and observation
 
 The local 0.11.151 candidate (Android versionCode 159) keeps independent

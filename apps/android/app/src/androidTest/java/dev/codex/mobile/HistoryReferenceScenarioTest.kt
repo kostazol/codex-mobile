@@ -710,4 +710,80 @@ class HistoryReferenceScenarioTest {
             }
         } finally { controller.background(); scope.cancel() }
     }
+
+    @Test fun historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending() {
+        val thread = "reference-chat"
+        val turnId = "search-turn"
+        val base = ComposerReferenceApi()
+        val session = base.session.copy(capabilities = base.session.capabilities.copy(timeline = true))
+        fun message(id: String, role: String, text: String) = TimelineEvent(id, "message", message = Message(id, role, text))
+        val group = HistoryGroup("a".repeat(64), "previous:$turnId:new-answer", "work", 1)
+        val progress = (1..12).map { message("progress-$it", "assistant", "Published step $it.\n\n".repeat(4)) }
+        val latest = TimelinePage(1, thread, turnId, listOf(message("new-request", "user", "New user request"),
+            TimelineEvent(group.id, "group", group = group)) + progress + message("new-answer", "assistant", "Newest Needle match"),
+            olderCursor = "previous", revision = "current", observedAt = 1, grouped = true)
+        val earlier = TimelinePage(1, thread, turnId, listOf(message("old-request", "user", "Older Needle match")),
+            revision = "older", observedAt = 1, grouped = true)
+        val cursors = mutableListOf<String?>()
+        var groupReads = 0
+        val api = object : MobileApi by base {
+            override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, thread,
+                listOf(Turn(turnId, "completed", messages = emptyList(), outline = latest)), revision = "current-history", observedAt = 1))
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                cursors += cursor
+                return Reply(if (cursor == "previous") earlier else latest)
+            }
+            override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?): Reply<TimelinePage> {
+                groupReads++; error("Search must not open work groups")
+            }
+        }
+        val store = object : PrivateStore {
+            var value = SavedState(serverUrl = "https://reference.invalid", session = session, selectedId = thread,
+                drafts = mapOf(thread to "Keep search draft"))
+            override suspend fun load() = value
+            override suspend fun save(value: SavedState) { this.value = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ api }, store, scope)
+        fun waitForMessage(id: String) {
+            compose.waitUntil(5000) { runCatching {
+                compose.onNodeWithTag("history-request-older").assertIsEnabled()
+                compose.onNodeWithTag("timeline-event-$id").assertIsDisplayed()
+            }.isSuccess }
+        }
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.runOnIdle { controller.foreground() }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, controller, 64.dp) } }
+            }
+            compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
+            compose.onNodeWithTag("history-search-open").performClick()
+            compose.onNodeWithTag("history-search-query").performTextInput("nEeDlE")
+            compose.onNodeWithTag("history-search-find").performClick()
+            waitForMessage("new-answer")
+            compose.onNodeWithTag("history-search-match").assertIsDisplayed()
+            compose.onNodeWithTag("history-search-older").performClick()
+            waitForMessage("old-request")
+            compose.onNodeWithTag("history-search-match").assertIsDisplayed()
+            compose.onNodeWithTag("history-search-newer").performClick()
+            waitForMessage("new-answer")
+            compose.onNodeWithTag("scroll-to-last-prompt").performClick()
+            waitForMessage("new-request")
+            compose.onNodeWithTag("history-request-older").performClick()
+            waitForMessage("old-request")
+            compose.onNodeWithTag("history-request-newer").performClick()
+            waitForMessage("new-request")
+            compose.onNodeWithTag("history-search-close").performClick()
+            compose.onNodeWithTag("history-search-panel").assertDoesNotExist()
+            compose.runOnIdle {
+                assertTrue("Earlier root was read", "previous" in cursors)
+                assertEquals(0, groupReads)
+                assertEquals("Keep search draft", controller.state.value.draft)
+                assertTrue(base.sent.isEmpty())
+            }
+        } finally { controller.background(); scope.cancel() }
+    }
 }

@@ -57,7 +57,81 @@ test('SAST worker edits select scanner coverage and policy tests without request
  const scanner = manifest.modules['security-scans'];
  assert.equal(scanner.target, 'source');
  assert(!scanner.smoke);
- assert.deepEqual(scanner.node, ['tests/security-scanners.test.mjs', 'tests/security-policy.test.mjs']);
+ assert.deepEqual(scanner.node, ['tests/security-scanners.test.mjs', 'tests/security-policy.test.mjs', 'tests/security-delivery.test.mjs']);
+});
+const deliveryChecks = ['impact-bridge-catalog','impact-bridge-delivery','impact-macos-delivery',
+ 'impact-execution','impact-reuse-execution','impact-reuse-v2','security-delivery'].map(name=>`tests/${name}.test.mjs`);
+
+test('publication and security receipt changes run their exact Node profiles and final security without an emulator',()=>fixture(async root=>{
+ const securityChecks=['tests/security-delivery.test.mjs'];
+ const scannerChecks=['tests/security-scanners.test.mjs','tests/security-policy.test.mjs',...securityChecks];
+ const macChecks=['tests/impact-macos-delivery.test.mjs','tests/impact-macos-gui.test.mjs','tests/impact-bridge-delivery.test.mjs'];
+ const windowsChecks=['tests/windows-installer.test.mjs'];
+ const cases=[
+  ['scripts/delivery.mjs',['release-delivery'],deliveryChecks],
+  ['scripts/delivery-candidate.mjs',['release-delivery'],deliveryChecks],
+  ['scripts/delivery-notes.mjs',['release-delivery'],deliveryChecks],
+  ['scripts/delivery-bridge-compatibility.mjs',['release-delivery'],deliveryChecks],
+  ['scripts/delivery-timeline.mjs',['release-delivery'],deliveryChecks],
+  ['scripts/delivery-bridge.mjs',['release-delivery','windows-installer'],[...deliveryChecks,...windowsChecks]],
+  ['scripts/delivery-macos.mjs',['macos-packaging','release-delivery'],[...deliveryChecks,...macChecks]],
+  ['scripts/server-macos-package.mjs',['macos-packaging'],macChecks],
+  ['scripts/security-delivery.mjs',['security-delivery'],securityChecks],
+  ['scripts/security-scans.mjs',['security-scans'],scannerChecks],
+ ];
+ // Supply required test files in the synthetic repository's baseline, rather
+ // than selecting unrelated tooling merely because its test file was added.
+ for(const name of new Set(cases.flatMap(([, ,checks])=>checks)))await put(root,name,'synthetic');
+ git(root,['add','.']);
+ git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','profile test baseline']);
+ const base=git(root,['rev-parse','HEAD']).trim();
+ for(const [source,modules,checks] of cases){
+  await put(root,source,'export const changed = true;');
+  const plan=await createImpactPlan(root,{base});
+  assert.deepEqual(plan.modules,modules,source);
+  assert.deepEqual(plan.targets,{apk:false,server:false,client:false},source);
+  assert.deepEqual(plan.checks.node,[...new Set(checks)].sort(),source);
+  const stages=await impactStages(root,plan);
+  assert.deepEqual(stages.filter(stage=>stage.kind==='node').flatMap(stage=>stage.files).sort(),[...new Set(checks)].sort(),source);
+  assert(stages.some(stage=>stage.id==='security'&&stage.kind==='security'),source);
+  assert(stages.every(stage=>['specs','node','security'].includes(stage.kind)),source);
+  await rm(path.join(root,source));
+ }
+ await put(root,'tests/security-delivery.test.mjs','synthetic changed receipt test');
+ const changedTest=await createImpactPlan(root,{base});
+ assert.deepEqual(changedTest.modules,['security-delivery']);
+ assert.deepEqual(changedTest.checks.node,securityChecks);
+ assert.equal(changedTest.targets.client,false);
+ await rm(path.join(root,'tests/security-delivery.test.mjs'));
+ await put(root,'scripts/delivery.mjs','export const changed = true;');
+ await assert.rejects(createImpactPlan(root,{base}),/Impact test pattern has no files: tests\/security-delivery\.test\.mjs/);
+}));
+test('reviewed delivery paths do not suppress conservative fallback or Android changes',()=>{
+ const unknownScript=selectImpact(manifest,['scripts/delivery-future.mjs']);
+ assert.deepEqual(unknownScript.modules,['tooling']);
+ assert.equal(manifest.modules.tooling.smoke,true);
+ for(const name of ['scripts/delivery-config.mjs','config/delivery.json','scripts/impact-immutable.mjs',
+     'scripts/impact-validation.mjs','contracts/test-impact.json'])assert(selectImpact(manifest,[name]).modules.includes('tooling'),name);
+ const mixed=selectImpact(manifest,['scripts/delivery.mjs',file,'new-runtime/unmapped.bin']);
+ assert(mixed.modules.includes('release-delivery'));
+ assert(mixed.modules.includes('status'));
+ for(const module of ['android-common','server-common','tooling'])assert(mixed.modules.includes(module));
+ assert.deepEqual(mixed.unknown,['new-runtime/unmapped.bin']);
+});
+test('Node selectors must name actual test entries instead of matching only helper files',()=>fixture(async(root,base)=>{
+ const matrix=structuredClone(manifest);
+ matrix.modules['release-delivery'].node=['tests/helper.mjs'];
+ await put(root,'contracts/test-impact.json',JSON.stringify(matrix));
+ await put(root,'tests/helper.mjs','export const helper = true;');
+ await put(root,'scripts/delivery.mjs','export const changed = true;');
+ await assert.rejects(createImpactPlan(root,{base}),/Impact test pattern has no files: tests\/helper\.mjs/);
+}));
+test('activity and history synchronization sources and localized strings select their owning APK features',()=>{
+ const main='apps/android/app/src/main/';
+ for(const name of ['java/dev/codex/mobile/ActivitySync.kt','res/values/activity-sync.xml','res/values-ru/activity-sync.xml'])
+  assert.deepEqual(selectImpact(manifest,[main+name]).modules,['activity'],name);
+ for(const name of ['java/dev/codex/mobile/history/LatestPrompt.kt','res/values/history-search.xml','res/values-ru/history-search.xml'])
+  assert.deepEqual(selectImpact(manifest,[main+name]).modules,['history'],name);
 });
 test('acceptance harness changes run owned native cohorts without selecting a production release', () => {
  const selected = selectImpact(manifest, ['server/CodexMobile.AcceptanceHost/Program.cs', 'scripts/impact-acceptance-host.mjs']);

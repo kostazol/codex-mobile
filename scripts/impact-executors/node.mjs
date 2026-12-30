@@ -5,7 +5,12 @@ import {prepareNodeSources} from '../impact-node-source.mjs';
 import {impactDirectory} from '../impact-proof.mjs';
 import {compileTooling} from '../legacy-reference.mjs';
 
-export async function run(root,plan,stage,directory,{workerEnvironment}={}){
+export async function prepareNodeAttempt(root,files) {
+ await prepareNodeSources(root,files);
+ await compileTooling();
+}
+
+export async function run(root,plan,stage,directory,{workerEnvironment,nodePrepared=false}={}){
  const log=path.join(directory,stage.id+'.log');
  const env={...process.env,...workerEnvironment};
  delete env.CODEX_MOBILE_IMPACT_TRX_RUN;
@@ -20,8 +25,7 @@ export async function run(root,plan,stage,directory,{workerEnvironment}={}){
   await mkdir(results);
   env.CODEX_MOBILE_IMPACT_TRX_RUN=attempt;
  }
- await prepareNodeSources(root,stage.files);
- await compileTooling();
+ if(!nodePrepared)await prepareNodeAttempt(root,stage.files);
  const files=stage.files.map(f=>f.endsWith('.ts')?'dist/'+f.replace(/\.ts$/,'.js'):f);
  // Serialize Windows startup tests and limit competing native builds and fixture I/O.
  const concurrency=stage.id==='node-windows-startup'?['--test-concurrency=1']:

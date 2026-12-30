@@ -17,7 +17,8 @@ internal data class ActivityReadContext(val threadId: String?, val visible: Bool
 internal data class ActivityObservation(val page: ActivityPage? = null, val busy: Boolean = false, val current: Boolean = false,
     val error: String? = null, val detailTarget: ActivityDetailTarget? = null, val detail: ActivityDetail? = null,
     val detailBusy: Boolean = false, val detailCurrent: Boolean = false, val detailError: String? = null,
-    val compatibilityIssue: DesktopCompatibilityIssue? = null, val backgroundRetry: Boolean = false)
+    val compatibilityIssue: DesktopCompatibilityIssue? = null, val backgroundRetry: Boolean = false,
+    val sync: ActivitySync? = null)
 internal interface ActivityStorage {
     fun activitySnapshot(threadId: String): ActivitySnapshot?
     suspend fun rememberActivity(threadId: String, page: ActivityPage)
@@ -51,7 +52,7 @@ internal class ActivityCoordinator(
         get() = mutable.value
         set(value) { mutable.value = value; changed(value) }
 
-    fun restore(page: ActivityPage?) { view = view.copy(page = page, busy = false, current = false, error = null, compatibilityIssue = null, backgroundRetry = false) }
+    fun restore(page: ActivityPage?) { view = view.copy(page = page, busy = false, current = false, error = null, compatibilityIssue = null, backgroundRetry = false, sync = null) }
     fun stop(except: Job? = null) {
         val prior = owner; owner = Owner()
         listOfNotNull(prior.read, prior.poll).filter { it != except }.forEach { it.cancel() }
@@ -62,7 +63,7 @@ internal class ActivityCoordinator(
     suspend fun awaitReads() { listOfNotNull(owner.read, detailOwner.read).joinAll() }
     fun startPolling() {
         owner.poll?.cancel(); owner.poll = null; owner.retry.reset()
-        if (context().capabilities?.activity != true) { view = view.copy(page = null, current = false, error = null); return }
+        if (context().capabilities?.activity != true) { view = view.copy(page = null, current = false, error = null, sync = null); return }
         val requestOwner = owner
         val job = scope.launch(start = CoroutineStart.LAZY) {
             while (requestOwner === owner && context().visible && context().threadId != null) {
@@ -78,7 +79,7 @@ internal class ActivityCoordinator(
         val reading = context(); val id = reading.threadId ?: return; val requestOwner = owner
         if (resetFailures) requestOwner.retry.reset()
         if (!reading.visible || requestOwner.read?.isActive == true) return
-        if (reading.capabilities?.activity != true) { view = view.copy(page = null, current = false, error = null); return }
+        if (reading.capabilities?.activity != true) { view = view.copy(page = null, current = false, error = null, sync = null); return }
         if (!requestOwner.retry.canRead(now())) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val runningJob = currentCoroutineContext()[Job]
@@ -96,12 +97,13 @@ internal class ActivityCoordinator(
                     require(next.items.size <= 20 && next.participants.size <= 20 && next.participants.all { it.agent.parentThreadId == id && it.agent.id != id && it.agent.readOnly }) { "The PC returned invalid activity participants." }
                     require(WireJson.encodeToString(next).toByteArray(Charsets.UTF_8).size <= 64 * 1024) { "Activity exceeded the mobile byte limit." }
                 }
-                val checkpoint = projection == null || now() - projection.storedAt !in 0 until ACTIVITY_FRESHNESS_CHECKPOINT_MS
+                val confirmed = view.confirmActivity(next, response.notModified, now(), System.nanoTime())
+                val checkpoint = projection == null || confirmed.confirmedAt - projection.storedAt !in 0 until ACTIVITY_FRESHNESS_CHECKPOINT_MS
                 val save = !response.notModified || checkpoint
                 if (save) storage.rememberActivity(id, next)
                 if (!current()) return@launch
                 requestOwner.retry.reset()
-                view = view.copy(page = next, current = true, error = null, compatibilityIssue = null, backgroundRetry = false)
+                view = view.copy(page = next, current = true, error = null, compatibilityIssue = null, backgroundRetry = false, sync = confirmed)
                 observed(next)
                 if (save) persistLatest()
             } catch (error: Exception) {

@@ -32,18 +32,24 @@ internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiS
 }
 
 internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,
-    val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null, val retry: TurnRetryState? = null)
+    val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null,
+    val retry: TurnRetryState? = null, val timing: ActivityTiming? = null, val lastKnown: Boolean = false)
 
 internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
     val activity = this.activity?.takeIf { it.threadId == selectedId }
     val currentChat = if (catalogCurrent) catalog?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
     val currentProjectChat = if (projectChatsCurrent) projectChats?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
-    val phase = if (activityCurrent) activity?.phase else (currentChat ?: currentProjectChat)?.phase
+    // Keep the last confirmed state visible on a failed read without authorizing
+    // actions or implying that an older idle catalog row ended the turn.
+    val lastKnown = !activityCurrent && (activityError != null || historyError != null) &&
+        (activity?.phase == "running" || activity?.phase == "waiting")
+    val phase = if (activityCurrent || lastKnown) activity?.phase else (currentChat ?: currentProjectChat)?.phase
     return ActivityProgressUiState(phase, activityCurrent,
         if (activityCurrent) activity?.items?.lastOrNull { it.status == "running" } else null,
         activity?.progress?.takeIf { it.text.isNotBlank() }, activityError,
         activity?.failure?.takeUnless { phase == "running" }?.let { it.copy(canRetry = it.canRetry && activityCurrent && !isSubagent) },
-        turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId && !it.continuingInterrupted })
+        turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId && !it.continuingInterrupted },
+        activeTiming(), lastKnown)
 }
 
 internal interface ActivityUiActions {

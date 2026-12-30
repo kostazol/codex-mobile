@@ -1375,7 +1375,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private fun applyActivityObservation(next: ActivityObservation) {
         val previous = state.value
-        mutable.value = previous.copy(activity = next.page, activityBusy = next.busy, activityCurrent = next.current,
+        mutable.value = previous.copy(activity = next.page, activityBusy = next.busy, activityCurrent = next.current, activitySync = next.sync,
             activityError = next.error, activityCompatibilityIssue = next.compatibilityIssue, activityDetailTarget = next.detailTarget,
             backgroundReadErrors = previous.backgroundReadErrorsWith(ConversationReadArea.Activity, next.error.takeIf { next.backgroundRetry }),
             activityDetail = next.detail, activityDetailBusy = next.detailBusy, activityDetailCurrent = next.detailCurrent, activityDetailError = next.detailError)
@@ -1661,9 +1661,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (state.value.selectedId == id) mutable.value = mutable.value.copy(historyPosition = position)
         scheduleSave()
     }
-    internal suspend fun seekLatestPrompt(owner: HistoryThreadOwner): LatestPromptTarget? {
+    internal suspend fun seekLatestPrompt(owner: HistoryThreadOwner): LatestPromptTarget? = seekHistoryTarget(owner, HistorySeek())
+    internal suspend fun seekHistoryTarget(owner: HistoryThreadOwner, request: HistorySeek): LatestPromptTarget? {
         if (!visible || state.value.historyThreadOwner() != owner) throw CancellationException("History owner changed.")
-        return rootHistory.seekLatestPrompt()
+        return rootHistory.seekHistoryTarget(request)
     }
     internal fun revealLatestHistory() { if (visible && state.value.historyNewerAvailable) rootHistory.requestLatest(reset = true) }
     private suspend fun refreshHistory(reset: Boolean) = rootHistory.refresh(reset)

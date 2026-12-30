@@ -42,6 +42,25 @@ record without the lock is interrupted. Use the existing interruption
 procedure below to investigate a stale lock. Status is a read operation,
 so inspect its JSON even when the status command exits zero.
 
+## Preview the next run
+
+Use `node scripts/mobile.mjs validation explain --summary` for a read-only
+forecast against the current worktree. Omit `--summary` for selected Node
+files and the reasons each module was selected. Use the same base, scope,
+upgrade pair and execution mode as the intended run. Explicit module
+rechecks force fresh execution. An explanation is optional and never grants
+admission. Setup packaging and installation are separate delivery operations.
+
+The forecast checks the same immutable output hashes and collectors used for
+reuse. It does not repair indexes, regenerate fixtures or restore missing
+files. A missing, intact archived APK pair can be restored by the runner.
+Changed bytes require a build. Until those APKs are in place, dependent
+native decisions are deferred. A blocked collector or unavailable prerequisite
+needs investigation. Only the actual run establishes the final decisions.
+Its private log and execution receipt include the reason for each rerun.
+On an input mismatch, recent indexes identify changed sections such as
+test selection (`definition`), files (`inputs`), runtime, APKs or security.
+
 ## Windows Setup validation
 
 For changes to Setup dispatch, installation paths, or sign-in registration,
@@ -428,7 +447,8 @@ Never silently choose these broad commands for a small fix.
 | Push registration/runtime | Intent, payload and registration state, notification UI, isolated live FCM with a configured Bridge fixture or the neutral Push checks without it |
 | Server status | Owning C# tests and C# native status; unchanged APK may be prepared for the fixture without creating a new app version |
 | Shared transport, auth, storage, wire protocol | Owning checks and declared consumers |
-| Test/delivery tooling | Selected tooling regression, changed test suites and short minified smoke |
+| Release publication or security receipt tooling alone | Owning Node suites and final security, without emulator smoke |
+| Shared test tooling or unknown inputs | Selected tooling regression, changed test suites and short minified smoke |
 | Native acceptance harness | HTTP fixture controls, minified install and restore, composer, queue and storage recovery |
 | Documentation | Strict specifications; no APK or performance experiment |
 | Performance producer | Affected tooling tests and functional APK checks. Controlled measurements require an explicit request |
@@ -556,6 +576,15 @@ Native execution binds the worker/fixture sources and both exact APK hashes; onl
 C# native/live execution adds C# inputs. Literal script dependencies are followed.
 Changes to delivery or collectors do not enter unrelated execution keys. Node
 regressions still rerun when the tooling they test changes.
+
+Reviewed Node suites have distinct scanner, security, delivery and performance
+groups. Each group binds its tests, reporter, imports, tooling and declared
+computed reads. Unclassified suites keep conservative plan inputs. Prepare
+selected TypeScript outputs once on the first Node cache miss. Windows startup
+and C# foundation isolation still apply. Local scanner fixtures can run during
+APK assembly, and synthetic delivery tests can run during final security.
+The runner drains both peers and archives each outcome separately. Hosted CI
+keeps sequential execution.
 
 Controlled measurements bind the producer and both exact APKs. Pair admission
 binds its own checking code and the two ordered original cohort execution IDs.

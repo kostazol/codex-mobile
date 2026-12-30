@@ -130,6 +130,7 @@ commands.
 | Need | Command or reference |
 | --- | --- |
 | Select checks for the current changes | `validation plan --summary` |
+| Preview reuse, rebuilds, rerun reasons and parallel stages without running tests | `validation explain --summary` or [full forecast](test-validation.md#preview-the-next-run) |
 | Standard run with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |
 | Check a proposed release before validation | `deliver preflight --targets <artifacts> --tag v<version> [--notes-file <workspace-md>]` |
 | Keep verified packages locally for later publication | `deliver retain --targets <artifacts> --tag v<version>` with [package receipts](test-validation.md#retain-a-verified-release) |

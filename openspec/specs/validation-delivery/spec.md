@@ -412,6 +412,24 @@ reuse of unrelated C#, JVM, native and compilation results whose inputs still
 match. Fresh final security SHALL have an identity separate from compilation
 and functional execution.
 
+#### Scenario: Forecast the cost of a change
+
+- **WHEN** a developer runs `validation explain` before a normal check
+- **THEN** the forecast identifies selected workers, reuse, pending work,
+  rebuilds and rerun reasons without starting tests or modifying evidence.
+  An absent recoverable APK defers dependent checks until restoration.
+- **AND** a publication-only or security receipt change selects its owning
+  regression suites and final security without an emulator requirement.
+
+#### Scenario: Reuse independent Node suites
+
+- **WHEN** the inputs of a reviewed Node suite group change
+- **THEN** that group requires fresh execution and unaffected groups retain
+  matching immutable evidence. Unclassified tests keep conservative inputs.
+- **AND** local scanner fixtures may overlap APK assembly and isolated delivery
+  tests may overlap security. Both peers drain before cleanup, either failure
+  blocks admission and CI remains sequential.
+
 #### Scenario: Repair the collector after a successful child
 
 - **WHEN** the child succeeded and its raw files are intact but collection failed
