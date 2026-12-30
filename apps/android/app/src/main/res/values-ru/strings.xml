@@ -57,6 +57,7 @@
     <string name="composer_speed_flex">Flex</string>
     <string name="composer_speed_unknown">Недоступна</string>
     <string name="composer_speed_unconfirmed">Неизвестна</string>
+    <string name="composer_speed_next_turn">При отправке: %1$s</string>
     <string name="composer_settings_refresh">Обновить настройки</string>
     <string name="composer_effort_low">Низкий</string>
     <string name="composer_effort_medium">Средний</string>

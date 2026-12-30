@@ -117,6 +117,7 @@ class ComposerReferenceScenarioTest {
             readyControl("queue-send-now-reference-handoff-item")
             assertEquals("reference-chat", fixture.controller.state.value.selectedId)
             assertEquals("reference-model-2", fixture.controller.state.value.selectedModel)
+            assertEquals("xhigh", fixture.controller.state.value.selectedEffort)
             assertEquals(listOf("reference-chat", "reference-chat"), fixture.api.desktopHandoffs)
             assertTrue(fixture.api.sent.isEmpty())
             assertTrue(fixture.api.queueMutations.isEmpty())
@@ -245,7 +246,7 @@ class ComposerReferenceScenarioTest {
         compose.onNodeWithTag("model-menu").performClick()
         compose.onNodeWithTag("model-reference-model-40").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(5000) { fixture.controller.state.value.selectedModel == "reference-model-40" }
-        // The selected model determines the supported default; effort is a direct entry,
+        // The selected model determines the closest supported effort; effort is a direct entry,
         // not a row reached only by scrolling past every model in the catalog.
         compose.onNodeWithTag("model-picker").assertIsDisplayed().assertTextContains("Low", substring = true).performClick()
         compose.onNodeWithTag("effort-high").assertIsDisplayed().performClick()
@@ -305,6 +306,31 @@ class ComposerReferenceScenarioTest {
         assertNull(fixture.api.speedChanges.last().tier)
         assertTrue(fixture.api.sent.isEmpty())
     }
+
+    @Test fun modelSwitchPreservesUltraEffortAndShowsTheSpeedFallbackForTheNextSend() =
+        usingFixture("composer-reference-model-speed-fallback", configure = { api ->
+            val fast = ComposerServiceTier("priority", "Fast")
+            val ultra = ComposerServiceTier("ultrafast", "Ultra")
+            api.models = listOf(
+                ComposerModel("reference-model-1", "Astra", efforts = listOf("low", "medium", "ultra", "persist"),
+                    defaultEffort = "low", serviceTiers = listOf(fast, ultra)),
+                ComposerModel("reference-model-2", "Sol", efforts = listOf("low", "ultra"),
+                    defaultEffort = "low", serviceTiers = listOf(fast)))
+            api.speed = ComposerSpeed(known = true, selectedTier = "ultrafast", desktopWritable = true)
+        }) { fixture ->
+            focusEditor()
+            readyControl("model-picker").performClick()
+            readyControl("effort-ultra").performClick()
+            readyControl("model-picker").performClick()
+            readyControl("model-menu").performClick()
+            readyControl("model-reference-model-2").performClick()
+            compose.waitUntil(5000) { fixture.controller.state.value.selectedModel == "reference-model-2" }
+            compose.onNodeWithTag("model-picker").assertTextContains("Ultra").performClick()
+            compose.onNodeWithTag("speed-menu").performScrollTo().assertTextContains("On send: Fast")
+            assertTrue(fixture.api.speedChanges.isEmpty())
+            assertEquals("ultrafast", fixture.controller.state.value.composer?.speed?.selectedTier)
+            assertTrue(fixture.api.sent.isEmpty())
+        }
 
     @Test fun unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending() =
         usingFixture("composer-reference-unknown-speed", locale = "ru", configure = { api ->

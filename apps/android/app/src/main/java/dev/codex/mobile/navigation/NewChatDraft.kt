@@ -150,6 +150,20 @@ internal fun ComposerOptions.supportsDraftChoice(choice: NewChatModelChoice?): B
 
 internal fun ComposerModel.supportsDraftEffort(): Boolean = id.isNotBlank() && efforts.any { it.isNotBlank() }
 
+private val reasoningEffortOrder = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persist")
+
+/** Preserve a supported effort; otherwise prefer the highest supported level below it. */
+internal fun ComposerModel.effortForModelChange(previous: String?): String? {
+    if (id.isBlank()) return null
+    if (!previous.isNullOrBlank() && previous in efforts) return previous
+    val rank = previous?.let(reasoningEffortOrder::indexOf) ?: -1
+    if (rank >= 0) {
+        reasoningEffortOrder.take(rank).lastOrNull { it in efforts }?.let { return it }
+        reasoningEffortOrder.drop(rank + 1).firstOrNull { it in efforts }?.let { return it }
+    }
+    return defaultDraftChoice()?.effort
+}
+
 internal fun ComposerModel.defaultDraftChoice(): NewChatModelChoice? {
     if (id.isBlank()) return null
     val effort = defaultEffort?.takeIf { it.isNotBlank() && it in efforts } ?: efforts.firstOrNull { it.isNotBlank() }

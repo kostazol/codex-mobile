@@ -28,6 +28,7 @@ internal static class NativeSessionSubmission
         var overrides = input.Permission is null ? new JsonObject() : NativePermissions.Overrides(input.Permission, Field(session.Thread, "cwd"), Element(session.Settings), default, await Requirements(source, scope, ct).ConfigureAwait(false));
         if (!forQueue && overrides.Count != 0 && session.TurnId is not null) throw new ApiFault(409, "permission_requires_idle", "Queue this message to apply the selected permissions after the current turn.");
         var request = new JsonObject { ["threadId"] = id, ["input"] = native, ["model"] = model, ["effort"] = effort };
+        if (input.Mode is null) ApplySpeedFallback(request, choice, session.Settings);
         foreach (var pair in overrides) request[pair.Key] = pair.Value?.DeepClone(); request["clientUserMessageId"] = input.OperationId;
         var mode = input.Mode is not null ? Mode(input.Mode, model!, effort) : session.Settings["collaborationMode"] is JsonObject inherited ? InheritedMode(inherited, model!, effort) : null;
         if (mode is not null) request["collaborationMode"] = mode;

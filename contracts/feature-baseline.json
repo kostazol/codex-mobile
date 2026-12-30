@@ -2594,7 +2594,7 @@
     },
     {
       "id": "composer.model-effort",
-      "behavior": "The expanded composer in a new or existing chat shows the model above the selected reasoning effort in one settings control. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
+      "behavior": "The expanded composer in a new or existing chat shows the model above the selected reasoning effort in one settings control. Changing models retains compatible effort or selects the nearest supported lower level before any higher level. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
       "checks": [
         {
           "layer": "jvm",
@@ -2605,6 +2605,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "reselectingTheCurrentModelDoesNotResetItsEffort"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "changingModelKeepsSupportedEffortAndUsesNearestLowerEffort"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.NewChatDraftCoordinatorTest",
+          "test": "newDraftModelChangeRetainsTheSupportedEffortOrNearestLowerChoice"
         },
         {
           "layer": "jvm",
@@ -2655,7 +2665,7 @@
     },
     {
       "id": "composer.speed-permission",
-      "behavior": "Changing speed/permissions preserves the draft and requires explicit submission. Shared Windows Desktop applies an explicit speed to the chat without sending a message, stopping a reply or committing a draft model.",
+      "behavior": "Changing speed/permissions preserves the draft and requires explicit submission. Changing a model preserves compatible speed and applies only a necessary fallback on submission. Shared Windows Desktop applies an explicit speed to the chat without sending a message, stopping a reply or committing a draft model.",
       "checks": [
         {
           "layer": "node",
@@ -2671,6 +2681,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "changingSpeedDoesNotWriteBackAnOldObservationAfterOwnerRefresh"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "draftModelSpeedFallbackPreservesCompatibleTiersAndDoesNotInventUnknownSpeed"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "modelSwitchPreservesUltraEffortAndShowsTheSpeedFallbackForTheNextSend"
         },
         {
           "layer": "ui",

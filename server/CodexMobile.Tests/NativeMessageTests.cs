@@ -101,7 +101,14 @@ internal sealed class NativeMessagePeer : INativeMessageOwner, IAsyncDisposable
         if (!Flag("readbackConflict")) { OwnerSettings["model"] = model; OwnerSettings["reasoningEffort"] = effort; }
         if (Flag("changeAccount")) Native.AccountId = "workspace-two"; return Task.CompletedTask;
     }
-    public Task UpdateComposerAsync(DesktopOwnerObservation owner, JsonObject settings, string expectedModel, string? expectedEffort, Action verify, CancellationToken ct) => throw new InvalidOperationException("Message-only fixtures do not request speed changes.");
+    public Task UpdateComposerAsync(DesktopOwnerObservation owner, JsonObject settings, string expectedModel, string? expectedEffort, Action verify, CancellationToken ct)
+    {
+        verify(); Assert.True(owner.IsCurrent);
+        Writes.Add(new JsonObject { ["method"] = "composer", ["settings"] = settings.DeepClone() });
+        OwnerSettings["model"] = settings["model"]?.DeepClone(); OwnerSettings["reasoningEffort"] = settings["effort"]?.DeepClone();
+        if (settings.TryGetPropertyValue("serviceTier", out var tier)) OwnerSettings["serviceTier"] = tier?.DeepClone();
+        return Task.CompletedTask;
+    }
     public Task StartMessageAsync(DesktopOwnerObservation owner, JsonObject parameters, Action verify, CancellationToken ct)
     {
         BeforeStart?.Invoke(); verify(); if (!owner.IsCurrent) throw ApiFault.SourceChanged();
@@ -142,6 +149,35 @@ public sealed class NativeMessageTests
             }
             Same(row.GetProperty("writes"), peer.Writes);
         }
+    }
+
+    [Theory]
+    [InlineData("desktop", "changed-model", true)]
+    [InlineData("session", "changed-model", true)]
+    [InlineData("session", "active-changed-model", true)]
+    [InlineData("desktop", "changed-model", false)]
+    [InlineData("session", "changed-model", false)]
+    [InlineData("session", "active-changed-model", false)]
+    public async Task ModelChangeKeepsCompatibleSpeedOrAppliesNearestAdvertisedFallback(string route, string name, bool supportsUltra)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var row = NativeMessagePeer.Node(await Case(route, name, ct))!.AsObject();
+        row["resume"]!["serviceTier"] = "ultrafast";
+        var tiers = new JsonArray(new JsonObject { ["id"] = "priority" });
+        if (supportsUltra) tiers.Add(new JsonObject { ["id"] = "ultrafast" });
+        row["models"]!["data"]![1]!["serviceTiers"] = tiers;
+        await using var peer = new NativeMessagePeer(NativeMessagePeer.Element(row));
+        peer.OwnerSettings["serviceTier"] = "ultrafast";
+        var epoch = await peer.Start(ct);
+        await peer.Messages.SendAsync("chat", peer.Input, [], peer.Authority(epoch), false, ct);
+
+        var writes = peer.Writes.Select(NativeMessagePeer.Element).ToArray();
+        var method = route == "desktop" ? supportsUltra ? "model" : "composer" : name.StartsWith("active", StringComparison.Ordinal) ? "thread/settings/update" : "turn/start";
+        var settings = Assert.Single(writes.Where(write => write.GetProperty("method").GetString() == method)).GetProperty(route == "desktop" ? "settings" : "params");
+        Assert.Equal("model-b", settings.GetProperty("model").GetString());
+        Assert.Equal("high", settings.GetProperty("effort").GetString());
+        Assert.Equal(!supportsUltra, settings.TryGetProperty("serviceTier", out var speed));
+        if (!supportsUltra) Assert.Equal("priority", speed.GetString());
     }
     [Fact]
     public async Task NativeMessagePreparationRechecksDeviceAndOwnerBeforeTheFinalCommand()

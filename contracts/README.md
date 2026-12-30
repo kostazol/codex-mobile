@@ -1182,6 +1182,13 @@ permission projection retains policy fields privately on the PC; instructions
 and unrelated settings are discarded. Null clears the tier;
 the owner may report `default` after that clear. Omission preserves it.
 On a session read or notification a missing tier leaves speed unknown.
+When a user selects a different model, Android keeps the current supported effort
+or chooses the nearest supported lower effort (nearest higher if no lower level
+exists). On submission the server preserves the current speed where supported.
+An explicitly advertised incompatible tier catalog permits Ultra to fall back to
+Fast, then Normal, or Fast to Normal; an absent catalog or unknown current speed
+does not authorize a guessed fallback. The draft menu labels the projected speed
+for the next send without changing the confirmed chat speed.
 An optional `speed.lastKnownTier` is a display hint for that model in the
 active local Desktop profile. It requires an exact creator, account,
 renderer and model match. It cannot confirm a reply, select a menu item,

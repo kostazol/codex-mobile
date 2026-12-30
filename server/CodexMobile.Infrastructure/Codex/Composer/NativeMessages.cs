@@ -107,9 +107,13 @@ public sealed partial class NativeMessages(NativeSourceContext source, IThreadOb
         {
             if (Text(owner.Settings, "model") is not { } previousModel) throw new ApiFault(409, "composer_settings_conflict", "The current chat model is unavailable. Refresh before sending. No message was sent.");
             await Admit(scope, authority, ct).ConfigureAwait(false);
-            await owners!.UpdateModelAsync(owner, model!, effort, previousModel, Text(owner.Settings, "reasoningEffort"), Verify, ct).ConfigureAwait(false);
+            var settings = new JsonObject { ["model"] = model, ["effort"] = effort };
+            if (ApplySpeedFallback(settings, choice, owner.Settings))
+                await owners!.UpdateComposerAsync(owner, settings, previousModel, Text(owner.Settings, "reasoningEffort"), Verify, ct).ConfigureAwait(false);
+            else
+                await owners!.UpdateModelAsync(owner, model!, effort, previousModel, Text(owner.Settings, "reasoningEffort"), Verify, ct).ConfigureAwait(false);
             await source.RequireAsync(scope, ct).ConfigureAwait(false); var updated = await CurrentOwner(id, scope, thread, ct).ConfigureAwait(false);
-            if (updated is null || updated.Owner != owner.Owner || Text(updated.Settings, "resumeState") != "resumed" || Text(updated.Settings, "model") != model || Text(updated.Settings, "reasoningEffort") != effort) throw new ApiFault(409, "composer_settings_conflict", "The chat owner or model settings changed. Refresh before sending. No message was sent.");
+            if (updated is null || updated.Owner != owner.Owner || Text(updated.Settings, "resumeState") != "resumed" || Text(updated.Settings, "model") != model || Text(updated.Settings, "reasoningEffort") != effort || !SpeedFallbackConfirmed(settings, updated.Settings)) throw new ApiFault(409, "composer_settings_conflict", "The chat owner or composer settings changed. Refresh before sending. No message was sent.");
             owner = updated; await source.RequireAsync(scope, ct).ConfigureAwait(false);
             if (idleOnly && !await DesktopIdle(id, scope, ct).ConfigureAwait(false)) throw new ApiFault(409, "queue_waiting", "Waiting for the Desktop owner to become idle.");
         }

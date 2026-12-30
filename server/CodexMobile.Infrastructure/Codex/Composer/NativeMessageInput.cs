@@ -12,6 +12,27 @@ internal static class NativeMessageInput
     public static JsonElement Element(JsonNode? value)
     { if (value is null) return default; using var document = JsonDocument.Parse(NativeJson.Serialize(value), new JsonDocumentOptions { MaxDepth = 128 }); return document.RootElement.Clone(); }
     public static string? Text(JsonObject settings, string name) => NativeReadJson.Text(Element(settings[name]));
+
+    // Omission preserves a compatible or unknown speed. An explicit null clears acceleration.
+    public static bool ApplySpeedFallback(JsonObject target, ComposerModel model, JsonObject observed)
+    {
+        if (Text(observed, "model") == model.Id || Text(observed, "serviceTier") is not { } previous) return false;
+        if (model.ServiceTiers is not { } tiers) return false;
+        if (tiers.Any(tier => tier.Id == previous)) return false;
+        var fast = tiers.FirstOrDefault(tier => tier.Id is "priority" or "fast")?.Id;
+        if (previous is "priority" or "fast" && fast is not null) return false;
+        if (previous is not ("priority" or "fast" or "ultrafast")) return false;
+        target["serviceTier"] = fast;
+        return true;
+    }
+
+    public static bool SpeedFallbackConfirmed(JsonObject requested, JsonObject observed)
+    {
+        if (!requested.ContainsKey("serviceTier")) return true;
+        if (!observed.ContainsKey("serviceTier")) return false;
+        static string? Canonical(string? value) => value switch { "fast" => "priority", "default" => null, _ => value };
+        return Canonical(Text(requested, "serviceTier")) == Canonical(Text(observed, "serviceTier"));
+    }
     public static JsonArray Build(MessageRequest input, ResolvedUpload[] attachments, ComposerCatalog catalog, bool desktop) =>
         Build(input, attachments, catalog, desktop, sharedQueue: false);
 

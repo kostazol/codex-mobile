@@ -43,6 +43,24 @@ class NewChatDraftCoordinatorTest {
         selectEffort(effort)
     }
 
+    @Test fun newDraftModelChangeRetainsTheSupportedEffortOrNearestLowerChoice() = runTest {
+        val fixture = Fixture()
+        fixture.homePeer.models = listOf(
+            ComposerModel("model-a", "Astra", efforts = listOf("low", "ultra", "persist"), defaultEffort = "low"),
+            ComposerModel("model-b", "Sol", efforts = listOf("low", "ultra", "xhigh"), defaultEffort = "low"))
+        val drafts = fixture.start(backgroundScope)
+        drafts.start(fixture.destination(fixture.home)); runCurrent()
+        drafts.selectModelAndEffort("model-a", "ultra")
+        drafts.selectModel("model-b")
+        assertEquals(NewChatModelChoice("model-b", "ultra"), drafts.state.value.active?.modelChoice)
+        drafts.selectModelAndEffort("model-a", "persist")
+        drafts.selectModel("model-b")
+        assertEquals(NewChatModelChoice("model-b", "ultra"), drafts.state.value.active?.modelChoice)
+        drafts.updateText("First message"); drafts.submit(); runCurrent()
+        assertEquals("model-b", fixture.homePeer.messages.single().model)
+        assertEquals("ultra", fixture.homePeer.messages.single().effort)
+    }
+
     @Test fun openingAndAbandoningRemainLocalAndIndependentOfThreadDrafts() = runTest {
         val fixture = Fixture()
         val drafts = fixture.start(backgroundScope)

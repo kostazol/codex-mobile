@@ -570,6 +570,42 @@ class StateTest {
         c.background()
     }
 
+    @Test fun changingModelKeepsSupportedEffortAndUsesNearestLowerEffort() = runTest {
+        val api = object : ComposerApi() {
+            override suspend fun composer(token: String, id: String) = super.composer(token, id).copy(
+                models = listOf(
+                    ComposerModel("astra", "Astra", efforts = listOf("low", "ultra", "persist"), defaultEffort = "low"),
+                    ComposerModel("sol", "Sol", efforts = listOf("low", "ultra", "xhigh"), defaultEffort = "low"),
+                    ComposerModel("other", "Other", efforts = listOf("low", "xhigh", "high"), defaultEffort = "low")),
+                selectedModel = "astra", selectedEffort = "ultra")
+        }
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.model("sol"); assertEquals("ultra", c.state.value.selectedEffort)
+        c.model("astra"); c.effort("persist"); c.model("sol")
+        assertEquals("ultra", c.state.value.selectedEffort)
+        c.model("other"); assertEquals("xhigh", c.state.value.selectedEffort)
+        c.model("sol"); c.refreshComposer(); runCurrent()
+        assertEquals("xhigh", c.state.value.selectedEffort)
+        c.draft("Keep my settings"); c.sendNow(); runCurrent()
+        assertEquals("sol", api.sent.single().model)
+        assertEquals("xhigh", api.sent.single().effort)
+        c.background()
+    }
+
+    @Test fun draftModelSpeedFallbackPreservesCompatibleTiersAndDoesNotInventUnknownSpeed() {
+        val fast = ComposerServiceTier("priority", "Fast")
+        val ultra = ComposerServiceTier("ultrafast", "Ultra")
+        val model = ComposerModel("model", "Model", serviceTiers = listOf(fast, ultra))
+        assertEquals("ultrafast", model.speedTierForModelChange("ultrafast"))
+        assertEquals("priority", model.speedTierForModelChange("priority"))
+        assertEquals("priority", model.copy(serviceTiers = listOf(fast)).speedTierForModelChange("ultrafast"))
+        assertEquals("default", model.copy(serviceTiers = emptyList()).speedTierForModelChange("priority"))
+        assertEquals("ultrafast", model.copy(serviceTiers = null).speedTierForModelChange("ultrafast"))
+        assertNull(model.speedTierForModelChange(null))
+        assertEquals("flex", model.speedTierForModelChange("flex"))
+    }
+
     @Test fun unsupportedLocalChoiceSurvivesCatalogGapsAndNeverSendsAnotherPair() = runTest {
         val api = object : ComposerApi() {
             var missing = false

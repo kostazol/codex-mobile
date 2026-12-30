@@ -1,5 +1,18 @@
 # Local operation
 
+## Independent composer settings
+
+Android 0.11.149 (157) retains the current reasoning effort when another
+advertised model supports it. An incompatible effort falls back to the nearest
+supported lower level, including Persist to Ultra. Model selection remains a
+local draft choice. The composer previews a necessary speed fallback for the
+next send, and the PC server applies it when sending or queueing with the chosen
+model. Explicit speed changes still use the current-owner confirmation path.
+Run `node scripts/mobile.mjs validation run --summary` for the APK and server
+impact gate, then activate the admitted compatible server package through the
+installed lifecycle procedure. The signed APK and installed readback are
+required before completion.
+
 ## Background first send and local conversation row
 
 Android 0.11.148 (156) keeps a new conversation reachable from the feed

@@ -1898,7 +1898,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val current = state.value
         if (id == current.selectedModel) return
         val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == id } ?: return
-        selection(currentSelection().copy(model = id, effort = model.defaultDraftChoice()?.effort), chooseModel = true)
+        selection(currentSelection().copy(model = id, effort = model.effortForModelChange(current.selectedEffort)), chooseModel = true)
     }
     fun effort(value: String) {
         val current = state.value
@@ -1912,7 +1912,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val model = options.models.find { it.id == current.selectedModel } ?: return
         val expected = options.speedExpectation(model, current.selectedEffort) ?: return
         if (current.isSubagent || current.queueEdit != null || current.recordedDictation != null || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain || current.settingsBusy || settingsJobs[id]?.isActive == true) return
-        if (tier != null && model.serviceTiers.none { it.id == tier }) return
+        if (tier != null && model.serviceTiers.orEmpty().none { it.id == tier }) return
         val normalizedTier = expected.tier.takeUnless { it == "default" }
         if (expected.known && tier == normalizedTier && model.id == expected.model && current.selectedEffort == expected.effort) return
         val request = ComposerSpeedChange(UUID.randomUUID().toString(), model.id, current.selectedEffort, tier, expected)

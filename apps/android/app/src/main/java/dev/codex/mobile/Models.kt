@@ -155,7 +155,9 @@ internal val PERMISSION_PRESETS = setOf("default", "auto-review", "read-only", "
 @Serializable data class ComposerSpeedExpected(val model: String, val effort: String?, val tier: String?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val known: Boolean = true)
 @Serializable data class ComposerSpeedChange(val operationId: String, val model: String, val effort: String?, val tier: String?, val expected: ComposerSpeedExpected)
-@Serializable data class ComposerModel(val id: String, val label: String, val description: String = "", val efforts: List<String> = emptyList(), val defaultEffort: String? = null, val serviceTiers: List<ComposerServiceTier> = emptyList())
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class ComposerModel(val id: String, val label: String, val description: String = "", val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val serviceTiers: List<ComposerServiceTier>? = null)
 @Serializable data class ComposerMode(val id: String, val label: String)
 @Serializable data class ComposerPlugin(val id: String, val label: String, val description: String = "")
 @Serializable data class SavedDesktopComposerSettings(val model: String? = null, val effort: String? = null)

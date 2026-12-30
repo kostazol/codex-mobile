@@ -57,6 +57,7 @@
     <string name="composer_speed_flex">Flex</string>
     <string name="composer_speed_unknown">Unavailable</string>
     <string name="composer_speed_unconfirmed">Unknown</string>
+    <string name="composer_speed_next_turn">On send: %1$s</string>
     <string name="composer_settings_refresh">Refresh settings</string>
     <string name="composer_effort_low">Low</string>
     <string name="composer_effort_medium">Medium</string>

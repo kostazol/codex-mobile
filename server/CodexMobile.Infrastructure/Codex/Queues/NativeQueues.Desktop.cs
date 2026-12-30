@@ -38,9 +38,11 @@ public sealed partial class NativeQueues
         if (model != Text(owner.Settings, "model") || effort != Text(owner.Settings, "reasoningEffort"))
         {
             await Admit(scope, authority, ct).ConfigureAwait(false);
-            await owners!.UpdateComposerAsync(owner, new JsonObject { ["model"] = model, ["effort"] = effort }, Text(owner.Settings, "model")!, Text(owner.Settings, "reasoningEffort"), Verify(scope, authority, ct, owner), ct).ConfigureAwait(false);
+            var settings = new JsonObject { ["model"] = model, ["effort"] = effort };
+            if (input.Mode is null) ApplySpeedFallback(settings, choice, owner.Settings);
+            await owners!.UpdateComposerAsync(owner, settings, Text(owner.Settings, "model")!, Text(owner.Settings, "reasoningEffort"), Verify(scope, authority, ct, owner), ct).ConfigureAwait(false);
             var fresh = await RequireOwner(id, scope, ct).ConfigureAwait(false);
-            if (fresh.Owner != owner.Owner || Text(fresh.Settings, "model") != model || Text(fresh.Settings, "reasoningEffort") != effort) throw new ApiFault(409, "composer_settings_conflict", "The chat settings changed before queueing.");
+            if (fresh.Owner != owner.Owner || Text(fresh.Settings, "model") != model || Text(fresh.Settings, "reasoningEffort") != effort || !SpeedFallbackConfirmed(settings, fresh.Settings)) throw new ApiFault(409, "composer_settings_conflict", "The chat settings changed before queueing.");
             owner = fresh;
         }
         var prompt = string.Join("\n", plugins.Select(plugin => "[@" + plugin.Label.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal).Replace("\\", "", StringComparison.Ordinal) + "](plugin://" + plugin.Id + ")").Append(input.Text).Where(text => text.Length != 0));

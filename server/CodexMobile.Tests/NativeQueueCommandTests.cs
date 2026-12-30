@@ -72,6 +72,34 @@ public sealed class NativeQueueCommandTests
         cases.EnumerateArray().Single(value => Text(value, "route") == "session" && Text(value, "operation") == "sendNow" &&
             Text(value.GetProperty("config"), "name") == name);
 
+    [Theory]
+    [InlineData("desktop")]
+    [InlineData("session")]
+    public async Task QueuedModelChangeDowngradesUltraSpeedToFastWhenRequired(string route)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cases = await Cases(ct);
+        var fixture = cases.RootElement.EnumerateArray().Single(value => Text(value, "route") == route && Text(value, "operation") == "enqueue" &&
+            Text(value.GetProperty("config"), "name") == "selection");
+        var row = NativeQueueCommandPeer.Node(fixture)!.AsObject();
+        row["resume"]!["serviceTier"] = "ultrafast";
+        row["models"]!["data"]![1]!["serviceTiers"] = new JsonArray(new JsonObject { ["id"] = "priority" });
+        await using var peer = new NativeQueueCommandPeer(NativeQueueCommandPeer.Element(row));
+        peer.Settings["serviceTier"] = "ultrafast";
+        var epoch = await peer.Start(ct);
+        var request = fixture.GetProperty("input").Deserialize<MessageRequest>(ApiJson.Wire)!;
+        await peer.Queues.EnqueueAsync("chat", request, [], peer.Authority(epoch), ct);
+
+        var writes = peer.Writes.Select(NativeQueueCommandPeer.Element).ToArray();
+        var settings = Assert.Single(writes.Where(write => Text(write, "method") == (route == "desktop" ? "composer" : "thread/settings/update")))
+            .GetProperty(route == "desktop" ? "settings" : "params");
+        Assert.Equal("model-b", Text(settings, "model"));
+        Assert.Equal("high", Text(settings, "effort"));
+        Assert.Equal("priority", Text(settings, "serviceTier"));
+        if (route == "desktop")
+            Assert.Equal("priority", Text(peer.PendingRows.OfType<JsonObject>().Last()["submissionOptions"] is { } options ? NativeQueueCommandPeer.Element(options) : default, "serviceTier"));
+    }
+
     [Fact(Timeout = 30000)]
     public async Task IdleSendNowClaimsTheSelectedNonHeadRowBeforeStartingItsOriginalInput()
     {

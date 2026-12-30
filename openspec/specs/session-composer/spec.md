@@ -78,8 +78,10 @@ show the explicit model and reasoning effort before the first send.
   works and no pair was observed, it may reuse a confirmed Mobile pair for the
   exact project. Otherwise it uses the catalog's available model and effort.
 - **AND** Android displays the concrete pair and lets the user change it. A
-  manually selected model starts at its supported catalog effort. An existing
-  draft retains valid choices when reopened.
+  manually selected model retains the current effort when supported, otherwise
+  selects the nearest supported lower effort (or nearest higher effort if no
+  lower level exists). With no comparable prior effort, it uses the supported
+  catalog default. An existing draft retains valid choices when reopened.
 
 #### Scenario: Resolve and change a destination
 - **WHEN** the user starts from an exact folder or confirmed chat membership
@@ -458,8 +460,25 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 #### Scenario: Select a model
 - **WHEN** the user chooses an advertised model and supported options
 - **THEN** those choices are retained for that chat and validated at submission.
-- **AND** choosing the same model again keeps its reasoning effort. An unavailable
-  saved pair leaves the draft intact and requires a supported choice before sending.
+- **AND** changing models retains a supported reasoning effort, including Ultra,
+  and only falls back when necessary, preferring the nearest supported lower
+  level (including Persist to Ultra). Choosing the same model again keeps its
+  reasoning effort. An unavailable saved pair leaves the draft intact and
+  requires a supported choice before sending.
+
+#### Scenario: Preserve speed when choosing a different model
+- **WHEN** a draft model differs from the currently observed model and speed is
+  known
+- **THEN** the composer shows the compatible speed for the next submission. If
+  the target model advertises no compatible accelerated tier, Ultra falls back
+  to Fast when advertised and otherwise to Normal; Fast falls back to Normal.
+- **AND** changing effort alone does not affect the speed. Changing speed
+  retains the selected model and effort. A draft model change is local until
+  submission; the confirmed chat speed and history remain evidence-based.
+- **AND** at submission the server uses the current observed speed and target
+  catalog, explicitly applying a fallback only for an incompatible advertised
+  tier. Missing speed observations or missing tier catalogs do not authorize a
+  guessed speed change.
 
 #### Scenario: Keep the selected pair when a chat is created
 - **WHEN** a first message is acknowledged or a message branch is accepted

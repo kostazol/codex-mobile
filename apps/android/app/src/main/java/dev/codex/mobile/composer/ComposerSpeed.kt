@@ -1,5 +1,16 @@
 package dev.codex.mobile
 
+/** Predict the next-turn tier when the draft uses a different model. */
+internal fun ComposerModel.speedTierForModelChange(previous: String?): String? {
+    val tiers = serviceTiers ?: return previous
+    if (previous == null || tiers.any { it.id == previous }) return previous
+    val fast = tiers.firstOrNull { it.id in setOf("priority", "fast") }?.id
+    return when (canonicalSpeedTier(previous)) {
+        "ultrafast", "priority" -> fast ?: "default"
+        else -> previous
+    }
+}
+
 /** The menu and the write path must agree. A Desktop speed choice cannot apply draft settings. */
 internal fun ComposerOptions.speedExpectation(model: ComposerModel, effort: String?): ComposerSpeedExpected? {
     val observed = speed ?: return null

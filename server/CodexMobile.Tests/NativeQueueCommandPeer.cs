@@ -159,7 +159,9 @@ internal sealed class NativeQueueCommandPeer : INativeQueueOwner, INativeStopOwn
     private Task Update(DesktopOwnerObservation owner, JsonObject settings, string expectedModel, string? expectedEffort, Action verify, string method)
     {
         verify(); Writes.Add(new { method, owner = owner.Owner, threadId = owner.ThreadId, settings = settings.DeepClone(), expected = new { model = expectedModel, effort = expectedEffort } });
-        Settings["model"] = settings["model"]?.DeepClone(); Settings["reasoningEffort"] = settings["effort"]?.DeepClone(); return Task.CompletedTask;
+        Settings["model"] = settings["model"]?.DeepClone(); Settings["reasoningEffort"] = settings["effort"]?.DeepClone();
+        if (settings.TryGetPropertyValue("serviceTier", out var tier)) Settings["serviceTier"] = tier?.DeepClone();
+        return Task.CompletedTask;
     }
     public async Task StartMessageAsync(DesktopOwnerObservation owner, JsonObject parameters, Action verify, CancellationToken ct)
     { StartVerify = verify; if (BeforeStart is { } before) await before(ct); verify(); Writes.Add(new { owner = owner.Owner, method = "thread-follower-start-turn", @params = parameters.DeepClone() }); if (Flag("lostDelivery")) throw new ApiFault(504, "command_outcome_unknown", "Synthetic lost delivery acknowledgement"); }

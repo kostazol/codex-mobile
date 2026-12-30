@@ -43,6 +43,11 @@ public sealed partial class NativeMessages
         var request = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope, false, ct).ConfigureAwait(false);
         var model = Text(request, "model"); var effort = Text(request, "effort"); var native = (JsonArray)request["input"]!; var mode = request["collaborationMode"];
         await source.RequireAsync(scope, ct).ConfigureAwait(false); session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
+        if (input.Mode is null)
+        {
+            request.Remove("serviceTier");
+            ApplySpeedFallback(request, choices.Models.First(choice => choice.Id == model), session.Settings);
+        }
         if (input.PredictionTurnId is { } predictionTurnId &&
             (session.TurnId is not null || Field(session.Thread, "archived").ValueKind == JsonValueKind.True ||
                 !Observation.NativeThreadReads.QuietRuntime(session.Thread, "idle") ||
@@ -50,9 +55,10 @@ public sealed partial class NativeMessages
             throw PredictionTurnChanged();
         if (idleOnly && session.TurnId is not null) throw new ApiFault(409, "queue_waiting", "Waiting for the current turn to finish.");
         void Verify() { source.Check(scope); authority.RequireDispatch(); }
-        if (session.TurnId is not null && (model != Text(session.Settings, "model") || effort != Text(session.Settings, "effort") || input.Mode is not null))
+        if (session.TurnId is not null && (model != Text(session.Settings, "model") || effort != Text(session.Settings, "effort") || input.Mode is not null || request.ContainsKey("serviceTier")))
         {
             var settings = new JsonObject { ["threadId"] = id, ["model"] = model, ["effort"] = effort }; if (mode is not null) settings["collaborationMode"] = mode.DeepClone();
+            if (request.TryGetPropertyValue("serviceTier", out var tier)) settings["serviceTier"] = tier?.DeepClone();
             await Admit(scope, authority, ct).ConfigureAwait(false); await source.CommandAsync(scope, NativeCommand.UpdateSettings, settings, Verify, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
         }
         var firstTitle = session.TurnId is null && NativeReadJson.Text(Field(session.Thread, "name")) == "New chat" && NativeReadJson.Text(Field(session.Thread, "preview")) == "" ? Title(input.Text) : null;

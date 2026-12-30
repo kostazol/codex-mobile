@@ -663,16 +663,19 @@ private enum class DeliveryChoice { Review, Retry }
     val model = models.find { it.id == modelId }
     val fast = model?.serviceTiers?.firstOrNull { it.id.lowercase() in setOf("fast", "priority") || it.label.lowercase() in setOf("fast", "priority") }
     val ultra = model?.serviceTiers?.firstOrNull { it.id.lowercase() == "ultrafast" || it.label.lowercase() == "ultrafast" }
-    val currentTier = options?.speed?.selectedTier
+    val observedTier = options?.speed?.selectedTier
+    val currentTier = if (model != null && model.id != options?.selectedModel && options?.speed?.known == true)
+        model.speedTierForModelChange(observedTier) else observedTier
     val observed = options?.speed?.known == true
     val currentFast = observed && currentTier != null && (currentTier == fast?.id || currentTier in setOf("fast", "priority"))
     val currentUltra = observed && currentTier != null && (currentTier == ultra?.id || currentTier == "ultrafast")
     val currentNormal = observed && (currentTier == null || currentTier == "default")
     val knownSpeed = currentNormal || currentFast || currentUltra || (observed && currentTier == "flex")
-    val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra)
+    val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra ||
+        observed && observedTier in setOf("priority", "fast", "ultrafast"))
     val speedEditable = editable && model != null && (fast != null || ultra != null) &&
         (knownSpeed || !observed) && options?.speedExpectation(model, effortId) != null
-    val speedLabel = stringResource(when {
+    val selectedSpeedLabel = stringResource(when {
         !observed && speedEditable -> R.string.composer_speed_unconfirmed
         !knownSpeed -> R.string.composer_speed_unknown
         currentFast -> R.string.composer_speed_fast
@@ -680,6 +683,8 @@ private enum class DeliveryChoice { Review, Retry }
         currentTier == "flex" -> R.string.composer_speed_flex
         else -> R.string.composer_speed_normal
     })
+    val speedLabel = if (observed && canonicalSpeedTier(observedTier ?: "default") != canonicalSpeedTier(currentTier ?: "default"))
+        stringResource(R.string.composer_speed_next_turn, selectedSpeedLabel) else selectedSpeedLabel
     val modelLabel = model?.label ?: modelId.takeUnless { state.newDraft } ?: stringResource(when {
         queued != null -> R.string.ui_original_model
         state.composerBusy -> R.string.ui_loading_model

@@ -116,7 +116,8 @@ internal class NewChatDraftCoordinator(
     }
     fun selectModel(model: String) = edit { draft ->
         if (model == draft.selection.model) draft
-        else view.options?.models?.find { it.id == model }?.defaultDraftChoice()?.let(draft::withModelChoice) ?: draft
+        else view.options?.models?.find { it.id == model }?.effortForModelChange(draft.modelChoice?.effort)
+            ?.let { draft.withModelChoice(NewChatModelChoice(model, it)) } ?: draft
     }
     fun selectEffort(effort: String) = edit { draft ->
         val model = view.options?.models?.firstOrNull { it.id == draft.selection.model }
