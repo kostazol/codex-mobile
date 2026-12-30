@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -665,7 +666,7 @@ class MainActivity : ComponentActivity() {
         }
         latestJump = job; job.start()
     }
-    val localContext = LocalContext.current
+    val promptResources = LocalResources.current
     fun seekPrompt() {
         if (chatId == null || !currentServer() || seekingPrompt) return
         latestJump?.cancel()
@@ -681,7 +682,7 @@ class MainActivity : ComponentActivity() {
                 controller.rememberHistoryPosition(chatId, 0, 0, false, target.key)
                 val index = withTimeoutOrNull(5000) {
                     snapshotFlow { latestRows.indexOfFirst { it.key == target.key } }.first { it >= 0 }
-                } ?: throw IllegalStateException(localContext.getString(R.string.history_prompt_unavailable))
+                } ?: throw IllegalStateException(promptResources.getString(R.string.history_prompt_unavailable))
                 list.scrollToItem(index + latestOutgoingCount)
                 val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target.key }
                 if (item != null) {
@@ -693,11 +694,11 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (promptAttempt == attempt) promptError = when ((failure as? ApiFailure)?.code) {
-                    "latest_prompt_limit", "latest_prompt_window_full" -> localContext.getString(R.string.history_prompt_limit)
-                    "latest_prompt_timeout" -> localContext.getString(R.string.history_prompt_timeout)
-                    "latest_prompt_changed", "group_changed" -> localContext.getString(R.string.history_prompt_changed)
-                    "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> localContext.getString(R.string.history_prompt_incomplete)
-                    else -> failure.message ?: localContext.getString(R.string.history_prompt_unavailable)
+                    "latest_prompt_limit", "latest_prompt_window_full" -> promptResources.getString(R.string.history_prompt_limit)
+                    "latest_prompt_timeout" -> promptResources.getString(R.string.history_prompt_timeout)
+                    "latest_prompt_changed", "group_changed" -> promptResources.getString(R.string.history_prompt_changed)
+                    "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> promptResources.getString(R.string.history_prompt_incomplete)
+                    else -> failure.message ?: promptResources.getString(R.string.history_prompt_unavailable)
                 }
             } finally {
                 if (promptAttempt == attempt) { seekingPrompt = false; promptJob = null }

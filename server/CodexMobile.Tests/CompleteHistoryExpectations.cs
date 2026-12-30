@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CodexMobile.Contracts;
 using CodexMobile.Core.Persistence;
 
@@ -65,6 +66,25 @@ internal static class CompleteHistoryExpectations
         return page;
     }
     public static string ReadLazy(JsonElement row, JsonElement step)
+    {
+        var json = ReadLazyEnvelope(row, step);
+        if (step.GetProperty("op").GetString() != "history") return json;
+
+        // The frozen index included observation times in the history validator.
+        // Verify that baseline before changing only the expected revision. The
+        // actual timestamps and all other fields still match the oracle exactly.
+        var page = JsonNode.Parse(json)!.AsObject();
+        var turns = page["turns"]!.DeepClone().AsArray();
+        string Digest() => Revision(new { id = page["threadId"], turns, nextCursor = page["nextCursor"] });
+        if (page["revision"]!.GetValue<string>() != Digest())
+            throw new InvalidOperationException("The legacy history revision no longer describes the expected envelope.");
+        foreach (var turn in turns)
+            if (turn?["outline"] is JsonObject outline) outline["observedAt"] = 0;
+        page["revision"] = Digest();
+        return page.ToJsonString();
+    }
+
+    private static string ReadLazyEnvelope(JsonElement row, JsonElement step)
     {
         var json = step.GetProperty("expectedJson").Deserialize<string>(ApiJson.Wire)!;
         if (row.GetProperty("name").GetString() != "many-turn-envelope-clips-shared-message-copies") return json;
