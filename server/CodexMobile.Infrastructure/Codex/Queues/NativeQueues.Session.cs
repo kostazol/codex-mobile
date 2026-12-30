@@ -140,7 +140,9 @@ public sealed partial class NativeQueues
             return await EnqueueSharedDesktop(id, input, attachments, scope, authority, ct).ConfigureAwait(false);
         }
         var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false);
-        var parameters = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope, true, ct).ConfigureAwait(false);
+        var inheritSettings = sessions.InheritsSharedSettings(input);
+        var parameters = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope,
+            forQueue: true, inheritSettings, ct).ConfigureAwait(false);
         var queue = await NativeQueue(id, scope, ct).ConfigureAwait(false);
         var idle = Field(queue, "data").GetArrayLength() == 0 && !UsageProjection.Truthy(Field(queue, "nextCursor")) &&
             SessionThreadObservations.Phase((await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false)).Thread) == "idle";
@@ -154,8 +156,11 @@ public sealed partial class NativeQueues
         // The idle fast path and image preparation may have outlived this read.
         if (idle || !ReferenceEquals(items, originalItems)) queue = await NativeQueue(id, scope, ct).ConfigureAwait(false);
         RequireNativeAppendBudget(queue, input.OperationId, items, null);
-        var settings = (JsonObject)parameters.DeepClone(); settings.Remove("input"); settings.Remove("clientUserMessageId");
-        await Admit(scope, authority, ct).ConfigureAwait(false); await source.CommandAsync(scope, NativeCommand.UpdateSettings, settings, Verify(scope, authority, ct), ct).ConfigureAwait(false);
+        if (parameters.Any(pair => pair.Key is not ("input" or "clientUserMessageId" or "threadId")))
+        {
+            var settings = (JsonObject)parameters.DeepClone(); settings.Remove("input"); settings.Remove("clientUserMessageId");
+            await Admit(scope, authority, ct).ConfigureAwait(false); await source.CommandAsync(scope, NativeCommand.UpdateSettings, settings, Verify(scope, authority, ct), ct).ConfigureAwait(false);
+        }
         await Admit(scope, authority, ct).ConfigureAwait(false);
         await AddNativeItem(id, input.OperationId, items, scope, authority, ct).ConfigureAwait(false);
         return CommandAction.Queue;
@@ -259,7 +264,8 @@ public sealed partial class NativeQueues
         var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
         await hooks.ReserveAsync(item).ConfigureAwait(false); await Admit(scope, authority, ct).ConfigureAwait(false);
         var current = NativeQueueProjection.Source(await NativeQueue(id, scope, ct).ConfigureAwait(false)).FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
-        if (current.ValueKind == JsonValueKind.Undefined || Revision(current) != Revision(item)) throw new ApiFault(409, "queue_conflict", "The message changed before delivery. Refresh the queue.");
+        if (current.ValueKind == JsonValueKind.Undefined || NativeQueueProjection.ItemRevision(current) != NativeQueueProjection.ItemRevision(item))
+            throw new ApiFault(409, "queue_conflict", "The message changed before delivery. Refresh the queue.");
         await Admit(scope, authority, ct).ConfigureAwait(false);
         // The native queue/start RPC can start a turn before its row deletion fails.
         // Require a confirmed removal before transferring the original input.

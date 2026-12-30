@@ -173,7 +173,19 @@ internal val PERMISSION_PRESETS = setOf("default", "auto-review", "read-only", "
 internal val ComposerOptions.attachmentMaximum: Long? get() = fileUpload?.maxFileBytes
 internal val ComposerOptions.attachmentCount: Int get() = fileUpload?.maxAttachments?.coerceIn(1, 8) ?: 0
 internal val ComposerOptions?.offersDesktopHandoff: Boolean get() = this?.let { it.queueOnly && it.canAttemptDesktopHandoff } == true
-@Serializable data class ComposerSelection(val model: String? = null, val effort: String? = null, val mode: String = "default", val pluginIds: List<String> = emptyList(), val permission: String? = null)
+@Serializable data class ComposerSelection(
+    val model: String? = null, val effort: String? = null, val mode: String = "default",
+    val pluginIds: List<String> = emptyList(), val permission: String? = null,
+    // True applies to the next message. False is a receipt only. Older saved pairs have no marker.
+    val pendingModelChoice: Boolean? = null,
+)
+
+internal fun SavedState.draftModelChoice(id: String?): ComposerSelection? {
+    val selection = composerSelections[id]?.takeIf { it.model != null } ?: return null
+    // Keep an unmarked pair with an existing draft, including a file-only draft.
+    val pending = selection.pendingModelChoice ?: (!drafts[id].isNullOrEmpty() || !attachments[id].isNullOrEmpty())
+    return selection.takeIf { pending }
+}
 @Serializable data class Attachment(val id: String, val name: String, val mimeType: String, val size: Long, val expiresAt: Long)
 data class DraftAttachment(val id: String, val name: String, val mimeType: String, val size: Long = 0, val uploading: Boolean = false, val error: String? = null, val expiresAt: Long? = null, val uploadedBytes: Long = 0)
 data class AttachmentSource(val name: String, val mimeType: String, val size: Long? = null, val open: () -> java.io.InputStream)

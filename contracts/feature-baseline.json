@@ -2553,6 +2553,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SharedQueueStateTest",
           "test": "readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft"
         }
       ]
     },
@@ -2705,6 +2710,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
           "test": "pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice"
         }
       ]
     },

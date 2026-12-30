@@ -159,6 +159,19 @@ native queue. An index of zero prioritizes the next dequeue and preserves the
 running turn. Android exposes this priority action independently of composer
 mode. Immediate delivery of an existing native row uses that current row's
 `canMutate` and `canSendNow` and remains subject to the server's owner checks.
+The opaque revision compares each native `responsesapiClientMetadata` map
+by keys and values. Key enumeration order can vary between identical reads.
+Row order, inputs, metadata values and owner checks still participate. A
+`recoverable` receipt in a mutation reply or a subsequent GET identifies a
+saved original. Android keeps the unconfirmed edit open.
+
+For ordinary messages, null `model` and `effort` inherit the owner's pair.
+Android sends an explicit pair for a pending choice and preserves that
+request across retries. A confirmed mobile choice becomes historical.
+Shared Bridge submissions without overrides let the native writer resolve
+the current settings. A closed or unloaded shared session invalidates its
+cached settings.
+
 `queueOnly` restricts immediate composer commands and settings.
 Android explains those restrictions in the composer actions menu. It shows
 refresh guidance in the editor when the current composer options refuse sending

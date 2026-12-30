@@ -41,17 +41,17 @@ internal sealed class NativeMessagePeer : INativeMessageOwner, IAsyncDisposable
     private string? Label(string key) => Config.TryGetProperty(key, out var value) ? value.GetString() : null;
     public static JsonNode? Node(JsonElement value) => ObservationPeer.Node(value);
     public static JsonElement Element(object value) { using var document = JsonDocument.Parse(NativeJson.Serialize(value), new JsonDocumentOptions { MaxDepth = 128 }); return document.RootElement.Clone(); }
-    public NativeMessagePeer(JsonElement row, INativeTitleGeneration? titleGeneration = null)
+    public NativeMessagePeer(JsonElement row, INativeTitleGeneration? titleGeneration = null, bool preferLoadedSession = false)
     {
         Row = row.Clone(); var desktop = Row.GetProperty("route").GetString() == "desktop";
         Native = new(_ => Status); Native.Thread = Row.GetProperty("metadata").Clone();
         Input = Row.GetProperty("input").Deserialize<MessageRequest>(ApiJson.Wire)!;
         Attachments = Config.TryGetProperty("attachments", out var attachments) ? attachments.EnumerateArray().Select(value => new ResolvedUpload(value.Deserialize<UploadedAttachment>(ApiJson.Wire)!, value.GetProperty("path").Deserialize<string>(ApiJson.Wire)!)).ToArray() : [];
         OwnerSettings = new() { ["model"] = "model-a", ["reasoningEffort"] = "low", ["resumeState"] = Label("resumeState") ?? "resumed", ["permissionObservation"] = new JsonObject { ["current"] = Node(Row.GetProperty("policy")), ["latest"] = new JsonObject() } };
-        var catalog = new NativeComposerCatalog(Native.Context, Native.Clock); var sessions = new NativeSessionConnection(Native.Context, Native.Rpc, Status);
+        var catalog = new NativeComposerCatalog(Native.Context, Native.Clock); var sessions = new NativeSessionConnection(Native.Context, Native.Rpc, Status, sharedDesktop: preferLoadedSession);
         void Invalidate(string id, string epoch) { Interlocked.Increment(ref Invalidations); Questions?.Invalidate(id); }
         Messages = new(Native.Context, Status, catalog, sessions, desktop ? this : null, Invalidate,
-            titles: titleGeneration is null ? null : new NativeThreadTitles(Native.Context, titleGeneration, Invalidate));
+            titles: titleGeneration is null ? null : new NativeThreadTitles(Native.Context, titleGeneration, Invalidate), preferLoadedSession: preferLoadedSession);
         Questions = new(Native.Context, Status, Native.Clock); Answers = new(Native.Context, Questions, sender: Messages, invalidate: Invalidate);
         Source = new(Native.Context, Status, Native.Clock, questions: Questions, answers: Answers, messages: Messages);
         Native.ThreadForId = _ =>
@@ -149,6 +149,50 @@ public sealed class NativeMessageTests
             }
             Same(row.GetProperty("writes"), peer.Writes);
         }
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("active", CommandAction.Steer, "turn/steer")]
+    [InlineData("idle", CommandAction.Send, "turn/start")]
+    public async Task SharedSessionSendInheritsCurrentSettingsWhenDesktopChangesThemDuringFinalRead(string name, CommandAction expected, string method)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeMessagePeer(await Case("session", name, ct), preferLoadedSession: true);
+        var epoch = await peer.Start(ct);
+        var send = peer.Native.ExtraSend!;
+        var metadata = peer.Native.ThreadForId!;
+        var resumed = false;
+        var readsAfterResume = 0;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/resume") resumed = true;
+            send(stream, request);
+        };
+        peer.Native.ThreadForId = id =>
+        {
+            if (resumed && ++readsAfterResume == 2)
+                peer.Native.Stream.Feed(JsonSerializer.Serialize(new
+                {
+                    method = "thread/settings/updated", @params = new { threadId = "chat", threadSettings = new { model = "model-b", effort = "high", serviceTier = "priority" } }
+                }));
+            return metadata(id);
+        };
+
+        Assert.Equal(expected, await peer.Messages.SendAsync("chat", peer.Input, [], peer.Authority(epoch), false, ct));
+        Assert.True(readsAfterResume >= 2);
+        var writes = peer.Writes.Select(NativeMessagePeer.Element).ToArray();
+        Assert.DoesNotContain(writes, write => write.GetProperty("method").GetString() == "thread/settings/update");
+        var dispatched = Assert.Single(writes, write => write.GetProperty("method").GetString() == method).GetProperty("params");
+        Assert.Equal("chat", dispatched.GetProperty("threadId").GetString());
+        Assert.Equal(peer.Input.OperationId, dispatched.GetProperty("clientUserMessageId").GetString());
+        var part = Assert.Single(dispatched.GetProperty("input").EnumerateArray());
+        Assert.Equal("text", part.GetProperty("type").GetString());
+        Assert.Equal(peer.Input.Text, part.GetProperty("text").GetString());
+        if (expected == CommandAction.Steer) Assert.Equal("turn", dispatched.GetProperty("expectedTurnId").GetString());
+        Assert.Equal(expected == CommandAction.Steer ? 4 : 3, dispatched.EnumerateObject().Count());
+        var current = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal("model-b", current.SelectedModel);
+        Assert.Equal("high", current.SelectedEffort);
     }
 
     [Theory]

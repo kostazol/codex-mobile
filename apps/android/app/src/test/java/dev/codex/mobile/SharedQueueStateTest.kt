@@ -246,6 +246,29 @@ class SharedQueueStateTest {
             runCurrent(); restored.foreground(); runCurrent(); assertFalse(restored.state.value.pendingQueueMutation); restored.background()
         }
     }
+    @Test fun recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft() = runTest {
+        val store = SharedQueueStore()
+        val api = SharedQueueApi()
+        val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        api.beforeMutation = { request ->
+            val original = api.page.items.single { it.id == request.itemId }
+            api.page = api.page.copy(items = api.page.items - original,
+                legacyItems = api.page.legacyItems + original.copy(id = "claimed-edit", canSendNow = false),
+                reconciledOperations = listOf(QueueResolution(request.operationId, "recoverable")))
+        }
+        controller.beginQueueEdit("desktop-item"); controller.queueEditText("Keep my new text")
+        controller.saveQueueEdit(); runCurrent()
+        assertEquals("Keep my new text", controller.state.value.queueEdit?.text)
+        assertEquals(QUEUE_EDIT_RECOVERABLE, controller.state.value.queueMutationError)
+        assertFalse(controller.state.value.queueEditCanSave)
+        assertEquals("Unrelated draft", controller.state.value.draft)
+        assertFalse(controller.state.value.pendingQueueMutation)
+        assertTrue(store.value.pendingQueueMutations.isEmpty())
+        assertEquals(1, api.mutations.size); assertEquals(0, api.sends)
+        controller.background()
+    }
+
     @Test fun aLostEditResponseSettlesOnlyTheExactEditorAfterDesktopReplacesTheItemId() = runTest {
         for (outcome in listOf("accepted", "queued", "delivered", "recoverable")) {
             val store = SharedQueueStore()

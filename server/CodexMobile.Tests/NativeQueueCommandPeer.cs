@@ -48,6 +48,7 @@ internal sealed class NativeQueueCommandPeer : INativeQueueOwner, INativeStopOwn
     public Action? SetVerify { get; private set; }
     public int ImageReads;
     public bool Authorized = true, OwnerCurrent = true, Claimed;
+    public bool ExternalOwner { get; set; }
     private int queueReads;
     public bool Desktop => Row.GetProperty("route").GetString() == "desktop";
     public bool Flag(string name) => Config.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -123,7 +124,14 @@ internal sealed class NativeQueueCommandPeer : INativeQueueOwner, INativeStopOwn
     public Task<DesktopOwnerObservation?> OwnerAsync(string id, NativeReadScope scope, JsonElement? metadata, CancellationToken ct)
     {
         Native.Context.Check(scope); var selected = Flag("changedOwner") && Claimed ? "replacement" : "owner";
+        if (ExternalOwner) return Task.FromResult<DesktopOwnerObservation?>(null);
         return Task.FromResult<DesktopOwnerObservation?>(new(id, selected, (JsonObject)Settings.DeepClone(), "plan", Active ? "turn" : null, 1, () => OwnerCurrent && selected == (Flag("changedOwner") && Claimed ? "replacement" : "owner")));
+    }
+    public Task<string?> ExternalPhaseAsync(string id, NativeReadScope scope, JsonElement thread, string? turnId, CancellationToken ct)
+    {
+        if (!ExternalOwner) return Task.FromResult<string?>(null);
+        Native.Context.Check(scope);
+        return Task.FromResult<string?>(thread.GetProperty("status").GetProperty("type").GetString() == "notLoaded" ? "running" : null);
     }
     public Task<DesktopPendingObservation> PendingAsync(string id, CancellationToken ct) => throw new InvalidOperationException("Queue operations do not consent to questions.");
     public Task<JsonElement> ReadAsync(string id, CancellationToken ct) { ct.ThrowIfCancellationRequested(); return Task.FromResult(Element(PendingRows)); }

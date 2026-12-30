@@ -692,6 +692,42 @@ class StateTest {
         runCurrent(); restored.foreground(); runCurrent(); restored.send(); runCurrent()
         assertEquals(listOf(original, original), api.sent); assertFalse(restored.state.value.pendingSend); restored.background()
     }
+    @Test fun oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice() = runTest {
+        val api = object : QueueApi() {
+            var astra = true
+            override suspend fun composer(token: String, id: String) = super.composer(token, id).copy(
+                models = listOf(ComposerModel("astra", "Astra", efforts = listOf("xhigh", "ultra"), defaultEffort = "xhigh"),
+                    ComposerModel("sol", "Sol", efforts = listOf("xhigh"), defaultEffort = "xhigh")),
+                selectedModel = if (astra) "astra" else "sol", selectedEffort = if (astra) "ultra" else "xhigh")
+        }
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01",
+            composerSelections = mapOf("chat-01" to ComposerSelection("sol", "xhigh", pluginIds = listOf("plugin-a")))))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertEquals("astra", c.state.value.selectedModel); assertEquals("ultra", c.state.value.selectedEffort)
+        c.draft("Unrelated"); c.beginQueueEdit("q-two"); c.queueEditText("In progress")
+        api.astra = false; c.refreshComposer(); runCurrent()
+        assertEquals("In progress", c.state.value.queueEdit?.text)
+        c.cancelQueueEdit()
+        assertEquals("Unrelated", c.state.value.draft)
+        assertEquals("sol", c.state.value.selectedModel); assertEquals("xhigh", c.state.value.selectedEffort)
+        api.astra = true // The owner changed again while the phone still displays Sol.
+        c.send(); runCurrent()
+        assertNull(api.sent.single().model); assertNull(api.sent.single().effort)
+        assertEquals(listOf("plugin-a"), api.sent.single().pluginIds)
+        c.refreshComposer(); runCurrent(); c.model("sol"); c.refreshComposer(); runCurrent()
+        assertEquals("sol", c.state.value.selectedModel)
+        c.draft("Explicit"); c.send(); runCurrent()
+        assertEquals("sol", api.sent.last().model); assertEquals("xhigh", api.sent.last().effort)
+        c.refreshComposer(); runCurrent()
+        assertEquals(false, store.value.composerSelections["chat-01"]?.pendingModelChoice)
+        assertEquals("astra", c.state.value.selectedModel); assertEquals("ultra", c.state.value.selectedEffort)
+        c.draft("Next"); c.send(); runCurrent()
+        assertNull(api.sent.last().model); assertNull(api.sent.last().effort)
+        assertEquals(3, api.sent.size)
+        c.background()
+    }
+
     @Test fun reselectingTheCurrentModelDoesNotResetItsEffort() = runTest {
         val api = ComposerApi()
         val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
@@ -1034,7 +1070,7 @@ class StateTest {
     @Test fun explicitRecordingArrowSendsOnceThroughTheOrdinaryQueuePath() = runTest {
         val api = RecordedApi(); val capture = FakePcmCapture()
         val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01", drafts = mapOf("chat-01" to "Before"))), backgroundScope, captureFactory = { capture }) { 1000 }
-        runCurrent(); c.foreground(); runCurrent(); c.startMainDictation(); runCurrent()
+        runCurrent(); c.foreground(); runCurrent(); c.model("model-b"); c.model("model-a"); c.startMainDictation(); runCurrent()
         c.sendRecordedDictation(); c.sendRecordedDictation(); runCurrent()
         assertEquals(1, capture.finishes); assertEquals(1, api.transcriptions.size)
         assertEquals(1, api.sent.size); assertEquals("Before Recorded words", api.sent.single().text)

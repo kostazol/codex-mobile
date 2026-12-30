@@ -23,7 +23,9 @@ public sealed partial class NativeQueues
         if (result is not JsonObject removed || removed["message"] is not JsonObject || Element(removed["canRestore"]).ValueKind == JsonValueKind.False) throw Unknown("The queue claim could not be validated. Review the saved message.");
         var claimed = removed["serverSubmission"] is JsonObject native ? (JsonObject)native.DeepClone() : (JsonObject)original.DeepClone(); claimed["desktopRestore"] = removed.DeepClone();
         await hooks.ClaimedAsync(Element(claimed)).ConfigureAwait(false);
-        if (item.ValueKind != JsonValueKind.Undefined && Revision(Element(removed["serverSubmission"])) != Revision(item) || local.ValueKind != JsonValueKind.Undefined && Revision(Element(removed["message"])) != Revision(local)) throw Unknown("The message changed during the claim. Review the saved copy.");
+        if (item.ValueKind != JsonValueKind.Undefined && NativeQueueProjection.ItemRevision(Element(removed["serverSubmission"])) != NativeQueueProjection.ItemRevision(item) ||
+            local.ValueKind != JsonValueKind.Undefined && Revision(Element(removed["message"])) != Revision(local))
+            throw Unknown("The message changed during the claim. Review the saved copy.");
         await Admit(scope, authority, ct).ConfigureAwait(false);
         if ((await RequireOwner(id, scope, ct).ConfigureAwait(false)).Owner != owner.Owner) throw new ApiFault(409, "queue_conflict", "The session connection changed after removal. The message is saved for recovery.");
         return (original, removed);

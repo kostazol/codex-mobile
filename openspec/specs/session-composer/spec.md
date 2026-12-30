@@ -304,6 +304,16 @@ allow an old completion to release, replay or publish into a newer operation.
 - **WHEN** a validated source-scoped receipt matches the uncertain operation
 - **THEN** Android settles only that saved operation without dispatch, retaining
   unrelated drafts, files and settings and existing explicit review behavior.
+- **AND** a recoverable original in either a direct reply or a later read
+  keeps the editor text available and does not acknowledge the replacement.
+
+#### Scenario: An unchanged native queue returns metadata in a different order
+- **WHEN** successive reads differ only in the order of keys in a native
+  row's `responsesapiClientMetadata` map
+- **THEN** the queue revision and claim comparisons remain stable for editing,
+  moving, removing and sending the row.
+- **AND** changes to values, row identity, input, attachments, order, paging
+  or action authority remain subject to the original conflict checks.
 
 #### Scenario: Restore a saved native message into the shared queue
 - **WHEN** a queue-only chat has a recoverable claim with self-contained native
@@ -465,6 +475,18 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
   level (including Persist to Ultra). Choosing the same model again keeps its
   reasoning effort. An unavailable saved pair leaves the draft intact and
   requires a supported choice before sending.
+
+#### Scenario: Continue on the phone after changing settings on Desktop
+- **WHEN** Desktop changes model or reasoning effort for an existing chat
+- **THEN** the next composer observation follows the current owner, including
+  behind an open queue editor. The saved row and its edited text stay separate.
+- **AND** ordinary messages without a pending choice inherit the current pair at
+  dispatch. A shared session does not write back a previously observed pair.
+- **AND** a deliberate draft choice, including the first choice on a branch,
+  survives refresh and restart until its matching submission or settings
+  change is confirmed. A retry preserves the exact original request.
+- **AND** an upgrade keeps an unmarked saved pair with unsent text or files.
+  An unmarked pair without a draft cannot override a newer owner selection.
 
 #### Scenario: Preserve speed when choosing a different model
 - **WHEN** a draft model differs from the currently observed model and speed is

@@ -128,7 +128,12 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
     private fun acceptedCommand(state: SavedState, threadId: String, pending: PendingCommand): SavedState {
         val current = state.pendingCommands[threadId]
         if (current?.operationId != pending.operationId || current.action != pending.action || current.message != pending.message) throw CancellationException("The command reservation changed.")
+        val selection = state.composerSelections[threadId]
+        val sent = pending.message
+        val consumed = pending.action == "send" && sent?.model != null && sent.predictionTurnId == null &&
+            selection != null && selection.model == sent.model && selection.effort == sent.effort
         return state.copy(pendingCommands = state.pendingCommands - threadId,
+            composerSelections = if (consumed) state.composerSelections + (threadId to selection!!.copy(pendingModelChoice = false)) else state.composerSelections,
             drafts = if (pending.action == "send" && state.drafts[threadId] == pending.message!!.text) state.drafts - threadId else state.drafts,
             attachments = if (pending.action == "send") state.attachments + (threadId to state.attachments[threadId].orEmpty().filterNot { it.id in pending.message!!.attachmentIds }) else state.attachments)
     }

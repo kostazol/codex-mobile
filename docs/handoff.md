@@ -1,5 +1,20 @@
 # Local operation
 
+## Shared queue edits and model continuity
+
+The local 0.11.154 candidate (Android versionCode 162) compares native queue
+metadata maps independently of key order. The installed 0.180.0 executable
+returned 20 serializations of one unchanged isolated queue in 20 reads.
+Seven server cases reproduced false conflicts before the correction.
+Android now keeps recoverable editor text and distinguishes unsent choices
+from prior receipts. The dictation test explicitly selects its pair to check
+the existing wire assertion. A separate regression covers inherited sends.
+
+Use `node scripts/mobile.mjs validation plan --summary` to select the checks.
+The admission, APK inspection, installed readback and quiet TEST chat
+receipts establish separate results. No physical phone result or publication
+is implied. Never replay a working chat to diagnose an edit.
+
 ## Agent development and build migration
 
 The local 0.11.153 candidate (Android versionCode 161) separates the history

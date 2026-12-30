@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Core.Commands;
 using CodexMobile.Infrastructure.Codex.Observation;
@@ -174,8 +175,19 @@ public sealed class NativeSessionConnection : IAsyncDisposable
 
     private void Changed(RpcNotification notification)
     {
-        if (notification.Method != "thread/settings/updated" || notification.Parameters is not { } parameters || Text(Field(parameters, "threadId")) is not { } id) return;
-        Entry? previous; lock (gate) { if (closed) return; previous = entries.GetValueOrDefault(id); }
+        if (notification.Method is not ("thread/settings/updated" or "thread/closed") ||
+            notification.Parameters is not { } parameters || Text(Field(parameters, "threadId")) is not { } id) return;
+        Entry? previous;
+        lock (gate)
+        {
+            if (closed) return;
+            if (notification.Method == "thread/closed")
+            {
+                if (sharedDesktop) entries.Remove(id);
+                return;
+            }
+            previous = entries.GetValueOrDefault(id);
+        }
         var settings = Field(parameters, "threadSettings");
         if (previous is null || settings.ValueKind != JsonValueKind.Object || Text(Field(settings, "model")) is null || Bytes(settings) >= 65536) return;
         try { context.Check(previous.Scope); } catch (ApiFault error) when (error.Code == "source_changed") { return; }
@@ -199,6 +211,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         if (source.TryGetProperty("reasoningEffort", out var effort)) settings["effort"] = NativeJson.Own(effort);
         return settings;
     }
+    internal bool InheritsSharedSettings(MessageRequest input) => sharedDesktop &&
+        input is { Model: null, Effort: null, Mode: null, PredictionTurnId: null, Delivery: not "prediction" };
+
     internal Task PrepareMessageAsync(string id, NativeReadScope scope, CommandContext authority, CancellationToken ct) =>
         PrepareAsync(id, scope, authority, ct, reportMessageWriterConflict: sharedDesktop);
 
@@ -248,6 +263,8 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     }
     internal async Task<NativeSessionReading> ReadAsync(string id, NativeReadScope scope, CancellationToken ct)
     {
+        Entry? beforeRead = null;
+        if (sharedDesktop) lock (gate) beforeRead = entries.GetValueOrDefault(id);
         var thread = await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false);
         if (observations is SessionThreadObservations session) session.Update(thread, scope.Version);
         string? turnId = null;
@@ -262,6 +279,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         lock (gate)
         {
             if (closed) throw ApiFault.SourceChanged();
+            // An unloaded thread can outlive a missed close. Keep any newer resume or settings notification.
+            if (beforeRead is not null && version == scope.Version && Text(Field(Field(thread, "status"), "type")) == "notLoaded" &&
+                ReferenceEquals(entries.GetValueOrDefault(id), beforeRead)) entries.Remove(id);
             settings = version == scope.Version && entries.TryGetValue(id, out var entry)
                 ? (JsonObject)entry.Settings.DeepClone() : ModelSettings(thread);
         }

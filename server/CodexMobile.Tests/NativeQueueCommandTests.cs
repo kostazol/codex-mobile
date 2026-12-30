@@ -72,6 +72,152 @@ public sealed class NativeQueueCommandTests
         cases.EnumerateArray().Single(value => Text(value, "route") == "session" && Text(value, "operation") == "sendNow" &&
             Text(value.GetProperty("config"), "name") == name);
 
+    private static void AlternateMetadataDuringQueueReads(NativeQueueCommandPeer peer, JsonObject item, bool changed)
+    {
+        var send = peer.Native.ExtraSend!;
+        var reads = 0;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (Text(request, "method") == "thread/queue/list")
+            {
+                reads++;
+                var trace = changed && reads > 1 ? "different-trace" : "original-trace";
+                item["responsesapiClientMetadata"] = reads % 2 == 0
+                    ? new JsonObject { ["trace"] = trace, ["client"] = "synthetic-client" }
+                    : new JsonObject { ["client"] = "synthetic-client", ["trace"] = trace };
+            }
+            send(stream, request);
+        };
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("session", "edit", false)]
+    [InlineData("session", "edit", true)]
+    [InlineData("session", "move", false)]
+    [InlineData("session", "move", true)]
+    [InlineData("desktop", "edit", false)]
+    [InlineData("desktop", "edit", true)]
+    [InlineData("desktop", "move", false)]
+    [InlineData("desktop", "move", true)]
+    [InlineData("external", "edit", false)]
+    [InlineData("external", "edit", true)]
+    [InlineData("external", "move", false)]
+    [InlineData("external", "move", true)]
+    public async Task QueueMutationRevisionIgnoresMetadataKeyOrderButRejectsChangedValues(string route, string action, bool changed)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cases = await Cases(ct);
+        var row = cases.RootElement.EnumerateArray().Single(value => Text(value, "route") == (route == "external" ? "desktop" : route) &&
+            Text(value, "operation") == "mutate" && Text(value.GetProperty("config"), "name") == "edit");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: route != "desktop") { ExternalOwner = route == "external" };
+        if (peer.ExternalOwner)
+        {
+            var thread = NativeQueueCommandPeer.Node(peer.Native.Thread)!.AsObject();
+            thread["status"]!["type"] = "notLoaded";
+            peer.Native.Thread = NativeQueueCommandPeer.Element(thread);
+        }
+        var epoch = await peer.Start(ct);
+        var item = peer.NativeRows[1]!.AsObject();
+        var itemId = ((string?)item["id"])!;
+        AlternateMetadataDuringQueueReads(peer, item, changed);
+        var page = await peer.Queues.ReadAsync("chat", epoch, ct);
+        Assert.Equal(route == "external", page.CanRestoreSavedNative);
+        Assert.Equal(itemId, page.Items[1].Id);
+        var mutation = new QueueMutationRequest(Guid.NewGuid().ToString(), action, page.Revision, itemId,
+            Text: action == "edit" ? "Updated message" : null, Index: action == "move" ? 0 : null);
+        var checkpoints = new QueueCheckpoints();
+
+        if (changed)
+        {
+            var fault = await Assert.ThrowsAsync<ApiFault>(() => peer.Queues.MutateAsync("chat", mutation, peer.Authority(epoch), checkpoints, ct));
+            Assert.Equal("queue_conflict", fault.Code);
+            Assert.Equal(route == "session" ? new[] { "thread/resume" } : Array.Empty<string>(), peer.Writes.Select(NativeQueueCommandPeer.Element).Select(write => Text(write, "method")));
+            Assert.Equal(2, peer.NativeRows.Count);
+            Assert.Empty(checkpoints.Trace);
+            Assert.Empty(peer.PendingRows);
+        }
+        else
+        {
+            Assert.True(await peer.Queues.MutateAsync("chat", mutation, peer.Authority(epoch), checkpoints, ct));
+            var writes = peer.Writes.Select(NativeQueueCommandPeer.Element).ToArray();
+            if (route == "desktop")
+            {
+                Assert.Equal(new[] { "claim", "set" }, writes.Select(write => Text(write, "method")));
+                var staged = Assert.Single(peer.PendingRows.OfType<JsonObject>());
+                var position = staged["submission"]!["editPosition"]!;
+                Assert.Equal(itemId, (string?)position["messageId"]);
+                var submission = position["serverSubmission"]!;
+                var metadata = submission["responsesapiClientMetadata"]!;
+                Assert.Equal("synthetic-client", (string?)metadata["client"]);
+                Assert.Equal("original-trace", (string?)metadata["trace"]);
+                Assert.Equal(action == "edit" ? mutation.Text : "Second", (string?)submission["input"]![0]!["text"]);
+                Assert.Equal(action == "move" ? "native-0" : null, (string?)position["nextMessageId"]);
+            }
+            else
+            {
+                var method = action == "edit" ? "thread/queue/update" : "thread/queue/reorder";
+                Assert.Equal(route == "session" ? new[] { "thread/resume", method } : new[] { method }, writes.Select(write => Text(write, "method")));
+                var parameters = writes[^1].GetProperty("params");
+                if (action == "edit")
+                {
+                    Assert.Equal(itemId, Text(parameters, "queuedSubmissionId"));
+                    Assert.Equal(mutation.Text, Text(parameters.GetProperty("input")[0], "text"));
+                    Assert.False(parameters.TryGetProperty("responsesapiClientMetadata", out _));
+                }
+                else Assert.Equal(new[] { itemId, "native-0" }, parameters.GetProperty("queuedSubmissionIds").EnumerateArray().Select(value => value.GetString()));
+            }
+        }
+        Assert.True(peer.Native.Requests.Count(request => Text(request, "method") == "thread/queue/list") >= 2);
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedSessionEnqueueOnlyWritesExplicitSettingsWhenDesktopChangesThemDuringQueueRead(bool explicitSelection)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cases = await Cases(ct);
+        var row = cases.RootElement.EnumerateArray().Single(value => Text(value, "route") == "session" && Text(value, "operation") == "enqueue" &&
+            Text(value.GetProperty("config"), "name") == "active");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: true);
+        var epoch = await peer.Start(ct);
+        var input = new MessageRequest(Guid.NewGuid().ToString(), "Synthetic queued message", explicitSelection ? "model-a" : null, explicitSelection ? "low" : null, [], []);
+        var send = peer.Native.ExtraSend!;
+        var settingsChanged = false;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (!settingsChanged && Text(request, "method") == "thread/queue/list")
+            {
+                settingsChanged = true;
+                stream.Feed(JsonSerializer.Serialize(new
+                {
+                    method = "thread/settings/updated", @params = new { threadId = "chat", threadSettings = new { model = "model-b", effort = "high", serviceTier = "priority" } }
+                }));
+            }
+            send(stream, request);
+        };
+
+        Assert.Equal(CommandAction.Queue, await peer.Queues.EnqueueAsync("chat", input, [], peer.Authority(epoch), ct));
+        Assert.True(settingsChanged);
+        var writes = peer.Writes.Select(NativeQueueCommandPeer.Element).ToArray();
+        if (explicitSelection)
+        {
+            var settings = Assert.Single(writes, write => Text(write, "method") == "thread/settings/update").GetProperty("params");
+            Assert.Equal(input.Model, Text(settings, "model"));
+            Assert.Equal(input.Effort, Text(settings, "effort"));
+        }
+        else Assert.DoesNotContain(writes, write => Text(write, "method") == "thread/settings/update");
+        var add = Assert.Single(writes, write => Text(write, "method") == "thread/queue/add").GetProperty("params");
+        Assert.Equal("chat", Text(add, "threadId"));
+        Assert.Equal(input.OperationId, Text(add, "clientUserMessageId"));
+        Assert.Collection(add.GetProperty("input").EnumerateArray(), part =>
+        {
+            Assert.Equal("text", Text(part, "type"));
+            Assert.Equal(input.Text, Text(part, "text"));
+        });
+        Assert.Equal(3, add.EnumerateObject().Count());
+    }
+
     [Theory]
     [InlineData("desktop")]
     [InlineData("session")]
@@ -123,6 +269,45 @@ public sealed class NativeQueueCommandTests
         Assert.Equal("native-0", (string?)Assert.Single(peer.NativeRows)!["id"]);
         Assert.Empty(await claims.PageAsync("device", "chat", epoch, ct));
         Assert.Equal("accepted", Assert.Single(await claims.ResolutionsAsync("device", "chat", epoch, ct)).Outcome);
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendNowIgnoresMetadataKeyOrderButRejectsChangedValuesBeforeRemoval(bool changed)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cases = await Cases(ct);
+        var row = SendNowCase(cases.RootElement, "active");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: true);
+        var epoch = await peer.Start(ct);
+        var item = peer.NativeRows[1]!.AsObject();
+        var itemId = ((string?)item["id"])!;
+        AlternateMetadataDuringQueueReads(peer, item, changed);
+        await using var claims = new QueueClaims(new ClaimDocuments(), peer.Native.Clock);
+        if (changed)
+        {
+            var fault = await Assert.ThrowsAsync<ApiFault>(() => claims.ExecuteAsync("device", "chat", "operation", hooks =>
+                peer.Queues.SendNowAsync("chat", itemId, peer.Authority(epoch), hooks, ct), sourceEpoch: epoch, ct: ct));
+            Assert.Equal("queue_conflict", fault.Code);
+            Assert.Equal("thread/resume", Text(NativeQueueCommandPeer.Element(Assert.Single(peer.Writes)), "method"));
+            Assert.Equal(2, peer.NativeRows.Count);
+        }
+        else
+        {
+            await claims.ExecuteAsync("device", "chat", "operation", hooks =>
+                peer.Queues.SendNowAsync("chat", itemId, peer.Authority(epoch), hooks, ct), sourceEpoch: epoch, ct: ct);
+            var writes = peer.Writes.Select(NativeQueueCommandPeer.Element).ToArray();
+            Assert.Equal(new[] { "thread/resume", "thread/queue/delete", "thread/resume", "turn/steer" }, writes.Select(write => Text(write, "method")));
+            Assert.Equal(itemId, Text(writes[1].GetProperty("params"), "queuedSubmissionId"));
+            var delivered = writes[^1].GetProperty("params");
+            var original = row.GetProperty("initialSource").GetProperty("data")[1];
+            Same(original.GetProperty("input"), delivered.GetProperty("input"), "original input");
+            Assert.Equal(Text(original, "clientUserMessageId"), Text(delivered, "clientUserMessageId"));
+            Assert.Equal("native-0", (string?)Assert.Single(peer.NativeRows)!["id"]);
+            Assert.Equal("accepted", Assert.Single(await claims.ResolutionsAsync("device", "chat", epoch, ct)).Outcome);
+        }
+        Assert.Empty(await claims.PageAsync("device", "chat", epoch, ct));
     }
 
     [Fact(Timeout = 30000)]

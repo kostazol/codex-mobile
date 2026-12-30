@@ -144,8 +144,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     private val commands: CommandCoordinator = CommandCoordinator(sessions, persistence, scope, now,
         context = {
             val reading = state.value
+            // A displayed Desktop observation may already be stale when the write reaches the PC.
+            val choice = saved.draftModelChoice(reading.selectedId)
             CommandContext(reading.selectedId, visible, reading.isSubagent, saved.session?.capabilities, reading.composer, reading.settingsBusy || reading.continuingInterruptedTurn || reading.messageEdit?.saving == true, reading.queueEdit != null,
-                reading.draft, ComposerSelection(reading.selectedModel, reading.selectedEffort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId),
+                reading.draft, ComposerSelection(choice?.model, choice?.effort, reading.selectedMode, reading.selectedPluginIds, reading.selectedPermission), visibleAttachments(reading.selectedId),
                 completedTurns = freshNotificationHistory(reading)?.turns.orEmpty().filter { it.status == "completed" }.map { it.id },
                 expectsOrdinaryQueue = reading.expectsOrdinaryQueue())
         }, persistLatest = ::persist, scheduleSave = ::scheduleSave,

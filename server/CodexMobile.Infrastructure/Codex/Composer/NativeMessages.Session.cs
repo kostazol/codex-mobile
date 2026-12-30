@@ -40,10 +40,12 @@ public sealed partial class NativeMessages
         ComposerCatalog choices, NativeReadScope scope, CommandContext authority, bool idleOnly, CancellationToken ct)
     {
         var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); SubagentProjection.RequireWritable(session.Thread);
-        var request = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope, false, ct).ConfigureAwait(false);
+        var inheritSettings = sessions.InheritsSharedSettings(input);
+        var request = await NativeSessionSubmission.BuildAsync(id, input, attachments, choices, session, source, scope,
+            forQueue: false, inheritSettings, ct).ConfigureAwait(false);
         var model = Text(request, "model"); var effort = Text(request, "effort"); var native = (JsonArray)request["input"]!; var mode = request["collaborationMode"];
         await source.RequireAsync(scope, ct).ConfigureAwait(false); session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); await source.RequireAsync(scope, ct).ConfigureAwait(false);
-        if (input.Mode is null)
+        if (!inheritSettings && input.Mode is null)
         {
             request.Remove("serviceTier");
             ApplySpeedFallback(request, choices.Models.First(choice => choice.Id == model), session.Settings);
@@ -55,7 +57,7 @@ public sealed partial class NativeMessages
             throw PredictionTurnChanged();
         if (idleOnly && session.TurnId is not null) throw new ApiFault(409, "queue_waiting", "Waiting for the current turn to finish.");
         void Verify() { source.Check(scope); authority.RequireDispatch(); }
-        if (session.TurnId is not null && (model != Text(session.Settings, "model") || effort != Text(session.Settings, "effort") || input.Mode is not null || request.ContainsKey("serviceTier")))
+        if (!inheritSettings && session.TurnId is not null && (model != Text(session.Settings, "model") || effort != Text(session.Settings, "effort") || input.Mode is not null || request.ContainsKey("serviceTier")))
         {
             var settings = new JsonObject { ["threadId"] = id, ["model"] = model, ["effort"] = effort }; if (mode is not null) settings["collaborationMode"] = mode.DeepClone();
             if (request.TryGetPropertyValue("serviceTier", out var tier)) settings["serviceTier"] = tier?.DeepClone();

@@ -60,6 +60,15 @@ private fun QueueObservation.editAfterRefresh(next: QueuePage): QueueEditState? 
     return editor.copy(revision = next.revision, item = row)
 }
 
+private fun QueueObservation.settledMutation(next: QueuePage, request: QueueMutation, confirmed: Boolean, visible: Boolean): QueueObservation {
+    val matchingEdit = edit?.matchesRequest(next.threadId, request) == true
+    return copy(page = next, current = visible, error = null, compatibilityIssue = null, backgroundRetry = false,
+        pending = false, uncertain = false,
+        edit = if (matchingEdit && confirmed) null else editAfterRefresh(next),
+        mutationError = if (matchingEdit && !confirmed) QUEUE_EDIT_RECOVERABLE else null,
+        mutationCompatibilityIssue = null)
+}
+
 internal fun queueEditProblem(view: QueueObservation, threadId: String?, isSubagent: Boolean, capabilities: Capabilities?): String? {
     val edit = view.edit ?: return null
     if (edit.threadId != threadId || isSubagent) return "This queued editor is no longer available. Cancel editing to return to your draft."
@@ -173,17 +182,12 @@ internal class QueueCoordinator(
                     }
                 }
                 if (!currentOwner()) return@launch
-                val refreshed = view.copy(page = next, edit = view.editAfterRefresh(next), current = true,
-                    error = null, compatibilityIssue = null, backgroundRetry = false)
-                view = if (matchedMutation == null) refreshed else {
+                view = if (matchedMutation == null) view.copy(page = next, edit = view.editAfterRefresh(next), current = true,
+                    error = null, compatibilityIssue = null, backgroundRetry = false) else {
                     // Desktop may already have replaced the item ID. Settle the
                     // editor against the saved request only after the durable commit.
-                    val matchingEdit = view.edit?.matchesRequest(id, matchedMutation.request) == true
                     val confirmed = receipt?.outcome in setOf("accepted", "queued", "delivered")
-                    refreshed.copy(pending = false, uncertain = false,
-                        edit = if (matchingEdit && confirmed) null else refreshed.edit,
-                        mutationError = if (matchingEdit && !confirmed) QUEUE_EDIT_RECOVERABLE else null,
-                        mutationCompatibilityIssue = null)
+                    view.settledMutation(next, matchedMutation.request, confirmed, visible = true)
                 }
                 snapshotChanged()
             } catch (failure: Exception) {
@@ -287,7 +291,8 @@ internal class QueueCoordinator(
         invalidateRead()
         view = view.copy(mutating = true, busy = false, uncertain = false, mutationError = null)
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            var refreshAfterFailure = false; var dispatched = false
+            var refreshAfterFailure = false; var dispatched = false; var settlingReceipt = false
+            val runningJob = currentCoroutineContext()[Job]
             try {
                 val saved = storage.reserveQueueMutation(id, pending) {
                     if (requestOwner !== writes) throw CancellationException("The queue owner changed.")
@@ -297,31 +302,41 @@ internal class QueueCoordinator(
                     return@launch
                 }
                 if (context().threadId == id) view = view.copy(pending = true)
+                val verifySession = sessions.captureOwner()
                 dispatched = true
                 val page = sessions.authorized { changeQueue(it, id, pending.request) }
                 if (requestOwner !== writes) return@launch
-                validateQueuePage(page, id); storage.removeQueueMutation(id, pending.request.operationId)
-                if (context().threadId == id) {
-                    val edit = view.edit
-                    view = view.copy(page = page, current = context().visible, error = null, mutationError = null,
-                        mutationCompatibilityIssue = null, edit = edit?.takeUnless { it.matchesRequest(id, pending.request) })
+                validateQueuePage(page, id)
+                val receipt = page.reconciledOperations.singleOrNull { it.operationId == pending.request.operationId }
+                settlingReceipt = true
+                storage.commitReconciledQueueMutation(id, pending) {
+                    verifySession()
+                    if (requestOwner !== writes || requestOwner.jobs[id] != runningJob || storage.pendingQueueMutation(id) != pending)
+                        throw CancellationException("The queue receipt owner or reservation changed.")
                 }
-                persistLatest()
+                if (requestOwner !== writes) return@launch
+                if (context().threadId == id) {
+                    // A reconciled HTTP 200 can prove that the original was
+                    // saved for recovery, without confirming the replacement.
+                    view = view.settledMutation(page, pending.request, confirmed = receipt?.outcome != "recoverable", visible = context().visible)
+                }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 if (requestOwner !== writes) return@launch
                 if (failure is ApiFailure && failure.status == 401) { revoked(failure.message); return@launch }
-                val refused = failure is ApiFailure && (
+                val refused = !settlingReceipt && failure is ApiFailure && (
                     failure.code in setOf("queue_conflict", "queue_busy", "queue_item_missing", "queue_full", "subagent_read_only", "not_supported", "operation_storage_full", "queue_storage_unavailable", "attachment_admission_failed", "plugin_catalog_unavailable", "composer_settings_conflict") ||
                         (failure.status == 409 && failure.code in setOf("queue_item_unavailable", "queue_edit_unavailable")) ||
                         (failure.status in 400..499 && failure.status !in setOf(409, 429)) ||
                         (pending.request.action == "migrate" && failure.status == 409 && failure.code == "queue_context_unavailable")
                     )
                 if (refused) { storage.removeQueueMutation(id, pending.request.operationId); refreshAfterFailure = true }
-                else if (dispatched && (failure !is ApiFailure || failure.status == 409 || failure.code == "command_outcome_unknown")) storage.markQueueMutationUncertain(id, pending)
+                else if (dispatched && (settlingReceipt || failure !is ApiFailure || failure.status == 409 || failure.code == "command_outcome_unknown")) storage.markQueueMutationUncertain(id, pending)
                 if (context().threadId == id) {
                     val edit = view.edit
-                    if (dispatched && failure is ApiFailure && failure.status == 409 && failure.code == "queue_conflict" &&
+                    if (settlingReceipt) {
+                        view = view.copy(current = false, error = "Could not save the queue receipt. Refresh the queue to retry.", backgroundRetry = false)
+                    } else if (dispatched && failure is ApiFailure && failure.status == 409 && failure.code == "queue_conflict" &&
                         edit != null && edit.matchesRequest(id, pending.request)) {
                         // This operation was refused. Only a new tap after the refresh can create another one.
                         view = view.copy(current = false, edit = edit.copy(saveConflict = true))

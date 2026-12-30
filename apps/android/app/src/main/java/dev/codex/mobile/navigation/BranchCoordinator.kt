@@ -70,7 +70,7 @@ internal class BranchCoordinator(
                 require(chat.id != pending.sourceId)
                 val catalog = (saved.catalog ?: ChatPage(1, emptyList(), emptyList(), revision = "branch", observedAt = now(), activityCoverage = "observed")).let { it.copy(recent = listOf(chat) + it.recent.filterNot { row -> row.id == chat.id }) }
                 saved = saved.copy(pendingBranch = null, catalog = catalog)
-                    .rememberCreatedChatChoice(chat.id, pending.choice)
+                    .rememberCreatedChatChoice(chat.id, pending.choice, pending = true)
                 state.value = state.value.copy(catalog = catalog)
                 when (state.value.selectedId) {
                     chat.id -> {

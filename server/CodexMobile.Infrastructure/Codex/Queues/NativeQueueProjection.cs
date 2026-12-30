@@ -27,6 +27,43 @@ public static class NativeQueueProjection
     }
     private static bool HasLength(JsonElement value) => UsageProjection.Truthy(Field(value, "length")) || value.ValueKind == JsonValueKind.Array && value.GetArrayLength() != 0 || value.ValueKind == JsonValueKind.String && Text(value)!.Length != 0;
     internal static bool HasCompleteOrder(JsonElement source) => Field(source, "nextCursor").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+
+    // App Server enumerates this map in a different order on successive queue/list reads.
+    // Sort only its keys for comparison. Never rewrite a command, claim or recovery payload.
+    private static JsonObject? OrderedMetadata(JsonElement row)
+    {
+        var metadata = Field(row, "responsesapiClientMetadata");
+        if (metadata.ValueKind != JsonValueKind.Object || metadata.GetPropertyCount() < 2) return null;
+        var ordered = new JsonObject();
+        foreach (var property in metadata.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+            ordered.Add(property.Name, NativeJson.Own(property.Value));
+        return ordered;
+    }
+
+    internal static object RevisionSource(JsonElement source)
+    {
+        JsonObject? copy = null;
+        var index = 0;
+        foreach (var row in Field(source, "data").EnumerateArray())
+        {
+            if (OrderedMetadata(row) is { } ordered)
+            {
+                copy ??= (JsonObject)NativeJson.Own(source)!;
+                copy["data"]![index]!["responsesapiClientMetadata"] = ordered;
+            }
+            index++;
+        }
+        return copy is null ? source : copy;
+    }
+
+    internal static string ItemRevision(JsonElement row)
+    {
+        if (OrderedMetadata(row) is not { } ordered) return Revision(row);
+        var copy = (JsonObject)NativeJson.Own(row)!;
+        copy["responsesapiClientMetadata"] = ordered;
+        return Revision(copy);
+    }
+
     public static bool Editable(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Array || input.GetArrayLength() == 0) return false;
@@ -65,7 +102,7 @@ public static class NativeQueueProjection
             var text = string.Join("\n", Field(row, "input").EnumerateArray().Where(part => Text(Field(part, "type")) == "text").Select(part => UsageProjection.Truthy(Field(part, "text")) ? String(Field(part, "text")) : ""));
             return Clip(text, 4096) != text;
         });
-        return Fit(new QueuePage(1, id, "codex", items, truncated, Revision(new { source, canSendNow, unavailableReason }), (time ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds()), completeOrder);
+        return Fit(new QueuePage(1, id, "codex", items, truncated, Revision(new { source = RevisionSource(source), canSendNow, unavailableReason }), (time ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds()), completeOrder);
     }
 
     internal static QueueItem ProjectItem(JsonElement row, bool canSendNow, string? unavailableReason, AttachmentContext? context, bool readOnly = false)

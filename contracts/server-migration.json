@@ -1388,7 +1388,8 @@
         "node: queue-claims.test.js / a verified receipt resolves the original uncertain queue command on exact retry without repeating its claim",
         "node: queue-claims.test.js / queue journal reconciliation cannot acknowledge another payload, scope, command, refusal or running write",
         "node: queue-recovery-http.test.js / HTTP recovery reports an undispatched verification refusal that version 21 can clear and later delivers exactly once",
-        "jvm: dev.codex.mobile.SharedQueueStateTest / readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce"
+        "jvm: dev.codex.mobile.SharedQueueStateTest / readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft"
       ]
     },
     {
@@ -1417,7 +1418,8 @@
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / queueRowsExposeContextActionsAndEditingPreservesTheOriginalPayload",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / openSettingsRemainReachableWhenTheWindowBecomesSmall",
-        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable"
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable",
+        "jvm: dev.codex.mobile.StateTest / oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice"
       ]
     },
     {

@@ -32,10 +32,10 @@ internal sealed class ComposerControlPeer : INativeMessageOwner, IAsyncDisposabl
     public Channel<JsonElement> Written { get; } = Channel.CreateUnbounded<JsonElement>();
     private JsonElement resume;
     public bool Flag(string name) => Row.GetProperty("config").TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
-    public ComposerControlPeer(JsonElement row)
+    public ComposerControlPeer(JsonElement row, bool preferLoadedSession = false)
     {
         Row = row.Clone(); Settings = NativeMessagePeer.Node(row.GetProperty("settings"))!.AsObject(); resume = row.GetProperty("resume").Clone(); Native.Thread = row.GetProperty("metadata").Clone();
-        Messages = new(Native.Context, Native.Observations, new NativeComposerCatalog(Native.Context, Native.Clock), new NativeSessionConnection(Native.Context, Native.Rpc, Native.Observations), row.GetProperty("route").GetString() == "desktop" ? this : null);
+        Messages = new(Native.Context, Native.Observations, new NativeComposerCatalog(Native.Context, Native.Clock), new NativeSessionConnection(Native.Context, Native.Rpc, Native.Observations, sharedDesktop: preferLoadedSession), row.GetProperty("route").GetString() == "desktop" ? this : null, preferLoadedSession: preferLoadedSession);
         Source = new(Native.Context, Native.Observations, Native.Clock, messages: Messages);
         Native.ExtraSend = (stream, request) =>
         {
@@ -107,6 +107,43 @@ public sealed class NativeComposerControlTests
             plugins = new { marketplaces = Array.Empty<object>() },
             models = new { data = new[] { new { metadata.model, serviceTiers = new[] { new { id = "priority" } } } } }
         }));
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData(true, "notLoaded")]
+    [InlineData(true, "idle")]
+    [InlineData(false, "notLoaded")]
+    public async Task SharedComposerReadUsesFreshSettingsAfterSessionCloses(bool notifyClose, string runtime)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var original = new { id = "chat", model = "sol", reasoningEffort = "xhigh", status = new { type = "idle" } };
+        var latest = new { id = "chat", model = "astra", reasoningEffort = "ultra", status = new { type = runtime } };
+        var models = new { data = new[]
+        {
+            new { model = original.model, supportedReasoningEfforts = new[] { new { reasoningEffort = original.reasoningEffort } }, defaultReasoningEffort = original.reasoningEffort },
+            new { model = latest.model, supportedReasoningEfforts = new[] { new { reasoningEffort = latest.reasoningEffort } }, defaultReasoningEffort = latest.reasoningEffort }
+        } };
+        await using var peer = new ComposerControlPeer(NativeMessagePeer.Element(new
+        {
+            route = "session", metadata = original,
+            resume = new { thread = original, original.model, original.reasoningEffort, serviceTier = "priority" },
+            config = new { }, settings = new { }, plugins = new { marketplaces = Array.Empty<object>() }, models
+        }), preferLoadedSession: true);
+        var epoch = await peer.Start(ct);
+        await peer.Messages.ConnectSessionAsync("chat", peer.Authority(epoch), ct);
+        var connected = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal(original.model, connected.SelectedModel);
+        Assert.Equal(original.reasoningEffort, connected.SelectedEffort);
+        Assert.Equal(new ComposerSpeed(true, "priority"), connected.Speed);
+
+        if (notifyClose)
+            peer.Native.Stream.Feed(JsonSerializer.Serialize(new { method = "thread/closed", @params = new { threadId = "chat" } }));
+        peer.Native.Thread = NativeMessagePeer.Element(latest);
+        var refreshed = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal(latest.model, refreshed.SelectedModel);
+        Assert.Equal(latest.reasoningEffort, refreshed.SelectedEffort);
+        Assert.Equal(new ComposerSpeed(false, null), refreshed.Speed);
+        Assert.Equal("thread/resume", NativeMessagePeer.Element(Assert.Single(peer.Writes)).GetProperty("method").GetString());
     }
 
     [Fact(Timeout = 30000)]

@@ -66,10 +66,16 @@ internal class ComposerSettingsCoordinator(
     fun showDraft(id: String?, recoveryMessage: String?) {
         resetErrors()
         val selection = saved.composerSelections[id] ?: ComposerSelection()
+        val choice = saved.draftModelChoice(id)
+        // Classify old pairs before the user can start typing while the first read is in flight.
+        if (id != null && selection.model != null && selection.pendingModelChoice == null && choice == null) {
+            saved = saved.copy(composerSelections = saved.composerSelections + (id to selection.copy(pendingModelChoice = false)))
+            scheduleSave()
+        }
         state.value = state.value.copy(composer = null, composerBusy = false, composerErrorIsLoad = false, composerHandoffWaiting = false,
             speedChanges = saved.snapshots[id]?.speedChanges.orEmpty(), speedObservationFailed = false,
             composerError = recoveryMessage, composerCompatibilityIssue = null,
-            selectedModel = selection.model, selectedEffort = selection.effort, selectedMode = selection.mode, selectedPluginIds = selection.pluginIds, selectedPermission = selection.permission,
+            selectedModel = choice?.model, selectedEffort = choice?.effort, selectedMode = selection.mode, selectedPluginIds = selection.pluginIds, selectedPermission = selection.permission,
             attachments = visibleAttachments(id), settingsBusy = settingsJobs[id]?.isActive == true, dictating = false, dictationPreview = "")
     }
 
@@ -170,7 +176,9 @@ internal class ComposerSettingsCoordinator(
                 if (generation != selectionGeneration || epoch != accountGeneration || state.value.selectedId != id) return@launch
                 val previous = state.value.composer
                 nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
-                if (observation && previous == options) {
+                val choice = saved.draftModelChoice(id)
+                if (observation && previous == options && (options.queueOnly || choice != null ||
+                        state.value.selectedModel == options.selectedModel && state.value.selectedEffort == options.selectedEffort)) {
                     composerRetry.reset()
                     if (state.value.speedObservationFailed) state.value = state.value.copy(speedObservationFailed = false)
                     return@launch
@@ -183,17 +191,18 @@ internal class ComposerSettingsCoordinator(
                 val plugins = old?.pluginIds.orEmpty().filter { value -> !options.pluginsAvailable || options.plugins.any { it.id == value } }.distinct().take(MAX_COMPOSER_PLUGINS)
                 // An owner observation can change on the next read. Only deliberate choices belong in storage.
                 val stored = old ?: ComposerSelection()
-                val local = stored.copy(mode = if (options.queueOnly) stored.mode else mode, pluginIds = plugins)
+                val local = if (state.value.queueEdit != null) stored else
+                    stored.copy(mode = if (options.queueOnly) stored.mode else mode, pluginIds = plugins)
                 val selected = when {
-                    state.value.queueEdit != null -> currentSelection()
-                    options.queueOnly || local.model != null -> local
+                    choice != null -> local
+                    options.queueOnly -> local.copy(model = null, effort = null)
                     else -> {
                         val model = options.models.find { it.id == options.selectedModel }
                         val effort = options.selectedEffort?.takeIf { it in model?.efforts.orEmpty() } ?: model?.defaultEffort
                         local.copy(model = options.selectedModel, effort = effort)
                     }
                 }
-                if (state.value.queueEdit == null && stored != local)
+                if (stored != local)
                     saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
                 val error = if (requestedHandoff && options.queueOnly) {
                     (options.unavailableReason ?: "Desktop still owns this chat. Refresh its settings before trying again.")
@@ -210,7 +219,7 @@ internal class ComposerSettingsCoordinator(
                 if (modeChanged || reconnect && !options.queueOnly) refreshQueueOwner()
                 composerLoadError = null
                 composerRetry.reset()
-                if (old != selected && (!observation || local != stored)) persist()
+                if (local != stored) persist()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 currentCoroutineContext().ensureActive()
@@ -255,7 +264,8 @@ internal class ComposerSettingsCoordinator(
     private fun selection(value: ComposerSelection, chooseModel: Boolean = false) {
         val id = state.value.selectedId ?: return; if (state.value.settingsBusy || state.value.isSubagent || state.value.queueEdit != null || isCommandPending(id)) return
         val old = saved.composerSelections[id]
-        val local = if (chooseModel) value else value.copy(model = old?.model, effort = old?.effort)
+        val local = if (chooseModel) value.copy(pendingModelChoice = true)
+            else value.copy(model = old?.model, effort = old?.effort, pendingModelChoice = old?.pendingModelChoice)
         saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
         state.value = state.value.copy(selectedModel = value.model, selectedEffort = value.effort, selectedMode = value.mode, selectedPluginIds = value.pluginIds, selectedPermission = value.permission, composerError = null, composerErrorIsLoad = false)
         scheduleSave()
@@ -276,7 +286,7 @@ internal class ComposerSettingsCoordinator(
     fun effort(value: String) {
         val current = state.value
         val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == current.selectedModel } ?: return
-        if (value in model.efforts) selection(currentSelection().copy(effort = value), chooseModel = true)
+        if (value != current.selectedEffort && value in model.efforts) selection(currentSelection().copy(effort = value), chooseModel = true)
     }
     fun changeSpeed(tier: String?) {
         val current = state.value
@@ -304,6 +314,10 @@ internal class ComposerSettingsCoordinator(
                 invalidateOnComposerModeChange(refreshed)
                 if (refreshed.queueOnly) state.value = state.value.copy(composer = refreshed)
                 require(refreshed.speed?.known == true && refreshed.speed.selectedTier.takeUnless { it == "default" } == tier && refreshed.selectedModel == request.model && refreshed.selectedEffort == request.effort) { "The source setting changed again. Refresh before choosing a speed." }
+                saved.composerSelections[id]?.takeIf { it.model == request.model && it.effort == request.effort }?.let {
+                    saved = saved.copy(composerSelections = saved.composerSelections + (id to it.copy(pendingModelChoice = false)))
+                    scheduleSave()
+                }
                 rememberSpeedChange(id, refreshed)
                 state.value = state.value.copy(composer = refreshed, composerError = null, composerErrorIsLoad = false, speedObservationFailed = false)
                 composerLoadError = null
