@@ -1,5 +1,18 @@
 # Local operation
 
+## Android chat navigation and composer 0.11.157
+
+The chat menu owns text search and the user's message index. The latest
+scroll action remains visible while reading older history. Selection uses
+the exact message identity while retaining the mounted composer and draft.
+The model control is centered between the action groups and remains usable
+with a generated suggestion. Explicitly changing the suggestion settings
+adopts its text as a draft. The unchanged suggestion retains its verified
+turn settings. A current active turn can load its root before history
+metadata arrives, and the accepted preview shows a short sent status.
+Android versionCode is 164. Use
+`node scripts/mobile.mjs validation plan --summary` for subsequent changes.
+
 ## Windows Bridge 0.11.156
 
 Bridge checks releases and compatibility in parallel with separate 90 and

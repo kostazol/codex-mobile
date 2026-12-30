@@ -30,7 +30,10 @@ internal interface HistoryStorage {
 internal interface HistoryReadUpdates {
     fun loading(older: Boolean)
     fun loaded(page: HistoryPage, older: Boolean)
-    fun promptLocated(page: HistoryPage, target: LatestPromptTarget) = loaded(page, true)
+    fun promptLocated(page: HistoryPage, target: LatestPromptTarget, newerAvailable: Boolean) {
+        loaded(page, true)
+        if (newerAvailable) newerMetadataAvailable()
+    }
     fun newerMetadataAvailable() {}
     suspend fun failed(error: Exception, older: Boolean)
     suspend fun missing(threadId: String)
@@ -204,6 +207,31 @@ internal class HistoryCoordinator(
 
     suspend fun seekLatestPrompt(): LatestPromptTarget? = seekHistoryTarget(HistorySeek())
 
+    /** A navigator page belongs to its caller, not to the displayed timeline.
+     * Closing the list cancels the read, without replacing the reading window. */
+    suspend fun myMessages(cursor: MyMessagesCursor): MyMessagesPage {
+        val requestOwner = owner
+        val id = context().threadId ?: throw CancellationException("No selected chat.")
+        val verifySession = sessions.captureOwner()
+        try {
+            return withTimeout(PROMPT_SEARCH_TIMEOUT_MS) {
+                val request = currentCoroutineContext()
+                fun verify() {
+                    request.ensureActive()
+                    verifySession()
+                    if (!owns(requestOwner, id)) throw CancellationException("History owner changed.")
+                }
+                PromptPageReader(sessions, ReadingComputation(computationDispatcher), id, ::verify).myMessages(cursor)
+            }
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw ApiFailure(408, "The request list timed out.", code = "latest_prompt_timeout")
+        } catch (failure: ApiFailure) {
+            if (failure.status == 401 && owns(requestOwner, id)) updates.failed(failure, false)
+            throw failure
+        }
+    }
+
     suspend fun seekHistoryTarget(request: HistorySeek): LatestPromptTarget? {
         val id = context().threadId ?: return null
         val requestOwner = owner
@@ -245,7 +273,7 @@ internal class HistoryCoordinator(
                 verify()
                 timeline.restore(found.timelines, groups.mapValues { (_, body) -> body.copy(busy = false, olderBusy = false) })
                 requestOwner.extendedHistory = found.history !== found.latestHistory
-                updates.promptLocated(found.history, found.target)
+                updates.promptLocated(found.history, found.target, found.newerAvailable)
                 timeline.startPolling()
                 found.target
             } catch (failure: Exception) {

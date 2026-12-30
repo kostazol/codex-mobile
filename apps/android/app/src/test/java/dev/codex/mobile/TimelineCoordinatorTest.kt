@@ -25,6 +25,40 @@ private suspend fun reading(api: OwnedHistoryApi, id: String) = TimelineContext(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimelineCoordinatorTest {
+    @Test fun freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata() = runTest {
+        val reads = mutableListOf<String>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                reads += turnId
+                return Reply(TimelinePage(1, id, turnId, emptyList(), revision = "live", observedAt = 1000, grouped = true))
+            }
+        }
+        val activity = ActivityPage(1, "old", "live-turn", "running", emptyList(), revision = "live", observedAt = 1000)
+        var context = reading(api, "old").copy(activity = activity, activityConfirmedAt = 1000)
+        val c = TimelineCoordinator(timelineAccess(api), TimelineMemory(), backgroundScope,
+            { 1000 + testScheduler.currentTime }, { context }, {}, {}, {})
+        try {
+            c.startPolling(); runCurrent()
+            assertTrue(reads.isEmpty())
+            context = context.copy(activityCurrent = true, activity = activity.copy(threadId = "other"))
+            advanceTimeBy(5000); runCurrent()
+            assertTrue(reads.isEmpty())
+            context = context.copy(activity = activity, activityConfirmedAt = 0)
+            advanceTimeBy(15_000); runCurrent()
+            // The initially fresh observation may be read once, but it cannot
+            // keep dispatching after its local confirmation ages out.
+            val before = reads.size
+            advanceTimeBy(5000); runCurrent()
+            assertEquals(before, reads.size)
+            context = context.copy(activityConfirmedAt = 1000 + testScheduler.currentTime)
+            advanceTimeBy(5000); runCurrent()
+            assertEquals(before + 1, reads.size)
+            assertTrue(reads.all { it == "live-turn" })
+            assertEquals("live-turn", c.state.value.timelines["live-turn"]?.page?.turnId)
+            assertTrue(context.history!!.turns.none { it.id == "live-turn" })
+        } finally { c.stop() }
+    }
+
     @Test fun refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending() = runTest {
         val original = TimelinePage(1, "old", "old-turn", emptyList(), revision = "legacy", observedAt = 1000)
         val fresh = original.copy(revision = "current", grouped = true)

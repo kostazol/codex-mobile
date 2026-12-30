@@ -144,6 +144,7 @@
       "owns": [
         "apps/android/**/History*.kt",
         "apps/android/**/LatestPrompt.kt",
+        "apps/android/**/MyMessages*.kt",
         "apps/android/**/res/**/history-paging.xml",
         "apps/android/app/src/main/res/values/history-search.xml",
         "apps/android/app/src/main/res/values-ru/history-search.xml",
@@ -203,6 +204,7 @@
       "owns": [
         "apps/android/**/ChatComposer.kt",
         "apps/android/**/Composer*.kt",
+        "apps/android/**/DispatchOwnershipScenarioTest.kt",
         "apps/android/**/Editor*.kt",
         "apps/android/**/Goal*.kt",
         "apps/android/**/MessageBranch*.kt",
@@ -230,9 +232,11 @@
         "ComposerFeedbackScenarioTest",
         "ComposerScenarioTest",
         "ComposerPredictionScenarioTest",
+        "DispatchOwnershipScenarioTest#acceptedImagesBecomeClickableBeforeDelayedHistoryMetadata",
         "ComposerLocaleScenarioTest#playContinuesTheExactStoppedResponseFromTheRussianComposer",
         "ComposerReferenceScenarioTest#idleDesktopHandoffInRussianKeepsTheDraftAndRestoresComposerAndQueueControls",
         "ComposerReferenceScenarioTest#originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
+        "ComposerReferenceScenarioTest#expandedModelAndEffortStayCenteredBetweenActionsWithLongLabelAndLargeText",
         "ComposerReferenceScenarioTest#speedMenuUsesLiveChoicesAndChangesSettingsWithoutSendingTheDraft",
         "ComposerReferenceScenarioTest#unknownDesktopSpeedOffersExplicitChoicesWithoutSelectingAHintOrSending",
         "ProjectCreationScenarioTest#folderAndCurrentChatMenuCreateDistinctEmptyChatsInTheSameProject"
@@ -440,6 +444,7 @@
       ],
       "jvm": [
         "TimelineStateTest",
+        "TimelineCoordinatorTest",
         "ActivityCoordinatorTest",
         "ApplicationObservationStateTest",
         "ReadingComputationRegressionTest"

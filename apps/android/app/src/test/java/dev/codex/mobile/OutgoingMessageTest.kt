@@ -38,6 +38,51 @@ class OutgoingMessageTest {
         assertNull(projection.state.value[owner])
     }
 
+    @Test fun allocatedImageNamesMatchOnlyTheExactSubmittedUploads() {
+        val first = "4fc2c29e-2840-4b9b-a233-bf650d36eb4f"
+        val second = "c4b8e3cb-0ee7-4ee9-9291-85d5e970e8e1"
+        val uploadRequest = request.copy(attachmentIds = listOf(first, second))
+        val projection = OutgoingMessages()
+        projection.observe(owner, reading.copy(attachments = listOf(DraftAttachment(first, "First photo.jpg", "image/jpeg"),
+            DraftAttachment(second, "Second.jpg", "image/jpeg"))), CommandObservation(running = true, pending = pending.copy(message = uploadRequest)))
+        projection.accept(owner, uploadRequest, "send")
+        projection.observe(owner, reading, CommandObservation())
+        val accepted = projection.state.value.getValue(owner)
+        val actual = previous.copy(id = "new-message", attachments = listOf(
+            MessageAttachment("image-a", "new-message", "$first-First_photo.jpg", "image", "image/jpeg"),
+            MessageAttachment("image-b", "new-message", "$second-Second.jpg", "image", "image/jpeg")))
+        val turn = Turn("new-turn", "inProgress", messages = listOf(actual))
+        fun matches(message: Message) = outgoingMatches(accepted, listOf(row(turn, message)), null)
+        assertEquals(mapOf(uploadRequest.operationId to actual.id), matches(actual))
+        assertTrue(matches(actual.copy(attachments = listOf(actual.attachments[0].copy(name = "$first-other.jpg"), actual.attachments[1]))).isEmpty())
+        assertTrue(matches(actual.copy(attachments = listOf(actual.attachments[0].copy(name = "$second-First_photo.jpg"), actual.attachments[1]))).isEmpty())
+        assertTrue(matches(actual.copy(attachments = actual.attachments.reversed())).isEmpty())
+        assertTrue(matches(actual.copy(attachmentsTruncated = true)).isEmpty())
+        assertTrue(outgoingMatches(accepted, listOf(row(oldTurn, actual)), null).isEmpty())
+        val question = previous.copy(id = "answer", questionReplies = listOf(QuestionReply("q", "Confirm?", previous.text)))
+        assertTrue(outgoingMatches(listOf(accepted.single().copy(files = emptyList())), listOf(row(turn, question)), null).isEmpty())
+    }
+
+    @Test fun earlyCanonicalRootSuppressesTheDuplicateUntilMetadataCanRetireIt() {
+        val projection = OutgoingMessages()
+        projection.observe(owner, reading, CommandObservation(running = true, pending = pending))
+        projection.accept(owner, request, "send")
+        projection.observe(owner, reading, CommandObservation())
+        val accepted = projection.state.value.getValue(owner)
+        val actual = previous.copy(id = "new-message")
+        val turn = Turn("live-turn", "inProgress", messages = listOf(actual))
+        val rows = listOf(row(turn, actual))
+        val matches = outgoingMatches(accepted, rows, null)
+        assertEquals(mapOf(request.operationId to actual.id), matches)
+        projection.retire(owner, outgoingRetirementMatches(matches, rows, reading.history))
+        assertEquals(accepted, projection.state.value[owner])
+        val metadata = reading.history!!.copy(turns = listOf(oldTurn, turn))
+        projection.retire(owner, outgoingRetirementMatches(matches, emptyList(), metadata))
+        assertEquals(accepted, projection.state.value[owner])
+        projection.retire(owner, outgoingRetirementMatches(matches, rows, metadata))
+        assertNull(projection.state.value[owner])
+    }
+
     @Test fun refusalRestoresTheDraftAndUnconfirmedDeliveryKeepsTheExactPreview() {
         val projection = OutgoingMessages()
         projection.observe(owner, reading, CommandObservation(running = true, pending = pending))

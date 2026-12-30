@@ -174,6 +174,16 @@ turn and use `thread/sample` on loaded chats.
 - **AND** dismissing the confirmation preserves the edited text and does not send anything
 - **AND** sending or queueing the draft requires the corresponding explicit action
 
+#### Scenario: Change the settings of a suggestion
+
+- **WHEN** the composer shows a generated suggestion
+- **THEN** the model and reasoning effort remain selectable through the
+  expanded composer's shared menu. Opening the menu leaves the direct
+  suggestion available. Selecting a different supported pair transfers its
+  exact text to the local draft and retains the deliberate choice for the
+  next submission. Changing models preserves the prior compatible reasoning
+  effort, using the existing fallback policy when necessary.
+
 #### Scenario: Send directly from the suggestion
 
 - **GIVEN** the suggestion's completed turn has a verified model and reasoning level and its chat can accept a new turn
@@ -359,6 +369,12 @@ Storage retries SHALL retain the operation ID, payload binding and known outcome
 - **AND** confirmed acceptance retains the preview until a matching visible
   history message or exact queue operation appears. A previous identical prompt
   does not replace the new outgoing message.
+- **AND** accepted direct submissions display a short sent status while the
+  canonical message is still unavailable. A fresh activity observation of
+  the current running turn permits the root event read before the history
+  metadata contains that turn. Canonical matching replaces the preview with
+  the ordinary message and actionable attachment tiles. The preview remains
+  available if that early reading window disappears before metadata arrives.
 - **AND** the initial preview location is retained with the local reservation
   through navigation, recreation and recovery. A change in observed activity
   during submission does not move the pending preview. The actual accepted
@@ -561,7 +577,8 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
 #### Scenario: Read the current model and reasoning effort
 - **WHEN** the expanded composer offers model settings in a new or existing chat
 - **THEN** the shared settings control shows the model name above the selected
-  reasoning effort when one is available, and either line opens the same menu.
+  reasoning effort when one is available. Both lines are centered in the
+  space between the two action groups, and either line opens the same menu.
 - **AND** a draft selection applies to the next submission. Choosing a model
   or effort alone creates no history entry and cannot relabel an existing reply.
 

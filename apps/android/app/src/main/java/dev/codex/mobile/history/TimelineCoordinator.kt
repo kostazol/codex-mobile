@@ -14,7 +14,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlin.coroutines.ContinuationInterceptor
 
 internal data class TimelineContext(val threadId: String?, val history: HistoryPage?, val activity: ActivityPage?,
-    val position: HistoryPosition, val capabilities: Capabilities?, val visible: Boolean)
+    val position: HistoryPosition, val capabilities: Capabilities?, val visible: Boolean,
+    val activityCurrent: Boolean = false, val activityConfirmedAt: Long? = null)
 internal data class TimelineState(val timelines: Map<String, TimelineWindow> = emptyMap(), val historyGroups: Map<String, TimelineWindow> = emptyMap())
 
 internal interface TimelineStorage {
@@ -139,7 +140,13 @@ internal class TimelineCoordinator(
                 val reading = context()
                 val turnId = reading.activity?.takeIf { it.threadId == reading.threadId }?.turnId ?: reading.history?.turns?.lastOrNull()?.id ?: view.timelines.values.lastOrNull()?.page?.turnId
                 val status = reading.history?.turns?.find { it.id == turnId }?.status
-                if (turnId != null && status != null && status != "completed") loadTimeline(turnId, older = false, reset = false, explicit = false)
+                // A just-started turn can be confirmed by the independent activity
+                // observer before the heavier history metadata window arrives.
+                val unlistedLive = status == null && reading.activityCurrent && reading.activity?.let {
+                    it.threadId == reading.threadId && it.turnId == turnId && it.phase in setOf("running", "waiting")
+                } == true && reading.activityConfirmedAt?.let { now() - it in 0L..15_000L } == true
+                if (turnId != null && (status != null && status != "completed" || unlistedLive))
+                    loadTimeline(turnId, older = false, reset = false, explicit = false)
                 delay(5000)
             }
         }

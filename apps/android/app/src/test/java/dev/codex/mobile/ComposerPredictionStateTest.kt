@@ -24,12 +24,13 @@ private class PredictionApi(directSend: Boolean = false) : MobileApi by SharedQu
     val sentMessages = mutableListOf<MessageRequest>()
     var sendFailure: ApiFailure? = null
     val sends get() = sentMessages.size
+    var availableModels = listOf(
+        ComposerModel("draft-model", "Current composer", efforts = listOf("low"), defaultEffort = "low"),
+        ComposerModel("last-model", "Prior reply", efforts = listOf("high"), defaultEffort = "high"),
+    )
 
     override suspend fun composer(token: String, id: String) = ComposerOptions(
-        models = listOf(
-            ComposerModel("draft-model", "Current composer", efforts = listOf("low"), defaultEffort = "low"),
-            ComposerModel("last-model", "Prior reply", efforts = listOf("high"), defaultEffort = "high"),
-        ),
+        models = availableModels,
         selectedModel = "draft-model", selectedEffort = "low", canSend = true,
     )
 
@@ -168,6 +169,83 @@ class ComposerPredictionStateTest {
         } finally {
             observer.cancel()
             controller.background()
+        }
+    }
+
+    @Test fun choosingPredictionEffortUsesTheDisplayedModelAndPersistsAnOrdinaryDraft() = runTest {
+        val api = PredictionApi(directSend = true).apply {
+            availableModels = availableModels.map { model ->
+                if (model.id == "last-model") model.copy(efforts = listOf("medium", "high")) else model
+            }
+            result = { ComposerPrediction(it, "Keep the suggested text.", ComposerPredictionSettings("last-model", "high")) }
+        }
+        val store = api.store()
+        val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
+        runCurrent(); controller.foreground(); runCurrent()
+        val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+        try {
+            runCurrent()
+            controller.requestComposerPrediction(requireNotNull(controller.state.value.composerUi().predictionTarget)); runCurrent()
+            val prediction = requireNotNull(controller.state.value.composerUi().prediction)
+            assertEquals("draft-model", controller.state.value.selectedModel)
+            assertFalse(controller.chooseComposerPredictionEffort(prediction, "high"))
+            assertFalse(controller.chooseComposerPredictionEffort(prediction, "low"))
+            assertSame(prediction, controller.state.value.composerUi().prediction)
+            assertEquals("", controller.state.value.draft)
+            assertTrue(controller.state.value.canSendComposerPrediction(prediction))
+
+            assertTrue(controller.chooseComposerPredictionEffort(prediction, "medium"))
+            assertNull(controller.state.value.composerUi().prediction)
+            assertEquals(prediction.text, controller.state.value.draft)
+            assertEquals("last-model", controller.state.value.selectedModel)
+            assertEquals("medium", controller.state.value.selectedEffort)
+            assertFalse(controller.chooseComposerPredictionModel(prediction, "draft-model"))
+            assertFalse(controller.sendComposerPrediction(prediction))
+            advanceTimeBy(5000); runCurrent()
+            assertEquals(prediction.text, store.value.drafts["parent"])
+            val saved = requireNotNull(store.value.composerSelections["parent"])
+            assertEquals("last-model", saved.model)
+            assertEquals("medium", saved.effort)
+            assertTrue(saved.pendingModelChoice == true)
+            assertEquals(0, api.sends)
+        } finally {
+            observer.cancel()
+            controller.background()
+        }
+    }
+
+    @Test fun choosingPredictionModelUsesItsPriorEffortOrTheCurrentPairWhenUnknown() = runTest {
+        for (priorKnown in listOf(true, false)) {
+            val api = PredictionApi(directSend = true).apply {
+                availableModels = availableModels.map { model ->
+                    if (model.id == "draft-model") model.copy(efforts = listOf("low", "medium")) else model
+                }
+                result = { ComposerPrediction(it, "Keep this request.", ComposerPredictionSettings("last-model", "high").takeIf { priorKnown }) }
+            }
+            val store = api.store()
+            val controller = MobileController({ api }, store, backgroundScope, now = { testScheduler.currentTime })
+            runCurrent(); controller.foreground(); runCurrent()
+            val observer = backgroundScope.launch { controller.observeComposerPredictions(controller.state.value.historyThreadOwner()) }
+            try {
+                runCurrent()
+                controller.requestComposerPrediction(requireNotNull(controller.state.value.composerUi().predictionTarget)); runCurrent()
+                val prediction = requireNotNull(controller.state.value.composerUi().prediction)
+                assertEquals(priorKnown, controller.state.value.composerUi().predictionCanSend)
+                assertEquals("draft-model", controller.state.value.selectedModel)
+                assertEquals("low", controller.state.value.selectedEffort)
+                assertTrue(controller.chooseComposerPredictionModel(prediction, "draft-model"))
+                advanceTimeBy(5000); runCurrent()
+                assertNull(controller.state.value.composerUi().prediction)
+                assertEquals(prediction.text, store.value.drafts["parent"])
+                val saved = requireNotNull(store.value.composerSelections["parent"])
+                assertEquals("draft-model", saved.model)
+                assertEquals(if (priorKnown) "medium" else "low", saved.effort)
+                assertTrue(saved.pendingModelChoice == true)
+                assertEquals(0, api.sends)
+            } finally {
+                observer.cancel()
+                controller.background()
+            }
         }
     }
 

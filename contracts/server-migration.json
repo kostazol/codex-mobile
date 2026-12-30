@@ -1082,7 +1082,10 @@
         "jvm: dev.codex.mobile.MessageReceiptStateTest / serverClosingOnRetryChecksForAcceptanceEvenAfterARecentMissingReceipt",
         "jvm: dev.codex.mobile.MessageReceiptStateTest / explicitReviewOfRestoredRetryableSendRequiresTheCurrentReservationAndKeepsTheDraft",
         "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending",
-        "jvm: dev.codex.mobile.DispatchCoordinatorTest / lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay"
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay",
+        "jvm: dev.codex.mobile.OutgoingMessageTest / allocatedImageNamesMatchOnlyTheExactSubmittedUploads",
+        "jvm: dev.codex.mobile.OutgoingMessageTest / earlyCanonicalRootSuppressesTheDuplicateUntilMetadataCanRetireIt",
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / acceptedImagesBecomeClickableBeforeDelayedHistoryMetadata"
       ]
     },
     {
@@ -1124,7 +1127,8 @@
         "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / rootReadRevocationClearsTheMountedChatAndEncryptedState",
         "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft",
         "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / changingTheSourceDuringPreviewDoesNotBlockAnotherRead",
-        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / aLargeFileBodyLivesOnlyForItsPinnedPreview"
+        "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / aLargeFileBodyLivesOnlyForItsPinnedPreview",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata"
       ]
     },
     {
@@ -1429,7 +1433,8 @@
         "jvm: dev.codex.mobile.StateTest / queueEditorUsesTheRowOrChatWithoutStealingAnIndependentChoice",
         "jvm: dev.codex.mobile.StateTest / removingTheLastLegacyAttachmentRetiresItsOldChoice",
         "jvm: dev.codex.mobile.StateTest / staleOrUnrelatedTurnsCannotSupplyMissingSettings",
-        "jvm: dev.codex.mobile.StateTest / clearingAnOldDraftCannotRearmItsModelWhenTypingAgain"
+        "jvm: dev.codex.mobile.StateTest / clearingAnOldDraftCannotRearmItsModelWhenTypingAgain",
+        "ui: dev.codex.mobile.ComposerReferenceScenarioTest / expandedModelAndEffortStayCenteredBetweenActionsWithLongLabelAndLargeText"
       ]
     },
     {
@@ -2395,7 +2400,11 @@
         "ui: dev.codex.mobile.ComposerPredictionScenarioTest / suggestionScrollsWithTheReplyAndRemainsAvailableAtTheEnd",
         "ui: dev.codex.mobile.ComposerPredictionScenarioTest / suggestionArrivalPreservesTheCurrentReadingPosition",
         "ui: dev.codex.mobile.ComposerPredictionScenarioTest / sendsSuggestionFromTheCardWithThePreviousTurnSettings",
-        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / unverifiedPreviousSettingsStillAllowEditingTheSuggestion"
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / unverifiedPreviousSettingsStillAllowEditingTheSuggestion",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / choosingPredictionEffortUsesTheDisplayedModelAndPersistsAnOrdinaryDraft",
+        "jvm: dev.codex.mobile.ComposerPredictionStateTest / choosingPredictionModelUsesItsPriorEffortOrTheCurrentPairWhenUnknown",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / manualSuggestionSupportsChangingModelAndEffortWithTheKeyboardOpen",
+        "ui: dev.codex.mobile.ComposerPredictionScenarioTest / unknownPreviousPairCanUseTheCurrentCatalogWithoutEditingTheSuggestion"
       ]
     },
     {
@@ -2532,7 +2541,10 @@
       "checks": [
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / historyTextSearchNavigatesRootAndHistoryPagesWithoutOpeningGroups",
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / requestNavigationSkipsQuestionOnlyRepliesAndDoesNotWrap",
-        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending"
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesUsesRootIdentitySkipsQuestionRepliesAndKeepsAttachmentOnlyRequests",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader"
       ]
     },
     {

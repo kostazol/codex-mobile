@@ -25,25 +25,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal enum class HistoryTool { Search, MyMessages }
+
 internal class HistoryNavigation(
     val list: LazyListState, val earlierGesture: NestedScrollConnection,
     val followLatest: Boolean, val atLatest: Boolean, val awayFromLatest: Boolean,
     val seeking: Boolean, val error: String?, val noResult: Boolean,
     val findOpen: Boolean, val query: String, val searchTarget: LatestPromptTarget?,
-    val lastSeek: HistorySeek, val panelSeek: Boolean, val disclosureTopSpace: Int,
-    val revealLatest: (Boolean) -> Unit, val toggleLastPrompt: () -> Unit,
-    val seekPrompt: () -> Unit, val seekText: (HistorySeekDirection, Boolean) -> Unit,
+    val lastSeek: HistorySeek, val disclosureTopSpace: Int,
+    val revealLatest: (Boolean) -> Unit, val selectMessage: (MyMessageSelection) -> Unit,
+    val seekText: (HistorySeekDirection, Boolean) -> Unit,
     val seekOwn: (HistorySeekDirection) -> Unit, val retry: () -> Unit,
-    val cancel: () -> Unit, val openFind: () -> Unit, val closeFind: () -> Unit,
+    val cancel: () -> Unit, val closeTool: () -> Unit,
     val updateQuery: (String) -> Unit, val anchorDisclosure: (String) -> Unit,
     val saveExpandedWork: (List<String>) -> Unit, val loadEarlier: () -> Unit,
 )
 
 @Composable internal fun rememberHistoryNavigation(state: ScreenState, controller: MobileController,
     projection: HistoryProjection, outgoingCount: Int, newestOutgoingId: String?, newestTurn: String?, newerHidden: Boolean,
-    savedUngrouped: Boolean, conversationVisible: Boolean): HistoryNavigation {
+    savedUngrouped: Boolean, conversationVisible: Boolean, tool: HistoryTool?, closeTool: () -> Unit): HistoryNavigation {
     val chatId = state.selectedId
     val serverGeneration = state.serverSelectionGeneration
+    val historyOwner = state.historyThreadOwner()
+    fun currentReader() = controller.state.value.let { it.historyThreadOwner() == historyOwner && it.historyResetGeneration == state.historyResetGeneration }
     fun currentServer() = controller.state.value.serverSelectionGeneration == serverGeneration
     val history = state.history
     val rows = projection.newestFirst
@@ -61,18 +65,20 @@ internal class HistoryNavigation(
     var noPrompt by remember(chatId, serverGeneration) { mutableStateOf(false) }
     var promptAttempt by remember(chatId, serverGeneration) { mutableIntStateOf(0) }
     var promptJob by remember(chatId, serverGeneration) { mutableStateOf<Job?>(null) }
-    var historyFindOpen by remember(chatId, serverGeneration) { mutableStateOf(false) }
+    val historyFindOpen = tool == HistoryTool.Search
+    val messagesOpen = tool == HistoryTool.MyMessages
     var historyQuery by remember(chatId, serverGeneration) { mutableStateOf("") }
     var searchTarget by remember(chatId, serverGeneration) { mutableStateOf<LatestPromptTarget?>(null) }
     var ownTarget by remember(chatId, serverGeneration) { mutableStateOf<LatestPromptTarget?>(null) }
     var lastSeek by remember(chatId, serverGeneration) { mutableStateOf(HistorySeek()) }
-    var panelSeek by remember(chatId, serverGeneration) { mutableStateOf(false) }
+    var followedKey by remember(chatId, serverGeneration) { mutableStateOf<String?>(null) }
     var latestJump by remember(chatId) { mutableStateOf<Job?>(null) }
     var latestJumpActive by remember(chatId) { mutableStateOf(false) }
     fun cancelPrompt() {
         promptAttempt++
         promptJob?.cancel(); promptJob = null; seekingPrompt = false
         promptError = null; noPrompt = false
+        if (lastSeek.selection != null) lastSeek = HistorySeek()
     }
     fun saveReadingPosition(follow: Boolean, expanded: List<String>? = null) {
         if (chatId == null || !currentServer()) return
@@ -97,8 +103,26 @@ internal class HistoryNavigation(
             pagingDragRequested = false; pagingHasDrag = true
         }
     }
-    LaunchedEffect(conversationVisible) { if (!conversationVisible) { cancelPrompt(); historyFindOpen = false; searchTarget = null; ownTarget = null } }
-    BackHandler(historyFindOpen && conversationVisible) { cancelPrompt(); historyFindOpen = false; searchTarget = null }
+    fun dismissTool() {
+        cancelPrompt()
+        searchTarget = null
+        closeTool()
+    }
+    LaunchedEffect(conversationVisible, tool) {
+        if (!conversationVisible) { dismissTool(); ownTarget = null; return@LaunchedEffect }
+        cancelPrompt()
+        if (!historyFindOpen) searchTarget = null
+        if (messagesOpen) {
+            latestJump?.cancel()
+            followedKey = rows.firstOrNull()?.key.takeIf { followLatest }
+            if (followedKey != null) readingMode(false)
+        } else {
+            if (followedKey != null && followedKey == rows.firstOrNull()?.key && !newerHidden &&
+                list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) readingMode(true)
+            followedKey = null
+        }
+    }
+    BackHandler(historyFindOpen && conversationVisible) { dismissTool() }
     fun loadFromGesture() {
         if (!pagingDragRequested && currentServer() && !seekingPrompt && !latestJumpActive) { pagingDragRequested = true; readingMode(false); controller.loadEarlierHistory(explicit = false) }
     }
@@ -139,18 +163,19 @@ internal class HistoryNavigation(
         latestJump = job; job.start()
     }
     val promptResources = LocalResources.current
-    fun seekHistory(request: HistorySeek, inPanel: Boolean) {
-        if (chatId == null || !currentServer() || seekingPrompt) return
+    fun seekHistory(request: HistorySeek) {
+        if (chatId == null || !currentReader() || seekingPrompt) return
         latestJump?.cancel()
         val attempt = ++promptAttempt
-        lastSeek = request; panelSeek = inPanel
+        lastSeek = request
         seekingPrompt = true; promptError = null; noPrompt = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val localResult = if (request.query == null) visibleHistorySearch(state, projection, request)
                     else withContext(Dispatchers.Default) { visibleHistorySearch(state, projection, request) }
-                val target = if (localResult != null) localResult.target else controller.seekHistoryTarget(state.historyThreadOwner(), request)
-                if (promptAttempt != attempt || !currentServer()) return@launch
+                if (promptAttempt != attempt || !currentReader()) return@launch
+                val target = if (localResult != null) localResult.target else controller.seekHistoryTarget(historyOwner, request)
+                if (promptAttempt != attempt || !currentReader()) return@launch
                 if (target == null) { noPrompt = true; return@launch }
                 followLatest = false
                 disclosureAnchor = null; disclosureTopSpace = 0
@@ -159,6 +184,7 @@ internal class HistoryNavigation(
                 // frame as a page change. Let LazyColumn measure on its next pass.
                 withTimeoutOrNull(5000) {
                     val index = snapshotFlow { latestProjection.indexOf(target.key) }.filterNotNull().first()
+                    if (promptAttempt != attempt || !currentReader()) throw CancellationException("History owner changed.")
                     list.requestScrollToItem(index + latestOutgoingCount)
                     snapshotFlow { list.layoutInfo }.first { layout ->
                         layout.visibleItemsInfo.any { item ->
@@ -168,9 +194,15 @@ internal class HistoryNavigation(
                         }
                     }
                 } ?: throw IllegalStateException(promptResources.getString(R.string.history_prompt_unavailable))
+                if (promptAttempt != attempt || !currentReader()) return@launch
                 saveReadingPosition(false)
                 ownTarget = target
                 if (request.query != null) searchTarget = target
+                if (request.selection != null) {
+                    followedKey = null
+                    lastSeek = HistorySeek()
+                    closeTool()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -181,7 +213,7 @@ internal class HistoryNavigation(
                         "latest_prompt_timeout" -> R.string.history_prompt_timeout
                         "latest_prompt_changed", "group_changed" -> R.string.history_prompt_changed
                         "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> R.string.history_prompt_incomplete
-                        else -> if (inPanel) R.string.history_search_unavailable else R.string.history_prompt_unavailable
+                        else -> R.string.history_search_unavailable
                     }
                     promptError = promptResources.getString(resource)
                 }
@@ -191,18 +223,17 @@ internal class HistoryNavigation(
         }
         promptJob = job; job.start()
     }
-    fun seekPrompt() = seekHistory(HistorySeek(), false)
     fun seekText(direction: HistorySeekDirection, restart: Boolean = false) {
         val query = historyQuery.trim().takeIf { it.isNotEmpty() } ?: return
         if (restart) searchTarget = null
-        seekHistory(HistorySeek(query, direction, searchTarget?.key), true)
+        seekHistory(HistorySeek(query, direction, searchTarget?.key))
     }
     fun seekOwn(direction: HistorySeekDirection) {
         // A gesture may place the viewport on a group or a nested event. Use
         // the nearest root boundary rather than a key hidden inside its body.
         val index = (list.firstVisibleItemIndex - outgoingCount).coerceAtLeast(0)
         val viewportAnchor = if (followLatest) null else projection.nearestRootAnchor(index)
-        seekHistory(HistorySeek(direction = direction, anchorKey = ownTarget?.key ?: viewportAnchor), true)
+        seekHistory(HistorySeek(direction = direction, anchorKey = ownTarget?.key ?: viewportAnchor))
     }
     fun anchorDisclosure(key: String) {
         cancelPrompt()
@@ -249,7 +280,7 @@ internal class HistoryNavigation(
             }
     }
     LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull(), newestOutgoingId) {
-        if (followLatest && !seekingPrompt && !latestJumpActive && !list.isScrollInProgress) list.scrollToItem(0)
+        if (followLatest && !messagesOpen && !seekingPrompt && !latestJumpActive && !list.isScrollInProgress) list.scrollToItem(0)
     }
     LaunchedEffect(list, state.selectedId) {
         snapshotFlow { currentDragging && !pagingDragRequested && !list.canScrollForward }
@@ -257,9 +288,8 @@ internal class HistoryNavigation(
     }
     val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val historyOwner = state.historyThreadOwner()
     val latestRow = projection.latestResultRow
-    val canAcknowledgeResult = conversationVisible && !state.isSubagent && !state.retainedHistory &&
+    val canAcknowledgeResult = conversationVisible && !messagesOpen && !state.isSubagent && !state.retainedHistory &&
         state.freshness == "Up to date" && !newerHidden && latestRow != null && latestRow.turn.status == "completed" &&
         latestRow.turn.id == history?.turns?.lastOrNull()?.id && !latestRow.cachedSnapshot
     LaunchedEffect(lifecycle, controller, historyOwner, history, latestRow?.key, canAcknowledgeResult) {
@@ -279,10 +309,9 @@ internal class HistoryNavigation(
     }
     val awayFromLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 250 } }
     return HistoryNavigation(list, earlierGesture, followLatest, atLatest, awayFromLatest, seekingPrompt, promptError, noPrompt,
-        historyFindOpen, historyQuery, searchTarget, lastSeek, panelSeek, disclosureTopSpace, ::revealLatest,
-        { if (seekingPrompt) cancelPrompt() else seekPrompt() }, ::seekPrompt, ::seekText, ::seekOwn,
-        { seekHistory(lastSeek, true) }, ::cancelPrompt,
-        { cancelPrompt(); historyFindOpen = true }, { cancelPrompt(); historyFindOpen = false; searchTarget = null },
+        historyFindOpen, historyQuery, searchTarget, lastSeek, disclosureTopSpace, ::revealLatest,
+        { seekHistory(HistorySeek(selection = it)) }, ::seekText, ::seekOwn,
+        { seekHistory(lastSeek) }, ::cancelPrompt, ::dismissTool,
         { value -> if (value != historyQuery) { cancelPrompt(); historyQuery = value; searchTarget = null } },
         ::anchorDisclosure, { saveReadingPosition(followLatest, it) },
         { if (currentServer()) { cancelPrompt(); ownTarget = null; readingMode(false); controller.loadEarlierHistory() } })

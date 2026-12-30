@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.WindowCompat
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,7 +42,7 @@ class ComposerReferenceScenarioTest {
         } finally { previous?.recycle() }
     }
 
-    private fun usingFixture(name: String, selectedPlugins: List<String> = emptyList(), locale: String? = null,
+    private fun usingFixture(name: String, selectedPlugins: List<String> = emptyList(), locale: String? = null, fontScale: Float? = null,
         sessionConnect: Boolean = false, configure: (ComposerReferenceApi) -> Unit = {}, check: (ComposerReferenceFixture) -> Unit) {
         val fixture = ComposerReferenceFixture(selectedPlugins, sessionConnect)
         compose.activity.runOnUiThread {
@@ -50,7 +51,7 @@ class ComposerReferenceScenarioTest {
             WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false)
             compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        try { configure(fixture.api); fixture.show(compose, locale); check(fixture) }
+        try { configure(fixture.api); fixture.show(compose, locale, fontScale); check(fixture) }
         catch (error: Throwable) { runCatching { capture("$name-failure.png") }; throw error }
         finally { fixture.close() }
     }
@@ -212,20 +213,7 @@ class ComposerReferenceScenarioTest {
         compose.onNodeWithTag("draft-input").performClick()
         compose.waitUntil(5000) { compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }
         compose.waitForIdle()
-        val model = compose.onNodeWithTag("model-picker").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
-        val permission = compose.onNodeWithTag("permission-picker").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
-        val mic = compose.onNodeWithTag("voice-input").fetchSemanticsNode().boundsInWindow
-        val add = compose.onNodeWithTag("composer-add").fetchSemanticsNode().boundsInWindow
-        assertTrue("Model and microphone share the lower row", kotlin.math.abs(model.center.y - mic.center.y) < 2f)
-        assertTrue("Attachments share that row", kotlin.math.abs(add.center.y - mic.center.y) < 2f)
-        assertTrue("Permission shield shares the row between Add and model", kotlin.math.abs(permission.center.y - mic.center.y) < 2f && add.right <= permission.left + 1f && permission.right <= model.left + 1f)
-        assertTrue("Model control must not overlap microphone", model.right <= mic.left + 1f)
-        val inPicker = hasAnyAncestor(hasTestTag("model-picker"))
-        val effortText = compose.onNode(inPicker and hasText("Очень высокий", substring = true), useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInWindow
-        val modelText = compose.onNode(inPicker and hasText("GPT-6.1 Sol"), useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInWindow
-        assertTrue("Full model name appears above reasoning effort", modelText.width > 0f && effortText.width > 0f && modelText.bottom <= effortText.top)
+        assertCenteredModelRow("GPT-6.1 Sol", "Очень высокий", "stop-message")
         compose.onNodeWithTag("stop-message").assertIsDisplayed().assertIsEnabled()
         capture("composer-reference-original-expanded.png")
         compose.onNodeWithTag("model-picker").performClick()
@@ -238,6 +226,58 @@ class ComposerReferenceScenarioTest {
         assertTrue("Original effort menu leaves the keyboard visible", compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
         capture("composer-reference-original-menu.png")
         assertTrue(fixture.api.sent.isEmpty())
+    }
+
+    @Test fun expandedModelAndEffortStayCenteredBetweenActionsWithLongLabelAndLargeText() {
+        val label = "GPT-6.3 Astra Extended Model Name With Additional Catalog Information"
+        usingFixture("composer-reference-center-long", locale = "ru-RU", fontScale = 1.3f, configure = { api ->
+            api.models = listOf(ComposerModel("reference-model-1", label, efforts = listOf("low", "medium", "high"),
+                defaultEffort = "medium", serviceTiers = listOf(ComposerServiceTier("priority", "Fast"))))
+            api.speed = ComposerSpeed(true, "default")
+        }) { fixture ->
+            focusEditor()
+            assertCenteredModelRow(label, "Средний", "send-message", ellipsized = true)
+            val inPicker = hasAnyAncestor(hasTestTag("model-picker"))
+            compose.onNode(inPicker and hasText("Средний"), useUnmergedTree = true).performTouchInput { click(center) }
+            compose.onNodeWithTag("effort-medium").assertIsEnabled().assertIsDisplayed()
+            compose.onNodeWithTag("model-menu").assertIsEnabled().assertIsDisplayed()
+            compose.onNodeWithTag("speed-menu").performScrollTo().assertIsEnabled().assertIsDisplayed()
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.onNode(inPicker and hasText(label), useUnmergedTree = true).performTouchInput { click(center) }
+            compose.onNodeWithTag("model-settings-menu").assertIsDisplayed()
+            assertTrue(fixture.api.sent.isEmpty())
+        }
+    }
+
+    private fun assertCenteredModelRow(modelLabel: String, effortLabel: String, primary: String, ellipsized: Boolean = false) {
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val row = bounds("composer-controls")
+        val add = bounds("composer-add")
+        val permission = bounds("permission-picker")
+        val model = bounds("model-picker")
+        val mic = bounds("voice-input")
+        val action = bounds(primary)
+        val center = row.center.x
+        listOf(add, permission, model, mic, action).zipWithNext().forEach { (before, after) ->
+            assertEquals("Controls share the lower row", before.center.y, after.center.y, 2f)
+            assertTrue("Controls retain their order without overlap", before.right <= after.left + 1f)
+        }
+        assertEquals("The outer actions are symmetrical", center - add.center.x, action.center.x - center, 2f)
+        assertEquals("The inner actions are symmetrical", center - permission.center.x, mic.center.x - center, 2f)
+        assertEquals("The full model touch target is centered", center, model.center.x, 1f)
+
+        val inPicker = hasAnyAncestor(hasTestTag("model-picker"))
+        val modelNode = compose.onNode(inPicker and hasText(modelLabel), useUnmergedTree = true).assertIsDisplayed()
+        val effortNode = compose.onNode(inPicker and hasText(effortLabel), useUnmergedTree = true).assertIsDisplayed()
+        val modelText = modelNode.fetchSemanticsNode().boundsInWindow
+        val effortText = effortNode.fetchSemanticsNode().boundsInWindow
+        assertEquals("The model name itself is centered", center, modelText.center.x, 1f)
+        assertEquals("The effort itself is centered", center, effortText.center.x, 1f)
+        assertTrue("The effort stays visible below the model name", modelText.width > 0f && effortText.width > 0f && modelText.bottom <= effortText.top)
+        val layouts = mutableListOf<TextLayoutResult>()
+        modelNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertEquals("Only a long name should need truncation", ellipsized, layouts.single().isLineEllipsized(0))
     }
 
     @Test fun longCatalogCannotHideEffortAndQueuedPayloadKeepsBothSelections() = usingFixture("composer-reference-catalog") { fixture ->

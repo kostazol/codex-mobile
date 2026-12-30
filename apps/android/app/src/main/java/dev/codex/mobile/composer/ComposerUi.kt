@@ -70,6 +70,8 @@ internal interface ComposerUiActions : ComposerSettingsUiActions {
     fun draft(value: String)
     fun acceptPrediction(prediction: ComposerPredictionOffer, text: String): Boolean = false
     fun sendPrediction(prediction: ComposerPredictionOffer): Boolean = false
+    fun choosePredictionModel(prediction: ComposerPredictionOffer, id: String): Boolean = false
+    fun choosePredictionEffort(prediction: ComposerPredictionOffer, effort: String): Boolean = false
     fun requestPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(target: ComposerPredictionTarget) {}
     fun dismissPrediction(prediction: ComposerPredictionOffer) {}
@@ -102,6 +104,8 @@ internal class ControllerComposerUiActions(private val controller: MobileControl
     override fun draft(value: String) { controller.draft(value) }
     override fun acceptPrediction(prediction: ComposerPredictionOffer, text: String) = controller.acceptComposerPrediction(prediction, text)
     override fun sendPrediction(prediction: ComposerPredictionOffer) = controller.sendComposerPrediction(prediction)
+    override fun choosePredictionModel(prediction: ComposerPredictionOffer, id: String) = controller.chooseComposerPredictionModel(prediction, id)
+    override fun choosePredictionEffort(prediction: ComposerPredictionOffer, effort: String) = controller.chooseComposerPredictionEffort(prediction, effort)
     override fun requestPrediction(target: ComposerPredictionTarget) = controller.requestComposerPrediction(target)
     override fun dismissPrediction(target: ComposerPredictionTarget) = controller.dismissComposerPrediction(target)
     override fun dismissPrediction(prediction: ComposerPredictionOffer) = controller.dismissComposerPrediction(prediction)

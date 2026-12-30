@@ -305,6 +305,35 @@ internal class ComposerSettingsCoordinator(
         val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == current.selectedModel } ?: return
         if (value != current.selectedEffort && value in model.efforts) selection(currentSelection().copy(effort = value), chooseModel = true)
     }
+
+    fun choosePredictionModel(prediction: ComposerPredictionOffer, id: String, accept: () -> Boolean): Boolean {
+        val current = state.value
+        val displayed = prediction.displaySettings(current.selectedModel, current.selectedEffort)
+        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == id } ?: return false
+        return choosePredictionPair(prediction, model, model.effortForModelChange(displayed.effort), accept)
+    }
+
+    fun choosePredictionEffort(prediction: ComposerPredictionOffer, value: String, accept: () -> Boolean): Boolean {
+        val current = state.value
+        val displayed = prediction.displaySettings(current.selectedModel, current.selectedEffort)
+        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == displayed.model } ?: return false
+        if (value !in model.efforts) return false
+        return choosePredictionPair(prediction, model, value, accept)
+    }
+
+    private fun choosePredictionPair(prediction: ComposerPredictionOffer, model: ComposerModel, effort: String?, accept: () -> Boolean): Boolean {
+        val current = state.value
+        val id = current.selectedId ?: return false
+        if (current.settingsBusy || current.isSubagent || current.queueEdit != null || isCommandPending(id)) return false
+        if (effort == null && model.efforts.isNotEmpty() || effort != null && effort !in model.efforts) return false
+        val prior = prediction.settings
+        if (prior != null && prior.model == model.id && prior.effort == effort) return false
+        // A different pair is explicit draft intent. Retire the exact offer and keep its text before saving the choice.
+        if (!accept()) return false
+        selection(currentSelection().copy(model = model.id, effort = effort), chooseModel = true)
+        return true
+    }
+
     fun changeSpeed(tier: String?) {
         val current = state.value
         val id = current.selectedId ?: return

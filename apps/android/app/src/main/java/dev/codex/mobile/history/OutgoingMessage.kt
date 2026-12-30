@@ -12,12 +12,29 @@ internal fun ScreenState.outgoingOwner(threadId: String? = selectedId): Outgoing
 
 internal data class OutgoingMessage(val operationId: String, val text: String, val files: List<String>,
     val status: OutgoingStatus, val previousMessages: Set<String> = emptySet(), val previousTurns: Set<String> = emptySet(),
-    val activeTurn: String? = null, val hasBoundary: Boolean = true, val expectsQueue: Boolean = false) {
+    val activeTurn: String? = null, val hasBoundary: Boolean = true, val expectsQueue: Boolean = false,
+    val attachmentIds: List<String> = emptyList()) {
     val inQueue get() = status == OutgoingStatus.Queued || expectsQueue && status in setOf(OutgoingStatus.Sending, OutgoingStatus.Unconfirmed)
 }
 
 private fun ConversationRow.userMessages(): List<Message> =
-    (if (savedUngrouped) turn.messages else listOfNotNull(event?.message)).filter { it.role == "user" }
+    (if (savedUngrouped) turn.messages else listOfNotNull(event?.message)).filter { it.isStandalonePrompt() }
+
+private val uploadIdPattern = Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
+
+/** Local-image history can display the managed upload's allocated basename. */
+private fun managedUploadName(id: String?, original: String): String? {
+    if (id == null || !uploadIdPattern.matches(id) || original.isBlank()) return null
+    val safeName = original.filterNot { it.code < 32 || it.code == 127 }.take(MAX_ATTACHMENT_NAME_LENGTH)
+        .ifEmpty { "attachment" }.map { if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_' }.joinToString("")
+    return "$id-$safeName".take(MAX_ATTACHMENT_NAME_LENGTH)
+}
+
+private fun OutgoingMessage.matchesAttachments(message: Message): Boolean = !message.attachmentsTruncated &&
+    message.attachments.size == files.size && message.attachments.withIndex().all { (index, attachment) ->
+        val name = files[index]
+        name.isNotBlank() && (attachment.name == name || attachment.name == managedUploadName(attachmentIds.getOrNull(index), name))
+    }
 
 /** Local presentation only. The command journal remains the delivery authority. */
 internal class OutgoingMessages {
@@ -41,7 +58,7 @@ internal class OutgoingMessages {
             request.attachmentIds.map { id -> reading.attachments.find { it.id == id }?.name.orEmpty() }, status,
             previousMessages = previousMessages, previousTurns = previousTurns, activeTurn = activeTurn,
             hasBoundary = command.running && history != null,
-            expectsQueue = command.pending?.expectedQueuePreview ?: reading.expectsQueue(request))
+            expectsQueue = command.pending?.expectedQueuePreview ?: reading.expectsQueue(request), attachmentIds = request.attachmentIds)
         replace(owner, accepted + message)
     }
 
@@ -55,7 +72,8 @@ internal class OutgoingMessages {
         val request = draft.message ?: return
         val target = draft.destination
         val owner = OutgoingOwner(UiConnection(target.origin, target.serverId, target.accountEpoch), target.deviceId, thread.id)
-        replace(owner, listOf(OutgoingMessage(request.operationId, request.text, draft.files.map { it.name }, OutgoingStatus.Accepted)))
+        replace(owner, listOf(OutgoingMessage(request.operationId, request.text, draft.files.map { draft.uploads[it.id]?.name ?: it.name },
+            OutgoingStatus.Accepted, attachmentIds = request.attachmentIds)))
     }
 
     fun retire(owner: OutgoingOwner, matches: Map<String, String?>) {
@@ -85,12 +103,20 @@ internal fun outgoingMatches(messages: List<OutgoingMessage>, rows: List<Convers
         val matching = rows.asSequence().filter { it.turn.id !in outgoing.previousTurns || it.turn.id == outgoing.activeTurn }
             .flatMap { it.userMessages().asSequence() }.firstOrNull { message ->
                 message.id !in outgoing.previousMessages && message.id !in consumed && !message.truncated &&
-                    message.text == outgoing.text && message.attachments.size == outgoing.files.size &&
-                    message.attachments.zip(outgoing.files).all { (attachment, name) -> name.isEmpty() || attachment.name == name }
+                    message.text == outgoing.text && outgoing.matchesAttachments(message)
             }
         if (matching != null) {
             put(outgoing.operationId, matching.id)
             consumed.add(matching.id)
         }
     }
+}
+
+/** A new live root can be displayed before its turn is in the metadata window.
+ * Hide the duplicate immediately, but retain the accepted fallback until both
+ * the turn metadata and its visible canonical message have arrived. */
+internal fun outgoingRetirementMatches(matches: Map<String, String?>, rows: List<ConversationRow>, history: HistoryPage?): Map<String, String?> {
+    val listed = history?.turns.orEmpty().map { it.id }.toSet()
+    val userIds = rows.filter { it.turn.id in listed }.flatMap { it.userMessages() }.map { it.id }.toSet()
+    return matches.filterValues { it == null || it in userIds }
 }
