@@ -65,6 +65,19 @@ test('a later owner request admits the retained execution after Gradle cleanup w
  assert.equal((await readJson(admissionFile(root))).executionSha256,admission.executionSha256);
  assert.deepEqual(counts,before);
  assert.equal(await readFile(path.join(root,distributionPaths.testApk),'utf8'),'test');
+ // A separate successful scope owns the current admission. The retained
+ // release must remain independently verifiable without replacing that scope.
+ const other=await createImpactPlan(root,{modules:['control']});
+ await runImpactValidation(root,other,options);
+ const separate=await admit(root);
+ assert.notEqual(separate.planId,admission.planId);
+ await unlink(path.join(root,'.local/impact-validation/build.json'));
+ const resumed=await prepareDelivery(root,{tag,notesFile},{validate,admit});
+ assert.equal(resumed.source,source);
+ assert.equal((await readJson(admissionFile(root))).planId,separate.planId);
+ assert.equal((await readJson(path.join(root,resumed.admission.file))).executionSha256,admission.executionSha256);
+ assert.deepEqual(counts,before);
+ for(const file of [distributionPaths.apk,distributionPaths.testApk])await unlink(path.join(root,file));
  await put(root,'README.md','Final download link');
  const publicationBase=commit('Update the release link');
  await assert.rejects(prepareDelivery(root,{tag,notesFile},{validate,admit}),/differs from tested plan/);
@@ -72,6 +85,8 @@ test('a later owner request admits the retained execution after Gradle cleanup w
  const refreshed=await prepareDelivery(root,{tag,notesFile},{validate,admit});
  assert.equal(refreshed.publicationBase,publicationBase);
  assert.equal(refreshed.source,source);
+ assert.equal(await readFile(path.join(root,distributionPaths.apk),'utf8'),'apk');
+ assert.equal(await readFile(path.join(root,distributionPaths.testApk),'utf8'),'test');
  assert.deepEqual(counts,{...before,security:before.security+1});
 }));
 

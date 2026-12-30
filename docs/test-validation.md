@@ -282,6 +282,14 @@ Retention writes a private immutable record in
 objects, admission, build index and referenced private qualification files.
 Retention does not start the owner's clock or publish anything.
 
+The retained tag pins the original attempt and receipt digest. A successful
+check of a different scope can become the latest admission without displacing
+the release. Reuse verifies the original raw execution and the current index
+for each stage and input digest. Missing or invalidated evidence, a failed
+latest attempt and expired security evidence block preparation. A failed
+forced check invalidates that input even after a different scope succeeds.
+Only complete, verified files enter the immutable archive.
+
 On the owner's later request, begin immediately with the requested targets.
 Use the retained tag and the final bilingual notes. No rebuilding, new version
 or validation run is needed when the inputs and admission are current.
@@ -298,6 +306,13 @@ It checks the notes before collecting proofs. The original signed APK and
 instrumentation pair can be restored from verified raw objects after Gradle
 cleanup. Existing mismatched files, changed receipts or missing raw evidence
 block reuse. Check the actual failure before retrying.
+
+If an upload stops, keep the same request and plan. Reconcile the remote tag
+and draft before retrying the publish command. The publisher checks the active
+request, tag source, release identity, channel and asset inventory. It reads
+back the existing draft files and adds only missing files. An unexpected or
+changed file blocks recovery. The complete set is downloaded and verified
+again before publication. A changed request requires its own preparation.
 
 After a committed change to release links or the handoff, specify the original
 tag. If the admission needs refreshing, run the normal impact plan and runner

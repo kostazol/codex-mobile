@@ -10,7 +10,9 @@ import {compileInputs,executionSchema} from './impact-inputs.mjs';
 import {collectImpactStage,collectorIdentity} from './impact-collect.mjs';
 import {executeImpactStage} from './impact-executor.mjs';
 import {canShareNativeEmulator,createSharedNativeEmulator} from './impact-executors/native.mjs';
-import {buildCacheMatches,requirePreparedImpactApk} from './impact-build.mjs';
+import {buildCacheMatches,requirePreparedImpactApk,restoreBuildCache} from './impact-build.mjs';
+import {stageIndex,retainedBytes,requireCurrentIndex} from './impact-retained.mjs';
+import {assertReleasePath} from './release-paths.mjs';
 import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
 import {ensureSigningKey,requireCachedGradleDistribution} from './impact-command.mjs';
 import {ensureFixtureAssets} from './impact-fixtures.mjs';
@@ -52,19 +54,31 @@ async function reuseStage(root, stage, stamp, collect, collector, options) {
  if (options.force) return null;
  let reference, checked;
  try {
-  const index=await json(stamp);
+  const index=await json(stageIndex(path.dirname(stamp),stage)).catch(error=>{
+   if(error.code==='ENOENT')return json(stamp);
+   throw error;
+  });
   reference=index.reference??index;
   checked=await rawProof(root,reference,stage);
   if(index.collectionRejectedBy===collector) return null;
-  if(stage.kind==='build'&&!await buildCacheMatches(root,checked.proof)) return null;
  } catch { return null; }
  const {proof,verifiedText}=checked;
+ if(stage.kind==='build'&&!await buildCacheMatches(root,proof)){
+  // Only an absent output can be recovered. The normal builder owns stale
+  // outputs after a different input set was compiled.
+  if(!await restoreBuildCache(root,proof))return null;
+ }
  try { return {reference,proof,collection:await collect(root,stage,proof,{...options,verifiedText})}; }
  catch(error){
   if(stage.kind==='security') return null;
-  await writeFile(stamp,stable({schema:2,reference,collectionRejectedBy:collector}));
+  await saveStageIndex(stamp,stage,{schema:2,reference,collectionRejectedBy:collector});
   throw error;
  }
+}
+async function saveStageIndex(stamp,stage,index){
+ const bytes=stable(index);
+ await writeFile(stageIndex(path.dirname(stamp),stage),bytes);
+ await writeFile(stamp,bytes);
 }
 
 async function preserveStageFailure(root, runDir, plan, entry, error) {
@@ -99,6 +113,9 @@ export async function runImpactValidation(root,plan,options={}) {
  process.on('SIGTERM',stop);
  try{
   await lock.writeFile(String(process.pid));
+  const byInput=path.join(directory,'by-input');
+  await assertReleasePath(byInput,[path.join(root,'.local/bff')]);
+  await mkdir(byInput,{recursive:true});
   if((await createImpactPlan(root,{base:plan.base,modules:plan.requested})).id!==plan.id)throw Error('Impact plan changed before execution');
   await mkdir(runDir,{recursive:true});
   options.onAttempt?.(attempt);
@@ -128,6 +145,7 @@ export async function runImpactValidation(root,plan,options={}) {
     const performanceProofs=bindPerformanceCohorts(stage,references);
     stage.key=await stageExecutionKey(root,stage);
     const stamp=path.join(directory,stage.id+'-last.json');
+    await assertReleasePath(stageIndex(directory,stage),[path.join(root,'.local/bff')]);
     entries.push({stage,stamp,performanceProofs,cached:await reuseStage(root,stage,stamp,collect,collector,options)});
    }
    // Even when one worker fails, drain the other before archiving and releasing
@@ -135,7 +153,8 @@ export async function runImpactValidation(root,plan,options={}) {
    const results=await Promise.allSettled(entries.map(async entry=>{
     if(entry.cached) return;
     requireRunning();
-    await unlink(entry.stamp).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    for(const file of [entry.stamp,stageIndex(directory,entry.stage)])
+     await unlink(file).catch(error=>{if(error.code!=='ENOENT')throw error;});
     requireRunning();
     console.log('RUN '+entry.stage.id);
     entry.startedAt=Date.now();
@@ -159,13 +178,14 @@ export async function runImpactValidation(root,plan,options={}) {
       const body={stage:stage.id,key:stage.key,passed:true,executionSchema,phase:'raw-exit',processExitCode:0,executionRoot:root,producer:plan.producer,sourceSha256:plan.sourceSha256,startedAt:new Date(entry.startedAt).toISOString(),finishedAt:new Date(entry.finishedAt).toISOString(),elapsedMs:entry.finishedAt-entry.startedAt,testStartedAt:result.startedAt,...(stage.kind==='build'?{compileInputs:await compileInputs(root)}:{}),...(apkKinds.includes(stage.kind)?{candidateApkSha256:hash(await readFile(path.join(root,distributionPaths.apk))),instrumentationApkSha256:hash(await readFile(path.join(root,distributionPaths.testApk)))}:{})};
       if(stage.kind==='neutral-push')body.candidateApkSha256=hash(await readFile(path.join(root,distributionPaths.apk)));
       const reference=await archiveProof(root,body,result.outputs);
-      await writeFile(stamp,stable({schema:2,reference}));
+      await saveStageIndex(stamp,stage,{schema:2,reference});
       const {proof,verifiedText}=await rawProof(root,reference,stage);
       try { finished={reference,proof,collection:await collect(root,stage,proof,{...options,verifiedText})}; }
-      catch(error){await writeFile(stamp,stable({schema:2,reference,collectionRejectedBy:collector}));throw error;}
+      catch(error){await saveStageIndex(stamp,stage,{schema:2,reference,collectionRejectedBy:collector});throw error;}
      }
      console.log((cached?'REUSE ':'PASS ')+stage.id);
      const {reference,proof,collection}=finished,state=cached?'reused':'executed';
+     if(cached)await saveStageIndex(stamp,stage,{schema:2,reference});
      const collected={...collection,collector,rawExecutionId:reference.id,collectedAt:new Date().toISOString()};
      references.push({stage:stage.id,key:stage.key,reference,collection:collected});
      actions.push({stage:stage.id,state,executionId:reference.id,producer:proof.producer,originalElapsedMs:proof.elapsedMs});
@@ -211,7 +231,12 @@ export async function runImpactValidation(root,plan,options={}) {
 }
 export async function admitImpactValidation(root,options={}) {
  const executionFile=options.executionFile??path.join(root,impactDirectory,'execution.json');
- const executionBytes=await readFile(executionFile),execution=JSON.parse(executionBytes);
+ const observed=await readFile(executionFile),latest=JSON.parse(observed);
+ const retained=options.retainedValidation;
+ const useArchive=retained&&latest.passed===true&&!latest.options?.offline&&!latest.options?.functionalOnly&&
+  !latest.pendingManual?.length&&latest.planId!==retained.planId&&
+  (latest.plan?.mode==='recheck'||latest.plan?.sourceSha256!==retained.sourceSha256);
+ const executionBytes=useArchive?await retainedBytes(root,retained):observed,execution=JSON.parse(executionBytes);
  if(execution.schema!==2||!execution.passed||execution.options?.functionalOnly||execution.options?.offline||execution.pendingManual?.length)throw Error('Impact validation is incomplete for delivery');
  const plan=await createImpactPlan(root,{base:execution.plan.base,modules:execution.plan.requested});if(plan.id!==execution.planId)throw Error('Current source or matrix differs from tested plan');
  const args={...execution.options,...options},stages=await impactStages(root,plan,args),collected=[];let distribution=null,security=null;
@@ -220,9 +245,10 @@ export async function admitImpactValidation(root,options={}) {
   stage.key=await stageExecutionKey(root,stage);
   const entry=execution.proofs.find(x=>x.stage===stage.id&&x.key===stage.key);
   if(!entry)throw Error('Missing required impact stage '+stage.id);
+  if(useArchive)await requireCurrentIndex(root,stage,entry.reference);
   if(stage.kind==='build'&&options.retainedBuild){
    if(entry.reference.id!==options.retainedBuild.executionId)throw Error('Retained APK execution differs from the admission');
-   await requirePreparedImpactApk(root,{retainedBuild:options.retainedBuild});
+   await requirePreparedImpactApk(root,{retainedBuild:options.retainedBuild,entry});
   }
   const {proof,verifiedText}=await rawProof(root,entry.reference,stage);
   const collection=await (options.collectStage??collectImpactStage)(root,stage,proof,{...args,verifiedText});
@@ -244,8 +270,11 @@ export async function admitImpactValidation(root,options={}) {
  try{lock=openSync(lockFile,'wx');}catch(error){if(error.code==='EEXIST')throw Error('Another validation runner is active');throw error;}
  try {
   writeFileSync(lock,String(process.pid));
-  if(!readFileSync(executionFile).equals(executionBytes))throw Error('Validation execution changed during admission');
-  writeFileSync(target,stable(admission));
+  if(!readFileSync(executionFile).equals(observed))throw Error('Validation execution changed during admission');
+  if(useArchive){
+   admission.retainedValidation=retained;
+   admission.observedExecutionSha256=hash(observed);
+  }else writeFileSync(target,stable(admission));
  } finally {
   try{closeSync(lock);}finally{unlinkSync(lockFile);}
  }

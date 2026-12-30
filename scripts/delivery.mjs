@@ -1,9 +1,11 @@
-import {beginDeliveryRequest,bindDeliveryCandidate,readDeliveryRequest,recordDeliveryEvent,recordPublishedDelivery,recordServerDelivery,deliveryTiming} from './delivery-timeline.mjs';
-import {readFile,writeFile,mkdir,lstat} from 'node:fs/promises';
+import {beginDeliveryRequest,bindDeliveryCandidate,readDeliveryRequest,requireActiveDeliveryRequest,recordDeliveryEvent,recordPublishedDelivery,recordServerDelivery,deliveryTiming} from './delivery-timeline.mjs';
+import {readFile,writeFile,mkdir,lstat,mkdtemp,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {hash,stable,git} from './impact-util.mjs';
 import {admitImpactValidation} from './impact-validation.mjs';
+import {retainValidation,retainedBytes} from './impact-retained.mjs';
+import {writeImmutable} from './impact-immutable.mjs';
 import {safeImpactDirectory,impactDirectory,readJson,validateProof} from './impact-proof.mjs';
 import {featureSourceDigest} from './feature-inventory.mjs';
 import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
@@ -40,13 +42,7 @@ async function freezeApk(root,directory,{versionName,sha256}) {
  ensure(hash(apk)===sha256,'APK changed during delivery preparation');
  const file=path.join(destination,name);
  for(const [target,bytes] of [[file,apk],[file+'.sha256',Buffer.from(sha256+'  '+name+'\n')]]){
-  await protect(target);
-  try {await writeFile(target,bytes,{flag:'wx'});}
-  catch(error){
-   if(error.code!=='EEXIST')throw error;
-   await protect(target);
-   ensure((await readFile(target)).equals(bytes),'Existing frozen APK or checksum differs');
-  }
+  await writeImmutable(root,target,bytes,'Existing frozen APK or checksum differs');
  }
  return {file:path.relative(root,file).replaceAll('\\','/'),name,sha256};
 }
@@ -75,7 +71,12 @@ async function acceptedSecurityReport(root,admission) {
 export async function validateDeliveryCandidate(root,admission,{inspect=inspectDistributionApk,security=requireCurrentSecurityReceipt,securityReport}={}) {
  ensure(!await lstat(path.join(root,'.local/validation-runner.lock')).catch(e=>{if(e.code!=='ENOENT')throw e;return null;}),'Validation is running');
  ensure(admission?.schema===1&&admission.kind==='impact-admission'&&admission.passed,'Missing impact admission');
- const executionBytes=await readFile(path.join(root,impactDirectory,'execution.json'));const latest=JSON.parse(executionBytes);ensure(latest.passed===true&&latest.planId===admission.planId&&hash(executionBytes)===admission.executionSha256,'Latest validation is incomplete, changed or failed');
+ const observed=await readFile(path.join(root,impactDirectory,'execution.json'));
+ if(admission.retainedValidation)ensure(hash(observed)===admission.observedExecutionSha256&&JSON.parse(observed).passed===true,
+  'Validation changed after collecting retained evidence');
+ const executionBytes=admission.retainedValidation?await retainedBytes(root,admission.retainedValidation):observed;
+ const latest=JSON.parse(executionBytes);
+ ensure(latest.passed===true&&latest.planId===admission.planId&&hash(executionBytes)===admission.executionSha256,'Latest validation is incomplete, changed or failed');
  ensure(stable(latest.proofs)===stable(admission.proofs),'Delivery admission omits or changes required proofs');
  ensure(admission.executionSchema===2&&latest.schema===2&&!latest.options?.functionalOnly,'Delivery requires complete current-schema execution');
  ensure(admission.sourceSha256===await featureSourceDigest(root),'Delivery source differs from accepted source');
@@ -116,7 +117,8 @@ export async function retainDelivery(root,{targets,tag,bridgeSetup,macosBuild,br
  if(distribution)await freezeApk(root,directory,distribution);
  ensure(repositoryGit(root,['rev-parse','HEAD']).trim()===source&&!repositoryGit(root,['status','--porcelain']).trim(),
   'Source changed while retaining the candidate');
- return saveCandidate(root,{schema:1,...release,targets:[...targets].sort(),build:admittedBuild(admission),bridge,macos,qualification});
+ const validation=await retainValidation(root,admission);
+ return saveCandidate(root,{schema:1,...release,targets:[...targets].sort(),build:admittedBuild(admission),validation,bridge,macos,qualification});
 }
 
 export async function prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile,bridgeActivation,bridgeAcceptance}={},
@@ -145,7 +147,8 @@ export async function prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile
   ensure(artifacts.every(target=>selected.targets.includes(target)),'Retained build does not cover the requested targets');
   verifyReleaseAncestry(root,selected.source,repositoryGit(root,['rev-parse','HEAD']).trim(),repositoryGit);
  }
- const admission=await admit(root,selected?.build?{retainedBuild:selected.build}:{}),admittedDistribution=await validate(root,admission);
+ const admission=await admit(root,{retainedBuild:selected?.build,retainedValidation:selected?.validation});
+ const admittedDistribution=await validate(root,admission);
  const config=await readDeliveryConfig(root,{requireRepository:true});
  // A standalone macOS build receipt does not request publication of an APK used by validation.
  const targets=pending?.targets??(macosBuild?['macos',...(bridgeSetup?['bridge']:[])]:undefined);
@@ -191,20 +194,22 @@ export async function prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile
  if(reuseBridge)await verifyFrozenBridgeSetup(root,directory,bridge,release);
  if(reuseMac)await verifyFrozenMacServer(root,directory,macos,release);
  ensure((!bridgeActivation&&!bridgeAcceptance)||requiresBridgeCatalog(config,bridge),'Bridge catalog evidence belongs to a public Windows Bridge release');
+ await requireActiveDeliveryRequest(root,active);
  const bridgeCompatibility=requiresBridgeCatalog(config,bridge)?await prepareCompatibility(root,{
   ...release,bridge,activationFile:bridgeActivation,acceptanceFile:bridgeAcceptance,
   verifiedOn:admission.checkedAt?.slice(0,10)
  },repositoryGit):null;
  const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
- await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
+ await writeImmutable(root,path.join(root,admissionFile),admissionBytes,'Frozen admission changed');
  const asset=distribution?await freezeApk(root,directory,distribution):null;
- const request=await bindDeliveryCandidate(root,{source,sourceSha256,...publication,apkSha256:distribution?.sha256??null,
+ const request=await bindDeliveryCandidate(root,{source,sourceSha256,...publication,tag:tag??null,apkSha256:distribution?.sha256??null,
   ...(bridgeCompatibility?{publicSource:bridgeCompatibility.publicSource,compatibilitySha256:hash(stable(bridgeCompatibility))}:{}),
   ...(bridge?{bridgeSha256:bridge.sha256}:{}),...(macos?{macosSha256:macos.sha256}:{}),...(notes?{notesSha256:notes.sha256}:{})},
-  {requestId:pending?.id,targets:targets??(bridge?[...(distribution?['apk']:[]),'bridge']:undefined)});
+  {requestId:pending?.id,expectedActive:active,targets:targets??(bridge?[...(distribution?['apk']:[]),'bridge']:undefined)});
  const plan={requestId:request.id,schema:1,kind:'delivery-plan',...release,tag:tag??null,admission:{file:admissionFile,sha256:admissionSha256},
   ...(bridgeCompatibility?{publicSource:bridgeCompatibility.publicSource,bridgeCompatibility}:{}),
   distribution,asset,...(bridge?{bridge}:{}),...(macos?{macos}:{}),...(notes?{notes}:{})};
+ await requireActiveDeliveryRequest(root,request);
  await writeFile(path.join(directory,'delivery-plan.json'),stable(plan));return plan;
 }
 function github(root,args) {
@@ -214,19 +219,47 @@ function github(root,args) {
  ensure(result.status===0&&!result.error,`GitHub CLI ${args[0]} ${args[1]} failed. Check gh auth status --hostname github.com.`);
  return result.stdout;
 }
+function releaseAssetIdentity(release){
+ return stable([...release.assets].sort((a,b)=>a.name.localeCompare(b.name)).map(asset=>({
+  name:asset.name,id:asset.id??asset.databaseId??asset.apiUrl??null,state:asset.state,size:asset.size??null,
+  digest:asset.digest??null,
+ })));
+}
+async function verifyRemoteAssetBytes(root,directory,plan,remote,assets){
+ if(!assets.length)return;
+ const protect=file=>assertReleasePath(file,[path.join(root,'.local/bff')]);
+ const parent=path.join(directory,'readback');
+ await protect(parent);await mkdir(parent,{recursive:true});
+ // A fresh directory prevents a previous download from satisfying this readback.
+ const readback=await mkdtemp(path.join(parent,'verify-'));
+ try{
+  for(const asset of assets)await protect(path.join(readback,asset.name));
+  remote(root,['release','download',plan.tag,'--repo',plan.repository,'--dir',readback,...assets.flatMap(asset=>['--pattern',asset.name])]);
+  for(const asset of assets){
+   const file=path.join(readback,asset.name);await protect(file);
+   const info=await lstat(file).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+   ensure(info?.isFile()&&info.size===asset.sizeBytes&&hash(await readFile(file))===asset.sha256,'Downloaded release differs from accepted bytes: '+asset.name);
+  }
+ }finally{
+  await protect(readback);
+  ensure(path.dirname(path.resolve(readback))===path.resolve(parent),'Release readback escaped its generated directory');
+  await rm(readback,{recursive:true});
+ }
+}
 export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git,
  verifyCompatibility=verifyBridgeCompatibilityCompanion,refreshCompatibilitySecurity=ensureCompatibilitySecurityReceipt,
  readbackCompatibility=verifyPublicBridgeCatalog}={}) {
  ensure(ownerAuthorized===true,'Owner publication authorization is required');
  const uploadStarted=Date.now();
- const active=await readDeliveryRequest(root);
- if(active?.targets.includes('macos')||plan.macos)
-  ensure(active&&active.id===plan.requestId,'macOS delivery plan differs from the active request');
+ const request=await readDeliveryRequest(root);
+ ensure(request&&request.id===plan.requestId&&request.candidate,'Delivery plan differs from the active request; run deliver prepare for the active request');
+ const checkRequest=()=>requireActiveDeliveryRequest(root,request);
  await recordDeliveryEvent(root,{type:'publish-started'},plan.requestId);
  const directory=await safeImpactDirectory(root),raw=await readFile(path.join(root,plan.admission.file));
  ensure(hash(raw)===plan.admission.sha256,'Delivery admission changed');const admission=JSON.parse(raw);
  const config=await readDeliveryConfig(root,{requireRepository:true});ensure(plan.private===config.private&&plan.repository===config.repository,'Delivery channel changed');
- const request=plan.requestId?await readDeliveryRequest(root,plan.requestId):null;
+ ensure(request.candidate.source===plan.source&&request.candidate.sourceSha256===admission.sourceSha256,
+  'Delivery source differs from the frozen request');
  const catalogRequired=requiresBridgeCatalog(config,plan.bridge);
  ensure(catalogRequired===Boolean(plan.bridgeCompatibility)&&catalogRequired===Boolean(plan.publicSource),'Public Bridge release requires a prepared compatibility catalog');
  const publicationBase=plan.publicationBase??plan.source;
@@ -260,6 +293,8 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  requireArtifactTargets(request?.targets,distribution,plan.bridge,plan.macos);
  const hasArtifacts=distribution||plan.bridge||plan.macos;
  const prerelease=hasArtifacts?artifactPrerelease(plan.tag,distribution):false;
+ ensure(!Object.hasOwn(request.candidate,'tag')||request.candidate.tag===plan.tag,'Release tag differs from the frozen request');
+ ensure(hasArtifacts||(!plan.tag&&!plan.notes),'Source-only delivery does not create a release tag or release notes');
  if(plan.bridge||request?.targets.includes('bridge')){
   const candidate=request?.candidate;
   ensure(plan.bridge&&candidate?.source===plan.source&&candidate.sourceSha256===admission.sourceSha256
@@ -276,6 +311,7 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  const notes=hasArtifacts?await readFrozenReleaseNotes(root,plan.notes,admission.proofs.map(item=>item.stage)):null;
  ensure(notes||!plan.notes,'Source-only delivery does not create release notes');
  if(notes)ensure(request?.candidate?.notesSha256===plan.notes.sha256,'Release notes differ from the frozen delivery request; run deliver prepare');
+ await checkRequest();
  const repository=JSON.parse(remote(root,['repo','view',plan.repository,'--json','nameWithOwner,visibility,url']));
  ensure(repository.nameWithOwner?.toLowerCase()===plan.repository.toLowerCase()&&
   repository.visibility===(plan.private?'PRIVATE':'PUBLIC'),'GitHub repository identity or visibility differs from the delivery plan');
@@ -303,6 +339,7 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  if(plan.bridge)assets.push(...(await verifyFrozenBridgeSetup(root,directory,plan.bridge,plan)).map(asset=>({...asset,requireDigest:true})));
  assets.push(...macAssets.map(asset=>({...asset,requireDigest:true})));
  if(catalogRequired&&head===publicationBase){
+  await checkRequest();
   repositoryGit(root,['merge','--ff-only',publicSource]);
   ensure(repositoryGit(root,['rev-parse','HEAD']).trim()===publicSource&&!repositoryGit(root,['status','--porcelain']).trim(),'Compatibility companion checkout changed');
   securityReport=await refreshCatalog();
@@ -317,71 +354,141 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
   const file=path.join(root,relative);
   await assertReleasePath(file,[path.join(root,'.local/bff')]);
   await mkdir(path.dirname(file),{recursive:true});
-  await writeFile(file,bytes,{flag:'wx'}).catch(error=>{if(error.code!=='EEXIST')throw error;});
-  ensure(hash(await readFile(file))===digest,'Frozen compatibility security report changed');
+  await writeImmutable(root,file,bytes,'Frozen compatibility security report changed');
   compatibilitySecurity={file:relative,sha256:digest};
  }
  if(assets.length){
   const product=plan.macos?(plan.bridge?'Codex Mobile Server':'Codex Mobile Server for macOS'):'Codex Mobile Bridge';
   const title=distribution?'Codex Mobile '+distribution.versionName:product+' '+plan.tag.slice(1);
-  const check=()=>{
-   const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','tagName,isDraft,isPrerelease,name,assets,url,body']));
-   ensure(value.tagName===plan.tag&&value.isPrerelease===prerelease,'Remote release channel differs from the release tag');
-   ensure(prerelease||value.name===title,'Remote stable release title differs from the release version');
-   ensure(value.assets.length===assets.length&&assets.every(expected=>{
-    const listed=value.assets.filter(asset=>asset.name===expected.name);
-    return listed.length===1&&listed[0].state==='uploaded'&&(!expected.requireDigest||listed[0].digest==='sha256:'+expected.sha256);
-   }),'Remote release assets differ');
+  const expectedTitle=title+(prerelease?' preview':'');
+  const byName=new Map(assets.map(asset=>[asset.name,asset]));
+  ensure(byName.size===assets.length,'Duplicate frozen release asset names');
+  let releaseId=request.events?.findLast(event=>event.type==='remote-release-observed'&&event.tag===plan.tag&&event.source===plan.source)?.releaseId;
+  let observed=Boolean(releaseId);
+  const rememberRelease=async()=>{
+   if(observed)return;
+   await checkRequest();
+   await recordDeliveryEvent(root,{type:'remote-release-observed',tag:plan.tag,source:plan.source,releaseId},request.id);
+   observed=true;
+  };
+  const check=({allowPartial=false}={})=>{
+   const value=JSON.parse(remote(root,['release','view',plan.tag,'--repo',plan.repository,'--json','id,tagName,isDraft,isPrerelease,name,assets,url,body']));
+   ensure(value.tagName===plan.tag&&value.isPrerelease===prerelease&&typeof value.isDraft==='boolean','Remote release channel differs from the release tag');
+   ensure(typeof value.id==='string'&&value.id&&(!releaseId||value.id===releaseId),'Remote release identity changed');
+   releaseId=value.id;
+   ensure(prerelease&&!value.isDraft||value.name===expectedTitle,'Remote release title differs from the release version');
+   const names=new Set();
+   ensure(Array.isArray(value.assets)&&value.assets.every(listed=>{
+    const expected=byName.get(listed.name);
+    if(!expected||names.has(listed.name))return false;
+    names.add(listed.name);
+    return listed.state==='uploaded'&&(listed.size==null||listed.size===expected.sizeBytes)&&
+     (listed.digest==='sha256:'+expected.sha256||!expected.requireDigest&&!listed.digest);
+   })&&((allowPartial&&value.isDraft)||names.size===assets.length),'Remote release assets differ');
    return value;
   };
+  const assertSameDraft=(before,after)=>ensure(after.isDraft&&before.body===after.body&&
+   releaseAssetIdentity(before)===releaseAssetIdentity(after),'Remote draft changed during recovery');
+  const tagRef='refs/tags/'+plan.tag;
+  const remoteTag=()=>{
+   const existing=repositoryGit(root,['ls-remote','origin',tagRef,tagRef+'^{}']);
+   if(!existing.trim())return false;
+   const refs=existing.trim().split(/\r?\n/).map(line=>line.split('\t'));
+   ensure(refs.every(([sha,ref])=>/^[a-f0-9]{40}$/.test(sha)&&[tagRef,tagRef+'^{}'].includes(ref))&&
+    new Set(refs.map(([,ref])=>ref)).size===refs.length&&
+    (refs.find(([,ref])=>ref===tagRef+'^{}')??refs.find(([,ref])=>ref===tagRef))?.[0]===plan.source,
+    'Release tag belongs to another source');
+   return true;
+  };
   const list=JSON.parse(remote(root,['release','list','--repo',plan.repository,'--limit','100','--json','tagName,isDraft']));
-  if(list.some(x=>x.tagName===plan.tag)){
-   release=check();
+  const listed=list.filter(x=>x.tagName===plan.tag);
+  ensure(listed.length<=1,'Remote release identity changed');
+  ensure(!observed||listed.length===1,'Previously observed remote release is missing');
+  if(listed.length){
+   release=check({allowPartial:true});
+   ensure(release.isDraft===listed[0].isDraft,'Remote release identity changed');
    ensure(release.isDraft||release.body===notes.text,'Published release description differs from prepared notes; preserve the published description');
   }
-  const tagRef='refs/tags/'+plan.tag;
-  const existing=repositoryGit(root,['ls-remote','origin',tagRef,tagRef+'^{}']);
+  const existing=remoteTag();
+  ensure(!release||existing,'Existing remote release has no verified source tag');
+  if(release)await rememberRelease();
+  let missing=[];
+  if(release?.isDraft){
+   const present=new Set(release.assets.map(asset=>asset.name));
+   missing=assets.filter(asset=>!present.has(asset.name));
+   if(missing.length){
+    // Prove all pre-existing bytes, including small checksum and manifest files, before adding anything.
+    await verifyRemoteAssetBytes(root,directory,plan,remote,assets.filter(asset=>present.has(asset.name)));
+    assertSameDraft(release,check({allowPartial:true}));
+   }
+  }
   const push=['push','--atomic','origin',publicSource+':refs/heads/main'];
-  if(existing)ensure(existing.split(/\r?\n/).some(line=>line===plan.source+'\t'+tagRef+'^{}'||line===plan.source+'\t'+tagRef),'Release tag belongs to another source');
-  else {
+  if(!existing){
    const local=repositoryGit(root,['tag','--list',plan.tag]).trim();
    if(local)ensure(repositoryGit(root,['rev-parse',tagRef+'^{commit}']).trim()===plan.source,'Local release tag belongs to another source');
-   else repositoryGit(root,['tag','-a',plan.tag,plan.source,'-m',title]);
+   else {await checkRequest();repositoryGit(root,['tag','-a',plan.tag,plan.source,'-m',title]);}
    push.push(tagRef);
   }
+  await checkRequest();
   repositoryGit(root,push);
   if(!release){
-   remote(root,['release','create',plan.tag,'--repo',plan.repository,'--verify-tag','--draft',...(prerelease?['--prerelease']:[]),'--title',title+(prerelease?' preview':''),'--notes-file',notes.file,...assets.map(asset=>path.join(root,asset.file))]);
-   release=check();
+   await checkRequest();
+   try{
+    remote(root,['release','create',plan.tag,'--repo',plan.repository,'--verify-tag','--draft',...(prerelease?['--prerelease']:[]),'--title',expectedTitle,'--notes-file',notes.file,...assets.map(asset=>path.join(root,asset.file))]);
+   }catch(error){
+    // The remote draft can survive an interrupted create/upload. Retain its identity if it can be verified now.
+    try {if(remoteTag()&&check({allowPartial:true}).isDraft)await rememberRelease();}catch { /* The next retry must re-observe the remote state. */ }
+    throw error;
+   }
+   release=check({allowPartial:true});
+   ensure(release.isDraft,'New release is not a draft');
+   await rememberRelease();
+   ensure(release.assets.length===assets.length,'Remote release assets differ');
+  }else if(missing.length){
+   ensure(remoteTag(),'Existing remote release has no verified source tag');
+   assertSameDraft(release,check({allowPartial:true}));
+   await checkRequest();
+   // Omit --clobber: a concurrent upload or mismatched asset must fail, never replace bytes.
+   remote(root,['release','upload',plan.tag,'--repo',plan.repository,...missing.map(asset=>path.join(root,asset.file))]);
+   const completed=check();
+   ensure(completed.isDraft&&completed.body===release.body,'Remote draft changed during recovery');
+   const originalNames=new Set(release.assets.map(asset=>asset.name));
+   ensure(releaseAssetIdentity(release)===releaseAssetIdentity({...completed,assets:completed.assets.filter(asset=>originalNames.has(asset.name))}),'Remote draft changed during recovery');
+   release=completed;
   }
   if(release.isDraft&&release.body!==notes.text){
+   assertSameDraft(release,check());
+   await checkRequest();
    remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--notes-file',notes.file]);
-   release=check();
+   const revised=check();
+   ensure(revised.isDraft&&releaseAssetIdentity(release)===releaseAssetIdentity(revised),'Remote draft changed during recovery');
+   release=revised;
   }
   ensure(release.body===notes.text,'Remote release description differs from prepared notes');
-  const readback=path.join(directory,'readback',hash(stable(assets.map(asset=>[asset.name,asset.sha256]))));
-  await assertReleasePath(readback,[path.join(root,'.local/bff')]);await mkdir(readback,{recursive:true});
-  for(const asset of assets)await assertReleasePath(path.join(readback,asset.name),[path.join(root,'.local/bff')]);
-  remote(root,['release','download',plan.tag,'--repo',plan.repository,'--dir',readback,...assets.flatMap(asset=>['--pattern',asset.name]),'--clobber']);
-  for(const asset of assets){
-   const file=path.join(readback,asset.name);await assertReleasePath(file,[path.join(root,'.local/bff')]);
-   const info=await lstat(file);
-   ensure(info.isFile()&&info.size===asset.sizeBytes&&hash(await readFile(file))===asset.sha256,'Downloaded release differs from accepted bytes: '+asset.name);
-  }
-  release=check();ensure(release.body===notes.text,'Remote release description changed during readback');
+  await verifyRemoteAssetBytes(root,directory,plan,remote,assets);
+  const readback=check();ensure(readback.body===notes.text,'Remote release description changed during readback');
+  ensure(readback.isDraft===release.isDraft&&releaseAssetIdentity(readback)===releaseAssetIdentity(release),'Remote release assets changed during readback');
+  release=readback;
   if(catalogRequired){
    ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===publicSource,'Published catalog source differs');
    await readbackCompatibility(root,plan);
   }
   const publishingDraft=release.isDraft;
-  if(publishingDraft)remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--draft=false',...(prerelease?[]:['--latest'])]);
-  release=check();ensure(!release.isDraft,'Release was not published');
+  if(publishingDraft){
+   if(catalogRequired)assertSameDraft(release,check());
+   ensure(remoteTag(),'Existing remote release has no verified source tag');
+   await checkRequest();
+   remote(root,['release','edit',plan.tag,'--repo',plan.repository,'--draft=false',...(prerelease?[]:['--latest'])]);
+  }
+  const published=check();ensure(!published.isDraft,'Release was not published');
+  ensure(releaseAssetIdentity(published)===releaseAssetIdentity(release),'Remote release assets changed during publication');
+  release=published;
   ensure(release.body===notes.text,'Published release description differs from prepared notes');
   if(!prerelease){
    const latest=JSON.parse(remote(root,['release','view','--repo',plan.repository,'--json','tagName,isDraft,isPrerelease']));
    ensure(latest.tagName===plan.tag&&latest.isDraft===false&&latest.isPrerelease===false,'Stable release is not the latest published release');
   }
- }else repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);
+ }else {await checkRequest();repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);}
  ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===publicSource,'Published source readback differs');
  const publicAssets=items=>items.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}));
  const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',
@@ -393,7 +500,9 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
   ...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:publicAssets(plan.bridge.assets)}:{}),
   ...(plan.macos?{macosSha256:plan.macos.sha256,macosAssets:publicAssets(macAssets)}:{}),
   ...(notes?{notesSha256:plan.notes.sha256}:{}),url:release?.url??repository.url,finishedAt:new Date().toISOString()};
- const bytes=stable(result),sha256=hash(bytes),file=impactDirectory+'/deliveries/'+sha256+'.json';await mkdir(path.dirname(path.join(root,file)),{recursive:true});await writeFile(path.join(root,file),bytes,{flag:'wx'});
+ await checkRequest();
+ const bytes=stable(result),sha256=hash(bytes),file=impactDirectory+'/deliveries/'+sha256+'.json';
+ await writeImmutable(root,path.join(root,file),bytes,'Frozen delivery receipt changed');
  await writeFile(path.join(directory,'published-baseline.json'),stable({...result,source:publicSource,delivery:{file,sha256}}));
  if(plan.requestId){
   let timing;

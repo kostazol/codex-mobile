@@ -1,4 +1,5 @@
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
+import { writeImmutable } from './impact-immutable.mjs';
 import path from 'node:path';
 import { impactDirectory } from './impact-proof.mjs';
 import { hash } from './impact-util.mjs';
@@ -99,12 +100,7 @@ export async function freezeReleaseNotes(root, notesFile, stages = []) {
   const destination = path.join(root, frozenPath(digest));
   await assertReleasePath(destination, [path.join(root, '.local/bff')]);
   await mkdir(path.dirname(destination), { recursive: true });
-  try { await writeFile(destination, bytes, { flag: 'wx' }); }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    await assertReleasePath(destination, [path.join(root, '.local/bff')]);
-    ensure((await readFile(destination)).equals(bytes), 'Existing frozen release notes differ from their digest');
-  }
+  await writeImmutable(root, destination, bytes, 'Existing frozen release notes differ from their digest');
   return { file: frozenPath(digest), sha256: digest, sizeBytes: bytes.length };
 }
 

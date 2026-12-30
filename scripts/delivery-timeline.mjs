@@ -6,10 +6,26 @@ const validTargets=targets=>Array.isArray(targets)&&targets.length>0&&new Set(ta
 const folder=async root=>{const d=path.join(await safeImpactDirectory(root),'requests');await mkdir(d,{recursive:true});return d;};
 async function save(root,r,{activate=false}={}){const dir=await folder(root);await writeFile(path.join(dir,r.id+'.json'),stable(r));if(activate)await writeFile(path.join(dir,'active.json'),stable({id:r.id}));return r;}
 export async function readDeliveryRequest(root,id){const dir=await folder(root);if(!id)try{id=JSON.parse(await readFile(path.join(dir,'active.json'),'utf8')).id;}catch(e){if(e.code==='ENOENT')return null;throw e;}ensure(/^[a-f0-9-]{36}$/.test(id),'Invalid delivery request ID');return JSON.parse(await readFile(path.join(dir,id+'.json'),'utf8'));}
-export async function beginDeliveryRequest(root,{targets=['apk'],requestedAt,now=Date.now(),newRequest=false,basis}={}){ensure(validTargets(targets),'Invalid delivery targets');targets=[...targets].sort();const existing=await readDeliveryRequest(root);if(existing&&!existing.readyAt&&!newRequest){ensure(stable(existing.targets)===stable(targets),'Active request has different targets; resume it or explicitly start a new request');return existing;}const at=requestedAt?Date.parse(requestedAt):now;ensure(Number.isFinite(at)&&at<=now+5000,'Invalid request time');return save(root,{schema:1,kind:'delivery-request',id:randomUUID(),targets,requestedAt:new Date(at).toISOString(),startBasis:basis??(requestedAt?'owner-message':'agent-observed-request'),candidate:null,completions:{},events:[{type:'requested',at:new Date(now).toISOString()}],readyAt:null},{activate:true});}
-export async function bindDeliveryCandidate(root,candidate,{requestId,targets}={}) {
- let r=await readDeliveryRequest(root,requestId);
- if(!r||r.readyAt)r=await beginDeliveryRequest(root,{targets:targets??[candidate.apkSha256?'apk':'source'],basis:'prepare-fallback'});
+export async function requireActiveDeliveryRequest(root,expected){
+ const current=await readDeliveryRequest(root);
+ ensure(current?.id===expected?.id&&stable(current?.targets)===stable(expected?.targets)&&
+  stable(current?.candidate)===stable(expected?.candidate)&&current?.readyAt===expected?.readyAt,
+  'Delivery plan differs from the active request; run deliver prepare for the active request');
+ return current;
+}
+export async function beginDeliveryRequest(root,{targets=['apk'],requestedAt,now=Date.now(),newRequest=false,basis,expectedActive}={}){
+ ensure(validTargets(targets),'Invalid delivery targets');targets=[...targets].sort();
+ const existing=expectedActive===undefined?await readDeliveryRequest(root):await requireActiveDeliveryRequest(root,expectedActive);
+ if(existing&&!existing.readyAt&&!newRequest){ensure(stable(existing.targets)===stable(targets),'Active request has different targets; resume it or explicitly start a new request');return existing;}
+ const at=requestedAt?Date.parse(requestedAt):now;ensure(Number.isFinite(at)&&at<=now+5000,'Invalid request time');
+ await requireActiveDeliveryRequest(root,existing);
+ return save(root,{schema:1,kind:'delivery-request',id:randomUUID(),targets,requestedAt:new Date(at).toISOString(),startBasis:basis??(requestedAt?'owner-message':'agent-observed-request'),candidate:null,completions:{},events:[{type:'requested',at:new Date(now).toISOString()}],readyAt:null},{activate:true});
+}
+export async function bindDeliveryCandidate(root,candidate,{requestId,targets,expectedActive}={}) {
+ let r=expectedActive===undefined?await readDeliveryRequest(root):await requireActiveDeliveryRequest(root,expectedActive);
+ ensure(!requestId||r?.id===requestId,'Delivery candidate differs from the active request');
+ if(!r||r.readyAt)r=await beginDeliveryRequest(root,{targets:targets??[candidate.apkSha256?'apk':'source'],basis:'prepare-fallback',expectedActive:r});
+ const before={...r};
  if(r.candidate&&stable(r.candidate)!==stable(candidate)){
   const {notesSha256:previousNotes,...previousAssets}=r.candidate;
   const {notesSha256:nextNotes,...nextAssets}=candidate;
@@ -24,6 +40,7 @@ export async function bindDeliveryCandidate(root,candidate,{requestId,targets}={
  r.events.push({type:'candidate-bound',at:new Date().toISOString(),source:candidate.source,apkSha256:candidate.apkSha256??null,
   ...(candidate.bridgeSha256?{bridgeSha256:candidate.bridgeSha256}:{}),...(candidate.macosSha256?{macosSha256:candidate.macosSha256}:{}),
   ...(candidate.notesSha256?{notesSha256:candidate.notesSha256}:{})});
+ await requireActiveDeliveryRequest(root,before);
  return save(root,r);
 }
 export async function recordDeliveryEvent(root,event,requestId){const r=await readDeliveryRequest(root,requestId);if(!r||r.readyAt)return;r.events.push({...event,at:new Date().toISOString()});await save(root,r);}

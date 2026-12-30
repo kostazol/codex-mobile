@@ -1,4 +1,5 @@
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeImmutable } from './impact-immutable.mjs';
 import path from 'node:path';
 import { validDeliveryRepository } from './delivery-config.mjs';
 import { hash, stable } from './impact-util.mjs';
@@ -108,11 +109,7 @@ export async function freezeMacServer(root, directory, macosBuild, plan) {
     const bytes = await checkedBytes(root, path.join(build, asset.name), asset);
     const file = path.join(destination, asset.name);
     await releasePath(root, file);
-    try { await writeFile(file, bytes, { flag: 'wx' }); }
-    catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      await checkedBytes(root, file, asset);
-    }
+    await writeImmutable(root, file, bytes, 'Frozen macOS asset changed: ' + asset.name);
     asset.file = relative(root, file);
   }
   return { sha256, assets };

@@ -1,4 +1,5 @@
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
+import { writeImmutable } from './impact-immutable.mjs';
 import path from 'node:path';
 import { hash, stable } from './impact-util.mjs';
 import { assertReleasePath } from './release-paths.mjs';
@@ -68,12 +69,7 @@ async function setupBytes(root, file, sizeBytes) {
 
 async function writeFrozen(root, file, bytes) {
   await releasePath(root, file);
-  try { await writeFile(file, bytes, { flag: 'wx' }); }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    await releasePath(root, file);
-    ensure((await readFile(file)).equals(bytes), 'Existing frozen Bridge asset differs');
-  }
+  await writeImmutable(root, file, bytes, 'Existing frozen Bridge asset differs');
 }
 
 async function readBridgeSetupReceipt(root, receiptFile) {

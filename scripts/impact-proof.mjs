@@ -1,4 +1,5 @@
-import {readFile,writeFile,mkdir,lstat} from 'node:fs/promises';
+import {readFile,mkdir,lstat} from 'node:fs/promises';
+import {writeImmutable} from './impact-immutable.mjs';
 import path from 'node:path';
 import {hash,stable} from './impact-util.mjs';
 import {assertReleasePath} from './release-paths.mjs';
@@ -12,13 +13,7 @@ export async function safeImpactDirectory(root) {
 }
 
 async function writeArchiveEntry(root,target,bytes) {
- await assertReleasePath(target,protectedState(root));
- try { await writeFile(target,bytes,{flag:'wx'}); }
- catch(error){
-  if(error.code!=='EEXIST')throw error;
-  await assertReleasePath(target,protectedState(root));
-  if(!(await readFile(target)).equals(bytes))throw Error('Existing archive entry does not match its content address');
- }
+ await writeImmutable(root,target,bytes,'Existing archive entry does not match its content address');
 }
 
 export async function archiveProof(root,body,files) {

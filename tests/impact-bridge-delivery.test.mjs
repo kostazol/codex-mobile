@@ -138,7 +138,7 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   const targets = includeApk ? (bridge ? ['apk', 'bridge', 'server'] : ['apk']) : ['bridge'];
   const request = await beginDeliveryRequest(root, { targets });
   const notes = await freezeReleaseNotes(root, await writeNotes(root));
-  await bindDeliveryCandidate(root, { source, sourceSha256, apkSha256: includeApk ? distribution.sha256 : null,
+  await bindDeliveryCandidate(root, { source, sourceSha256, tag, apkSha256: includeApk ? distribution.sha256 : null,
     ...(bridge ? { bridgeSha256: bridge.sha256 } : {}), notesSha256: notes.sha256 });
   const plan = { requestId: request.id, source, tag, repository, private: privateChannel, admission: { file: admissionPath, sha256: hash(admissionBytes) },
     distribution: includeApk ? distribution : null, asset: includeApk ? { name, file, sha256: distribution.sha256 } : null,
@@ -147,7 +147,7 @@ async function publicationFixture(t, { bridgeRequested, includeApk = true, priva
   return { root, plan, validate };
 }
 
-function syntheticGit({ alreadyTagged = false, releaseTag = tag, publicationRepository = repository,
+function syntheticGit({ alreadyTagged = false, releaseTag = tag, publicationRepository = repository, tagSource = source,
   publicSource = source, head = source, main = source } = {}) {
   const pushes = [];
   const calls = [];
@@ -160,7 +160,7 @@ function syntheticGit({ alreadyTagged = false, releaseTag = tag, publicationRepo
     if (args[0] === 'remote') return 'https://github.com/' + publicationRepository + '.git';
     if (args[0] === 'ls-remote') {
       if (args.includes('refs/heads/main')) return main + '\trefs/heads/main\n';
-      return alreadyTagged ? source + '\trefs/tags/' + releaseTag + '^{}\n' : '';
+      return alreadyTagged ? tagSource + '\trefs/tags/' + releaseTag + '^{}\n' : '';
     }
     if (args[0] === 'merge') {
       assert.deepEqual(args, ['merge', '--ff-only', publicSource]);
@@ -181,35 +181,67 @@ function syntheticGit({ alreadyTagged = false, releaseTag = tag, publicationRepo
 }
 
 function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, visibility = 'PRIVATE', nameWithOwner = repository,
-  ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag, onPublish } = {}) {
+  ignoresNotes = false, changesBodyOnDownload = false, releaseTag = tag, onPublish,
+  partialCreateCount, partialUploadCount, omittedDigest, changesReleaseIdentityOnDownload = false } = {}) {
   const assets = new Map();
-  const calls = [];
+  const calls = [], uploads = [], downloads = [];
+  let created = false;
+  let releaseId = 'synthetic-release-id';
   let draft = true;
   let body = '';
   let prerelease = false;
   let latest = false;
   let title = '';
   const readNotes = args => { if (!ignoresNotes) body = readFileSync(args[args.indexOf('--notes-file') + 1], 'utf8'); };
+  const upload = (files, count) => {
+    for (const file of files.slice(0, count)) {
+      const name = path.basename(file);
+      assert.equal(assets.has(name), false, 'An uploaded asset cannot be replaced');
+      assets.set(name, readFileSync(file));
+    }
+  };
   const invoke = (_, args) => {
     calls.push(args[1]);
     if (args[0] === 'repo') return JSON.stringify({ nameWithOwner, visibility });
     switch (args[1]) {
-      case 'list': return JSON.stringify(assets.size ? [{ tagName: releaseTag, isDraft: draft }] : []);
+      case 'list': return JSON.stringify(created ? [{ tagName: releaseTag, isDraft: draft }] : []);
       case 'create':
+        assert.equal(created, false);
+        created = true;
         readNotes(args);
         prerelease = args.includes('--prerelease');
         title = args[args.indexOf('--title') + 1];
-        for (const file of args.slice(args.indexOf('--notes-file') + 2)) assets.set(path.basename(file), readFileSync(file));
+        upload(args.slice(args.indexOf('--notes-file') + 2), partialCreateCount);
+        if (partialCreateCount !== undefined) throw Error('Synthetic interrupted release create');
         return '';
+      case 'upload': {
+        assert.equal(draft && created, true);
+        assert.ok(!args.includes('--clobber'));
+        const files = args.slice(args.indexOf('--repo') + 2);
+        uploads.push(files.map(file => path.basename(file)));
+        upload(files, partialUploadCount);
+        if (partialUploadCount !== undefined) {
+          partialUploadCount = undefined;
+          throw Error('Synthetic interrupted release upload');
+        }
+        return '';
+      }
       case 'view':
         if (args[2] === '--repo') assert.ok(latest && !draft && !prerelease, 'A stable release must become latest');
-        return JSON.stringify({ tagName: releaseTag, isDraft: draft, isPrerelease: prerelease, name: title, body, url: 'https://github.com/' + nameWithOwner + '/releases/tag/' + releaseTag,
-          assets: [...assets].map(([name, bytes]) => ({ name, state: 'uploaded', digest: 'sha256:' + hash(bytes) })) });
-      case 'download':
-        for (const [name, bytes] of assets) writeFileSync(path.join(args[args.indexOf('--dir') + 1], name),
-          corrupt && name === corruptAsset ? Buffer.alloc(bytes.length) : bytes);
+        assert.ok(created, 'Remote release must exist');
+        return JSON.stringify({ id: releaseId, tagName: releaseTag, isDraft: draft, isPrerelease: prerelease, name: title, body, url: 'https://github.com/' + nameWithOwner + '/releases/tag/' + releaseTag,
+          assets: [...assets].map(([name, bytes]) => ({ name, id: 'asset-' + name, size: bytes.length, state: 'uploaded', digest: name === omittedDigest ? undefined : 'sha256:' + hash(bytes) })) });
+      case 'download': {
+        const names = args.flatMap((arg, index) => arg === '--pattern' ? [args[index + 1]] : []);
+        downloads.push(names);
+        for (const name of names) if (assets.has(name)) {
+          const bytes = assets.get(name);
+          writeFileSync(path.join(args[args.indexOf('--dir') + 1], name), corrupt && name === corruptAsset ? Buffer.alloc(bytes.length) : bytes);
+        }
         if (changesBodyOnDownload) body = 'changed concurrently';
+        if (changesReleaseIdentityOnDownload) releaseId = 'replacement-release-id';
         return '';
+      }
       case 'edit':
         if (args.includes('--notes-file')) readNotes(args);
         if (args.includes('--draft=false')) {
@@ -221,9 +253,9 @@ function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, vis
       default: assert.fail(args.join(' '));
     }
   };
-  return { invoke, assets, calls, body: () => body, draft: () => draft,
+  return { invoke, assets, calls, uploads, downloads, body: () => body, draft: () => draft,
     channel: () => ({ prerelease, latest, title }),
-    replaceBody: value => { body = value; }, stopCorrupting: () => { corrupt = false; } };
+    replaceBody: value => { body = value; }, replaceIdentity: () => { releaseId = 'replacement-release-id'; }, stopCorrupting: () => { corrupt = false; } };
 }
 
 test('joint publication checks every draft asset and keeps installed-server readiness independent', async t => {
@@ -244,6 +276,65 @@ test('joint publication checks every draft asset and keeps installed-server read
   assert.equal(request.completions.apk.apkSha256, result.apkSha256);
   assert.equal(request.readyAt, null);
   assert.ok(git.pushes[0].includes('refs/tags/' + tag));
+});
+
+test('a new active request invalidates earlier APK, Bridge, macOS and source publication plans', async t => {
+  for (const target of ['apk', 'bridge', 'macos', 'source']) await t.test(target, async t => {
+    let root, plan, options, remote, git;
+    if (target === 'apk' || target === 'bridge') {
+      const fixture = await publicationFixture(t, { bridgeRequested: target === 'bridge', includeApk: target === 'apk' });
+      ({ root, plan } = fixture);
+      remote = syntheticRelease(); git = syntheticGit();
+      options = { ownerAuthorized: true, validate: fixture.validate, remote: remote.invoke, repositoryGit: git.invoke };
+    } else {
+      const fixture = await macPublicationFixture(t, [target]);
+      ({ root, options, remote, git } = fixture);
+      plan = await prepareDelivery(root, target === 'source' ? {} : fixture.input, fixture.preparation);
+    }
+    const newRequest = await beginDeliveryRequest(root, { targets: target === 'source' ? ['apk'] : ['source'], newRequest: true });
+    const before = [...git.calls];
+    await assert.rejects(publishDelivery(root, plan, options), /active request/);
+    assert.deepEqual(git.calls, before);
+    assert.deepEqual(remote.calls, []);
+    assert.deepEqual(git.pushes, []);
+    assert.equal((await readDeliveryRequest(root)).id, newRequest.id);
+    assert.equal((await readDeliveryRequest(root)).candidate, null);
+  });
+});
+
+test('request replacement while preparing or verifying publication cannot bind or publish the stale plan', async t => {
+  const { root, request, input, preparation } = await macPublicationFixture(t, ['apk']);
+  const original = await preparation.admit();
+  const replacement = { ...preparation, admit: async () => {
+    await beginDeliveryRequest(root, { targets: ['source'], newRequest: true });
+    return original;
+  } };
+  await assert.rejects(prepareDelivery(root, { notesFile: input.notesFile }, replacement), /active request/);
+  assert.equal((await readDeliveryRequest(root)).candidate, null);
+  await assert.rejects(bindDeliveryCandidate(root, { source, sourceSha256 }, { requestId: request.id }), /active request/);
+
+  const fixture = await publicationFixture(t, { bridgeRequested: false });
+  const remote = syntheticRelease(), git = syntheticGit();
+  await assert.rejects(publishDelivery(fixture.root, fixture.plan, {
+    ownerAuthorized: true, remote: remote.invoke, repositoryGit: git.invoke,
+    validate: async () => {
+      await beginDeliveryRequest(fixture.root, { targets: ['source'], newRequest: true });
+      return fixture.validate();
+    }
+  }), /active request/);
+  assert.deepEqual(remote.calls, []);
+  assert.deepEqual(git.pushes, []);
+  assert.equal((await readDeliveryRequest(fixture.root)).candidate, null);
+});
+
+test('the frozen APK request binds its exact release tag before any remote operation', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: false });
+  const remote = syntheticRelease(), git = syntheticGit();
+  await assert.rejects(publishDelivery(root, { ...plan, tag: 'v0.11.99-preview.2' }, {
+    ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
+  }), /Release tag differs from the frozen request/);
+  assert.deepEqual(remote.calls, []);
+  assert.deepEqual(git.pushes, []);
 });
 
 test('joint delivery defaults to a stable latest release and promotes the unchanged admitted APK', async t => {
@@ -457,6 +548,83 @@ test('stable Android, Windows and macOS publication freezes and verifies all nin
   assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
   remote.assets.delete(name + '.pkg.sha256');
   await assert.rejects(() => publishDelivery(root, plan, options), /Remote release assets differ/);
+  assert.deepEqual(remote.uploads, [], 'Published release assets must never be repaired in place');
+});
+
+test('an interrupted joint draft resumes only missing assets after verifying every existing byte', async t => {
+  const { root, releaseTag, input, preparation, options, git } = await macPublicationFixture(t, ['apk', 'bridge', 'macos']);
+  const plan = await prepareDelivery(root, input, preparation);
+  const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC', partialCreateCount: 3, partialUploadCount: 2 });
+  const publication = { ...options, remote: remote.invoke };
+  const names = [plan.asset.name, plan.asset.name + '.sha256', ...plan.bridge.assets.map(asset => asset.name), ...plan.macos.assets.map(asset => asset.name)];
+  await assert.rejects(publishDelivery(root, plan, publication), /interrupted release create/);
+  assert.deepEqual([...remote.assets.keys()], names.slice(0, 3));
+  const first = new Map(remote.assets);
+  assert.ok((await readDeliveryRequest(root, plan.requestId)).events.some(event => event.type === 'remote-release-observed' && event.releaseId === 'synthetic-release-id'));
+  await assert.rejects(publishDelivery(root, plan, publication), /interrupted release upload/);
+  assert.deepEqual(remote.downloads, [names.slice(0, 3)]);
+  assert.deepEqual(remote.uploads, [names.slice(3)]);
+  assert.deepEqual([...remote.assets.keys()], names.slice(0, 5));
+  assert.deepEqual((await readDeliveryRequest(root, plan.requestId)).completions, {});
+  assert.equal(remote.draft(), true);
+  const result = await publishDelivery(root, plan, publication);
+  assert.deepEqual(remote.downloads, [names.slice(0, 3), names.slice(0, 5), names]);
+  assert.deepEqual(remote.uploads, [names.slice(3), names.slice(5)]);
+  assert.deepEqual([...remote.assets.keys()], names);
+  for (const [name, bytes] of first) assert.deepEqual(remote.assets.get(name), bytes);
+  assert.equal(remote.calls.filter(call => call === 'create').length, 1);
+  assert.equal(git.calls.filter(args => args[0] === 'tag' && args[1] === '-a').length, 1);
+  assert.equal(remote.draft(), false);
+  assert.deepEqual(result.timing.pendingTargets, []);
+});
+
+test('an existing empty draft can recover without creating another release', async t => {
+  const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: false });
+  const remote = syntheticRelease({ partialCreateCount: 0 }), git = syntheticGit();
+  const publication = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  await assert.rejects(publishDelivery(root, plan, publication), /interrupted release create/);
+  assert.equal(remote.assets.size, 0);
+  await publishDelivery(root, plan, publication);
+  assert.deepEqual(remote.uploads, [[plan.asset.name, plan.asset.name + '.sha256']]);
+  assert.equal(remote.calls.filter(call => call === 'create').length, 1);
+  assert.equal(remote.draft(), false);
+});
+
+test('draft recovery rejects foreign, changed, unreadable or replaced existing assets and unverified tags before mutation', async t => {
+  const cases = ['foreign asset', 'changed checksum', 'unreadable bytes', 'changed release identity', 'replaced release', 'foreign tag', 'missing tag'];
+  for (const scenario of cases) await t.test(scenario, async t => {
+    const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
+    const checksum = plan.asset.name + '.sha256';
+    const remote = syntheticRelease({ partialCreateCount: 2, omittedDigest: checksum,
+      corrupt: scenario === 'unreadable bytes', corruptAsset: checksum,
+      changesReleaseIdentityOnDownload: scenario === 'changed release identity' });
+    const git = syntheticGit();
+    const publication = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+    await assert.rejects(publishDelivery(root, plan, publication), /interrupted release create/);
+    let expected = /Remote release assets differ/;
+    if (scenario === 'foreign asset') remote.assets.set('foreign.zip', Buffer.from('foreign bytes'));
+    if (scenario === 'changed checksum') {
+      remote.assets.set(checksum, Buffer.alloc(remote.assets.get(checksum).length)); expected = /Downloaded release differs/;
+    }
+    if (scenario === 'unreadable bytes') expected = /Downloaded release differs/;
+    if (scenario === 'changed release identity' || scenario === 'replaced release') {
+      expected = /Remote release identity changed/;
+      if (scenario === 'replaced release') remote.replaceIdentity();
+    }
+    let retryGit = git;
+    if (scenario === 'foreign tag') {
+      retryGit = syntheticGit({ alreadyTagged: true, tagSource: 'f'.repeat(40) }); expected = /Release tag belongs to another source/;
+    }
+    if (scenario === 'missing tag') {
+      retryGit = syntheticGit(); expected = /Existing remote release has no verified source tag/;
+    }
+    const priorPushes = retryGit.pushes.length;
+    await assert.rejects(publishDelivery(root, plan, { ...publication, repositoryGit: retryGit.invoke }), expected);
+    assert.deepEqual(remote.uploads, []);
+    assert.equal(retryGit.pushes.length, priorPushes);
+    assert.equal(remote.draft(), true);
+    assert.deepEqual((await readDeliveryRequest(root, plan.requestId)).completions, {});
+  });
 });
 
 test('joint preparation refuses to replace a linked APK checksum when repeated', async t => {

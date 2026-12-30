@@ -5,10 +5,26 @@ import path from 'node:path';
 import {fixture,put,fakeStage,validationHooks} from './impact-fixture.mjs';
 import {hash,createImpactPlan} from '../scripts/impact-plan.mjs';
 import {archiveProof,validateProof,requireRecords,readJson} from '../scripts/impact-proof.mjs';
+import {writeImmutable} from '../scripts/impact-immutable.mjs';
 import {runImpactValidation as runRealValidation,admitImpactValidation as admitRealValidation,impactStages,stageExecutionKey,nativeSelection} from '../scripts/impact-validation.mjs';
 
 const runImpactValidation=(root,plan,options={})=>runRealValidation(root,plan,{...validationHooks,...options});
 const admitImpactValidation=(root,options={})=>admitRealValidation(root,{...validationHooks,...options});
+
+test('a failed write cannot leave a partial APK or retained record at its final path',()=>fixture(async root=>{
+ for(const name of ['app.apk','v1.0.0.json']){
+  const file=path.join(root,'.local/atomic',name);
+  const bytes=Buffer.from('whole verified object');
+  await assert.rejects(writeImmutable(root,file,bytes,'wrong file',{write:async handle=>{
+   await handle.writeFile(bytes.subarray(0,4));throw Error('interrupted');
+  }}),/interrupted/);
+  await assert.rejects(readFile(file),{code:'ENOENT'});
+  assert.equal((await readdir(path.dirname(file))).filter(name=>name.startsWith('.pending-')).length,0);
+  await writeImmutable(root,file,bytes,'wrong file');
+  await assert.rejects(writeImmutable(root,file,'other','wrong file'),/wrong file/);
+  assert.deepEqual(await readFile(file),bytes);
+ }
+}));
 
 test('archived execution survives shared output overwrite and retains its original producer',()=>fixture(async root=>{
  await put(root,'artifacts/result.txt','original');const reference=await archiveProof(root,{stage:'test',key:'key',passed:true,producer:'original'},['artifacts/result.txt']);await put(root,'artifacts/result.txt','overwritten');const proof=await validateProof(root,reference,{stage:'test',key:'key'});assert.equal(proof.producer,'original');assert.equal(await readFile(path.join(root,proof.outputs[0].file),'utf8'),'original');

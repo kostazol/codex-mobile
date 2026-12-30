@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { writeImmutable } from './impact-immutable.mjs';
 import path from 'node:path';
 import { isBridgeReleaseTag } from './delivery-bridge.mjs';
 import { compareVersion, readBridgeQualificationReceipt } from './delivery-bridge-compatibility.mjs';
@@ -81,14 +82,7 @@ export function admittedBuild(admission) {
 export async function saveCandidate(root, candidate) {
   const file = candidateFile(root, candidate.tag);
   const bytes = stable({ candidate, sha256: hash(stable(candidate)) });
-  await protectedPath(root, file);
-  await mkdir(path.dirname(file), { recursive: true });
-  try { await writeFile(file, bytes, { flag: 'wx' }); }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    await protectedPath(root, file);
-    if (await readFile(file, 'utf8') !== bytes) throw Error('This tag already has a different retained build');
-  }
+  await writeImmutable(root, file, bytes, 'This tag already has a different retained build');
   return { retained: true, tag: candidate.tag, source: candidate.source, targets: candidate.targets };
 }
 

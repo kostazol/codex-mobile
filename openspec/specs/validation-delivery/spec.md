@@ -153,6 +153,22 @@ explicitly requested controlled benchmark checks pending for local completion.
 - **AND** local preflight and retention have no publication authority. A new
   version conflicting with installed Setup is rejected before validation.
 
+#### Scenario: Keep verified evidence across independent validation scopes
+
+- **WHEN** another successful scope has replaced the latest admission
+- **THEN** preparation SHALL verify the retained attempt, current inputs,
+  archived execution objects, per-input invalidations and security expiry
+  without displacing that newer admission. Partial writes SHALL NOT create
+  completed archive objects.
+
+#### Scenario: Resume an interrupted draft upload
+
+- **WHEN** publication resumes for the active prepared request and source
+- **THEN** the publisher SHALL verify the tag, channel, release identity and
+  existing files before adding missing assets. A changed request, replaced
+  draft or foreign or changed file blocks continuation. The publisher SHALL
+  verify the complete draft before making it public.
+
 #### Scenario: Admit release documentation after packaging
 
 - **WHEN** the current admitted commit descends from the retained producer
