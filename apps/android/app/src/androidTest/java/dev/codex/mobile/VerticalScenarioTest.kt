@@ -17,6 +17,9 @@ import android.os.Process
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 
 private fun isBaseline() = InstrumentationRegistry.getArguments().getString("baseline") == "true"
@@ -49,11 +52,15 @@ class VerticalScenarioTest {
         }
         compose.onNodeWithTag("server-input").performScrollTo().performTextReplacement(server)
         compose.onNodeWithTag("secret-input").performScrollTo().performTextReplacement(secret)
-        // Text injection can finish before the system IME animation. Wait for
-        // native UI idleness before scrolling/tapping; a partly clipped button
-        // satisfies assertIsDisplayed but its center is outside the touch area.
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle()
-        // The Play keyboard can finish applying insets after accessibility goes idle.
+        // Dismiss the keyboard before scrolling so late IME insets cannot clip the button.
+        val ime = WindowInsetsCompat.Type.ime()
+        compose.runOnIdle {
+            val window = compose.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(ime)
+        }
+        compose.waitUntil(5000) {
+            ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(ime) == false
+        }
         val pairButton = compose.onNodeWithTag("pair-button")
         compose.waitUntil(5000) {
             pairButton.performScrollTo()
