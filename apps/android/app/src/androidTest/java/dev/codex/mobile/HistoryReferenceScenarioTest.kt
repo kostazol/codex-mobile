@@ -746,11 +746,22 @@ class HistoryReferenceScenarioTest {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val controller = MobileController({ api }, store, scope)
-        fun waitForMessage(id: String) {
-            compose.waitUntil(5000) { runCatching {
-                compose.onNodeWithTag("history-request-older").assertIsEnabled()
-                compose.onNodeWithTag("timeline-event-$id").assertIsDisplayed()
-            }.isSuccess }
+        fun waitForMessage(id: String, matching: Boolean = false) {
+            // The newest answer can already be visible before the asynchronous
+            // search starts. Wait for the highlight on that exact row too.
+            val event = hasTestTag("timeline-event-$id")
+            val target = if (matching) event and hasAnyAncestor(hasTestTag("history-search-match")) else event
+            try {
+                compose.waitUntil(5000) { runCatching {
+                    compose.onNodeWithTag("history-request-older").assertIsEnabled()
+                    compose.onNode(target, useUnmergedTree = true).assertIsDisplayed()
+                }.isSuccess }
+            } catch (failure: ComposeTimeoutException) {
+                val status = compose.onAllNodesWithTag("history-search-status").fetchSemanticsNodes().size
+                val matched = compose.onAllNodesWithTag("history-search-match", useUnmergedTree = true).fetchSemanticsNodes().size
+                val enabled = runCatching { compose.onNodeWithTag("history-search-newer").assertIsEnabled() }.isSuccess
+                throw AssertionError("Missing destination $id, status=$status, highlights=$matched, result=$enabled, earlier=${"previous" in cursors}", failure)
+            }
         }
         try {
             compose.waitUntil(5000) { controller.state.value.ready }
@@ -762,14 +773,14 @@ class HistoryReferenceScenarioTest {
             compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
             compose.onNodeWithTag("history-search-open").performClick()
             compose.onNodeWithTag("history-search-query").performTextInput("nEeDlE")
-            compose.onNodeWithTag("history-search-find").performClick()
-            waitForMessage("new-answer")
+            compose.onNodeWithTag("history-search-find").assertIsEnabled().performClick()
+            waitForMessage("new-answer", matching = true)
             compose.onNodeWithTag("history-search-match").assertIsDisplayed()
-            compose.onNodeWithTag("history-search-older").performClick()
-            waitForMessage("old-request")
+            compose.onNodeWithTag("history-search-older").assertIsEnabled().performClick()
+            waitForMessage("old-request", matching = true)
             compose.onNodeWithTag("history-search-match").assertIsDisplayed()
-            compose.onNodeWithTag("history-search-newer").performClick()
-            waitForMessage("new-answer")
+            compose.onNodeWithTag("history-search-newer").assertIsEnabled().performClick()
+            waitForMessage("new-answer", matching = true)
             compose.onNodeWithTag("scroll-to-last-prompt").performClick()
             waitForMessage("new-request")
             compose.onNodeWithTag("history-request-older").performClick()
