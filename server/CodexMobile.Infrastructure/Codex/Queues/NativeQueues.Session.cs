@@ -7,6 +7,7 @@ using CodexMobile.Core.Commands;
 using CodexMobile.Core.Queues;
 using CodexMobile.Infrastructure.Codex.Composer;
 using CodexMobile.Infrastructure.Codex.Observation;
+using CodexMobile.Infrastructure.Codex.Subagents;
 using static CodexMobile.Infrastructure.Codex.NativeReadJson;
 using static CodexMobile.Infrastructure.Codex.Composer.NativeMessageInput;
 
@@ -191,7 +192,7 @@ public sealed partial class NativeQueues
     }
 
     private async Task<bool> AddNativeItem(string id, string operationId, JsonNode items, NativeReadScope scope, CommandContext authority, CancellationToken ct,
-        JsonNode? metadata = null, bool inspectConsumed = false)
+        JsonNode? metadata = null, bool inspectConsumed = false, bool confirmUnknown = true)
     {
         var request = new JsonObject { ["threadId"] = id, ["input"] = items.DeepClone(), ["clientUserMessageId"] = operationId };
         if (metadata is not null) request["responsesapiClientMetadata"] = metadata.DeepClone();
@@ -208,7 +209,7 @@ public sealed partial class NativeQueues
             if (NativeReadJson.Text(Field(item, "id")) is not { Length: > 0 and <= 128 } || NativeReadJson.Text(Field(item, "clientUserMessageId")) != operationId)
                 throw Unknown("Queue acceptance could not be confirmed.");
         }
-        catch (ApiFault failure) when (failure.Code == "command_outcome_unknown" && !ct.IsCancellationRequested)
+        catch (ApiFault failure) when (confirmUnknown && failure.Code == "command_outcome_unknown" && !ct.IsCancellationRequested)
         {
             var queue = await ConfirmNativeQueueItem(id, operationId, items, metadata, scope, authority, ct).ConfigureAwait(false);
             if (queue == AppendReadback.Missing && metadata is null && dispatchedAt is { } timestamp &&
@@ -217,21 +218,34 @@ public sealed partial class NativeQueues
         }
         return false;
     }
-    private async Task MutateSession(string id, QueueMutationRequest input, NativeReadScope scope, CommandContext authority, CancellationToken ct, JsonElement? separateDesktop = null)
+
+    private async Task RequireSessionQueueOwnerAsync(string id, NativeReadScope scope, JsonElement thread, bool separateDesktop, CancellationToken ct)
     {
-        if (separateDesktop is null) await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false);
+        SubagentProjection.RequireWritable(thread);
+        var owner = await Owner(id, scope, thread, ct).ConfigureAwait(false);
+        var external = owners is not null && await owners.ExternalPhaseAsync(id, scope, thread, null, ct).ConfigureAwait(false) is not null;
+        if (owner is not null || external != separateDesktop) throw new ApiFault(409, "queue_conflict", "The queue owner changed. Refresh it.");
+    }
+
+    private async Task MutateSession(string id, QueueMutationRequest input, NativeReadScope scope, CommandContext authority, CancellationToken ct, bool separateDesktop)
+    {
+        if (!separateDesktop) await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false);
         var snapshot = await Read(id, scope, ct).ConfigureAwait(false);
         if (snapshot.Revision != input.ExpectedRevision) throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh it.");
-        var current = separateDesktop is null ? null : await ReadSnapshot(id, scope, ct).ConfigureAwait(false);
+        // Complete admission and the potentially slow owner/context reads before the final queue comparison.
+        // Desktop can change the queue independently of this local write lane.
+        await Admit(scope, authority, ct).ConfigureAwait(false);
+        var thread = await NativeThreadReads.Metadata(source, scope, id, ct).ConfigureAwait(false);
+        await RequireSessionQueueOwnerAsync(id, scope, thread, separateDesktop, ct).ConfigureAwait(false);
+        var current = separateDesktop ? await ReadSnapshot(id, scope, ct).ConfigureAwait(false) : null;
         var queue = current?.Source ?? await NativeQueue(id, scope, ct).ConfigureAwait(false);
         var rows = NativeQueueProjection.Source(queue);
-        var revision = current is null ? NativeQueueProjection.Project(id, queue, true, null, time: clock).Revision : SharedDesktopPage(id, separateDesktop!.Value, current).Revision;
+        var revision = current is null ? NativeQueueProjection.QueueRevision(queue, true, null) : DesktopQueueProjection.QueueRevision(queue, current.Pending, false, canMutateLegacy: false);
         if (revision != snapshot.Revision) throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh it.");
         if (current is not null && current.Pending.EnumerateArray().Any(row => NativeReadJson.Text(Field(row, "id")) == input.ItemId))
             throw DesktopCompatibilityFault.ExternalOwner(422);
         var item = rows.FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == input.ItemId);
         if (item.ValueKind == JsonValueKind.Undefined) throw new ApiFault(409, "queue_item_unavailable", "The queued message was already removed or consumed.");
-        await Admit(scope, authority, ct).ConfigureAwait(false);
         if (input.Action == "remove")
         {
             var result = await source.CommandAsync(scope, NativeCommand.DeleteQueueItem, new { threadId = id, queuedSubmissionId = input.ItemId }, Verify(scope, authority, ct), ct).ConfigureAwait(false);
@@ -240,12 +254,10 @@ public sealed partial class NativeQueues
         }
         else if (input.Action == "edit" && snapshot.Items.FirstOrDefault(row => row.Id == input.ItemId)?.Editable == true && NativeQueueProjection.Editable(Field(item, "input")) && input.Text is not null && Trim(input.Text).Length != 0)
         {
-            var thread = await NativeThreadReads.Metadata(source, scope, id, ct).ConfigureAwait(false);
             var originalInput = Field(item, "input");
             var editedInput = NativeQueueProjection.Edit(originalInput, input.Text, Context(thread));
             var updatedBytes = Bytes(queue) - Bytes(originalInput) + NativeJson.Serialize(editedInput).LongLength;
             if (updatedBytes > NativeQueueProjection.ContextBytes) throw ContextFull();
-            await Admit(scope, authority, ct).ConfigureAwait(false);
             var result = await source.CommandAsync(scope, NativeCommand.UpdateQueueItem, new JsonObject { ["threadId"] = id, ["queuedSubmissionId"] = input.ItemId, ["input"] = editedInput }, Verify(scope, authority, ct), ct).ConfigureAwait(false);
             if (NativeReadJson.Text(Field(Field(result, "queuedSubmission"), "id")) != input.ItemId) throw Unknown("Queue editing was not confirmed.");
         }
@@ -256,17 +268,23 @@ public sealed partial class NativeQueues
         }
         else throw new ApiFault(400, "invalid_request", "Unsupported queue action.");
     }
-    private async Task SendNowSession(string id, string itemId, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
+    private async Task SendNowSession(string id, string itemId, string expectedRevision, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
     {
         await sessions.PrepareAsync(id, scope, authority, ct).ConfigureAwait(false);
-        var item = NativeQueueProjection.Source(await NativeQueue(id, scope, ct).ConfigureAwait(false)).FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
+        var queue = await NativeQueue(id, scope, ct).ConfigureAwait(false);
+        if (NativeQueueProjection.QueueRevision(queue, true, null) != expectedRevision) throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh it.");
+        var item = NativeQueueProjection.Source(queue).FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
         if (item.ValueKind == JsonValueKind.Undefined) throw new ApiFault(409, "queue_item_unavailable", "The queued message was already consumed.");
         var session = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false);
         await hooks.ReserveAsync(item).ConfigureAwait(false); await Admit(scope, authority, ct).ConfigureAwait(false);
-        var current = NativeQueueProjection.Source(await NativeQueue(id, scope, ct).ConfigureAwait(false)).FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
-        if (current.ValueKind == JsonValueKind.Undefined || NativeQueueProjection.ItemRevision(current) != NativeQueueProjection.ItemRevision(item))
+        NativeSessionReading fresh;
+        try { fresh = await sessions.ReadAsync(id, scope, ct).ConfigureAwait(false); }
+        catch (ApiFault error) when (error.Code == "session_state_changed") { throw new ApiFault(409, "queue_conflict", "The running turn changed. Refresh the queue.", inner: error); }
+        if (fresh.TurnId != session.TurnId) throw new ApiFault(409, "queue_conflict", "The running turn changed. Refresh the queue.");
+        await RequireSessionQueueOwnerAsync(id, scope, fresh.Thread, false, ct).ConfigureAwait(false);
+        var current = await NativeQueue(id, scope, ct).ConfigureAwait(false);
+        if (NativeQueueProjection.QueueRevision(current, true, null) != expectedRevision)
             throw new ApiFault(409, "queue_conflict", "The message changed before delivery. Refresh the queue.");
-        await Admit(scope, authority, ct).ConfigureAwait(false);
         // The native queue/start RPC can start a turn before its row deletion fails.
         // Require a confirmed removal before transferring the original input.
         var result = await source.CommandAsync(scope, NativeCommand.DeleteQueueItem, new { threadId = id, queuedSubmissionId = itemId }, Verify(scope, authority, ct), ct).ConfigureAwait(false);
@@ -289,8 +307,14 @@ public sealed partial class NativeQueues
         await Admit(scope, authority, ct).ConfigureAwait(false);
         if (!immediate)
         {
-            var result = await source.CommandAsync(scope, NativeCommand.AddQueueItem, parameters, Verify(scope, authority, ct), ct).ConfigureAwait(false);
-            if (NativeReadJson.Text(Field(Field(result, "queuedSubmission"), "clientUserMessageId")) != NativeReadJson.Text(clientId)) throw Unknown("Recovery was not confirmed.");
+            var recoveryId = NativeReadJson.Text(clientId) ?? throw new ApiFault(409, "queue_recovery_unavailable", "The saved message has no client identity.");
+            var input = parameters["input"]!;
+            var metadata = NativeJson.Own(Field(item, "responsesapiClientMetadata"));
+            var queue = await NativeQueue(id, scope, ct).ConfigureAwait(false);
+            RequireNativeAppendBudget(queue, recoveryId, input, metadata);
+            // A row already present under this identity cannot prove this append was accepted.
+            var freshIdentity = !NativeQueueProjection.Source(queue).Any(row => NativeReadJson.Text(Field(row, "clientUserMessageId")) == recoveryId);
+            await AddNativeItem(id, recoveryId, input, scope, authority, ct, metadata, confirmUnknown: freshIdentity).ConfigureAwait(false);
         }
         else if (session.TurnId is { } turn)
         {

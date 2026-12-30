@@ -54,9 +54,13 @@ public static class DesktopQueueProjection
         var legacyPending = canMutateLegacy && pending.GetArrayLength() != 0;
         page = page with { Items = items.ToArray(), Truncated = truncated, OrderComplete = legacyPending ? false : null };
         var completeOrder = NativeQueueProjection.HasCompleteOrder(source) && !legacyPending;
+        return NativeQueueProjection.Fit(page with { Revision = QueueRevision(source, pending, canSend, canMutateLegacy) }, completeOrder);
+    }
+
+    internal static string QueueRevision(JsonElement source, JsonElement pending, bool canSend, bool canMutateLegacy = true)
+    {
         var snapshot = new { source = NativeQueueProjection.RevisionSource(source), pending };
-        var revision = canMutateLegacy ? Revision(new { snapshot, canSend }) : Revision(new { snapshot, canSend, canMutateLegacy });
-        return NativeQueueProjection.Fit(page with { Revision = revision }, completeOrder);
+        return canMutateLegacy ? Revision(new { snapshot, canSend }) : Revision(new { snapshot, canSend, canMutateLegacy });
     }
     private static (string Text, bool Truncated, QueuePreviewAttachment[] Attachments) Preview(string id, JsonElement entry, AttachmentContext? context)
     {

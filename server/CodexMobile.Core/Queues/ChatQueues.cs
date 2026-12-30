@@ -27,7 +27,7 @@ public sealed class ChatQueues(ICodexSource source, SharedQueue shared, ChatMess
                 if (immediate) { if (source is not IChatMessageSource sender) throw new ApiFault(501, "not_supported", "Sending is unavailable."); await sender.SendAsync(id, message, files, Authority(), false, CancellationToken.None).ConfigureAwait(false); }
                 else await messages.Enqueue(native, id, message, files, Authority()).ConfigureAwait(false);
             }, Admit, context.Epoch, AllowLegacyRecovery: pcRecovery, AssertCurrent: Admit,
-            Claim: async (id, item, hooks) => { await Admit().ConfigureAwait(false); await native.ClaimQueueAsync(id, item, Authority(), new GuardedHooks(hooks, Admit), CancellationToken.None).ConfigureAwait(false); },
+            Claim: async (id, item, revision, hooks) => { await Admit().ConfigureAwait(false); await native.ClaimQueueAsync(id, item, revision, Authority(), new GuardedHooks(hooks, Admit), CancellationToken.None).ConfigureAwait(false); },
             RecoverClaim: async (id, original, immediate) =>
             {
                 await Admit().ConfigureAwait(false);

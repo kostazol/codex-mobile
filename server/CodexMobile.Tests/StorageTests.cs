@@ -41,7 +41,7 @@ internal sealed class StorageFixtureSource(JsonElement config) : ICodexSource, I
     public Task<CommandAction> SendAsync(string id, MessageRequest message, ResolvedUpload[] files, CommandContext authority, bool idleOnly, CancellationToken ct) => throw Write();
     public Task<CommandAction> EnqueueAsync(string id, MessageRequest message, ResolvedUpload[] files, CommandContext authority, CancellationToken ct) => throw Write();
     public Task MutateQueueAsync(string id, QueueMutationRequest request, CommandContext authority, IQueueClaimCheckpoints? hooks, CancellationToken ct) => throw Write();
-    public Task ClaimQueueAsync(string id, string itemId, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => throw Write();
+    public Task ClaimQueueAsync(string id, string itemId, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => throw Write();
     public Task RecoverQueueAsync(string id, JsonElement original, bool immediate, CommandContext authority, CancellationToken ct) => throw Write();
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

@@ -86,6 +86,38 @@ class DispatchCoordinatorTest {
         } finally { c.background(); runCurrent() }
     }
 
+    @Test fun lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay() = runTest {
+        var fail = true
+        val disk = object : PrivateStore {
+            override suspend fun load() = SavedState()
+            override suspend fun save(value: SavedState) {
+                if (fail && value.pendingCommands.isEmpty()) throw java.io.IOException("No storage")
+            }
+        }
+        val api = object : WriteBoundaryApi(writeSession("test")) {
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                sends += body
+                return CommandResult(body.operationId, "accepted", "queue")
+            }
+            override suspend fun messageReceipt(token: String, id: String, body: MessageRequest): CommandResult {
+                assertEquals(sends.single(), body)
+                return CommandResult(body.operationId, "accepted", "queue")
+            }
+        }
+        val h = DispatchHarness(api, backgroundScope, disk)
+        val choice = ComposerSelection("model-a", pendingModelChoice = true)
+        h.storage.value = h.storage.value.copy(composerSelections = mapOf(h.selected to choice))
+        h.commands.submit("send", "queue"); runCurrent()
+        assertTrue(h.acceptedNotifications.isEmpty())
+        assertEquals(choice, h.storage.value.composerSelections[h.selected])
+        assertEquals(api.sends.single(), h.storage.pendingCommand(h.selected)?.message)
+        assertTrue(h.commands.state.value.uncertain)
+        fail = false; h.commands.reconcileMessageReceipt(h.selected); runCurrent()
+        assertEquals(false, h.storage.value.composerSelections[h.selected]?.pendingModelChoice)
+        assertNull(h.storage.pendingCommand(h.selected))
+        assertEquals(1, h.acceptedNotifications.size); assertEquals(1, api.sends.size)
+    }
+
     @Test fun acceptanceUsesOnlyTheCompletedTurnsCapturedBeforeSendingEvenForARecoveredReceipt() = runTest {
         val api = object : WriteBoundaryApi(writeSession("test")) {
             override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {

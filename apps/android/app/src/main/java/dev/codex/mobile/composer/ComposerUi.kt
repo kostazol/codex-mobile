@@ -36,8 +36,15 @@ internal fun ScreenState.composerUi(predictionsVisible: Boolean = true): Compose
     val predictionTarget = if (predictionsVisible) composerPredictionTarget(manual = true) else null
     val panel = composerPredictionPanel?.takeIf { it.target == predictionTarget }
     val prediction = (panel as? ComposerPredictionPanelState.Offered)?.prediction
+    // The independent draft can have an unsent override. A native waiting row
+    // instead uses the chat's next-turn settings when it has no pair of its own.
+    val queuedPair = queueEdit?.item?.message?.let { row ->
+        if (row.model != null || row.effort != null) SavedDesktopComposerSettings(row.model, row.effort)
+        else composer?.let { chatModel(it) } ?: SavedDesktopComposerSettings()
+    }
     return ComposerUiState(ComposerSettingsUiState(selectedId, queueEdit, composer, composerBusy,
-        composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy, selectedModel, selectedEffort, selectedPermission,
+        composerError, composerErrorIsLoad, composerHandoffWaiting, settingsBusy,
+        if (queuedPair != null) queuedPair.model else selectedModel, if (queuedPair != null) queuedPair.effort else selectedEffort, selectedPermission,
         session?.capabilities?.sessionConnect == true, recordedDictation != null), queueState, queueState.goal, dictationUi(), draft,
         attachments, selectedPluginIds, sending, pendingSend, pendingStop, commandUncertain, isSubagent, recordedDictation,
         pendingCommand, interruptedContinuationUi(), continuingInterruptedTurn,

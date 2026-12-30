@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodexMobile.Contracts;
@@ -15,7 +16,12 @@ internal sealed record NativeSessionReading(JsonElement Thread, string? TurnId, 
 /// <summary>Explicit native session connection and private settings; reads never resume a session.</summary>
 public sealed class NativeSessionConnection : IAsyncDisposable
 {
-    private sealed record Entry(NativeReadScope Scope, JsonObject Settings);
+    // A passive composer can observe a settings notification without ever resuming the thread.
+    // Only owner changes replace the token. Metadata can advance the watermark during a resume.
+    private sealed record Entry(NativeReadScope Scope, JsonObject? Settings, double? MetadataAt = null, bool Matched = false)
+    {
+        internal object Owner { get; } = new();
+    }
     private readonly NativeSourceContext context;
     private readonly NativeRpc rpc;
     private readonly IThreadObservations observations;
@@ -173,6 +179,33 @@ public sealed class NativeSessionConnection : IAsyncDisposable
     internal Task<bool> RequestReleaseAsync(string id, NativeReadScope scope, CancellationToken ct) =>
         handoff?.RequestReleaseAsync(id, scope, ct) ?? Task.FromResult(false);
 
+    private void RequireVersion(NativeReadScope scope)
+    {
+        if (closed || version > scope.Version) throw ApiFault.SourceChanged();
+        if (version != scope.Version) { version = scope.Version; entries.Clear(); }
+    }
+
+    private void Store(string id, Entry entry)
+    {
+        if (!entries.ContainsKey(id) && entries.Count >= 32)
+            entries.Remove(entries.FirstOrDefault(pair => pair.Value.Settings is null).Key ?? entries.Keys.First());
+        entries[id] = entry;
+    }
+
+    internal void ObserveComposer(string id, NativeReadScope scope) => ObserveShared(id, scope);
+
+    private object? ObserveShared(string id, NativeReadScope scope)
+    {
+        if (!sharedDesktop) return null;
+        context.Check(scope);
+        lock (gate)
+        {
+            RequireVersion(scope);
+            if (!entries.TryGetValue(id, out var entry)) Store(id, entry = new(scope, null));
+            return entry.Owner;
+        }
+    }
+
     private void Changed(RpcNotification notification)
     {
         if (notification.Method is not ("thread/settings/updated" or "thread/closed") ||
@@ -193,7 +226,9 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         try { context.Check(previous.Scope); } catch (ApiFault error) when (error.Code == "source_changed") { return; }
         var copy = (JsonObject)NativeJson.Own(settings)!;
         ReadSpeed(settings, copy);
-        lock (gate) if (!closed && entries.TryGetValue(id, out var current) && ReferenceEquals(current, previous)) entries[id] = new(previous.Scope, copy);
+        lock (gate)
+            if (!closed && entries.TryGetValue(id, out var current) && ReferenceEquals(current.Owner, previous.Owner))
+                entries[id] = new(previous.Scope, copy, current.MetadataAt);
     }
 
     // Only an explicit null or "default" confirms Normal. A missing field is unknown.
@@ -211,6 +246,31 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         if (source.TryGetProperty("reasoningEffort", out var effort)) settings["effort"] = NativeJson.Own(effort);
         return settings;
     }
+
+    // A loaded thread can still describe the previous turn. First require a complete
+    // metadata pair matching the owner's selection. Only a later, changed pair can
+    // recover a missed settings notification. Never carry the old tier or permissions.
+    private static Entry ReconcileMetadata(Entry entry, JsonElement thread)
+    {
+        var updated = Field(thread, "updatedAt");
+        if (Text(Field(Field(thread, "status"), "type")) is not ("idle" or "active") ||
+            updated.ValueKind != JsonValueKind.Number || !updated.TryGetDouble(out var at) || !double.IsFinite(at) ||
+            at <= 0 || entry.MetadataAt is { } previous && (at < previous || at == previous && entry.Matched) ||
+            NativeSetting(thread, "model") is not { } model || NativeSetting(thread, "reasoningEffort") is not { } effort) return entry;
+        if (entry.Settings is { } settings && model == NativeMessageInput.Text(settings, "model") && effort == NativeMessageInput.Text(settings, "effort"))
+            return entry with { MetadataAt = at, Matched = true };
+        // An older matching read must not make a previously rejected pair appear new.
+        return entry with { MetadataAt = at, Settings = entry.Matched ? ModelSettings(thread) : entry.Settings };
+    }
+
+    internal static string? NativeSetting(JsonElement source, string key)
+    {
+        var value = Text(Field(source, key));
+        return value is { Length: > 0 and <= 200 } &&
+            value.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune) && !Rune.IsWhiteSpace(rune))
+            ? value : null;
+    }
+
     internal bool InheritsSharedSettings(MessageRequest input) => sharedDesktop &&
         input is { Model: null, Effort: null, Mode: null, PredictionTurnId: null, Delivery: not "prediction" };
 
@@ -222,6 +282,7 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         await context.RequireAsync(scope, ct).ConfigureAwait(false);
         SubagentProjection.RequireWritable(await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false));
         await context.RequireAsync(scope, ct).ConfigureAwait(false); await authority.Admit().ConfigureAwait(false);
+        var owner = ObserveShared(id, scope);
         JsonElement result;
         try
         {
@@ -242,9 +303,11 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         await context.RequireAsync(scope, ct).ConfigureAwait(false);
         var thread = Field(result, "thread");
         if (Text(Field(thread, "id")) != id || Bytes(result) > 1048576 || Text(Field(result, "model")) is null) throw new ApiFault(502, "session_invalid", "The server returned an invalid session.");
-        Remember(id, scope, result);
+        Remember(id, scope, result, owner);
     }
-    internal void Remember(string id, NativeReadScope scope, JsonElement result)
+    internal void Remember(string id, NativeReadScope scope, JsonElement result) => Remember(id, scope, result, null);
+
+    private void Remember(string id, NativeReadScope scope, JsonElement result, object? owner)
     {
         var thread = Field(result, "thread");
         var settings = ModelSettings(result);
@@ -255,9 +318,14 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         context.Check(scope);
         lock (gate)
         {
-            if (closed || version > scope.Version) throw ApiFault.SourceChanged();
-            if (version != scope.Version) { version = scope.Version; entries.Clear(); }
-            if (entries.Count >= 32) entries.Remove(entries.Keys.First()); entries[id] = new(scope, settings);
+            RequireVersion(scope);
+            // A close or settings notification may have arrived while awaiting the resume acknowledgement.
+            var current = entries.GetValueOrDefault(id);
+            if (owner is null || ReferenceEquals(current?.Owner, owner))
+            {
+                var entry = new Entry(scope, settings, current?.MetadataAt);
+                Store(id, sharedDesktop ? ReconcileMetadata(entry, thread) : entry);
+            }
         }
         context.Check(scope); if (observations is SessionThreadObservations session) session.Update(thread, scope.Version);
     }
@@ -279,11 +347,15 @@ public sealed class NativeSessionConnection : IAsyncDisposable
         lock (gate)
         {
             if (closed) throw ApiFault.SourceChanged();
-            // An unloaded thread can outlive a missed close. Keep any newer resume or settings notification.
-            if (beforeRead is not null && version == scope.Version && Text(Field(Field(thread, "status"), "type")) == "notLoaded" &&
-                ReferenceEquals(entries.GetValueOrDefault(id), beforeRead)) entries.Remove(id);
-            settings = version == scope.Version && entries.TryGetValue(id, out var entry)
-                ? (JsonObject)entry.Settings.DeepClone() : ModelSettings(thread);
+            var entry = version == scope.Version ? entries.GetValueOrDefault(id) : null;
+            if (entry is not null && ReferenceEquals(entry, beforeRead))
+            {
+                // A close can be missed. Never retire a newer notification or resume on a late read.
+                entry = Text(Field(Field(thread, "status"), "type")) == "notLoaded"
+                    ? new(scope, null) : ReconcileMetadata(entry, thread);
+                entries[id] = entry;
+            }
+            settings = entry?.Settings is { } current ? (JsonObject)current.DeepClone() : ModelSettings(thread);
         }
         return new(thread, turnId, settings);
     }

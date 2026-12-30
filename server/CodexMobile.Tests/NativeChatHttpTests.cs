@@ -11,6 +11,79 @@ namespace CodexMobile.Tests;
 
 public sealed class NativeChatHttpTests
 {
+    [Fact(Timeout = 60000)]
+    public async Task SendNowRechecksTheNativeRevisionAfterTheHttpRevisionWasAccepted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var fixtures = await NativeQueueCommandTests.Cases(ct);
+        var row = fixtures.RootElement.EnumerateArray().Single(value => value.GetProperty("route").GetString() == "session" &&
+            value.GetProperty("operation").GetString() == "sendNow" && value.GetProperty("config").GetProperty("name").GetString() == "active");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: true);
+        var source = new NativeCodexSource(peer.Native.Context, peer.Status, peer.Native.Clock, messages: peer.Messages, queues: peer.Queues);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone(); using var client = phone;
+        const string path = "/v1/threads/chat/queue";
+        var before = (await client.GetFromJsonAsync<QueuePage>(path, ApiJson.Wire, ct))!;
+        var old = Assert.Single(before.Items, item => item.Id == "native-1");
+        var respond = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() == "thread/resume")
+                peer.NativeRows[1]!["input"]![0]!["text"] = "Changed after HTTP revision check";
+            respond(stream, request);
+        };
+        var mutation = new QueueMutationRequest(Guid.NewGuid().ToString(), "send_now", before.Revision, old.Id);
+
+        using var refusal = await client.PostAsJsonAsync(path, mutation, ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.Conflict, refusal.StatusCode);
+        var fault = (await refusal.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!;
+        Assert.Equal("queue_conflict", fault.Error);
+        using var replay = await client.PostAsJsonAsync(path, mutation, ApiJson.Wire, ct);
+        Assert.Equal(refusal.StatusCode, replay.StatusCode);
+        Assert.Equal(fault, await replay.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct));
+        Assert.Equal("thread/resume", NativeQueueCommandPeer.Element(Assert.Single(peer.Writes)).GetProperty("method").GetString());
+        var after = (await client.GetFromJsonAsync<QueuePage>(path, ApiJson.Wire, ct))!;
+        Assert.Equal(before.Items.Select(item => item.Id), after.Items.Select(item => item.Id));
+        Assert.Equal("Changed after HTTP revision check", Assert.Single(after.Items, item => item.Id == old.Id).Message.Text);
+        Assert.Empty(after.LegacyItems.EnumerateArray());
+    }
+
+    [Fact(Timeout = 60000)]
+    public async Task AQueueEditWithAnUnconfirmedAcknowledgementNeverRepeatsItsNativeWrite()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var fixtures = await NativeQueueCommandTests.Cases(ct);
+        var row = fixtures.RootElement.EnumerateArray().Single(value => value.GetProperty("route").GetString() == "session" &&
+            value.GetProperty("operation").GetString() == "mutate" && value.GetProperty("config").GetProperty("name").GetString() == "edit");
+        await using var peer = new NativeQueueCommandPeer(row, preferLoadedSession: true);
+        var source = new NativeCodexSource(peer.Native.Context, peer.Status, peer.Native.Clock, messages: peer.Messages, queues: peer.Queues);
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone(); using var client = phone;
+        const string path = "/v1/threads/chat/queue";
+        var before = (await client.GetFromJsonAsync<QueuePage>(path, ApiJson.Wire, ct))!;
+        var respond = peer.Native.ExtraSend!;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            if (request.GetProperty("method").GetString() != "thread/queue/update") { respond(stream, request); return; }
+            var parameters = request.GetProperty("params");
+            Assert.Equal("native-1", parameters.GetProperty("queuedSubmissionId").GetString());
+            peer.NativeRows[1]!["input"] = NativeQueueCommandPeer.Node(parameters.GetProperty("input"));
+            stream.Reply(request, new { });
+        };
+        var mutation = new QueueMutationRequest(Guid.NewGuid().ToString(), "edit", before.Revision, "native-1", Text: "Accepted before the acknowledgement failed");
+
+        using var response = await client.PostAsJsonAsync(path, mutation, ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        Assert.Equal("command_outcome_unknown", (await response.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!.Error);
+        using var replay = await client.PostAsJsonAsync(path, mutation, ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.GatewayTimeout, replay.StatusCode);
+        Assert.Equal("command_outcome_unknown", (await replay.Content.ReadFromJsonAsync<ApiError>(ApiJson.Wire, ct))!.Error);
+        Assert.Single(peer.Native.Requests, request => request.GetProperty("method").GetString() == "thread/queue/update");
+        var after = (await client.GetFromJsonAsync<QueuePage>(path, ApiJson.Wire, ct))!;
+        Assert.Equal(before.Items.Select(item => item.Id), after.Items.Select(item => item.Id));
+        Assert.Equal(mutation.Text, Assert.Single(after.Items, item => item.Id == "native-1").Message.Text);
+    }
+
     [Theory(Timeout = 60000)]
     [InlineData("now", true)]
     [InlineData("queue", true)]

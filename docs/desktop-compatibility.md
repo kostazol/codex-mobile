@@ -242,16 +242,24 @@ during an active turn.
    persist its ID, register production Push suppression, name and verify it
    before the first turn. Use the existing authorized HTTP path/current client
    payload and clean up in `finally`. Start a bounded
-   harmless base task, queue two uniquely identified messages while it runs,
+   harmless base task, queue three uniquely identified messages while it runs,
    then repeat only the first **acknowledged** operation with the same ID/body.
-   Check two waiting items, original settings and no interrupted base task.
-4. Wait for actual Desktop consumption: no early injection, FIFO order, each
+   Confirm the approved diagnostic model and effort before every submission.
+   Start with the explicit pair. Verify inheritance with null overrides on
+   the waiting messages only while the same pair is confirmed on this test chat.
+   Use `exerciseWaitingQueue` in `scripts/queue-continuity.mjs` to check two
+   identical reads, edit the first message and move the last to the front.
+   Recheck the running turn, exact IDs, text, revisions and order. Record
+   each intent before dispatch and stop on a lost acknowledgement.
+4. Wait for actual Desktop consumption with no early injection, confirmed order, each
    prompt/reply once in distinct completed turns, no retry duplicate and an empty
    final queue. An HTTP 200 or an empty queue alone cannot pass. Retain bounded
    metadata/identities/counts without customer text or credentials.
-   For a queue action change, repeat with at least three shared rows, move the
-   last row to the front while the base turn runs, and read back the original
-   IDs and new order before release. Verify that the owner consumes that order.
+   Record the private `queueContinuity` proof defined by `requireQueueContinuity`.
+   Compare the three observed hashes with the consumed native inputs. Match
+   all four turn IDs on Desktop, verify the model and effort per native turn
+   and recheck the composer after consumption. Cover changes between distinct
+   pairs in the Android and native test doubles under the diagnostic model policy.
    Exercise a mixed native and Desktop pending-only queue in the Android profile
    and the HTTP contract. Verify reachable preview, current move controls, stale
    and unsettled mutation fences, and refusal to mutate a pending-only row.
@@ -395,7 +403,8 @@ qualification even when the owner remains on the same Desktop and App Server.
    unchanged. The source-diff check permits documentation, tests, Android
    and delivery-tool changes. Changes to the Windows runtime, installer,
    native server, protocol contracts or other unreviewed inputs require fresh
-   qualification. Never transfer evidence to a different upstream tuple.
+   qualification. A prior public report must also identify the current
+   queue and model continuity criteria. Never transfer evidence to a different upstream tuple.
 2. When fresh qualification is required, use the normal [state-preserving
    candidate installation](pc-server-lifecycle.md#windows-setup-update)
    and the scoped live acceptance above. Provide the existing private

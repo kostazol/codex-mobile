@@ -208,7 +208,7 @@ class NewChatDraftCoordinatorTest {
         drafts.submit(); runCurrent()
 
         assertEquals("ultra", peer.messages.single().effort)
-        assertEquals(ComposerSelection(model = "model-b", effort = "ultra"), fixture.disk.saved.composerSelections["created"])
+        assertEquals(ComposerSelection(model = "model-b", effort = "ultra", pendingModelChoice = false), fixture.disk.saved.composerSelections["created"])
         assertTrue(fixture.disk.saved.inactiveServers.single().composerSelections.isEmpty())
         assertEquals(listOf(fixture.home to "created"), fixture.opened)
     }
@@ -287,7 +287,7 @@ class NewChatDraftCoordinatorTest {
         assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
         assertEquals(PROJECTLESS_FILTER, fixture.disk.saved.lastMobileDestination(fixture.office)?.projectFilter)
         assertEquals(NewChatModelChoice("model-a", "high"), fixture.disk.saved.lastMobileDestinations[fixture.office]?.modelChoice)
-        assertEquals(ComposerSelection(model = "model-a", effort = "high"),
+        assertEquals(ComposerSelection(model = "model-a", effort = "high", pendingModelChoice = false),
             fixture.disk.saved.inactiveServers.single().composerSelections["created"])
         assertEquals(sameIdAtHome, fixture.disk.saved.composerSelections["created"])
         assertEquals(1, peer.messages.size)
@@ -552,7 +552,8 @@ class NewChatDraftCoordinatorTest {
             assertTrue(peer.creations.isEmpty())
             assertTrue(fixture.disk.saved.newChatDrafts.isEmpty())
             assertNull(fixture.disk.saved.lastMobileDestinations[fixture.home]?.modelChoice)
-            assertEquals(selection.takeIf { it.model != null && it.effort != null }, fixture.disk.saved.composerSelections["created"])
+            assertEquals(selection.takeIf { it.model != null && it.effort != null }?.copy(pendingModelChoice = false),
+                fixture.disk.saved.composerSelections["created"])
             assertEquals(listOf(fixture.home to "created"), fixture.opened)
         }
     }

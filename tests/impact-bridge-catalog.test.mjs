@@ -8,6 +8,7 @@ import {
   prepareBridgeCompatibilityCompanion, verifyBridgeCompatibilityCompanion, verifyPublicBridgeCatalog
 } from '../scripts/delivery-bridge-compatibility.mjs';
 import { git } from '../scripts/impact-util.mjs';
+import { continuityCriterion, exerciseWaitingQueue } from '../scripts/queue-continuity.mjs';
 
 const priorVersion = '0.11.143';
 const tag = 'v0.11.144';
@@ -52,7 +53,7 @@ function commit(root, message) {
   return git(root, ['rev-parse', 'HEAD']).trim();
 }
 
-async function fixture(t) {
+async function fixture(t, withContinuity = true) {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-bridge-compatibility-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   git(root, ['init', '-q']);
@@ -60,7 +61,8 @@ async function fixture(t) {
   await put(root, 'server/CodexMobile.Infrastructure/Runtime.cs', '// original runtime\n');
   await put(root, 'apps/desktop/core/BridgeCompatibilityCatalog.cs', '// original compatibility reader\n');
   await put(root, 'scripts/windows-installer/build.mjs', '// original installer\n');
-  await put(root, 'docs/reference/shared-compatibility.md', '# Synthetic qualified release\n');
+  await put(root, 'docs/reference/shared-compatibility.md',
+    '# Synthetic qualified release\n' + (withContinuity ? continuityCriterion + '\n' : ''));
   const evidenceSource = commit(root, 'Initial synthetic source and evidence');
   const evidence = 'https://github.com/kostazol/codex-mobile/blob/' + evidenceSource
     + '/docs/reference/shared-compatibility.md';
@@ -172,6 +174,13 @@ test('release qualification carries forward only verified exact combinations wit
   assert.deepEqual(await qualifyBridgeCompatibility(root, options), qualified);
 });
 
+test('a legacy FIFO-only report requires fresh proof even with unchanged inputs', async t => {
+  const { root, source } = await fixture(t, false);
+  await assert.rejects(() => qualifyBridgeCompatibility(root, {
+    source, tag, bridge: { sha256: setupSha256 }
+  }), /predates queue and model/);
+});
+
 test('changed runtime requires fresh qualification instead of copying a row from an older release', async t => {
   const { root } = await fixture(t);
   await put(root, 'server/CodexMobile.Infrastructure/Runtime.cs', '// new native behavior\n');
@@ -239,6 +248,51 @@ test('the generated catalog companion is deterministic and keeps the release sou
   }),/publication cannot complete/);
 });
 
+function waitingQueue() {
+  const initial = ['A','B','C'].map(id => ({ id, state: 'queued', message: { text: 'Original ' + id } }));
+  const items = structuredClone(initial);
+  const writes = [];
+  const read = async () => ({ revision: 'r' + writes.length, items: structuredClone(items) });
+  const mutate = async body => {
+    assert.equal(body.expectedRevision, (await read()).revision);
+    assert.ok(body.operationId && !writes.some(x => x.operationId === body.operationId));
+    writes.push(body);
+    const index = items.findIndex(x => x.id === body.itemId);
+    if (body.action === 'edit') items[index].message.text = body.text;
+    else {
+      assert.equal(body.action, 'move');
+      items.splice(body.index, 0, ...items.splice(index, 1));
+    }
+    return { status: 200 };
+  };
+  return { initial, replacement: 'Corrected A', read, mutate, writes, assertActive: async () => {} };
+}
+
+test('waiting queue proves stable reads and refuses races or lost write acknowledgements without replay', async () => {
+  const queue = waitingQueue();
+  let reads = 0;
+  await assert.rejects(() => exerciseWaitingQueue({ ...queue, read: async () => ({
+    ...await queue.read(), revision: 'r' + ++reads
+  }) }), /different revisions/);
+  assert.equal(queue.writes.length, 0);
+  await assert.rejects(() => exerciseWaitingQueue({ ...queue,
+    assertActive: async () => { throw Error('base ended'); }
+  }), /base ended/);
+  assert.equal(queue.writes.length, 0);
+  await assert.rejects(() => exerciseWaitingQueue({ ...queue, mutate: async body => {
+    await queue.mutate(body);
+    throw Error('reply lost');
+  } }), /reply lost/);
+  assert.deepEqual(queue.writes.map(x => x.action), ['edit']);
+  const other = waitingQueue();
+  await assert.rejects(() => exerciseWaitingQueue({ ...other, read: async () => {
+    const page = await other.read();
+    if (other.writes.length) page.items[1].message.text = 'Another writer';
+    return page;
+  } }), /order or exact text/);
+  assert.deepEqual(other.writes.map(x => x.action), ['edit']);
+});
+
 async function liveFixture(t) {
   const { root } = await fixture(t);
   await put(root, 'server/CodexMobile.Infrastructure/Runtime.cs', '// change requiring live qualification\n');
@@ -251,11 +305,16 @@ async function liveFixture(t) {
     version: bridgeVersion,
     source,
     setupSha256,
+    desktopVersion, nativeVersion: appServerVersion, nativeSha256: appServerSha256,
     backendPid: 4321,
     pairingPreserved: true,
     continuity: { desktop: true, daemon: true, launcher: true },
     checkedAt
   };
+  const pair = { model: 'gpt-6-luna', effort: 'low' };
+  const observation = await exerciseWaitingQueue(waitingQueue());
+  assert.deepEqual(observation.afterMove, ['C','A','B']);
+  const desktopTurns = ['base','turn-C','turn-A','turn-B'];
   const acceptance = {
     schema: 1,
     runId: '00000000-0000-4000-8000-000000000001',
@@ -267,7 +326,14 @@ async function liveFixture(t) {
     createdAt,
     passed: true,
     sharedTuplePreserved: true,
-    completedDistinctFifoTurns: 3,
+    completedDistinctFifoTurns: 4,
+    dispatchedSelection: pair,
+    exactNativeItemCounts: desktopTurns.map((_,i) => ({
+      user: 1, exactInput: 1, exactReply: 1, inputSha256: observation.observed[i-1]
+    })),
+    queueContinuity: { schema: 1, ...observation, consumed: observation.observed,
+      beforeQueue: pair, afterQueue: pair, inherited: true,
+      turns: desktopTurns.map(id => ({ id, ...pair })), desktopTurns },
     emptyMobileQueue: true,
     desktopObservedExactFifoTurns: true,
     waitingFifoObserved: true,
@@ -308,6 +374,7 @@ test('fresh qualification binds an installed candidate, its actual tuple, and ex
 test('fresh qualification rejects a mismatched release or incomplete acceptance', async t => {
   const { root, activation, acceptance, options } = await liveFixture(t);
   const invalidActivations = [
+    { nativeSha256: 'e'.repeat(64) },
     { source: 'd'.repeat(40) },
     { setupSha256: 'd'.repeat(64) },
     { version: priorVersion },
@@ -323,7 +390,18 @@ test('fresh qualification rejects a mismatched release or incomplete acceptance'
   }
   await writeFile(options.activationFile, JSON.stringify(activation));
 
+  const q = acceptance.queueContinuity;
   const invalidAcceptances = [
+    { queueContinuity: undefined },
+    { completedDistinctFifoTurns: 3 },
+    { exactNativeItemCounts: acceptance.exactNativeItemCounts.slice(1) },
+    ...[
+      { afterMove: q.before }, { revisions: ['r0','r1','r2','r3'] },
+      { consumed: q.original }, { inherited: false }, { beforeQueue: { ...q.beforeQueue, effort: 'high' } },
+      { afterQueue: { ...q.afterQueue, model: 'different' } },
+      { turns: q.turns.map((turn,i) => i === 2 ? { ...turn, effort: 'high' } : turn) },
+      { desktopTurns: [...q.desktopTurns].reverse() }
+    ].map(delta => ({ queueContinuity: { ...q, ...delta } })),
     { bridge: priorVersion },
     { backendPid: 123 },
     { nativeSha256: 'invalid' },

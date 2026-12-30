@@ -377,6 +377,7 @@ private enum class DeliveryChoice { Review, Retry }
                                 }
                             }
                         }, enabled = (editorEditable && predictionPreview == null) || replacingEditor,
+                            readOnly = queueEdit?.recoveryRequired == true,
                             maxLines = if (!expanded) 1 else if (draftProblem != null) 3 else 6,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
@@ -657,8 +658,8 @@ private enum class DeliveryChoice { Review, Retry }
     var menu by rememberSaveable(state.selectedId, state.queueEdit?.contextId) { mutableStateOf<String?>(null) }
     val options = state.composer
     val queued = state.queueEdit?.item?.message
-    val modelId = if (queued != null) queued.model else state.selectedModel
-    val effortId = if (queued != null) queued.effort else state.selectedEffort
+    val modelId = state.selectedModel
+    val effortId = state.selectedEffort
     val models = options?.models.orEmpty().let { if (state.newDraft) it.filter(ComposerModel::supportsDraftEffort) else it }
     val model = models.find { it.id == modelId }
     val fast = model?.serviceTiers?.firstOrNull { it.id.lowercase() in setOf("fast", "priority") || it.label.lowercase() in setOf("fast", "priority") }

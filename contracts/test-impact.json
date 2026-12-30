@@ -218,6 +218,9 @@
         "android-storage"
       ],
       "jvm": [
+        "StateTest",
+        "DispatchCoordinatorTest",
+        "NewChatDraftCoordinatorTest",
         "EditorUiPortsTest",
         "ComposerPredictionStateTest",
         "GoalStateTest",
@@ -250,6 +253,8 @@
         "android-storage"
       ],
       "jvm": [
+        "StateTest",
+        "DispatchCoordinatorTest",
         "QueueCompatibilityTest",
         "SharedQueueStateTest"
       ],
@@ -1044,6 +1049,7 @@
         "scripts/delivery.mjs",
         "scripts/delivery-bridge.mjs",
         "scripts/delivery-bridge-compatibility.mjs",
+        "scripts/queue-continuity.mjs",
         "scripts/delivery-candidate.mjs",
         "scripts/delivery-macos.mjs",
         "scripts/delivery-notes.mjs",

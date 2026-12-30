@@ -1,6 +1,7 @@
 package dev.codex.mobile
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -46,6 +47,14 @@ internal class SharedQueueApi : MobileApi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharedQueueStateTest {
+    private fun anotherChat(api: SharedQueueApi): MobileApi = object : MobileApi by api {
+        override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(),
+            listOf(Chat("parent", "Shared queue", 1, "running"), Chat("other", "Other queue", 1, "idle")),
+            revision = "list-two", observedAt = 1, activityCoverage = "observed"))
+        override suspend fun queue(token: String, id: String, revision: String?) = if (id == "parent") api.queue(token, id, revision)
+            else Reply(QueuePage(1, id, emptyList(), "other-revision", 1))
+    }
+
     @Test fun oversizedTextStaysEditableButCannotReplaceTheSavedDraftOrReachThePc() = runTest {
         val api = SharedQueueApi()
         val caps = sharedQueueCaps.copy(composer = true, commands = true)
@@ -267,6 +276,117 @@ class SharedQueueStateTest {
         assertTrue(store.value.pendingQueueMutations.isEmpty())
         assertEquals(1, api.mutations.size); assertEquals(0, api.sends)
         controller.background()
+    }
+
+    @Test fun submittedQueueCorrectionSurvivesNavigationAndRestartUntilRecoveredAndDiscarded() = runTest {
+        val store = SharedQueueStore()
+        val api = SharedQueueApi()
+        val peer = anotherChat(api)
+        val controller = MobileController({ peer }, store, backgroundScope) { 1000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        api.beforeMutation = { throw java.io.IOException("Response lost") }
+        controller.beginQueueEdit("desktop-item"); controller.queueEditText("Correction I submitted")
+        controller.saveQueueEdit(); runCurrent()
+        val operation = api.mutations.single()
+        assertEquals(operation.operationId, store.value.submittedQueueEdits.getValue("parent").operationId)
+        assertTrue(controller.state.value.queueMutationUncertain)
+        controller.select("other"); runCurrent(); assertNull(controller.state.value.queueEdit)
+        controller.select("parent"); runCurrent()
+        assertEquals("Correction I submitted", controller.state.value.queueEdit?.text)
+        assertFalse(controller.state.value.queueEditCanSave)
+        controller.background(); advanceTimeBy(150); runCurrent()
+
+        val restoredStore = SharedQueueStore(WireJson.decodeFromString<SavedState>(WireJson.encodeToString(privateStateForWrite(store.value, 1000))))
+        val original = api.page.items.first()
+        api.page = api.page.copy(items = api.page.items - original,
+            legacyItems = api.page.legacyItems + original.copy(id = "claimed-edit", canSendNow = false),
+            revision = "recovered", reconciledOperations = listOf(QueueResolution(operation.operationId, "recoverable")))
+        val restored = MobileController({ peer }, restoredStore, backgroundScope) { 1000 }
+        runCurrent(); restored.foreground(); runCurrent()
+        assertFalse(restored.state.value.pendingQueueMutation)
+        assertEquals("Correction I submitted", restored.state.value.queueEdit?.text)
+        assertEquals(QUEUE_EDIT_RECOVERABLE, restored.state.value.queueEditError)
+        assertTrue(restoredStore.value.submittedQueueEdits.getValue("parent").editor.recoveryRequired)
+        assertEquals("Unrelated draft", restored.state.value.draft)
+        restored.queueEditText("Cannot replace a recovered correction")
+        assertEquals("Correction I submitted", restored.state.value.queueEdit?.text)
+        restored.saveQueueEdit(); runCurrent()
+        assertEquals(listOf(operation), api.mutations)
+        restored.background(); advanceTimeBy(150); runCurrent()
+
+        val recovered = MobileController({ peer }, restoredStore, backgroundScope) { 1000 }
+        runCurrent(); recovered.foreground(); runCurrent()
+        assertEquals("Correction I submitted", recovered.state.value.queueEdit?.text)
+        assertFalse(recovered.state.value.queueEditCanSave)
+        recovered.cancelQueueEdit(); runCurrent()
+        assertNull(recovered.state.value.queueEdit); assertTrue(restoredStore.value.submittedQueueEdits.isEmpty())
+        assertEquals("Unrelated draft", recovered.state.value.draft)
+        recovered.background(); advanceTimeBy(150); runCurrent()
+        val discarded = MobileController({ peer }, restoredStore, backgroundScope) { 1000 }
+        runCurrent(); discarded.foreground(); runCurrent(); assertNull(discarded.state.value.queueEdit)
+        assertEquals(listOf(operation), api.mutations); assertEquals(0, api.sends); discarded.background()
+    }
+
+    @Test fun explicitQueueEditorCancellationKeepsPendingOperationButNeverRestoresItsCorrection() = runTest {
+        val store = SharedQueueStore()
+        val api = SharedQueueApi()
+        val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        api.beforeMutation = { throw java.io.IOException("Response lost") }
+        controller.beginQueueEdit("desktop-item"); controller.queueEditText("Submitted then explicitly dismissed")
+        controller.saveQueueEdit(); runCurrent()
+        val operation = api.mutations.single()
+        controller.cancelQueueEdit(); runCurrent()
+        assertNull(controller.state.value.queueEdit)
+        assertTrue(controller.state.value.pendingQueueMutation)
+        assertEquals(operation, store.value.pendingQueueMutations.getValue("parent").request)
+        assertTrue(store.value.submittedQueueEdits.isEmpty())
+        controller.background(); advanceTimeBy(150); runCurrent()
+        val restored = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); restored.foreground(); runCurrent()
+        assertNull(restored.state.value.queueEdit); assertTrue(restored.state.value.pendingQueueMutation)
+        api.page = api.page.copy(revision = "recoverable-after-dismissal", reconciledOperations = listOf(QueueResolution(operation.operationId, "recoverable")))
+        restored.refreshQueue(); runCurrent()
+        assertNull(restored.state.value.queueEdit); assertFalse(restored.state.value.pendingQueueMutation)
+        assertTrue(store.value.submittedQueueEdits.isEmpty())
+        assertEquals("Unrelated draft", restored.state.value.draft)
+        assertEquals(listOf(operation), api.mutations); assertEquals(0, api.sends); restored.background()
+    }
+
+    @Test fun recoverableDirectQueueEditReplyWhileAnotherChatIsSelectedKeepsSubmittedCorrection() = runTest {
+        val store = SharedQueueStore()
+        val api = SharedQueueApi()
+        val allowResponse = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val selection = anotherChat(api)
+        val peer = object : MobileApi by selection {
+            override suspend fun changeQueue(token: String, id: String, mutation: QueueMutation): QueuePage {
+                entered.complete(Unit); allowResponse.await()
+                return api.changeQueue(token, id, mutation)
+            }
+        }
+        api.beforeMutation = { operation ->
+            val original = api.page.items.first()
+            api.page = api.page.copy(items = api.page.items - original,
+                legacyItems = api.page.legacyItems + original.copy(id = "claimed-edit", canSendNow = false),
+                reconciledOperations = listOf(QueueResolution(operation.operationId, "recoverable")))
+        }
+        val controller = MobileController({ peer }, store, backgroundScope) { 1000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        try {
+            controller.beginQueueEdit("desktop-item"); controller.queueEditText("In flight correction")
+            controller.saveQueueEdit(); runCurrent(); assertTrue(entered.isCompleted)
+            controller.select("other"); runCurrent(); assertNull(controller.state.value.queueEdit)
+            allowResponse.complete(Unit); runCurrent()
+            assertNull(controller.state.value.queueEdit); assertTrue(store.value.pendingQueueMutations.isEmpty())
+            assertTrue(store.value.submittedQueueEdits.getValue("parent").editor.recoveryRequired)
+            controller.select("parent"); runCurrent()
+            assertEquals("In flight correction", controller.state.value.queueEdit?.text)
+            assertEquals(QUEUE_EDIT_RECOVERABLE, controller.state.value.queueEditError)
+            assertFalse(controller.state.value.queueEditCanSave)
+            assertEquals("Unrelated draft", controller.state.value.draft)
+            assertEquals(1, api.mutations.size); assertEquals(0, api.sends)
+        } finally { allowResponse.complete(Unit); controller.background() }
     }
 
     @Test fun aLostEditResponseSettlesOnlyTheExactEditorAfterDesktopReplacesTheItemId() = runTest {

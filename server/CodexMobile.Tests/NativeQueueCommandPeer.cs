@@ -119,6 +119,14 @@ internal sealed class NativeQueueCommandPeer : INativeQueueOwner, INativeStopOwn
     }
     public async Task<string> Start(CancellationToken ct)
     { var epoch = await Native.Source.IdentityAsync(ct); Status.Rows = [new("chat", "Synthetic", 0, Active ? "running" : "idle", false, null)]; return epoch; }
+    public string CurrentQueueRevision()
+    {
+        var source = new JsonObject { ["data"] = NativeRows.DeepClone() };
+        if (Flag("cursor")) source["nextCursor"] = "more";
+        var queue = Element(source);
+        return Desktop ? DesktopQueueProjection.QueueRevision(queue, Element(PendingRows), !ExternalOwner, canMutateLegacy: !ExternalOwner)
+            : NativeQueueProjection.QueueRevision(queue, true, null);
+    }
     public CommandContext Authority(string epoch) => new(epoch, "synthetic-device", () => { Check(); return Task.CompletedTask; }, Check);
     public void Check() { if (!Authorized) throw new ApiFault(401, "device_revoked", "Synthetic revocation"); }
     public Task<DesktopOwnerObservation?> OwnerAsync(string id, NativeReadScope scope, JsonElement? metadata, CancellationToken ct)

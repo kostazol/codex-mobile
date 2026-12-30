@@ -64,6 +64,9 @@ public static class NativeQueueProjection
         return Revision(copy);
     }
 
+    internal static string QueueRevision(JsonElement source, bool canSendNow, string? unavailableReason) =>
+        Revision(new { source = RevisionSource(source), canSendNow, unavailableReason });
+
     public static bool Editable(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Array || input.GetArrayLength() == 0) return false;
@@ -102,7 +105,7 @@ public static class NativeQueueProjection
             var text = string.Join("\n", Field(row, "input").EnumerateArray().Where(part => Text(Field(part, "type")) == "text").Select(part => UsageProjection.Truthy(Field(part, "text")) ? String(Field(part, "text")) : ""));
             return Clip(text, 4096) != text;
         });
-        return Fit(new QueuePage(1, id, "codex", items, truncated, Revision(new { source = RevisionSource(source), canSendNow, unavailableReason }), (time ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds()), completeOrder);
+        return Fit(new QueuePage(1, id, "codex", items, truncated, QueueRevision(source, canSendNow, unavailableReason), (time ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds()), completeOrder);
     }
 
     internal static QueueItem ProjectItem(JsonElement row, bool canSendNow, string? unavailableReason, AttachmentContext? context, bool readOnly = false)

@@ -186,6 +186,13 @@ internal fun SavedState.draftModelChoice(id: String?): ComposerSelection? {
     val pending = selection.pendingModelChoice ?: (!drafts[id].isNullOrEmpty() || !attachments[id].isNullOrEmpty())
     return selection.takeIf { pending }
 }
+
+// An unmarked pre-upgrade pair can belong to the existing draft only.
+internal fun SavedState.retireEmptyLegacyChoice(id: String): SavedState {
+    val old = composerSelections[id] ?: return this
+    if (old.model == null || old.pendingModelChoice != null || draftModelChoice(id) != null) return this
+    return copy(composerSelections = composerSelections + (id to old.copy(pendingModelChoice = false)))
+}
 @Serializable data class Attachment(val id: String, val name: String, val mimeType: String, val size: Long, val expiresAt: Long)
 data class DraftAttachment(val id: String, val name: String, val mimeType: String, val size: Long = 0, val uploading: Boolean = false, val error: String? = null, val expiresAt: Long? = null, val uploadedBytes: Long = 0)
 data class AttachmentSource(val name: String, val mimeType: String, val size: Long? = null, val open: () -> java.io.InputStream)
@@ -229,8 +236,10 @@ internal fun validateQueuePage(page: QueuePage, id: String) {
 @Serializable data class QueueMutation(val operationId: String, val expectedRevision: String, val action: String, val itemId: String?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val text: String? = null, @EncodeDefault(EncodeDefault.Mode.NEVER) val index: Int? = null)
 @Serializable data class PendingQueueMutation(val request: QueueMutation, val uncertain: Boolean = false)
-data class QueueEditState(val threadId: String, val itemId: String, val text: String, val revision: String,
-    val item: QueueItem, val contextId: String, val saveConflict: Boolean = false, val originalChanged: Boolean = false)
+@Serializable data class QueueEditState(val threadId: String, val itemId: String, val text: String, val revision: String,
+    val item: QueueItem, val contextId: String, val saveConflict: Boolean = false, val originalChanged: Boolean = false,
+    val recoveryRequired: Boolean = false)
+@Serializable data class SubmittedQueueEdit(val operationId: String, val editor: QueueEditState)
 @Serializable data class DictationResult(val operationId: String, val text: String)
 @Serializable internal data class DictationStatusResponse(val available: Boolean)
 data class DictationTarget(val threadId: String, val questionId: String? = null, val turnId: String? = null, val queueItemId: String? = null, val queueEditContextId: String? = null)
@@ -282,6 +291,7 @@ internal const val MAX_GOAL_DRAFT_LENGTH = 16_000
     val parentChats: List<ParentChat> = emptyList(), val selectedSubagent: SubagentSummary? = null,
     val historyPositions: Map<String, HistoryPosition> = emptyMap(), val skippedQuestions: Map<String, List<SkippedQuestion>> = emptyMap(),
     val pendingQueueMutations: Map<String, PendingQueueMutation> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val submittedQueueEdits: Map<String, SubmittedQueueEdit> = emptyMap(),
     val timelines: Map<String, TimelineSnapshot> = emptyMap(),
     val inactiveServers: List<SavedState> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val serverName: String? = null,
@@ -420,7 +430,7 @@ private fun preservesPrivateIntent(value: SavedState, retained: SavedState): Boo
         retained.serverName != value.serverName || retained.pinnedProjects != value.pinnedProjects ||
         retained.drafts != value.drafts || retained.attachments != value.attachments ||
         retained.pendingCommands != value.pendingCommands || retained.pendingAnswers != value.pendingAnswers ||
-        retained.pendingQueueMutations != value.pendingQueueMutations || retained.pendingGoals != value.pendingGoals ||
+        retained.pendingQueueMutations != value.pendingQueueMutations || retained.submittedQueueEdits != value.submittedQueueEdits || retained.pendingGoals != value.pendingGoals ||
         retained.pendingBranch != value.pendingBranch || retained.pendingCreation != value.pendingCreation ||
         retained.pendingRenames != value.pendingRenames || retained.questionDrafts != value.questionDrafts.filterValues { it.isNotEmpty() } ||
         retained.goalDrafts != value.goalDrafts || retained.newChatDrafts != value.newChatDrafts ||
@@ -513,6 +523,12 @@ private fun boundServerState(value: SavedState, now: Long): SavedState {
         questionDrafts = questionDrafts, acknowledgedAnswers = acknowledgedAnswers, skippedQuestions = skippedQuestions,
         pendingAnswers = value.pendingAnswers.entries.toList().takeLast(20).associate { it.toPair() },
         pendingQueueMutations = value.pendingQueueMutations.entries.toList().takeLast(20).associate { it.toPair() },
+        submittedQueueEdits = value.submittedQueueEdits.entries.filter { (id, submitted) ->
+            val editor = submitted.editor
+            id.length in 1..128 && editor.threadId == id && editor.itemId == editor.item.id && editor.itemId.length in 1..128 &&
+                submitted.operationId.length in 1..128 && editor.contextId.length in 1..128 && editor.revision.length in 1..128 &&
+                editor.text.draftProblem() == null && WireJson.encodeToString(submitted).toByteArray(Charsets.UTF_8).size <= 192 * 1024
+        }.takeLast(20).associate { it.toPair() },
         messageEdits = value.messageEdits.entries.filter { (id, edit) ->
             id.length in 1..128 && edit.turnId.length in 1..128 && edit.messageId.length in 1..512 &&
                 edit.text.codePointCount(0, edit.text.length) <= 16_000 && edit.recovery in setOf(null, "uncertain", "resend")

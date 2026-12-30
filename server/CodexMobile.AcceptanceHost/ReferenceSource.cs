@@ -72,8 +72,10 @@ internal sealed class ReferenceSource(ReferencePeer peer, string state) : ICodex
     public async Task StopAsync(string id, CommandContext authority, CancellationToken ct) { _ = await peer.Call("stop", new { id }, ct, (name, _) => Checkpoint(name, authority)); Invalidated(id); }
     public async Task MutateQueueAsync(string id, QueueMutationRequest request, CommandContext authority, IQueueClaimCheckpoints? hooks, CancellationToken ct)
         => _ = await peer.Call("mutateQueue", new { id, request, epoch = authority.Epoch }, ct, (name, _) => Checkpoint(name, authority));
-    public async Task ClaimQueueAsync(string id, string itemId, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
+    public async Task ClaimQueueAsync(string id, string itemId, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
     {
+        var page = await ReadQueueAsync(id, authority.Epoch, ct);
+        if (page.Revision != expectedRevision) throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh it.");
         _ = await peer.Call("claimQueue", new { id, itemId, epoch = authority.Epoch }, ct, async (name, value) =>
         {
             switch (name)

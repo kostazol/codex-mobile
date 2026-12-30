@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodexMobile.Contracts;
@@ -27,9 +26,12 @@ public sealed partial class NativeMessages
     public Task<ComposerOptions> ComposerAsync(string id, string epoch, CancellationToken ct) => composerReads.ReadAsync(id, epoch, (scope, owned) => ReadComposer(id, scope, owned), ct);
     private async Task<NativeReadResult<ComposerOptions>> ReadComposer(string id, NativeReadScope scope, CancellationToken ct)
     {
+        sessions.ObserveComposer(id, scope);
         var choices = await catalog.ReadAsync(scope.Epoch, ct).ConfigureAwait(false);
-        var thread = await NativeThreadReads.Metadata(source, scope, id, ct).ConfigureAwait(false);
-        var owner = await CurrentOwner(id, scope, thread, ct).ConfigureAwait(false);
+        // Shared mode without a separate owner already performs a guarded thread/read below.
+        var direct = preferLoadedSession && owners is null;
+        var thread = direct ? default : await NativeThreadReads.Metadata(source, scope, id, ct).ConfigureAwait(false);
+        var owner = direct ? null : await CurrentOwner(id, scope, thread, ct).ConfigureAwait(false);
         JsonObject settings; ComposerPermissions permissions; bool canSend, canStop; string? reason; string mode;
         if (owner is not null)
         {
@@ -87,16 +89,8 @@ public sealed partial class NativeMessages
         // Only an unloaded thread reports its latest persisted settings here.
         if (Text(Field(Field(thread, "status"), "type")) != "notLoaded") return null;
 
-        string? ReadSetting(string name)
-        {
-            var value = Text(Field(thread, name));
-            return value is { Length: > 0 and <= 200 } &&
-                value.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune) && !Rune.IsWhiteSpace(rune))
-                ? value : null;
-        }
-
-        var model = ReadSetting("model");
-        var effort = ReadSetting("reasoningEffort");
+        var model = NativeSessionConnection.NativeSetting(thread, "model");
+        var effort = NativeSessionConnection.NativeSetting(thread, "reasoningEffort");
         return model is null && effort is null ? null : new(model, effort);
     }
 

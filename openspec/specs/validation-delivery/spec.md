@@ -45,11 +45,17 @@ or successful GETs alone SHALL NOT prove send/queue compatibility.
   retains the refusal proof and does not mark the integration ready from reads.
 
 #### Scenario: A relevant queue check succeeds
-- **WHEN** two acknowledged synthetic messages, an exact-operation retry and
-  actual ordered consumption are checked against the observed Desktop
-- **THEN** proof includes no early injection, each queued prompt/reply once,
-  retained settings and an empty final queue. An upstream fingerprint change
-  invalidates previous live proof without forcing unrelated lifecycle research.
+- **WHEN** the installed Bridge qualifies a shared Desktop with a running
+  diagnostic turn, three waiting messages and an acknowledged exact retry
+- **THEN** proof includes stable repeated reads, a text edit and a move of
+  the last row to the front before the running turn completes. The owner
+  consumes the verified order with the corrected input exactly once.
+- **AND** the four native turn identities agree with Desktop, the selected
+  model and effort are inherited on queued sends and verified on each turn,
+  and the final queue is empty. Earlier FIFO-only evidence cannot qualify.
+  An upstream fingerprint change invalidates previous live proof.
+- **AND** a composer-only or queue-only Android change selects the shared
+  state and command recovery suites alongside the affected UI scenarios.
 
 #### Scenario: The running Desktop or native fingerprint changes without a repository diff
 - **WHEN** the observed Windows Desktop or native fingerprint has changed

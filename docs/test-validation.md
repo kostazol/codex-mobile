@@ -312,6 +312,11 @@ For the public Windows Bridge, `deliver prepare` also generates and freezes
 the compatibility catalog companion. If compatibility inputs changed, add
 `--bridge-activation <installed-readback-json> --bridge-acceptance <live-acceptance-json>`
 using the candidate qualification receipts. See the [catalog release procedure](desktop-compatibility.md#qualify-the-new-bridge-before-release).
+Each shared qualification needs a matching installed tuple, an edit and move
+of three waiting messages, exact ordered consumption on Desktop and verified
+model and effort inheritance. The private evidence includes per-turn input
+hashes. Only the release criteria and receipt digests appear in public reports.
+Old FIFO-only reports require fresh acceptance once.
 The publication command checks the companion and its fresh security receipt
 without running the functional pipeline again. It publishes the catalog on
 main and reads it back before exposing the draft release. The artifact tag

@@ -10,7 +10,18 @@ namespace CodexMobile.Infrastructure.Codex.Queues;
 
 public sealed partial class NativeQueues
 {
-    private async Task<(JsonObject Original, JsonObject Removed)> Claim(string id, string itemId, DesktopOwnerObservation owner, Snapshot snapshot, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
+    private async Task RequireDesktopQueueRevisionAsync(string id, DesktopOwnerObservation owner, string expectedRevision, NativeReadScope scope, CancellationToken ct)
+    {
+        // Check the admitted owner before the final queue read so neither a new pending row nor an
+        // updated native input observed during earlier admission can be claimed from a stale revision.
+        var currentOwner = await RequireOwner(id, scope, ct).ConfigureAwait(false);
+        if (currentOwner.Owner != owner.Owner) throw new ApiFault(409, "queue_conflict", "The session connection changed. Refresh before trying again.");
+        var current = await ReadSnapshot(id, scope, ct).ConfigureAwait(false);
+        if (DesktopQueueProjection.QueueRevision(current.Source, current.Pending, Text(currentOwner.Settings, "resumeState") == "resumed") != expectedRevision)
+            throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh before trying again.");
+    }
+
+    private async Task<(JsonObject Original, JsonObject Removed)> Claim(string id, string itemId, DesktopOwnerObservation owner, Snapshot snapshot, string expectedRevision, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
     {
         var item = NativeQueueProjection.Source(snapshot.Source).FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
         var local = snapshot.Pending.EnumerateArray().FirstOrDefault(row => NativeReadJson.Text(Field(row, "id")) == itemId);
@@ -18,6 +29,7 @@ public sealed partial class NativeQueues
         var original = item.ValueKind != JsonValueKind.Undefined ? (JsonObject)NativeJson.Own(item)! : DesktopPendingInput.Convert(local);
         if (item.ValueKind == JsonValueKind.Undefined) original["desktopRestore"] = new JsonObject { ["message"] = NativeJson.Own(local) };
         await hooks.ReserveAsync(Element(original)).ConfigureAwait(false); await Admit(scope, authority, ct).ConfigureAwait(false);
+        await RequireDesktopQueueRevisionAsync(id, owner, expectedRevision, scope, ct).ConfigureAwait(false);
         var result = await owners!.ClaimAsync(owner, itemId, Verify(scope, authority, ct, owner), ct).ConfigureAwait(false);
         if (result is null) throw new ApiFault(409, "queue_item_unavailable", "The message was already removed or consumed.");
         if (result is not JsonObject removed || removed["message"] is not JsonObject || Element(removed["canRestore"]).ValueKind == JsonValueKind.False) throw Unknown("The queue claim could not be validated. Review the saved message.");
@@ -30,10 +42,12 @@ public sealed partial class NativeQueues
         if ((await RequireOwner(id, scope, ct).ConfigureAwait(false)).Owner != owner.Owner) throw new ApiFault(409, "queue_conflict", "The session connection changed after removal. The message is saved for recovery.");
         return (original, removed);
     }
-    private async Task SendNowDesktop(string id, string itemId, DesktopOwnerObservation owner, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
+    private async Task SendNowDesktop(string id, string itemId, string expectedRevision, DesktopOwnerObservation owner, NativeReadScope scope, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
     {
         var snapshot = await ReadSnapshot(id, scope, ct).ConfigureAwait(false);
-        var (_, removed) = await Claim(id, itemId, owner, snapshot, scope, authority, hooks, ct).ConfigureAwait(false);
+        if (DesktopQueueProjection.QueueRevision(snapshot.Source, snapshot.Pending, Text(owner.Settings, "resumeState") == "resumed") != expectedRevision)
+            throw new ApiFault(409, "queue_conflict", "The queue changed. Refresh it.");
+        var (_, removed) = await Claim(id, itemId, owner, snapshot, expectedRevision, scope, authority, hooks, ct).ConfigureAwait(false);
         if (removed["serverSubmission"] is null) removed["serverSubmission"] = DesktopPendingInput.Convert(Element(removed["message"]));
         var current = await RequireOwner(id, scope, ct).ConfigureAwait(false); await Admit(scope, authority, ct).ConfigureAwait(false);
         await DeliverDesktop(id, current, removed, scope, authority, ct).ConfigureAwait(false);

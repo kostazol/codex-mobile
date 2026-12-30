@@ -15,7 +15,7 @@ public sealed record SharedQueueHost(
     string? SourceEpoch = null,
     bool AllowLegacyRecovery = false,
     Func<Task>? AssertCurrent = null,
-    Func<string, string, IQueueClaimCheckpoints, Task>? Claim = null,
+    Func<string, string, string, IQueueClaimCheckpoints, Task>? Claim = null,
     Func<string, JsonElement, bool, Task>? RecoverClaim = null,
     Func<string, JsonElement[], Task<QueueEvidence>>? Reconcile = null,
     bool AllowUnscopedRecovery = true);
@@ -126,7 +126,7 @@ public sealed class SharedQueue(LegacyMobileQueue legacy, CommandJournal journal
                 await Authorize(host).ConfigureAwait(false); var capacity = 20 - ((JsonArray)Object(await legacy.PageAsync(scope, id).ConfigureAwait(false))["items"]!).Count;
                 await claims.ExecuteAsync(scope, id, operationId, hooks =>
                 {
-                    if (action == "send_now" && host.Claim is not null) return host.Claim(id, itemId, hooks);
+                    if (action == "send_now" && host.Claim is not null) return host.Claim(id, itemId, Required(native, "revision"), hooks);
                     var change = (JsonObject)input.DeepClone(); change["expectedRevision"] = native["revision"]?.DeepClone(); return host.Mutate(id, Element(change), hooks);
                 }, capacity, host.SourceEpoch, host.AssertCurrent).ConfigureAwait(false);
             }

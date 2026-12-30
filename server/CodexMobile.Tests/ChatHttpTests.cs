@@ -57,8 +57,8 @@ internal sealed class ChatFixtureSource : ICodexSource, IChatMessageSource, ICha
         await Admit(authority); var raw = Node(request)!.AsObject(); if (request.Text is null) raw.Remove("text"); if (request.Index is null) raw.Remove("index"); if (request.ItemId is null) raw.Remove("itemId");
         Calls.Enqueue(new JsonObject { ["method"] = "mutate", ["id"] = id, ["request"] = raw.DeepClone() }); Failure(); Revision = "mutated";
     }
-    public async Task ClaimQueueAsync(string id, string itemId, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
-    { await Admit(authority); Calls.Enqueue(new JsonObject { ["method"] = "claim", ["id"] = id, ["itemId"] = itemId }); Failure(); Revision = "claimed"; }
+    public async Task ClaimQueueAsync(string id, string itemId, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct)
+    { await Admit(authority); Assert.Equal(Revision, expectedRevision); Calls.Enqueue(new JsonObject { ["method"] = "claim", ["id"] = id, ["itemId"] = itemId }); Failure(); Revision = "claimed"; }
     public async Task RecoverQueueAsync(string id, JsonElement original, bool immediate, CommandContext authority, CancellationToken ct)
     { await Admit(authority); Calls.Enqueue(new JsonObject { ["method"] = "recover", ["id"] = id, ["original"] = LegacyJson.Own(original), ["immediate"] = immediate }); Failure(); }
     public Task<QueueEvidence> InspectQueueAsync(string id, JsonElement[] originals, string epoch, Func<Task> authorize, CancellationToken ct) => Task.FromResult(Evidence);

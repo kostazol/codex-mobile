@@ -1081,7 +1081,8 @@
         "jvm: dev.codex.mobile.MessageReceiptStateTest / serverClosingOnFirstSendChecksTheExactAttachmentRequestAndRequiresReviewWhenMissing",
         "jvm: dev.codex.mobile.MessageReceiptStateTest / serverClosingOnRetryChecksForAcceptanceEvenAfterARecentMissingReceipt",
         "jvm: dev.codex.mobile.MessageReceiptStateTest / explicitReviewOfRestoredRetryableSendRequiresTheCurrentReservationAndKeepsTheDraft",
-        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending"
+        "ui: dev.codex.mobile.DispatchOwnershipScenarioTest / reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending",
+        "jvm: dev.codex.mobile.DispatchCoordinatorTest / lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay"
       ]
     },
     {
@@ -1389,7 +1390,10 @@
         "node: queue-claims.test.js / queue journal reconciliation cannot acknowledge another payload, scope, command, refusal or running write",
         "node: queue-recovery-http.test.js / HTTP recovery reports an undispatched verification refusal that version 21 can clear and later delivers exactly once",
         "jvm: dev.codex.mobile.SharedQueueStateTest / readOnlyVerificationRefusalDoesNotRequireReviewAndFreshRecoverySendsOnlyOnce",
-        "jvm: dev.codex.mobile.SharedQueueStateTest / recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft"
+        "jvm: dev.codex.mobile.SharedQueueStateTest / recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / submittedQueueCorrectionSurvivesNavigationAndRestartUntilRecoveredAndDiscarded",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / explicitQueueEditorCancellationKeepsPendingOperationButNeverRestoresItsCorrection",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / recoverableDirectQueueEditReplyWhileAnotherChatIsSelectedKeepsSubmittedCorrection"
       ]
     },
     {
@@ -1419,7 +1423,13 @@
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / originalCompactAndExpandedRowsRetainKeyboardWhenOpeningSettings",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / openSettingsRemainReachableWhenTheWindowBecomesSmall",
         "ui: dev.codex.mobile.ComposerReferenceScenarioTest / pluginFailureKeepsTheModelControlAndSelectedReferencesRecoverable",
-        "jvm: dev.codex.mobile.StateTest / oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice"
+        "jvm: dev.codex.mobile.StateTest / oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice",
+        "jvm: dev.codex.mobile.StateTest / desktopMobileDesktopUsesTheChatPairAndNeverReplaysThePhoneCache",
+        "jvm: dev.codex.mobile.StateTest / composerUsesOnlyTheLatestMatchingTurnWhenOwnerSettingsAreMissing",
+        "jvm: dev.codex.mobile.StateTest / queueEditorUsesTheRowOrChatWithoutStealingAnIndependentChoice",
+        "jvm: dev.codex.mobile.StateTest / removingTheLastLegacyAttachmentRetiresItsOldChoice",
+        "jvm: dev.codex.mobile.StateTest / staleOrUnrelatedTurnsCannotSupplyMissingSettings",
+        "jvm: dev.codex.mobile.StateTest / clearingAnOldDraftCannotRearmItsModelWhenTypingAgain"
       ]
     },
     {

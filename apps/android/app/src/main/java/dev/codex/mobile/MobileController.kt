@@ -194,7 +194,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             AttachmentContext(reading.selectedId, reading.isSubagent, reading.queueEdit != null, commands.isPending(reading.selectedId), reading.composer, saved.session?.capabilities,
                 saved.previewOwner())
         }, scheduleSave = ::scheduleSave, reportError = ::composerError, revoked = ::clearPrivate,
-        changed = { next -> if (state.value.selectedId == next.threadId) mutable.value = mutable.value.copy(attachments = next.attachments) },
+        changed = { next -> if (state.value.selectedId == next.threadId) {
+            mutable.value = mutable.value.copy(attachments = next.attachments)
+            if (next.attachments.isEmpty()) followChatSettings()
+        } },
         metadataCommitted = ::privateStateSaved, previews = draftAttachmentPreviews)
     private val voice: DictationCoordinator = DictationCoordinator(sessions, scope, captureFactory,
         context = {
@@ -248,7 +251,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 else mutable.value.copy(history = page, retainedHistory = false, historyNewerAvailable = false, historyBusy = false, historyError = null,
                     backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.History, null),
                     olderError = state.value.olderError.takeIf { page.nextCursor != null }, freshness = "Up to date")
-                if (!older) commands.reconcileMessageReceipt(page.threadId)
+                if (!older) {
+                    followChatSettings()
+                    commands.reconcileMessageReceipt(page.threadId)
+                }
             }
             override fun newerMetadataAvailable() {
                 val current = state.value
@@ -262,6 +268,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 mutable.value = reading.copy(history = page, retainedHistory = false, historyNewerAvailable = false, historyBusy = false, olderBusy = false,
                     historyError = null, olderError = null, historyPosition = position, freshness = "Up to date",
                     backgroundReadErrors = reading.backgroundReadErrorsWith(ConversationReadArea.History, null))
+                followChatSettings()
                 scheduleSave()
             }
             override suspend fun failed(error: Exception, older: Boolean) {
@@ -1043,6 +1050,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             activityError = next.error, activityCompatibilityIssue = next.compatibilityIssue, activityDetailTarget = next.detailTarget,
             backgroundReadErrors = previous.backgroundReadErrorsWith(ConversationReadArea.Activity, next.error.takeIf { next.backgroundRetry }),
             activityDetail = next.detail, activityDetailBusy = next.detailBusy, activityDetailCurrent = next.detailCurrent, activityDetailError = next.detailError)
+        followChatSettings()
         val observed = next.page?.takeIf { next.current && it.threadId == previous.selectedId && it.goalKnown } ?: return
         val prior = previous.activity?.takeIf { previous.activityCurrent && it.threadId == observed.threadId && it.goalKnown }
         val before = if (prior != null) prior.goal else previous.goalPage?.takeIf { it.threadId == observed.threadId }?.goal
@@ -1226,6 +1234,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val fits = value.draftProblem() == null
         if (fits) saved = saved.copy(drafts = saved.drafts + (id to value))
         mutable.update { it.copy(draft = value, pendingPushPrediction = if (value.isEmpty()) it.pendingPushPrediction else null) }
+        if (value.isEmpty()) followChatSettings()
         if (fits) scheduleSave()
     }
     fun keepAwake(enabled: Boolean) { saved = saved.copy(keepAwake = enabled); mutable.value = mutable.value.copy(keepAwake = enabled); scheduleSave() }
@@ -1270,6 +1279,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         composerSettings.showDraft(id, commands.recoveryMessage(id))
         commands.select(); uploads.select()
     }
+    private fun followChatSettings() = composerSettings.followChat()
     private fun loadComposer() { composerSettings.load() }
     fun refreshComposer() = composerSettings.refreshComposer()
     internal fun questionConversationVisible(threadId: String, visible: Boolean) = questions.conversationVisible(threadId, visible)

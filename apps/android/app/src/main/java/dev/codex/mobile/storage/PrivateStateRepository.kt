@@ -138,35 +138,63 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
             attachments = if (pending.action == "send") state.attachments + (threadId to state.attachments[threadId].orEmpty().filterNot { it.id in pending.message!!.attachmentIds }) else state.attachments)
     }
     override fun pendingQueueMutation(threadId: String?) = value.pendingQueueMutations[threadId]
+    override fun submittedQueueEdit(threadId: String?) = value.submittedQueueEdits[threadId]
     override val pendingQueueMutationCount get() = value.pendingQueueMutations.size
-    override suspend fun reserveQueueMutation(threadId: String, pending: PendingQueueMutation, verify: () -> Unit): Boolean = gate.withLock {
+    override suspend fun reserveQueueMutation(threadId: String, pending: PendingQueueMutation,
+        submitted: () -> SubmittedQueueEdit?, verify: () -> Unit): Boolean = gate.withLock {
         check(!restoreBlocked) { "Private state must be restored before writing." }
         currentCoroutineContext().ensureActive()
         verify()
         val existing = pendingQueueMutation(threadId)
         if (existing != null && existing != pending) throw CancellationException("The queue reservation changed.")
         if (existing == null && pendingQueueMutationCount >= 20) return@withLock false
+        val previousEdit = submittedQueueEdit(threadId)
+        val correction = submitted()
+        if (correction != null) {
+            require(existing == null && correction.operationId == pending.request.operationId && pending.request.action == "edit" &&
+                correction.editor.threadId == threadId && correction.editor.itemId == pending.request.itemId &&
+                correction.editor.revision == pending.request.expectedRevision && correction.editor.text == pending.request.text)
+            if (previousEdit == null && value.submittedQueueEdits.size >= 20) return@withLock false
+        }
 
         // Retain the exact operation for retry if a storage failure is ambiguous.
-        if (existing == null) value = value.copy(pendingQueueMutations = value.pendingQueueMutations + (threadId to pending))
+        if (existing == null) value = value.copy(pendingQueueMutations = value.pendingQueueMutations + (threadId to pending),
+            submittedQueueEdits = if (correction != null) value.submittedQueueEdits + (threadId to correction) else value.submittedQueueEdits)
         try {
             store.save(value)
         } catch (_: PrivateStateCapacityException) {
             currentCoroutineContext().ensureActive()
             verify()
-            if (existing == null) removeQueueMutation(threadId, pending.request.operationId)
+            if (existing == null) {
+                removeQueueMutation(threadId, pending.request.operationId)
+                if (correction != null && submittedQueueEdit(threadId) == correction) {
+                    value = value.copy(submittedQueueEdits = if (previousEdit != null) value.submittedQueueEdits + (threadId to previousEdit)
+                        else value.submittedQueueEdits - threadId)
+                }
+            }
             return@withLock false
         }
         currentCoroutineContext().ensureActive()
         verify()
         true
     }
-    override suspend fun commitReconciledQueueMutation(threadId: String, pending: PendingQueueMutation, verify: () -> Unit) {
+    override suspend fun commitReconciledQueueMutation(threadId: String, pending: PendingQueueMutation, confirmed: Boolean, verify: () -> Unit) {
         fun settle(state: SavedState): SavedState {
             if (state.pendingQueueMutations[threadId] != pending) throw CancellationException("The queue reservation changed.")
-            return state.copy(pendingQueueMutations = state.pendingQueueMutations - threadId)
+            val correction = state.submittedQueueEdits[threadId]?.takeIf { it.operationId == pending.request.operationId }
+            val edits = when {
+                correction == null -> state.submittedQueueEdits
+                confirmed -> state.submittedQueueEdits - threadId
+                else -> state.submittedQueueEdits + (threadId to correction.copy(editor = correction.editor.copy(originalChanged = true, recoveryRequired = true)))
+            }
+            return state.copy(pendingQueueMutations = state.pendingQueueMutations - threadId, submittedQueueEdits = edits)
         }
         commit(verify, ::settle) { latest, _ -> settle(latest) }
+    }
+    override suspend fun discardSubmittedQueueEdit(threadId: String, contextId: String, verify: () -> Unit) {
+        fun discard(state: SavedState): SavedState = if (state.submittedQueueEdits[threadId]?.editor?.contextId == contextId)
+            state.copy(submittedQueueEdits = state.submittedQueueEdits - threadId) else state
+        commit(verify, ::discard) { latest, _ -> discard(latest) }
     }
     override fun removeQueueMutation(threadId: String, operationId: String) {
         if (value.pendingQueueMutations[threadId]?.request?.operationId == operationId) value = value.copy(pendingQueueMutations = value.pendingQueueMutations - threadId)

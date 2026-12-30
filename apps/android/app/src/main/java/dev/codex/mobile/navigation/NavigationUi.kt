@@ -6,7 +6,7 @@ internal data class SessionStatusUiState(val selectedId: String?, val sessionSta
     val sessionStatusReceivedNanos: Long?, val sessionStatusBusy: Boolean, val sessionStatusError: String?,
     val reply: SessionStatusReply?, val speedTier: String?, val lastKnownTier: String?)
 
-private fun ScreenState.sessionStatusReply(): SessionStatusReply? {
+internal fun ScreenState.sessionStatusReply(): SessionStatusReply? {
     if (retainedHistory || historyError != null) return null
     val latest = history?.takeIf { it.threadId == selectedId }?.turns?.lastOrNull() ?: return null
     if (latest.id.isBlank()) return null

@@ -306,6 +306,19 @@ allow an old completion to release, replay or publish into a newer operation.
   unrelated drafts, files and settings and existing explicit review behavior.
 - **AND** a recoverable original in either a direct reply or a later read
   keeps the editor text available and does not acknowledge the replacement.
+- **AND** the submitted correction remains isolated by pairing, chat and
+  operation across navigation and restart. A recoverable correction is
+  available for copying. Explicit dismissal discards only the editor and
+  leaves an uncertain operation fenced until reconciliation.
+
+#### Scenario: Another writer changes the waiting queue during preparation
+- **WHEN** another client changes the observed native queue while Mobile
+  waits for the writer or prepares a mutation
+- **THEN** the server rechecks the expected revision inside the writer
+  before replacing, moving, removing or claiming the row for immediate use.
+  An observed mismatch rejects the operation without a native mutation.
+- **AND** loss of an acknowledgement cannot authorize an automatic repeat.
+  A recovery append needs an exact new row with matching attribution.
 
 #### Scenario: An unchanged native queue returns metadata in a different order
 - **WHEN** successive reads differ only in the order of keys in a native
@@ -487,6 +500,22 @@ existing session's mode. Legacy pending requests SHALL retain their exact payloa
   change is confirmed. A retry preserves the exact original request.
 - **AND** an upgrade keeps an unmarked saved pair with unsent text or files.
   An unmarked pair without a draft cannot override a newer owner selection.
+- **AND** clearing the last part of that legacy draft retires its pair
+  before any further typing. A confirmed first message also retires its choice.
+
+#### Scenario: Continue on Desktop after a mobile choice
+- **WHEN** a user explicitly submits a different supported pair on Mobile
+- **THEN** the session receives that pair. The next ordinary submission
+  follows the session, including after another Desktop change or a restart.
+  Losing the local commit requires reconciliation of the exact operation.
+- **AND** a passive read or a delayed resume must preserve a newer owner
+  notification. A confirmed metadata pair followed by a strictly newer
+  complete pair can recover a missed notification in the same session.
+- **AND** when owner settings are missing the display can use the latest
+  matching active or completed turn from current history, even if it arrives
+  later. It cannot combine another model's effort or send a display fallback.
+  A waiting item displays its own settings when present and otherwise follows
+  the chat independently of the unsent draft.
 
 #### Scenario: Preserve speed when choosing a different model
 - **WHEN** a draft model differs from the currently observed model and speed is

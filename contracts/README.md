@@ -163,14 +163,22 @@ The opaque revision compares each native `responsesapiClientMetadata` map
 by keys and values. Key enumeration order can vary between identical reads.
 Row order, inputs, metadata values and owner checks still participate. A
 `recoverable` receipt in a mutation reply or a subsequent GET identifies a
-saved original. Android keeps the unconfirmed edit open.
+saved original. Android retains the submitted correction separately from the
+draft across navigation and restart. Dismissing it preserves any unresolved
+operation. The server checks the revision again inside the native writer
+before a change or immediate claim. The upstream write has no atomic
+compare-and-swap against independent writers.
 
 For ordinary messages, null `model` and `effort` inherit the owner's pair.
 Android sends an explicit pair for a pending choice and preserves that
 request across retries. A confirmed mobile choice becomes historical.
 Shared Bridge submissions without overrides let the native writer resolve
 the current settings. A closed or unloaded shared session invalidates its
-cached settings.
+cached settings. Passive observation starts before waiting for native reads
+so delayed replies cannot overwrite a newer settings notification. When
+owner settings are incomplete, Android may display settings from the latest
+current turn of the same chat. Displaying them never creates an override.
+An ordinary native queue row without its own pair uses the chat settings.
 
 `queueOnly` restricts immediate composer commands and settings.
 Android explains those restrictions in the composer actions menu. It shows

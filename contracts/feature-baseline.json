@@ -1555,6 +1555,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
           "test": "reviewOfSavedSendWithoutReceiptUnlocksDraftAndFileWithoutResending"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.DispatchCoordinatorTest",
+          "test": "lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay"
         }
       ]
     },
@@ -2558,6 +2563,21 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SharedQueueStateTest",
           "test": "recoverableEditReceiptInDirectReplyRetainsEditorAndIndependentDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "submittedQueueCorrectionSurvivesNavigationAndRestartUntilRecoveredAndDiscarded"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "explicitQueueEditorCancellationKeepsPendingOperationButNeverRestoresItsCorrection"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "recoverableDirectQueueEditReplyWhileAnotherChatIsSelectedKeepsSubmittedCorrection"
         }
       ]
     },
@@ -2715,6 +2735,36 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "desktopMobileDesktopUsesTheChatPairAndNeverReplaysThePhoneCache"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "composerUsesOnlyTheLatestMatchingTurnWhenOwnerSettingsAreMissing"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "queueEditorUsesTheRowOrChatWithoutStealingAnIndependentChoice"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "removingTheLastLegacyAttachmentRetiresItsOldChoice"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "staleOrUnrelatedTurnsCannotSupplyMissingSettings"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "clearingAnOldDraftCannotRearmItsModelWhenTypingAgain"
         }
       ]
     },

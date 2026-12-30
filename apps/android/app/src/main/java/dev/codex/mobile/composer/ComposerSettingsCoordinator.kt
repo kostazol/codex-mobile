@@ -14,6 +14,18 @@ import java.util.UUID
 private const val SUBAGENT_READ_ONLY = "This agent conversation is read-only. Continue or direct its work from the parent conversation on your PC."
 private const val DESKTOP_COMPOSER_RECHECK_MS = 10_000L
 
+// Observations are for display. Only a deliberate pending choice goes on the wire.
+internal fun ScreenState.chatModel(options: ComposerOptions, choice: ComposerSelection? = null): SavedDesktopComposerSettings {
+    if (choice?.model != null) return SavedDesktopComposerSettings(choice.model, choice.effort)
+    if (options.queueOnly || isSubagent) return SavedDesktopComposerSettings()
+    val modelId = options.selectedModel?.takeIf { it.isNotBlank() }
+    val ownerEffort = options.selectedEffort?.takeIf { it.isNotBlank() }
+    val latest = if (historyNewerAvailable || modelId != null && ownerEffort != null) null else sessionStatusReply()
+    val model = modelId ?: latest?.model ?: return SavedDesktopComposerSettings()
+    val effort = ownerEffort?.takeIf { modelId != null } ?: latest?.takeIf { it.model == model }?.effort
+    return SavedDesktopComposerSettings(model, effort)
+}
+
 /** Serializes observation and explicit connection of this conversation's composer.
  * Speed commands own their job through acknowledgement even when selection moves. */
 internal class ComposerSettingsCoordinator(
@@ -68,15 +80,27 @@ internal class ComposerSettingsCoordinator(
         val selection = saved.composerSelections[id] ?: ComposerSelection()
         val choice = saved.draftModelChoice(id)
         // Classify old pairs before the user can start typing while the first read is in flight.
-        if (id != null && selection.model != null && selection.pendingModelChoice == null && choice == null) {
-            saved = saved.copy(composerSelections = saved.composerSelections + (id to selection.copy(pendingModelChoice = false)))
-            scheduleSave()
-        }
+        if (id != null) retireLegacyChoice(id)
         state.value = state.value.copy(composer = null, composerBusy = false, composerErrorIsLoad = false, composerHandoffWaiting = false,
             speedChanges = saved.snapshots[id]?.speedChanges.orEmpty(), speedObservationFailed = false,
             composerError = recoveryMessage, composerCompatibilityIssue = null,
             selectedModel = choice?.model, selectedEffort = choice?.effort, selectedMode = selection.mode, selectedPluginIds = selection.pluginIds, selectedPermission = selection.permission,
             attachments = visibleAttachments(id), settingsBusy = settingsJobs[id]?.isActive == true, dictating = false, dictationPreview = "")
+    }
+
+    private fun retireLegacyChoice(id: String) {
+        val next = saved.retireEmptyLegacyChoice(id)
+        if (next !== saved) { saved = next; scheduleSave() }
+    }
+
+    fun followChat() {
+        val current = state.value
+        val id = current.selectedId ?: return
+        retireLegacyChoice(id)
+        val options = current.composer ?: return
+        val pair = current.chatModel(options, saved.draftModelChoice(id))
+        if (pair.model != current.selectedModel || pair.effort != current.selectedEffort)
+            state.value = current.copy(selectedModel = pair.model, selectedEffort = pair.effort)
     }
 
     fun load() = loadComposer()
@@ -177,8 +201,8 @@ internal class ComposerSettingsCoordinator(
                 val previous = state.value.composer
                 nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
                 val choice = saved.draftModelChoice(id)
-                if (observation && previous == options && (options.queueOnly || choice != null ||
-                        state.value.selectedModel == options.selectedModel && state.value.selectedEffort == options.selectedEffort)) {
+                if (observation && previous == options) {
+                    followChat()
                     composerRetry.reset()
                     if (state.value.speedObservationFailed) state.value = state.value.copy(speedObservationFailed = false)
                     return@launch
@@ -193,15 +217,8 @@ internal class ComposerSettingsCoordinator(
                 val stored = old ?: ComposerSelection()
                 val local = if (state.value.queueEdit != null) stored else
                     stored.copy(mode = if (options.queueOnly) stored.mode else mode, pluginIds = plugins)
-                val selected = when {
-                    choice != null -> local
-                    options.queueOnly -> local.copy(model = null, effort = null)
-                    else -> {
-                        val model = options.models.find { it.id == options.selectedModel }
-                        val effort = options.selectedEffort?.takeIf { it in model?.efforts.orEmpty() } ?: model?.defaultEffort
-                        local.copy(model = options.selectedModel, effort = effort)
-                    }
-                }
+                val pair = state.value.chatModel(options, choice)
+                val selected = local.copy(model = pair.model, effort = pair.effort)
                 if (stored != local)
                     saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
                 val error = if (requestedHandoff && options.queueOnly) {

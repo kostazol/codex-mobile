@@ -33,7 +33,7 @@ public sealed class NativeDesktopCompatibilityHttpTests
             throw new ApiFault(422, "command_rejected", "Synthetic Desktop queue compatibility refusal.", true) { RequiredAction = "adapt_pc_server" };
         }
         public Task MutateQueueAsync(string id, QueueMutationRequest request, CommandContext authority, IQueueClaimCheckpoints? hooks, CancellationToken ct) => inner.MutateQueueAsync(id, request, authority, hooks, ct);
-        public Task ClaimQueueAsync(string id, string itemId, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => inner.ClaimQueueAsync(id, itemId, authority, hooks, ct);
+        public Task ClaimQueueAsync(string id, string itemId, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => inner.ClaimQueueAsync(id, itemId, expectedRevision, authority, hooks, ct);
         public Task RecoverQueueAsync(string id, JsonElement original, bool immediate, CommandContext authority, CancellationToken ct) => inner.RecoverQueueAsync(id, original, immediate, authority, ct);
         public Task<QueueEvidence> InspectQueueAsync(string id, JsonElement[] originals, string epoch, Func<Task> authorize, CancellationToken ct) => inner.InspectQueueAsync(id, originals, epoch, authorize, ct);
         public ValueTask DisposeAsync() => inner.DisposeAsync();

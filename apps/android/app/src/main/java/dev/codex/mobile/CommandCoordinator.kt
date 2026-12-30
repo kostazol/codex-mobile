@@ -261,6 +261,7 @@ internal class CommandCoordinator(
             try {
                 persistLatest()
                 if (requestOwner !== owner) return@launch
+                val verifySession = sessions.captureOwner()
                 val result = sessions.authorized { token ->
                     if (action == "send") {
                         sendStarted = true
@@ -275,11 +276,26 @@ internal class CommandCoordinator(
                         view = view.copy(uncertain = true, pending = storage.pendingCommand(id))
                         error(uncertainCommandMessage(next))
                     }
+                    persistLatest()
                 } else {
-                    storage.acceptCommand(id, next)
+                    fun verifyReservation() {
+                        verifySession()
+                        if (requestOwner !== owner || storage.pendingCommand(id) !== next)
+                            throw CancellationException("The command reservation changed.")
+                    }
+                    try {
+                        storage.commitAcceptedCommand(id, next, ::verifyReservation)
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        verifyReservation()
+                        storage.markCommandUncertain(id, next)
+                        scheduleSave()
+                        if (context().threadId == id) storageFailed()
+                        return@launch
+                    }
+                    if (requestOwner !== owner) return@launch
                     publishAcceptance(id, next, result)
                 }
-                persistLatest()
                 if (context().threadId == id && context().visible) refresh()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure

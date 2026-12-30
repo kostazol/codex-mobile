@@ -71,7 +71,7 @@ public sealed partial class PushObserverTests
         private Exception Write() { Writes++; return new InvalidOperationException("A push read cannot mutate the source."); }
         public Task<CommandAction> EnqueueAsync(string id, MessageRequest message, ResolvedUpload[] files, CommandContext authority, CancellationToken ct) => throw Write();
         public Task MutateQueueAsync(string id, QueueMutationRequest request, CommandContext authority, IQueueClaimCheckpoints? hooks, CancellationToken ct) => throw Write();
-        public Task ClaimQueueAsync(string id, string item, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => throw Write();
+    public Task ClaimQueueAsync(string id, string item, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => throw Write();
         public Task RecoverQueueAsync(string id, JsonElement original, bool immediate, CommandContext authority, CancellationToken ct) => throw Write();
         public Task<QueueEvidence> InspectQueueAsync(string id, JsonElement[] originals, string epoch, Func<Task> authorize, CancellationToken ct) => throw Write();
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }

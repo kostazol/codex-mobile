@@ -134,13 +134,13 @@ public sealed partial class NativeQueues(NativeSourceContext source, IThreadObse
         {
             var (owner, fallback, sharedQueue) = await NativeOwnerRouting.HoldAsync(source, observations, owners, sessions, id, scope, thread, authority, true, owned).ConfigureAwait(false);
             using var hold = fallback;
-            if (owner is null) await MutateSession(id, input, scope, authority, owned, sharedQueue ? thread : null).ConfigureAwait(false);
+            if (owner is null) await MutateSession(id, input, scope, authority, owned, sharedQueue).ConfigureAwait(false);
             else await MutateDesktop(id, input, thread, owner, scope, authority, hooks, owned).ConfigureAwait(false);
             return true;
         }
         finally { invalidate?.Invoke(id, scope.Epoch); }
     }, ct);
-    public Task<bool> SendNowAsync(string id, string itemId, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => Write(id, async owned =>
+    public Task<bool> SendNowAsync(string id, string itemId, string expectedRevision, CommandContext authority, IQueueClaimCheckpoints hooks, CancellationToken ct) => Write(id, async owned =>
     {
         authority = QueueAuthority(authority, owned);
         QuestionQuery.Validate(id); var scope = source.Capture(authority.Epoch); await Admit(scope, authority, owned).ConfigureAwait(false);
@@ -149,8 +149,8 @@ public sealed partial class NativeQueues(NativeSourceContext source, IThreadObse
         {
             var (owner, fallback) = await NativeOwnerRouting.HoldForMutationAsync(source, observations, owners, sessions, id, scope, thread, authority, owned).ConfigureAwait(false);
             using var hold = fallback;
-            if (owner is null) await SendNowSession(id, itemId, scope, authority, hooks, owned).ConfigureAwait(false);
-            else await SendNowDesktop(id, itemId, owner, scope, authority, hooks, owned).ConfigureAwait(false);
+            if (owner is null) await SendNowSession(id, itemId, expectedRevision, scope, authority, hooks, owned).ConfigureAwait(false);
+            else await SendNowDesktop(id, itemId, expectedRevision, owner, scope, authority, hooks, owned).ConfigureAwait(false);
             return true;
         }
         finally { invalidate?.Invoke(id, scope.Epoch); }

@@ -7,6 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {git,hash,stable} from './impact-util.mjs';
 import {assertReleasePath} from './release-paths.mjs';
 import {isBridgeReleaseTag} from './delivery-bridge.mjs';
+import {continuityCriterion, requireQueueContinuity} from './queue-continuity.mjs';
 
 export const catalogPath='compatibility/windows-shared.json';
 const repository='kostazol/codex-mobile';
@@ -85,18 +86,21 @@ function liveQualification(activation,acceptance,source,bridge,bridgeVersion){
  ensure(a.passed===true&&(continuity||replaced)&&a.version===bridgeVersion&&a.source===source&&a.setupSha256===bridge.sha256&&
   Number.isSafeInteger(a.backendPid)&&a.backendPid>0&&a.pairingPreserved===true,'Installed qualification differs from the release candidate');
  ensure(r.passed===true&&r.bridge===bridgeVersion&&r.backendPid===a.backendPid&&
+  r.desktop===a.desktopVersion&&r.appServer===a.nativeVersion&&r.nativeSha256===a.nativeSha256&&
   matches(r.desktop,desktopVersion)&&matches(r.appServer,nativeVersion)&&matches(r.nativeSha256,sha256)&&
   Number.isFinite(Date.parse(a.checkedAt))&&Number.isFinite(Date.parse(r.createdAt))&&Date.parse(a.checkedAt)<=Date.parse(r.createdAt)&&Date.parse(r.createdAt)<=Date.now()+5000&&
-  r.sharedTuplePreserved===true&&r.completedDistinctFifoTurns===3&&
+  r.sharedTuplePreserved===true&&r.completedDistinctFifoTurns===4&&
   ['emptyMobileQueue','desktopObservedExactFifoTurns','waitingFifoObserved','acknowledgedReplayPreservedQueue','archived','temporaryPairingRevoked','permanentPairingPreserved'].every(key=>r[key]===true)&&
   requiredReads.every(key=>r.authenticatedReads?.[key]?.verified===true&&r.authenticatedReads[key].status===200),'Live compatibility acceptance is incomplete or belongs to another owner');
+ requireQueueContinuity(r);
  const verifiedOn=new Date(r.createdAt).toISOString().slice(0,10);
  return {mode:'live',rows:[{platform:'win-x64',mode:'shared',bridgeVersion,desktopVersion:r.desktop,
   appServerVersion:r.appServer,appServerSha256:r.nativeSha256,status:'verified',verifiedOn}],
   reportText:[`Bridge ${bridgeVersion}, source ${source}, Setup SHA-256 ${bridge.sha256}.`,
    `Desktop ${r.desktop}, App Server ${r.appServer}, executable SHA-256 ${r.nativeSha256}.`,
    'The installed candidate passed authenticated catalog, history, activity, composer, question and queue reads.',
-   'The active diagnostic appeared in priority. Three exact FIFO turns completed once each, including replay of an acknowledged operation.',
+   'The active diagnostic appeared in priority. Four turns completed exactly once in the confirmed order after an acknowledged replay.',
+   continuityCriterion,
    'Desktop confirmed the turns and the final queue was empty. Native archive, temporary access revocation and permanent pairing preservation passed.',
    'The installed owner, Desktop and App Server remained bound to the candidate.',
    '',`Activation receipt SHA-256: ${activation.sha256}`,`Live acceptance receipt SHA-256: ${acceptance.sha256}`].join('\n')};
@@ -153,6 +157,9 @@ export async function qualifyBridgeCompatibility(root,{source,tag,bridge,activat
   const evidenceSource=/\/(?:commit|blob)\/([a-f0-9]{40})/.exec(row.evidence)[1];
   try{repositoryGit(root,['merge-base','--is-ancestor',evidenceSource,source]);}
   catch{throw Error('Previous verified compatibility evidence is unavailable in the release history');}
+  const reportPath=/\/blob\/[a-f0-9]{40}\/(docs\/reference\/[a-zA-Z0-9_-]+\.md)(?:#.*)?$/.exec(row.evidence)?.[1];
+  ensure(reportPath && repositoryGit(root,['show',evidenceSource+':'+reportPath]).split(/\r?\n/).includes(continuityCriterion),
+    'Previous evidence predates queue and model continuity checks. Provide new live receipts');
  }
  const rows=prior.map(({evidence:_,...row})=>({...row,bridgeVersion,verifiedOn}));
  return requireCurrent({mode:'reused',rows,reportText:[
@@ -160,6 +167,7 @@ export async function qualifyBridgeCompatibility(root,{source,tag,bridge,activat
   `Reused the verified shared-mode combinations from Bridge ${previousVersion} (source ${previousSource}).`,
   'The candidate passed its release admission. The shipped Bridge compatibility inputs are unchanged from the qualified release.',
   'The previous live proof covers the unchanged implementation.',
+  continuityCriterion,
   '',...prior.map(row=>`- Desktop ${row.desktopVersion}, App Server ${row.appServerVersion} — [previous acceptance](${row.evidence})`)
  ].join('\n')});
 }
@@ -233,6 +241,7 @@ export function verifyBridgeCompatibilityCompanion(root,plan,repositoryGit=git){
  const report=repositoryGit(root,['show',companion.reportSource+':'+companion.reportPath]);
  const catalog=repositoryGit(root,['show',companion.publicSource+':'+catalogPath]);
  ensure(hash(report)===companion.reportSha256&&hash(catalog)===companion.catalogSha256,'Bridge compatibility companion content changed');
+ ensure(report.split(/\r?\n/).includes(continuityCriterion),'Missing queue and model continuity in prepared evidence');
  const before=readCompatibilityCatalog(repositoryGit(root,['show',base+':'+catalogPath]));
  const after=readCompatibilityCatalog(catalog);
  ensure(Array.isArray(companion.rows)&&companion.rows.length>0&&companion.rows.every(row=>row.status==='verified'&&row.bridgeVersion===plan.tag.slice(1)&&

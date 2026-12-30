@@ -21,14 +21,15 @@ public sealed partial class NativeQueues
         if (input.Action == "remove")
         {
             await Admit(scope, authority, ct).ConfigureAwait(false);
+            await RequireDesktopQueueRevisionAsync(id, owner, input.ExpectedRevision, scope, ct).ConfigureAwait(false);
             if (await owners!.ClaimAsync(owner, itemId, Verify(scope, authority, ct, owner), ct).ConfigureAwait(false) is null) throw new ApiFault(409, "queue_item_unavailable", "The message was already removed.");
             return;
         }
         if (input.Action is not ("edit" or "move" or "send_now") || hooks is null) throw new ApiFault(400, "invalid_request", "Unsupported queue action.");
-        if (input.Action == "send_now") { await SendNowDesktop(id, itemId, owner, scope, authority, hooks, ct).ConfigureAwait(false); return; }
+        if (input.Action == "send_now") { await SendNowDesktop(id, itemId, input.ExpectedRevision, owner, scope, authority, hooks, ct).ConfigureAwait(false); return; }
         if (input.Action == "edit" && (shown.Editable != true || input.Text is null || Trim(input.Text).Length == 0)) throw new ApiFault(409, "queue_edit_unavailable", "Only complete plain text can be edited here.");
         if (input.Action == "move" && (!NativeQueueProjection.HasCompleteOrder(snapshot.Source) || snapshot.Pending.GetArrayLength() != 0 || input.Index is null || input.Index < 0 || input.Index >= page.Items.Length)) throw new ApiFault(409, "queue_conflict", "Wait for pending submissions before reordering the complete queue.");
-        var (original, removed) = await Claim(id, itemId, owner, snapshot, scope, authority, hooks, ct).ConfigureAwait(false);
+        var (original, removed) = await Claim(id, itemId, owner, snapshot, input.ExpectedRevision, scope, authority, hooks, ct).ConfigureAwait(false);
         var ids = NativeQueueProjection.Source(snapshot.Source).Select(row => NativeReadJson.Text(Field(row, "id"))!).ToList();
         if (input.Action == "move") { ids.Remove(itemId); ids.Insert(input.Index!.Value, itemId); }
         var position = ids.IndexOf(itemId); var message = (JsonObject)removed["message"]!; var restored = (JsonObject)message.DeepClone();

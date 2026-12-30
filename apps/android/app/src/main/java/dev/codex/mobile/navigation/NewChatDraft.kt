@@ -54,7 +54,7 @@ data class NewChatDraft(
 data class NewChatModelChoice(val model: String, val effort: String)
 
 // A late creation receipt must not replace a choice already made in the child.
-internal fun SavedState.rememberCreatedChatChoice(id: String, choice: NewChatModelChoice?, pending: Boolean? = null): SavedState {
+internal fun SavedState.rememberCreatedChatChoice(id: String, choice: NewChatModelChoice?, pending: Boolean = false): SavedState {
     if (choice == null) return this
     val current = composerSelections[id] ?: ComposerSelection()
     if (current.model != null || current.effort != null) return this

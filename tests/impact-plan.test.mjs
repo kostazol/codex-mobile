@@ -31,6 +31,31 @@ test('transport source auth and build changes expand reverse dependencies',()=>{
  assert(selectImpact(manifest,['server/CodexMobile.Infrastructure/Codex/NativeSourceContext.cs']).modules.includes('server-push'));
  assert(selectImpact(manifest,['apps/android/app/build.gradle.kts']).modules.includes('history'));
 });
+test('a single composer or queue edit selects continuity and durable receipt regressions',()=>{
+ const android='apps/android/app/src/main/java/dev/codex/mobile/';
+ for(const [file,specific,ui] of [
+  ['composer/ComposerSettingsCoordinator.kt','NewChatDraftCoordinatorTest','ComposerScenarioTest'],
+  ['composer/QueueCoordinator.kt','SharedQueueStateTest','QueueScenarioTest'],
+  ['storage/PrivateStateRepository.kt','SharedQueueStateTest','QueueScenarioTest'],
+  ['transport/MessagesHttp.kt','SharedQueueStateTest','QueueScenarioTest'],
+  ['CommandCoordinator.kt','NewChatDraftCoordinatorTest','ComposerScenarioTest']
+ ]){
+  const {modules,unknown}=selectImpact(manifest,[android+file]);
+  assert.deepEqual(unknown,[],file);
+  const checks=modules.map(id=>manifest.modules[id]);
+  const jvm=checks.flatMap(entry=>entry.jvm??[]);
+  for(const suite of ['StateTest','DispatchCoordinatorTest',specific])
+   assert(jvm.includes(suite)||jvm.includes('*'),file+' must select '+suite);
+  assert(checks.flatMap(entry=>entry.native??[]).includes(ui),file);
+ }
+ for(const [file,suite] of [['Queues/NativeQueueProjection.cs','NativeQueueCommandTests'],
+  ['Queues/NativeQueues.Session.cs','NativeChatHttpTests'],
+  ['Composer/NativeSessionConnection.cs','NativeComposerControlTests']]){
+  const {modules}=selectImpact(manifest,['server/CodexMobile.Infrastructure/Codex/'+file]);
+  const checks=modules.flatMap(id=>manifest.modules[id].csharp??[]);
+  assert(checks.includes(suite)||checks.includes('*'),file);
+ }
+});
 test('goal implementation edits select goal scenarios without editing the test files',()=>{
  const android = 'apps/android/app/src/main/java/dev/codex/mobile/';
  for (const file of ['GoalComposer.kt', 'ChatComposer.kt', 'ChatGoal.kt', 'ChatGoalDialog.kt']) {

@@ -1,5 +1,22 @@
 # Local operation
 
+## Chat settings and queue continuity
+
+The local 0.11.155 candidate (Android versionCode 163) keeps explicit mobile
+choices until confirmation and follows the chat on later sends. A confirmed
+first message now has an explicit historical marker. The three creation
+assertions retain their model, effort and destination checks with that marker.
+Queue edits retain submitted corrections after a lost reply. The writer
+rechecks the revision during admission. Independent native writes can still
+race after the final read because the upstream has no conditional update.
+
+Focused Android and C# checks passed for the handoff, receipt recovery and
+concurrent mutations. The impact tests cover isolated composer and queue edits.
+Run `node scripts/mobile.mjs validation plan --summary` for current admission.
+Use the matching installed readback and four-turn Desktop receipt for the
+live verdict. Only the diagnostic pair is used live. Distinct model changes
+are exercised with test peers. No physical phone result or publication is implied.
+
 ## Shared queue edits and model continuity
 
 The local 0.11.154 candidate (Android versionCode 162) compares native queue

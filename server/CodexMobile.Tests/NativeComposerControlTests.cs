@@ -146,6 +146,154 @@ public sealed class NativeComposerControlTests
         Assert.Equal("thread/resume", NativeMessagePeer.Element(Assert.Single(peer.Writes)).GetProperty("method").GetString());
     }
 
+    private static JsonElement SharedThread(string model, string? reasoningEffort, long? updatedAt, string runtime = "idle") =>
+        NativeMessagePeer.Element(new { id = "chat", model, reasoningEffort, updatedAt, status = new { type = runtime } });
+
+    private static ComposerControlPeer SharedComposer()
+    {
+        var metadata = SharedThread("sol", "xhigh", 10);
+        return new ComposerControlPeer(NativeMessagePeer.Element(new
+        {
+            route = "session", metadata, config = new { }, settings = new { },
+            resume = new { thread = metadata, model = "sol", reasoningEffort = "xhigh", serviceTier = "priority" },
+            plugins = new { marketplaces = Array.Empty<object>() },
+            models = new { data = new[]
+            {
+                new { model = "sol", supportedReasoningEfforts = new[] { new { reasoningEffort = "xhigh" } }, defaultReasoningEffort = "xhigh" },
+                new { model = "astra", supportedReasoningEfforts = new[] { new { reasoningEffort = "ultra" }, new { reasoningEffort = "high" } }, defaultReasoningEffort = "ultra" }
+            } }
+        }), preferLoadedSession: true);
+    }
+
+    private static void SelectOnDesktop(ComposerControlPeer peer) =>
+        peer.Native.Stream.Feed(JsonSerializer.Serialize(new
+        {
+            method = "thread/settings/updated", @params = new
+            {
+                threadId = "chat", threadSettings = new { model = "astra", effort = "ultra", serviceTier = "ultrafast" }
+            }
+        }));
+
+    [Fact(Timeout = 30000)]
+    public async Task SharedComposerAcceptsANewerCompletePairAfterMissingAnUpdate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SharedComposer();
+        var epoch = await peer.Start(ct);
+        await peer.Messages.ConnectSessionAsync("chat", peer.Authority(epoch), ct);
+        async Task<ComposerOptions> Read() => await peer.Messages.ComposerAsync("chat", epoch, ct);
+        foreach (var unconfirmed in new[]
+        {
+            SharedThread("astra", "ultra", null), SharedThread("astra", "ultra", 10),
+            SharedThread("astra", null, 11), SharedThread("astra", " ", 11)
+        })
+        {
+            peer.Native.Thread = unconfirmed;
+            var original = await Read();
+            Assert.Equal("sol", original.SelectedModel);
+            Assert.Equal("xhigh", original.SelectedEffort);
+            Assert.Equal(new ComposerSpeed(true, "priority"), original.Speed);
+        }
+
+        peer.Native.Thread = SharedThread("astra", "ultra", 11);
+        var current = await Read();
+        Assert.Equal("astra", current.SelectedModel);
+        Assert.Equal("ultra", current.SelectedEffort);
+        Assert.False(current.Speed.Known);
+        peer.Native.Thread = SharedThread("sol", "xhigh", 10);
+        Assert.Equal("astra", (await Read()).SelectedModel);
+        peer.Native.Thread = SharedThread("astra", "high", 12);
+        Assert.Equal("high", (await Read()).SelectedEffort);
+        Assert.Single(peer.Writes);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SharedComposerFollowsDesktopBeforeResumeAndPreservesAnUnmatchedNextTurn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SharedComposer();
+        var epoch = await peer.Start(ct);
+        Assert.Equal("sol", (await peer.Messages.ComposerAsync("chat", epoch, ct)).SelectedModel);
+        SelectOnDesktop(peer);
+        peer.Native.Thread = SharedThread("sol", "xhigh", 11);
+        var selected = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal("astra", selected.SelectedModel);
+        Assert.Equal("ultra", selected.SelectedEffort);
+        Assert.Equal(new ComposerSpeed(true, "ultrafast"), selected.Speed);
+        peer.Native.Thread = SharedThread("astra", "ultra", 9);
+        await peer.Messages.ComposerAsync("chat", epoch, ct);
+        peer.Native.Thread = SharedThread("sol", "xhigh", 11);
+        Assert.Equal("astra", (await peer.Messages.ComposerAsync("chat", epoch, ct)).SelectedModel);
+        peer.Native.Thread = SharedThread("astra", "ultra", 12);
+        Assert.Equal("ultra", (await peer.Messages.ComposerAsync("chat", epoch, ct)).SelectedEffort);
+        peer.Native.Thread = SharedThread("sol", "xhigh", 13);
+        var later = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal("sol", later.SelectedModel);
+        Assert.Equal("xhigh", later.SelectedEffort);
+        Assert.False(later.Speed.Known);
+        Assert.Empty(peer.Writes);
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedComposerKeepsNotificationsArrivingDuringAnOlderOwnerRead(bool resume)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SharedComposer();
+        var epoch = await peer.Start(ct);
+        if (resume)
+        {
+            peer.HoldWrite = true;
+            var opening = peer.Messages.ConnectSessionAsync("chat", peer.Authority(epoch), ct);
+            var request = await peer.Written.Reader.ReadAsync(ct);
+            SelectOnDesktop(peer);
+            peer.ReplyResume(request);
+            await opening;
+            Assert.Single(peer.Writes);
+        }
+        else
+        {
+            peer.Native.HoldThreads = true;
+            var reading = peer.Messages.ComposerAsync("chat", epoch, ct);
+            var request = await peer.Native.HeldThreads.Reader.ReadAsync(ct);
+            SelectOnDesktop(peer);
+            peer.Native.HoldThreads = false;
+            peer.Native.Stream.Reply(request, new { thread = SharedThread("sol", "xhigh", 11, "notLoaded") });
+            Assert.Equal("astra", (await reading).SelectedModel);
+            Assert.Empty(peer.Writes);
+        }
+        var current = await peer.Messages.ComposerAsync("chat", epoch, ct);
+        Assert.Equal("astra", current.SelectedModel);
+        Assert.Equal("ultra", current.SelectedEffort);
+        Assert.Equal(new ComposerSpeed(true, "ultrafast"), current.Speed);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SharedComposerRejectsDelayedMetadataAndSettingsAcrossAnAccountSwitch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = SharedComposer();
+        var epoch = await peer.Start(ct);
+        await peer.Messages.ComposerAsync("chat", epoch, ct);
+        SelectOnDesktop(peer);
+        peer.Native.HoldThreads = true;
+        var old = peer.Messages.ComposerAsync("chat", epoch, ct);
+        var request = await peer.Native.HeldThreads.Reader.ReadAsync(ct);
+        peer.Native.AccountId = "workspace-two";
+        var next = await peer.Start(ct);
+        Assert.NotEqual(epoch, next);
+        SelectOnDesktop(peer);
+        peer.Native.HoldThreads = false;
+        peer.Native.Stream.Reply(request, new { thread = SharedThread("astra", "ultra", 12) });
+        Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() => old)).Code);
+        var current = await peer.Messages.ComposerAsync("chat", next, ct);
+        Assert.Equal("sol", current.SelectedModel);
+        Assert.Equal("xhigh", current.SelectedEffort);
+        Assert.False(current.Speed.Known);
+        Assert.Empty(peer.Writes);
+    }
+
     [Fact(Timeout = 30000)]
     public async Task DesktopSpeedRequiresAnObservedEffortEvenWhenTheExpectedValueIsNull()
     {

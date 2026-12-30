@@ -692,6 +692,124 @@ class StateTest {
         runCurrent(); restored.foreground(); runCurrent(); restored.send(); runCurrent()
         assertEquals(listOf(original, original), api.sent); assertFalse(restored.state.value.pendingSend); restored.background()
     }
+    @Test fun desktopMobileDesktopUsesTheChatPairAndNeverReplaysThePhoneCache() = runTest {
+        val api = object : ComposerApi() {
+            var owner = "model-b" to "low"
+            override suspend fun composer(token: String, id: String) = super.composer(token, id)
+                .copy(selectedModel = owner.first, selectedEffort = owner.second)
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                if (body.model != null) owner = body.model to requireNotNull(body.effort)
+                return super.send(token, id, body)
+            }
+        }
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+        fun phone() = MobileController({ api }, store, backgroundScope) { 1000 }
+        val c = phone()
+        runCurrent(); c.foreground(); runCurrent()
+        assertEquals("model-b", c.state.value.selectedModel); assertEquals("low", c.state.value.selectedEffort)
+        c.model("model-a"); c.effort("high"); c.draft("From mobile"); c.background(); advanceTimeBy(200); runCurrent()
+        val restored = phone()
+        runCurrent(); restored.foreground(); runCurrent()
+        assertEquals("model-a", restored.state.value.selectedModel); assertEquals("high", restored.state.value.selectedEffort)
+        restored.send(); runCurrent()
+        assertEquals("model-a" to "high", api.owner)
+        restored.background(); runCurrent()
+        api.owner = "model-b" to "low"
+        restored.foreground(); runCurrent()
+        assertEquals("model-b", restored.state.value.selectedModel); assertEquals("low", restored.state.value.selectedEffort)
+        restored.draft("Use the latest PC choice"); restored.send(); runCurrent()
+        assertNull(api.sent.last().model); assertNull(api.sent.last().effort)
+        assertEquals("model-b" to "low", api.owner); assertEquals(2, api.sent.size)
+        restored.background()
+    }
+
+    @Test fun composerUsesOnlyTheLatestMatchingTurnWhenOwnerSettingsAreMissing() = runTest {
+        val api = object : ComposerApi() {
+            var next: String? = null
+            override suspend fun composer(token: String, id: String) = super.composer(token, id)
+                .copy(selectedModel = next, selectedEffort = next?.let { "low" })
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                delay(35)
+                return Reply(HistoryPage(1, id, listOf(Turn("last", "completed", messages = emptyList(),
+                    settings = TurnSettings("model-a", "high"))), revision = "latest", observedAt = 1))
+            }
+        }
+        val c = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertNull(c.state.value.selectedModel)
+        advanceTimeBy(50); runCurrent()
+        assertEquals("model-a", c.state.value.selectedModel); assertEquals("high", c.state.value.selectedEffort)
+        api.next = "model-b"; c.refreshComposer(); runCurrent()
+        assertEquals("model-b", c.state.value.selectedModel); assertEquals("low", c.state.value.selectedEffort)
+        api.next = null; c.refreshComposer(); runCurrent()
+        c.draft("Follow chat"); c.send(); runCurrent()
+        assertNull(api.sent.single().model); assertNull(api.sent.single().effort)
+        c.background()
+    }
+
+    @Test fun queueEditorUsesTheRowOrChatWithoutStealingAnIndependentChoice() = runTest {
+        val api = QueueApi()
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01"))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.model("model-b"); c.draft("Later")
+        fun settings() = c.state.value.composerUi().settings.let { it.selectedModel to it.selectedEffort }
+        assertEquals("model-b" to "low", settings())
+        c.beginQueueEdit("q-two")
+        assertEquals("model-a" to "medium", settings())
+        c.cancelQueueEdit(); c.beginQueueEdit("q-one")
+        assertEquals("model-a" to null, settings())
+        c.cancelQueueEdit()
+        assertEquals("model-b" to "low", settings())
+        c.send(); runCurrent()
+        assertEquals("model-b", api.sent.single().model); assertEquals("low", api.sent.single().effort)
+        c.background()
+    }
+
+    @Test fun removingTheLastLegacyAttachmentRetiresItsOldChoice() = runTest {
+        val file = Attachment("draft-file", "draft.txt", "text/plain", 1, Long.MAX_VALUE)
+        val api = ComposerApi()
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01",
+            attachments = mapOf("chat-01" to listOf(file)),
+            composerSelections = mapOf("chat-01" to ComposerSelection("model-b", "low"))))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertEquals("model-b", c.state.value.selectedModel)
+        c.removeAttachment(file.id); runCurrent()
+        assertEquals("model-a", c.state.value.selectedModel)
+        c.draft("New text"); c.send(); runCurrent()
+        assertNull(api.sent.single().model); assertNull(api.sent.single().effort)
+        c.background()
+    }
+
+    @Test fun staleOrUnrelatedTurnsCannotSupplyMissingSettings() {
+        val latest = Turn("last", "completed", messages = emptyList(), settings = TurnSettings("model-a", "high"))
+        val page = sampleHistory().copy(turns = listOf(latest))
+        val state = ScreenState(selectedId = page.threadId, history = page)
+        val empty = ComposerOptions()
+        assertEquals(SavedDesktopComposerSettings("model-a", "high"), state.chatModel(empty))
+        for (invalid in listOf(state.copy(retainedHistory = true), state.copy(historyNewerAvailable = true),
+            state.copy(selectedId = "another"), state.copy(historyError = "stale"),
+            state.copy(history = page.copy(turns = listOf(latest, latest.copy(id = "new", settings = null))))))
+            assertEquals(SavedDesktopComposerSettings(), invalid.chatModel(empty))
+        assertEquals(SavedDesktopComposerSettings("model-b", null), state.chatModel(empty.copy(selectedModel = "model-b")))
+    }
+
+    @Test fun clearingAnOldDraftCannotRearmItsModelWhenTypingAgain() = runTest {
+        val api = ComposerApi()
+        val store = MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01",
+            drafts = mapOf("chat-01" to "Before upgrade"),
+            composerSelections = mapOf("chat-01" to ComposerSelection("model-b", "low"))))
+        val c = MobileController({ api }, store, backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        assertEquals("model-b", c.state.value.selectedModel)
+        c.draft(""); c.refreshComposer(); runCurrent()
+        assertEquals("model-a", c.state.value.selectedModel)
+        c.draft("Independent"); c.send(); runCurrent()
+        assertNull(api.sent.single().model); assertNull(api.sent.single().effort)
+        c.background()
+    }
+
     @Test fun oldPhoneChoiceFollowsDesktopUntilAnotherDeliberateChoice() = runTest {
         val api = object : QueueApi() {
             var astra = true
