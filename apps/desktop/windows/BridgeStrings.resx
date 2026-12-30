@@ -15,20 +15,27 @@
   <data name="BridgeLogin" xml:space="preserve"><value>Start Bridge at Windows sign-in</value></data>
   <data name="BridgeStartFailed" xml:space="preserve"><value>The bridge could not start. Check its private configuration and log folder. The other server was not changed.</value></data>
   <data name="BridgeStopping" xml:space="preserve"><value>Bridge is stopping.</value></data>
-  <data name="BridgeUpdateAvailable" xml:space="preserve"><value>A Bridge update is available.</value></data>
   <data name="BundledAppServer" xml:space="preserve"><value>App Server bundled baseline</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="CachedCompatibility" xml:space="preserve"><value>{0} (cached)</value></data>
+  <data name="CatalogDeferred" xml:space="preserve"><value>Compatibility check postponed.</value></data>
+  <data name="CatalogIdentityMissing" xml:space="preserve"><value>Bridge could not identify the running Desktop or App Server version.</value></data>
+  <data name="CatalogInvalid" xml:space="preserve"><value>The compatibility catalog failed validation.</value></data>
+  <data name="CatalogRateLimited" xml:space="preserve"><value>GitHub limited requests for the compatibility catalog.</value></data>
+  <data name="CatalogRetry" xml:space="preserve"><value>Try again after {0:g}.</value></data>
+  <data name="CatalogTimeout" xml:space="preserve"><value>GitHub timed out while loading the compatibility catalog.</value></data>
   <data name="ChangePort" xml:space="preserve"><value>Change port</value></data>
   <data name="ChangingPort" xml:space="preserve"><value>Changing port…</value></data>
   <data name="CheckBridgeRefresh" xml:space="preserve"><value>Check Bridge and refresh the list.</value></data>
   <data name="CheckForUpdates" xml:space="preserve"><value>Check for updates</value></data>
   <data name="CheckNow" xml:space="preserve"><value>Check now</value></data>
+  <data name="CheckingCompatibility" xml:space="preserve"><value>Checking compatibility…</value></data>
   <data name="CheckingGitHub" xml:space="preserve"><value>Checking GitHub…</value></data>
   <data name="Close" xml:space="preserve"><value>Close</value></data>
   <data name="ClosingHint" xml:space="preserve"><value>Closing this window keeps Bridge running</value></data>
   <data name="CollapseDetails" xml:space="preserve"><value>Collapse details</value></data>
   <data name="CompatibilityChangesNeeded" xml:space="preserve"><value>This shared configuration needs Bridge changes.</value></data>
-  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Could not refresh the compatibility catalog. The last available status is displayed.</value></data>
+  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Could not refresh the compatibility catalog. Check the connection to GitHub.</value></data>
   <data name="CompatibilityRequiresBridge" xml:space="preserve"><value>This shared configuration requires Bridge {0}.</value></data>
   <data name="CompatibilityUnknown" xml:space="preserve"><value>Shared-mode compatibility is unverified for these versions.</value></data>
   <data name="CompatibilityVerified" xml:space="preserve"><value>Shared-mode compatibility verified on {0:d}.</value></data>
@@ -56,7 +63,6 @@
   <data name="DeviceIdCopied" xml:space="preserve"><value>ID copied</value></data>
   <data name="DownloadPreferenceFailed" xml:space="preserve"><value>Bridge could not save the download preference.</value></data>
   <data name="DownloadUpdates" xml:space="preserve"><value>Download updates in the background</value></data>
-  <data name="Downloading" xml:space="preserve"><value>Downloading…</value></data>
   <data name="DownloadingSetup" xml:space="preserve"><value>Downloading Setup…</value></data>
   <data name="HideToTray" xml:space="preserve"><value>Hide to tray</value></data>
   <data name="InstalledAppServer" xml:space="preserve"><value>Installed App Server</value></data>
@@ -64,9 +70,8 @@
   <data name="LoadingPhones" xml:space="preserve"><value>Loading phones…</value></data>
   <data name="LocalPort" xml:space="preserve"><value>Local port</value></data>
   <data name="ModeUnverified" xml:space="preserve"><value>Mode unverified</value></data>
-  <data name="NoNewerUpdate" xml:space="preserve"><value>No verified newer update is available for this installation.</value></data>
   <data name="NoPhones" xml:space="preserve"><value>No phones paired yet</value></data>
-  <data name="NoVerifiedUpdates" xml:space="preserve"><value>No verified updates available</value></data>
+  <data name="NoVerifiedUpdates" xml:space="preserve"><value>No newer verified Bridge release is available.</value></data>
   <data name="OnThisPc" xml:space="preserve"><value>On this PC</value></data>
   <data name="OpenBridge" xml:space="preserve"><value>Open Bridge</value></data>
   <data name="OpeningDesktop" xml:space="preserve"><value>Bridge is opening Desktop.</value></data>
@@ -126,6 +131,8 @@
   <data name="Quit" xml:space="preserve"><value>Quit</value></data>
   <data name="ReconnectPhone" xml:space="preserve"><value>To connect this phone again, create a new link or code.</value></data>
   <data name="RefreshPhones" xml:space="preserve"><value>Refresh phones</value></data>
+  <data name="ReleaseInvalid" xml:space="preserve"><value>The Bridge release metadata failed validation.</value></data>
+  <data name="ReleaseTimeout" xml:space="preserve"><value>GitHub timed out while checking for Bridge releases. Try again later.</value></data>
   <data name="RestartBridge" xml:space="preserve"><value>Restart Bridge</value></data>
   <data name="RestartDesktop" xml:space="preserve"><value>Restart Desktop…</value></data>
   <data name="RestartInSharedMode" xml:space="preserve"><value>Restart in shared mode…</value></data>
@@ -138,9 +145,14 @@
   <data name="Running" xml:space="preserve"><value>Running</value></data>
   <data name="RunningAppServer" xml:space="preserve"><value>Running App Server</value></data>
   <data name="SetDuringPairing" xml:space="preserve"><value>Set during pairing</value></data>
-  <data name="SetupDownloadPaused" xml:space="preserve"><value>Setup download paused. Bridge will retry.</value></data>
   <data name="SetupDownloaded" xml:space="preserve"><value>Setup is downloaded.</value></data>
+  <data name="SetupFailed" xml:space="preserve"><value>Setup closed with an error. Check the installation log.</value></data>
+  <data name="SetupInvalid" xml:space="preserve"><value>The downloaded Setup failed verification. Download it again.</value></data>
+  <data name="SetupLaunchFailed" xml:space="preserve"><value>Bridge verified Setup but could not start it.</value></data>
   <data name="SetupOpen" xml:space="preserve"><value>Setup is open…</value></data>
+  <data name="SetupSaveFailed" xml:space="preserve"><value>Cannot save Setup. Check free disk space and folder permissions.</value></data>
+  <data name="SetupTimeout" xml:space="preserve"><value>The Setup download timed out. Try again later.</value></data>
+  <data name="SetupUnavailable" xml:space="preserve"><value>Could not download Setup. Check the connection to GitHub.</value></data>
   <data name="SharedLauncherFailed" xml:space="preserve"><value>The shared Desktop launcher could not start. Run Setup to repair the Bridge installation.</value></data>
   <data name="SharedLauncherUnverified" xml:space="preserve"><value>Could not verify the shared Desktop launcher. Check Desktop and the installed Bridge version.</value></data>
   <data name="SharedModeOn" xml:space="preserve"><value>Shared mode is on</value></data>
@@ -153,9 +165,9 @@
   <data name="Unknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="UnnamedPhone" xml:space="preserve"><value>Unnamed phone</value></data>
   <data name="UpdateBridge" xml:space="preserve"><value>Update Bridge</value></data>
-  <data name="UpdateCheckFailed" xml:space="preserve"><value>Update check failed. Try again.</value></data>
+  <data name="UpdateCheckFailed" xml:space="preserve"><value>Could not reach GitHub to check for Bridge releases.</value></data>
+  <data name="UpdateRateLimited" xml:space="preserve"><value>GitHub limited update requests. Try again later.</value></data>
   <data name="UpdateSignIn" xml:space="preserve"><value>Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.</value></data>
-  <data name="UpdateVerificationFailed" xml:space="preserve"><value>Bridge could not verify the release or open Setup. Try again from this Windows account.</value></data>
   <data name="Updates" xml:space="preserve"><value>Updates</value></data>
   <data name="VersionDetails" xml:space="preserve"><value>Version details</value></data>
   <data name="WindowsCopyFailed" xml:space="preserve"><value>Windows could not copy. Try again.</value></data>

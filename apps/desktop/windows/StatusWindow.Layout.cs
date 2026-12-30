@@ -210,6 +210,8 @@ internal sealed partial class StatusWindow
             y = item.Bottom;
         }
         Note(warning);
+        Note(catalogStatus);
+        Note(releaseStatus);
         if (showBridge)
         {
             int size = Math.Min(w, ButtonWidth(installBridge));
@@ -217,6 +219,7 @@ internal sealed partial class StatusWindow
             y += row + P(7);
         }
         Note(downloadStatus);
+        Note(preferenceStatus);
         if (hasUpdateChannel)
         {
             releases.Divider = y;

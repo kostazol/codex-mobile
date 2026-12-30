@@ -20,7 +20,11 @@ internal sealed partial class StatusWindow : Form
     private readonly CheckBox downloadUpdates = new BridgeUi.Switch(UiText.Get("DownloadUpdates"));
     private static string CheckCaption => UiText.Get("CheckNow");
     private bool releaseChecked;
-    private bool checkFailed;
+    private string? releaseFailure;
+    private string? downloadFailure;
+    private bool setupOpen;
+    private BridgeCompatibilityIdentity? catalogIdentity;
+    private readonly Func<CancellationToken, Task<BridgeReleaseCandidate?>> findRelease;
     private DesktopConnectionState desktop;
     private bool compatibilityAttention;
     private readonly System.Windows.Forms.Timer versionTimer = new() { Interval = 60000 };
@@ -38,7 +42,6 @@ internal sealed partial class StatusWindow : Form
     private CancellationTokenSource? backgroundDownload;
     private bool automaticDownload;
     private bool updateDownloaded;
-    private bool backgroundDownloadFailed;
     private bool checkingUpdates;
     private bool updating;
     private bool changingPort;
@@ -49,11 +52,10 @@ internal sealed partial class StatusWindow : Form
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
-    public event Action<string>? CompatibilityWarningObserved;
-
     public StatusWindow(HostSettings settings, string settingsFile, BackendSupervisor supervisor, CodexLauncher launcher, LoginStartup startup, Icon appIcon, Func<Task> exit,
-        SharedDesktopStartup? desktopStartup = null)
+        SharedDesktopStartup? desktopStartup = null, Func<CancellationToken, Task<BridgeReleaseCandidate?>>? findRelease = null)
     {
+        this.findRelease = findRelease ?? FindReleaseAsync;
         this.supervisor = supervisor;
         this.launcher = launcher;
         this.settingsFile = settingsFile;
@@ -289,11 +291,9 @@ internal sealed partial class StatusWindow : Form
 
     private string DownloadStatus()
     {
-        if (backgroundDownload is not null)
-            return UiText.Get("DownloadingSetup");
-        if (backgroundDownloadFailed && automaticDownload)
-            return UiText.Get("SetupDownloadPaused");
-        return updateDownloaded ? UiText.Get("SetupDownloaded") : "";
+        if (setupOpen) return UiText.Get("SetupOpen");
+        if (updating || backgroundDownload is not null) return UiText.Get("DownloadingSetup");
+        return downloadFailure ?? (updateDownloaded ? UiText.Get("SetupDownloaded") : "");
     }
 
     private static string? ReadInstalledVersion()
@@ -310,6 +310,8 @@ internal sealed partial class StatusWindow : Form
 
     private void UpdateVersionLabels(string? untestedVersion)
     {
+        catalogIdentity = null;
+        catalogStatus.Text = "";
         compatibilityAttention = untestedVersion is not null;
         warning.Text = untestedVersion is null ? "" : UiText.UntestedAppServer(untestedVersion);
     }
@@ -331,46 +333,69 @@ internal sealed partial class StatusWindow : Form
             BridgeCompatibilityStatus.Incompatible => UiText.CompatibilityIncompatible(finding.FixedBridgeVersion),
             _ => UiText.CompatibilityUnknown
         };
+        if (finding is not null && catalogStatus.Text.Length > 0)
+            warning.Text = UiText.Format("CachedCompatibility", warning.Text);
         UpdateActions();
-        if (finding?.Status == BridgeCompatibilityStatus.Incompatible)
-            CompatibilityWarningObserved?.Invoke(warning.Text);
     }
 
-    private async Task<bool?> RefreshAppServerAsync(bool manual = false)
+    private void ShowCatalogResult(BridgeCompatibilityCheckResult result)
     {
-        if (!showManagedVersions || stopping || IsDisposed) return null;
+        // A cache hit or a timer tick during backoff cannot clear the last failed request.
+        if (result.Revalidated)
+            catalogStatus.Text = "";
+        else if (result.Error is { } error && (error != BridgeCatalogError.Backoff || catalogStatus.Text.Length == 0))
+        {
+            var reason = error switch
+            {
+                BridgeCatalogError.Timeout => UiText.Get("CatalogTimeout"),
+                BridgeCatalogError.InvalidCatalog => UiText.Get("CatalogInvalid"),
+                BridgeCatalogError.RateLimited => UiText.Get("CatalogRateLimited"),
+                BridgeCatalogError.Backoff => UiText.Get("CatalogDeferred"),
+                _ => UiText.Get("CompatibilityRefreshFailed")
+            };
+            catalogStatus.Text = result.RetryAt is { } retry
+                ? reason + " " + UiText.Format("CatalogRetry", retry.ToLocalTime())
+                : reason;
+        }
+        ShowCatalogCompatibility(result.Finding);
+    }
+
+    private async Task RefreshAppServerAsync(bool manual = false)
+    {
+        if (!showManagedVersions || stopping || IsDisposed) return;
         var read = appServerRead ??= ManagedAppServerStatus.ReadAsync(supervisor.Settings, lifetime.Token);
         try
         {
             var observed = await read;
-            if (stopping || IsDisposed) return null;
+            if (stopping || IsDisposed) return;
             if (ReferenceEquals(appServerRead, read)) appServerRead = null;
             appServer = observed;
             if (compatibilityCatalog is { } catalog && desktop.Mode == DesktopMode.Shared)
             {
                 var identity = CompatibilityIdentity();
-                ShowCatalogCompatibility(identity is null ? null : catalog.GetCached(identity));
-                if (identity is null) return false;
-                if (manual)
+                if (identity is null)
                 {
-                    var result = await catalog.RefreshNowAsync(identity, lifetime.Token);
-                    if (stopping || IsDisposed || CompatibilityIdentity() != identity) return false;
-                    ShowCatalogCompatibility(result.Finding);
-                    return result.Revalidated;
+                    catalogIdentity = null;
+                    catalogStatus.Text = UiText.Get("CatalogIdentityMissing");
+                    ShowCatalogCompatibility(null);
+                    return;
                 }
-                var finding = await catalog.LookupAsync(identity, lifetime.Token);
+                if (identity != catalogIdentity) catalogStatus.Text = "";
+                catalogIdentity = identity;
+                ShowCatalogCompatibility(catalog.GetCached(identity));
+                var result = manual
+                    ? await catalog.RefreshNowAsync(identity, lifetime.Token)
+                    : await catalog.CheckAsync(identity, lifetime.Token);
                 if (!stopping && !IsDisposed && CompatibilityIdentity() == identity)
-                    ShowCatalogCompatibility(finding);
-                return null;
+                    ShowCatalogResult(result);
+                return;
             }
 
             var untestedVersion = installedCompatibility is { } tested ? observed.UntestedVersion(tested.Version) : null;
             UpdateVersionLabels(untestedVersion);
             UpdateActions();
-            if (untestedVersion is not null) CompatibilityWarningObserved?.Invoke(warning.Text);
-            return null;
         }
-        catch (OperationCanceledException) when (stopping || IsDisposed) { return null; }
+        catch (OperationCanceledException) when (stopping || IsDisposed) { }
         finally { if (ReferenceEquals(appServerRead, read)) appServerRead = null; }
     }
 
@@ -381,53 +406,54 @@ internal sealed partial class StatusWindow : Form
     {
         if (!checkUpdates.Enabled) return;
         checkingUpdates = true;
+        releaseChecked = false;
+        releaseFailure = null;
+        checkUpdates.Text = UiText.Get("CheckingGitHub");
         UpdateActions();
-        var checkedRelease = false;
         try
         {
-            using var client = BridgeReleaseClient.CreateDefault();
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            deadline.CancelAfter(TimeSpan.FromMinutes(3));
-            checkUpdates.Text = UiText.Get("CheckingGitHub");
-            var compatibilityRefreshed = await RefreshAppServerAsync(manual: reportResult);
-            if (IsDisposed || stopping || updating) return;
-            var release = await client.FindLatestAsync(deadline.Token);
-            if (IsDisposed || stopping || updating) return;
-            if (candidate != release)
-            {
-                CancelBackgroundDownload();
-                updateDownloaded = false;
-            }
-            candidate = release;
-            backgroundDownloadFailed = false;
-            releaseChecked = checkedRelease = true;
-            checkFailed = false;
-            if (reportResult && Visible)
-            {
-                var noUpdate = release is null || !CanInstallBridge(release);
-                if (noUpdate || compatibilityRefreshed == false)
-                {
-                    var message = noUpdate
-                        ? UiText.Get("NoNewerUpdate")
-                        : UiText.Get("BridgeUpdateAvailable");
-                    if (compatibilityRefreshed == false)
-                        message += Environment.NewLine + Environment.NewLine + UiText.Get("CompatibilityRefreshFailed");
-                    else if (compatibilityRefreshed == true)
-                        message += Environment.NewLine + Environment.NewLine + warning.Text;
-                    MessageBox.Show(this, message, Text);
-                }
-            }
-        }
-        catch (Exception error) when (IsUpdateFailure(error))
-        {
-            checkFailed = true;
-            if (reportResult && !IsDisposed && Visible && CanUseConnectionActions) ReportUpdateFailure(error);
+            await Task.WhenAll(RefreshAppServerAsync(manual: reportResult), CheckReleaseAsync());
         }
         finally
         {
             checkingUpdates = false;
             RestoreUpdateActions();
-            if (checkedRelease) PrepareUpdate();
+            if (releaseFailure is null) PrepareUpdate();
+        }
+    }
+
+    private static async Task<BridgeReleaseCandidate?> FindReleaseAsync(CancellationToken ct)
+    {
+        using var client = BridgeReleaseClient.CreateDefault();
+        return await client.FindLatestAsync(ct);
+    }
+
+    private async Task CheckReleaseAsync()
+    {
+        try
+        {
+            var release = await findRelease(lifetime.Token);
+            if (IsDisposed || stopping || updating) return;
+            if (candidate != release)
+            {
+                CancelBackgroundDownload();
+                updateDownloaded = false;
+                downloadFailure = null;
+            }
+            candidate = release;
+            if (automaticDownload && !updateDownloaded) downloadFailure = null;
+            releaseChecked = true;
+            releaseFailure = null;
+        }
+        catch (Exception error) when (IsUpdateFailure(error))
+        {
+            if (IsDisposed || stopping) return;
+            releaseFailure = UpdateError(error, download: false);
+        }
+        if (!IsDisposed && !stopping)
+        {
+            checkUpdates.Text = UiText.Get("CheckingCompatibility");
+            UpdateActions();
         }
     }
 
@@ -439,12 +465,14 @@ internal sealed partial class StatusWindow : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             downloadUpdates.Checked = automaticDownload;
-            MessageBox.Show(this, UiText.Get("DownloadPreferenceFailed"), Text);
+            preferenceStatus.Text = UiText.Get("DownloadPreferenceFailed");
+            UpdateActions();
             return;
         }
 
+        preferenceStatus.Text = "";
         automaticDownload = enabled;
-        backgroundDownloadFailed = false;
+        if (!updateDownloaded) downloadFailure = null;
         if (enabled) PrepareUpdate();
         else CancelBackgroundDownload();
         UpdateActions();
@@ -453,7 +481,7 @@ internal sealed partial class StatusWindow : Form
     private void PrepareUpdate()
     {
         if (!automaticDownload || stopping || IsDisposed || checkingUpdates || updating ||
-            backgroundDownload is not null || backgroundDownloadFailed || updateDownloaded ||
+            backgroundDownload is not null || downloadFailure is not null || updateDownloaded ||
             candidate is not { } release || updateCache is null ||
             !CanInstallBridge(release)) return;
         _ = DownloadUpdateInBackgroundAsync(release, updateCache);
@@ -472,7 +500,7 @@ internal sealed partial class StatusWindow : Form
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) when (IsUpdateFailure(error))
         {
-            if (ReferenceEquals(backgroundDownload, request)) backgroundDownloadFailed = true;
+            if (ReferenceEquals(backgroundDownload, request)) downloadFailure = UpdateError(error, download: true);
         }
         finally
         {
@@ -495,16 +523,18 @@ internal sealed partial class StatusWindow : Form
     {
         if (!CanUseUpdateActions || candidate is not { } release || updateCache is null || !CanInstallBridge(release)) return;
         updating = true;
+        downloadFailure = null;
         UpdateActions();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromMinutes(20));
+        var launching = false;
         try
         {
-            checkUpdates.Text = UiText.Get("Downloading");
             var executable = await updateCache.GetOrDownloadAsync(release, deadline.Token);
             if (IsDisposed || stopping) return;
             updateDownloaded = true;
-            backgroundDownloadFailed = false;
+            downloadFailure = null;
+            launching = true;
 
             var setup = new ProcessStartInfo(executable)
             {
@@ -515,25 +545,50 @@ internal sealed partial class StatusWindow : Form
             setup.ArgumentList.Add("-ShowUpdateUi");
             setup.ArgumentList.Add("-Update");
             using var installer = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
-            checkUpdates.Text = UiText.Get("SetupOpen");
+            setupOpen = true;
+            UpdateActions();
             await installer.WaitForExitAsync(lifetime.Token);
             if (IsDisposed || stopping) return;
-            await RefreshAppServerAsync();
+            // Windows ERROR_CANCELLED is a normal dismissal before Setup applies anything.
+            if (installer.ExitCode is not (0 or 1223)) downloadFailure = UiText.Get("SetupFailed");
         }
-        catch (Exception error) when (IsUpdateFailure(error)) { ReportUpdateFailure(error); }
-        finally { updating = false; RestoreUpdateActions(); }
+        catch (Exception error) when (IsUpdateFailure(error))
+        {
+            if (IsDisposed || stopping) return;
+            downloadFailure = setupOpen ? UiText.Get("SetupFailed")
+                : launching ? UiText.Get("SetupLaunchFailed") : UpdateError(error, download: true);
+        }
+        finally
+        {
+            setupOpen = updating = false;
+            RestoreUpdateActions();
+        }
+        if (!IsDisposed && !stopping) await RefreshAppServerAsync();
     }
 
     private static bool IsUpdateFailure(Exception error) =>
-        error is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception;
+        error is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException or
+            HttpRequestException or System.ComponentModel.Win32Exception;
 
-    private void ReportUpdateFailure(Exception error)
+    private static string UpdateError(Exception error, bool download)
     {
-        if (IsDisposed || stopping) return;
-        var message = error is BridgeReleaseException { Error: BridgeReleaseError.AuthenticationRequired }
-            ? UiText.Get("UpdateSignIn")
-            : UiText.Get("UpdateVerificationFailed");
-        MessageBox.Show(this, message, Text);
+        var reason = error switch
+        {
+            BridgeReleaseException release => release.Error,
+            OperationCanceledException => BridgeReleaseError.Timeout,
+            UnauthorizedAccessException or IOException when download => BridgeReleaseError.DestinationUnavailable,
+            _ => BridgeReleaseError.Unavailable
+        };
+        return reason switch
+        {
+            BridgeReleaseError.AuthenticationRequired => UiText.Get("UpdateSignIn"),
+            BridgeReleaseError.RateLimited => UiText.Get("UpdateRateLimited"),
+            BridgeReleaseError.Timeout => download ? UiText.Get("SetupTimeout") : UiText.Get("ReleaseTimeout"),
+            BridgeReleaseError.InvalidRelease => UiText.Get("ReleaseInvalid"),
+            BridgeReleaseError.InvalidDownload => download ? UiText.Get("SetupInvalid") : UiText.Get("ReleaseInvalid"),
+            BridgeReleaseError.DestinationUnavailable => UiText.Get("SetupSaveFailed"),
+            _ => download ? UiText.Get("SetupUnavailable") : UiText.Get("UpdateCheckFailed")
+        };
     }
 
     private void RestoreUpdateActions()

@@ -80,9 +80,14 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /Clipboard.SetText\(supervisor.Settings.Address\)/);
   assert.match(window, /checkUpdates\.Click[^\n]+CheckForUpdatesAsync\(\)/);
   assert.match(window, /releaseTimer\.Tick[^\n]+CheckForUpdatesAsync\(reportResult: false\)/);
-  assert.match(window, /var compatibilityRefreshed = await RefreshAppServerAsync\(manual: reportResult\);[\s\S]*?var release = await client\.FindLatestAsync/);
-  assert.match(window, /if \(manual\)[\s\S]*?await catalog\.RefreshNowAsync\(identity, lifetime\.Token\)/);
-  assert.match(window, /if \(compatibilityRefreshed == false\)[\s\S]*?UiText\.Get\("CompatibilityRefreshFailed"\)/);
+  const updates = window.slice(window.indexOf('private void UpdateVersionLabels'));
+  assert.doesNotMatch(updates, /MessageBox|ShowDialog|CompatibilityWarningObserved|ReportUpdateFailure/);
+  assert.doesNotMatch(tray, /ObserveCompatibilityWarning/);
+  assert.match(updates, /await Task\.WhenAll\(RefreshAppServerAsync\(manual: reportResult\), CheckReleaseAsync\(\)\)/);
+  assert.match(updates, /manual\s*\? await catalog\.RefreshNowAsync\(identity, lifetime\.Token\)\s*: await catalog\.CheckAsync\(identity, lifetime\.Token\)/);
+  assert.match(updates, /BridgeCatalogError\.Timeout/);
+  assert.match(updates, /BridgeReleaseError\.Timeout/);
+  assert.match(updates, /UiText\.Get\("CompatibilityRefreshFailed"\)/);
   assert.match(english.get('CompatibilityRefreshFailed'), /Could not refresh the compatibility catalog/);
   assert.match(window, /CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;/);
   assert.doesNotMatch(window, /CanUseConnectionActions =>[^\n]+checkingUpdates/);

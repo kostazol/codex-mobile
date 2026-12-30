@@ -63,16 +63,18 @@ and revoke grants while Bridge waits for the App Server if local access works.
 
 ### Updates
 
-**Check now** refreshes a configured release channel and shows eligible Bridge
-updates. A background release check leaves the restart controls available.
+**Check now** checks the release channel and shared-mode compatibility in
+parallel. **Updates** shows the two results separately, including any
+download or Setup error. Manual and background checks leave the restart
+controls available and never open a notification or an alert dialog.
 **Download updates in the background** is on by default. Bridge remembers your
 choice, verifies the downloaded Setup and opens it for confirmation when you
 choose **Update Bridge**.
 [Installation and update steps](windows-installer.md#install-a-bridge-update)
 
 For a managed App Server, **Version details** shows the tested, installed
-and running versions. Bridge reports an untested version here and in a tray
-notification. Bridge updates preserve the selected App Server package. Startup,
+and running versions. Bridge reports an untested version in **Updates**.
+Bridge updates preserve the selected App Server package. Startup,
 restart and normal connection checks remain available.
 
 ### Connection

@@ -183,6 +183,8 @@ internal static partial class Program
         }
 
         await StableReleasePromotionProtocol();
+        await ReleaseCheckDeadlineProtocol();
+        await ReleaseTransportFailureProtocol(candidate);
     }
 
     private static async Task StableReleasePromotionProtocol()
@@ -246,6 +248,135 @@ internal static partial class Program
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    private static async Task ReleaseCheckDeadlineProtocol()
+    {
+        const string repository = "sample-owner/bridge-preview";
+        var clock = new UpdateCheckClock(requireSingleDeadline: true);
+        var requests = 0;
+        using (var client = new BridgeReleaseClient(new ReleaseResponse(request =>
+        {
+            requests++;
+            clock.Advance(TimeSpan.FromSeconds(31));
+            return request.RequestUri!.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal)
+                ? Json(Array.Empty<object>()) : Json(new { full_name = repository, @private = false });
+        }), NoReleaseCredential, new(repository, false), clock))
+            Check(await client.FindLatestAsync() is null && requests == 2,
+                "A release check could not complete within the extended deadline.");
+
+        clock = new UpdateCheckClock(requireSingleDeadline: true);
+        requests = 0;
+        using (var client = new BridgeReleaseClient(new ReleaseResponse(request =>
+        {
+            requests++;
+            clock.Advance(TimeSpan.FromSeconds(requests == 1 ? 89 : 1));
+            return request.RequestUri!.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal)
+                ? Json(Array.Empty<object>()) : Json(new { full_name = repository, @private = false });
+        }), NoReleaseCredential, new(repository, false), clock))
+            await Fails(() => client.FindLatestAsync(), BridgeReleaseError.Timeout);
+        Check(requests == 2, "The full release lookup did not retain a single 90-second deadline.");
+
+        using var caller = new CancellationTokenSource();
+        using var canceled = new BridgeReleaseClient(new ReleaseResponse(_ =>
+        {
+            caller.Cancel();
+            return Json(new { full_name = repository, @private = false });
+        }), NoReleaseCredential, new(repository, false), new UpdateCheckClock(requireSingleDeadline: true));
+        try
+        {
+            await canceled.FindLatestAsync(caller.Token);
+            throw new InvalidOperationException("A canceled release check reported a successful result.");
+        }
+        catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
+    }
+
+    private static async Task ReleaseTransportFailureProtocol(BridgeReleaseCandidate candidate)
+    {
+        const string repository = "sample-owner/bridge-preview";
+        const string repositoryPath = "/repos/" + repository;
+        const string setupPath = repositoryPath + "/releases/assets/2";
+        HttpResponseMessage Reply(HttpRequestMessage request, Func<HttpResponseMessage> failure) =>
+            request.RequestUri!.AbsolutePath == repositoryPath
+                ? Json(new { full_name = repository, @private = false }) : failure();
+        HttpResponseMessage Limited(HttpStatusCode status, string? header = null, string? value = null)
+        {
+            var response = new HttpResponseMessage(status);
+            if (header is not null) response.Headers.Add(header, value);
+            return response;
+        }
+        using (var anonymousLimited = new BridgeReleaseClient(new ReleaseResponse(_ => Limited(HttpStatusCode.TooManyRequests)),
+            NoReleaseCredential, new(repository, true)))
+            await Fails(() => anonymousLimited.FindLatestAsync(), BridgeReleaseError.RateLimited);
+
+        using (var privateDenied = new BridgeReleaseClient(new ReleaseResponse(request =>
+            request.Headers.Authorization is null ? Limited(HttpStatusCode.NotFound) :
+                Limited(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "1")),
+            _ => Task.FromResult<string?>("github_synthetic_credential"), new(repository, true)))
+            await Fails(() => privateDenied.FindLatestAsync(), BridgeReleaseError.AuthenticationRequired);
+
+        foreach (var (response, expected) in new (Func<HttpResponseMessage>, BridgeReleaseError)[]
+        {
+            (() => Limited(HttpStatusCode.TooManyRequests), BridgeReleaseError.RateLimited),
+            (() => Limited(HttpStatusCode.Forbidden, "X-RateLimit-Remaining", "0"), BridgeReleaseError.RateLimited),
+            (() => Limited(HttpStatusCode.Forbidden, "Retry-After", "60"), BridgeReleaseError.RateLimited),
+            (() => Limited(HttpStatusCode.RequestTimeout), BridgeReleaseError.Timeout),
+            (() => Limited(HttpStatusCode.GatewayTimeout), BridgeReleaseError.Timeout),
+            (() => Limited(HttpStatusCode.ServiceUnavailable), BridgeReleaseError.Unavailable),
+            (() => throw new HttpRequestException("Synthetic network failure."), BridgeReleaseError.Unavailable),
+            (() => throw new HttpRequestException("Synthetic network timeout.", new TimeoutException()), BridgeReleaseError.Timeout),
+            (() => new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenReleaseStream((int)candidate.Length,
+                new IOException("Synthetic interrupted response."))) }, BridgeReleaseError.Unavailable),
+            (() => new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenReleaseStream((int)candidate.Length,
+                new IOException("Synthetic stream timeout.", new TimeoutException()))) }, BridgeReleaseError.Timeout)
+        })
+        {
+            using var client = new BridgeReleaseClient(new ReleaseResponse(request => Reply(request, response)),
+                NoReleaseCredential, new(repository, false));
+            await Fails(() => client.FindLatestAsync(), expected);
+
+            var folder = Directory.CreateTempSubdirectory("codex-bridge-transport-fixture-").FullName;
+            try
+            {
+                await Fails(() => client.DownloadAsync(candidate, Path.Combine(folder, BridgeReleaseClient.SetupFileName)), expected);
+                Check(Directory.GetFileSystemEntries(folder).Length == 0, "A failed transfer left a partial update behind.");
+            }
+            finally { Directory.Delete(folder); }
+        }
+
+        var deadlineFolder = Directory.CreateTempSubdirectory("codex-bridge-deadline-fixture-").FullName;
+        try
+        {
+            var clock = new UpdateCheckClock(requireSingleDeadline: true);
+            var destination = Path.Combine(deadlineFolder, BridgeReleaseClient.SetupFileName);
+            using var client = new BridgeReleaseClient(new ReleaseResponse(request => Reply(request, () =>
+            {
+                Check(request.RequestUri!.AbsolutePath == setupPath, "The download requested an unexpected asset.");
+                clock.Advance(TimeSpan.FromMinutes(4));
+                return Limited(HttpStatusCode.OK);
+            })), NoReleaseCredential, new(repository, false), clock);
+            await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.Timeout);
+            Check(Directory.GetFileSystemEntries(deadlineFolder).Length == 0, "A timed out transfer left an executable or partial update behind.");
+
+            using var expired = new BridgeReleaseClient(new ReleaseResponse(request => Reply(request, () =>
+                request.RequestUri!.Host == "api.github.com" ? Redirect("https://release-assets.githubusercontent.com/?signed=expired") :
+                    Limited(HttpStatusCode.Forbidden))), NoReleaseCredential, new(repository, false));
+            await Fails(() => expired.DownloadAsync(candidate, destination), BridgeReleaseError.Unavailable);
+            Check(Directory.GetFileSystemEntries(deadlineFolder).Length == 0, "A denied signed URL left a partial update behind.");
+        }
+        finally { Directory.Delete(deadlineFolder); }
+    }
+
+    private static Task<string?> NoReleaseCredential(CancellationToken _) =>
+        throw new InvalidOperationException("An anonymous or rate-limited update requested credentials.");
+
+    private sealed class BrokenReleaseStream(int length, Exception failure) : MemoryStream(new byte[length])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(failure);
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromException<int>(failure);
     }
 
     private sealed class ReleaseResponse(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

@@ -267,8 +267,10 @@ internal static class LayoutCheck
         try { CheckPhonePairing(culture, capture); }
         finally { BridgeUi.ReadTheme(); }
         var desktopStartup = new SharedDesktopStartup(Path.Combine(dir, "test-startup"), Path.Combine(dir, "test-launcher"), _ => false);
+        var lookup = new TaskCompletionSource<BridgeReleaseCandidate?>();
+        var lookups = 0;
         using var form = new StatusWindow(settings, file, supervisor, new CodexLauncher(new Discovery()), new LoginStartup(file, settings),
-            SystemIcons.Information, () => Task.CompletedTask, desktopStartup);
+            SystemIcons.Information, () => Task.CompletedTask, desktopStartup, _ => { lookups++; return lookup.Task; });
         form.ShowInTaskbar = visible;
         if (visible) form.Text = "Bridge Overview Test";
         else form.Opacity = 0;
@@ -414,6 +416,50 @@ internal static class LayoutCheck
         form.ShowConnection();
         Assert(Field("releases").Visible && !Field("devices").Visible && Field("startCodex").Visible, "compact section");
         Render("compact-updates");
+        var check = (Button)Field("checkUpdates");
+        var observed = new TaskCompletionSource<ManagedAppServerStatus>();
+        Set(form, "appServerRead", observed.Task);
+        check.PerformClick();
+        check.PerformClick();
+        Assert(lookups == 1 && !check.Enabled && Field("restart").Enabled && check.Text == UiText.Get("CheckingGitHub"),
+            "release lookup starts while version discovery is pending, without locking the connection or starting a second check");
+        lookup.SetException(new BridgeReleaseException(BridgeReleaseError.Timeout));
+        Application.DoEvents();
+        Assert(Field("releaseStatus").Text == UiText.Get("ReleaseTimeout") && !check.Enabled &&
+            check.Text == UiText.Get("CheckingCompatibility"),
+            "the first completed check reports its own failure immediately");
+        observed.SetResult((ManagedAppServerStatus)Get(form, "appServer"));
+        Application.DoEvents();
+        Assert(check.Enabled && UpdateButtons().Length == 1, "failed lookup keeps the previous verified update available");
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(15);
+        var failure = new BridgeCompatibilityCheckResult(verified, false)
+        {
+            Error = BridgeCatalogError.Timeout, RequestAttempted = true, RetryAt = deadline
+        };
+        Call(form, "ShowCatalogResult", failure);
+        var failedCatalog = Field("catalogStatus").Text;
+        Call(form, "ShowCatalogResult", failure with { Error = BridgeCatalogError.Backoff, RequestAttempted = false });
+        Call(form, "ShowCatalogResult", new BridgeCompatibilityCheckResult(verified, false));
+        Assert(Field("warning").Text == UiText.Format("CachedCompatibility", UiText.CompatibilityVerified(verified.VerifiedOn)) &&
+            failedCatalog.Contains(UiText.Get("CatalogTimeout")) && failedCatalog.Contains(UiText.Format("CatalogRetry", deadline.ToLocalTime())) &&
+            failedCatalog == Field("catalogStatus").Text, "cache hits and backoff preserve the catalog failure and the last valid finding");
+        Set(form, "downloadFailure", UiText.Get("SetupSaveFailed"));
+        Call(form, "UpdateActions");
+        Render("compact-update-errors");
+        var messages = new[] { Field("warning"), Field("catalogStatus"), Field("releaseStatus"), Field("downloadStatus") };
+        Assert(messages.All(message => message.Visible && message.Text.Length > 0) &&
+            messages.Zip(messages.Skip(1)).All(pair => pair.First.Bottom <= pair.Second.Top) &&
+            Field("releaseStatus").Text == UiText.Get("ReleaseTimeout") && Field("downloadStatus").Text == UiText.Get("SetupSaveFailed"),
+            "compact Updates shows compatibility, catalog, release and Setup results on separate lines");
+        Call(form, "ShowCatalogResult", new BridgeCompatibilityCheckResult(verified, true) { RequestAttempted = true });
+        Assert(!Field("catalogStatus").Visible && Field("releaseStatus").Visible, "catalog recovery only clears its own failure");
+        Set(form, "showManagedVersions", false);
+        lookup = new();
+        lookup.SetResult(null);
+        check.PerformClick();
+        Assert(check.Enabled && lookups == 2 && !Field("downloadStatus").Visible &&
+            Field("releaseStatus").Text == UiText.Get("NoVerifiedUpdates") && UpdateButtons().Length == 0,
+            "a successful manual retry clears obsolete errors and reports no newer release inline");
         var fit = WindowPlacement.Fit(new Rectangle(-1200,0,1200,720),new Rectangle(5000,3000,2400,1300),new Size(445,392));
         Assert(fit == new Rectangle(-1200,0,1200,720),"monitor change");
         Directory.CreateDirectory(dir);

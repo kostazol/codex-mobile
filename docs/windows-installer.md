@@ -172,7 +172,17 @@ previous installation that has no update button.
 
 Later, open **Updates** in Bridge to see installed and available versions.
 Choose **Check now** to refresh the release channel, then use **Update Bridge**
-when a newer Bridge is available.
+when a newer Bridge is available. Bridge allows up to 90 seconds to check
+the release list and verify the release metadata. The compatibility catalog
+has its own 45-second limit. The two checks run in parallel.
+
+**Updates** shows results in the window, including timeouts, GitHub limits,
+access problems and invalid release data. A failed catalog refresh leaves
+the last known compatibility result marked as cached and shows when you
+can retry. A failed download, a checksum mismatch, a local write error
+and a failure to start Setup each have a separate message. Only **Update
+Bridge** opens Setup for confirmation.
+
 Public channels support anonymous reads. For a private channel, sign in through
 Git Credential Manager or GitHub CLI with repository read access. Bridge verifies
 the Setup asset against the release manifest and GitHub's asset metadata before

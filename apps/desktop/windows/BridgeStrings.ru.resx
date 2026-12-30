@@ -15,20 +15,27 @@
   <data name="BridgeLogin" xml:space="preserve"><value>Запускать Bridge при входе в Windows</value></data>
   <data name="BridgeStartFailed" xml:space="preserve"><value>Не удалось запустить подключение. Проверьте настройки и журнал. Другой сервер не изменён.</value></data>
   <data name="BridgeStopping" xml:space="preserve"><value>Bridge останавливается.</value></data>
-  <data name="BridgeUpdateAvailable" xml:space="preserve"><value>Доступно обновление Bridge.</value></data>
   <data name="BundledAppServer" xml:space="preserve"><value>Базовая версия App Server в установщике</value></data>
   <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="CachedCompatibility" xml:space="preserve"><value>{0} (из кеша)</value></data>
+  <data name="CatalogDeferred" xml:space="preserve"><value>Проверка совместимости отложена.</value></data>
+  <data name="CatalogIdentityMissing" xml:space="preserve"><value>Не удалось определить версию запущенного Desktop или App Server.</value></data>
+  <data name="CatalogInvalid" xml:space="preserve"><value>Каталог совместимости не прошёл проверку.</value></data>
+  <data name="CatalogRateLimited" xml:space="preserve"><value>GitHub ограничил запросы к каталогу совместимости.</value></data>
+  <data name="CatalogRetry" xml:space="preserve"><value>Повторите после {0:g}.</value></data>
+  <data name="CatalogTimeout" xml:space="preserve"><value>Истекло время ожидания каталога совместимости от GitHub.</value></data>
   <data name="ChangePort" xml:space="preserve"><value>Изменить порт</value></data>
   <data name="ChangingPort" xml:space="preserve"><value>Смена порта…</value></data>
   <data name="CheckBridgeRefresh" xml:space="preserve"><value>Проверьте Bridge и обновите список.</value></data>
   <data name="CheckForUpdates" xml:space="preserve"><value>Проверить обновления</value></data>
   <data name="CheckNow" xml:space="preserve"><value>Проверить</value></data>
+  <data name="CheckingCompatibility" xml:space="preserve"><value>Проверяем совместимость…</value></data>
   <data name="CheckingGitHub" xml:space="preserve"><value>Проверяем GitHub…</value></data>
   <data name="Close" xml:space="preserve"><value>Закрыть</value></data>
   <data name="ClosingHint" xml:space="preserve"><value>При закрытии окна Bridge продолжит работу</value></data>
   <data name="CollapseDetails" xml:space="preserve"><value>Свернуть сведения</value></data>
   <data name="CompatibilityChangesNeeded" xml:space="preserve"><value>Для этой связки в общем режиме нужны изменения Bridge.</value></data>
-  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Не удалось обновить каталог совместимости. Показан последний доступный статус.</value></data>
+  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Не удалось обновить каталог совместимости. Проверьте подключение к GitHub.</value></data>
   <data name="CompatibilityRequiresBridge" xml:space="preserve"><value>Для этой связки в общем режиме требуется Bridge {0}.</value></data>
   <data name="CompatibilityUnknown" xml:space="preserve"><value>Совместимость этих версий в общем режиме ещё не подтверждена.</value></data>
   <data name="CompatibilityVerified" xml:space="preserve"><value>Совместимость в общем режиме подтверждена {0:d}.</value></data>
@@ -56,7 +63,6 @@
   <data name="DeviceIdCopied" xml:space="preserve"><value>ID скопирован</value></data>
   <data name="DownloadPreferenceFailed" xml:space="preserve"><value>Bridge не удалось сохранить настройку загрузки.</value></data>
   <data name="DownloadUpdates" xml:space="preserve"><value>Загружать обновления заранее</value></data>
-  <data name="Downloading" xml:space="preserve"><value>Скачиваем…</value></data>
   <data name="DownloadingSetup" xml:space="preserve"><value>Загружается установщик…</value></data>
   <data name="HideToTray" xml:space="preserve"><value>Скрыть в трей</value></data>
   <data name="InstalledAppServer" xml:space="preserve"><value>Установленная версия App Server</value></data>
@@ -64,9 +70,8 @@
   <data name="LoadingPhones" xml:space="preserve"><value>Загрузка списка телефонов…</value></data>
   <data name="LocalPort" xml:space="preserve"><value>Локальный порт</value></data>
   <data name="ModeUnverified" xml:space="preserve"><value>Режим не подтверждён</value></data>
-  <data name="NoNewerUpdate" xml:space="preserve"><value>Для этой установки нет подтверждённого более свежего обновления.</value></data>
   <data name="NoPhones" xml:space="preserve"><value>Пока нет телефонов</value></data>
-  <data name="NoVerifiedUpdates" xml:space="preserve"><value>Нет доступных проверенных обновлений</value></data>
+  <data name="NoVerifiedUpdates" xml:space="preserve"><value>Новых проверенных версий Bridge нет.</value></data>
   <data name="OnThisPc" xml:space="preserve"><value>На этом ПК</value></data>
   <data name="OpenBridge" xml:space="preserve"><value>Открыть Bridge</value></data>
   <data name="OpeningDesktop" xml:space="preserve"><value>Bridge запускает Desktop.</value></data>
@@ -126,6 +131,8 @@
   <data name="Quit" xml:space="preserve"><value>Выйти</value></data>
   <data name="ReconnectPhone" xml:space="preserve"><value>Для повторного подключения понадобится новая ссылка или код.</value></data>
   <data name="RefreshPhones" xml:space="preserve"><value>Обновить список телефонов</value></data>
+  <data name="ReleaseInvalid" xml:space="preserve"><value>Сведения о выпуске Bridge не прошли проверку.</value></data>
+  <data name="ReleaseTimeout" xml:space="preserve"><value>Истекло время ожидания списка выпусков Bridge от GitHub. Повторите позже.</value></data>
   <data name="RestartBridge" xml:space="preserve"><value>Перезапустить Bridge</value></data>
   <data name="RestartDesktop" xml:space="preserve"><value>Перезапустить Desktop…</value></data>
   <data name="RestartInSharedMode" xml:space="preserve"><value>Перезапустить в общем режиме…</value></data>
@@ -138,9 +145,14 @@
   <data name="Running" xml:space="preserve"><value>Запущен</value></data>
   <data name="RunningAppServer" xml:space="preserve"><value>Запущенная версия App Server</value></data>
   <data name="SetDuringPairing" xml:space="preserve"><value>Указывается при привязке</value></data>
-  <data name="SetupDownloadPaused" xml:space="preserve"><value>Загрузка установщика прервалась. Bridge попробует снова.</value></data>
   <data name="SetupDownloaded" xml:space="preserve"><value>Установщик загружен.</value></data>
+  <data name="SetupFailed" xml:space="preserve"><value>Установщик завершился с ошибкой. Проверьте журнал установки.</value></data>
+  <data name="SetupInvalid" xml:space="preserve"><value>Скачанный установщик не прошёл проверку. Загрузите его ещё раз.</value></data>
+  <data name="SetupLaunchFailed" xml:space="preserve"><value>Установщик прошёл проверку, но запустить его не удалось.</value></data>
   <data name="SetupOpen" xml:space="preserve"><value>Открыт установщик…</value></data>
+  <data name="SetupSaveFailed" xml:space="preserve"><value>Не удалось сохранить установщик. Проверьте свободное место и права на запись.</value></data>
+  <data name="SetupTimeout" xml:space="preserve"><value>Истекло время ожидания загрузки установщика. Повторите позже.</value></data>
+  <data name="SetupUnavailable" xml:space="preserve"><value>Не удалось скачать установщик. Проверьте подключение к GitHub.</value></data>
   <data name="SharedLauncherFailed" xml:space="preserve"><value>Не удалось запустить Desktop через общий App Server. Восстановите установку Bridge через Setup.</value></data>
   <data name="SharedLauncherUnverified" xml:space="preserve"><value>Не удалось подтвердить общий сеанс Desktop. Проверьте его состояние и установленную версию Bridge.</value></data>
   <data name="SharedModeOn" xml:space="preserve"><value>Общий режим включён</value></data>
@@ -153,9 +165,9 @@
   <data name="Unknown" xml:space="preserve"><value>Неизвестно</value></data>
   <data name="UnnamedPhone" xml:space="preserve"><value>Телефон без имени</value></data>
   <data name="UpdateBridge" xml:space="preserve"><value>Обновить Bridge</value></data>
-  <data name="UpdateCheckFailed" xml:space="preserve"><value>Не удалось проверить обновления. Повторите проверку.</value></data>
+  <data name="UpdateCheckFailed" xml:space="preserve"><value>Не удалось получить сведения о выпусках Bridge с GitHub.</value></data>
+  <data name="UpdateRateLimited" xml:space="preserve"><value>GitHub ограничил запросы обновлений. Повторите позже.</value></data>
   <data name="UpdateSignIn" xml:space="preserve"><value>Войдите в GitHub через Git Credential Manager или GitHub CLI и проверьте доступ к настроенному репозиторию обновлений.</value></data>
-  <data name="UpdateVerificationFailed" xml:space="preserve"><value>Не удалось проверить выпуск или открыть установщик Bridge. Повторите из этой учётной записи Windows.</value></data>
   <data name="Updates" xml:space="preserve"><value>Обновления</value></data>
   <data name="VersionDetails" xml:space="preserve"><value>Сведения о версиях</value></data>
   <data name="WindowsCopyFailed" xml:space="preserve"><value>Windows не удалось скопировать. Попробуйте ещё раз.</value></data>

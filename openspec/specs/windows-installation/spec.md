@@ -178,6 +178,21 @@ managed App Server package selection.
   The manual check reports an unsuccessful catalog refresh and preserves
   the previous valid result. It also checks for Bridge releases independently.
 
+#### Scenario: Check for updates without interrupting work
+
+- **WHEN** a scheduled or manual update check starts
+- **THEN** Bridge checks the release channel and applicable compatibility
+  catalog in parallel, allowing 90 seconds for release discovery including
+  manifests and 45 seconds for the catalog request
+- **AND** **Updates** shows results independently in the window, without
+  modal alerts or tray notifications. A timeout, rate limit, access problem,
+  unavailable service and invalid data have distinct explanations. A catalog
+  failure marks any retained finding as cached and shows the retry time.
+  A cache hit or deferred retry cannot clear that failure.
+- **AND** download, verification, storage, preference and Setup launch errors
+  appear inline. Only the user's explicit update action can open Setup for
+  confirmation. Closing Setup before applying the update is a cancellation.
+
 #### Scenario: Record compatibility of an existing Bridge
 
 - **WHEN** live acceptance establishes compatibility on an already available

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -12,7 +13,14 @@ public enum BridgeCompatibilityStatus { Verified, Incompatible }
 
 public sealed record BridgeCompatibilityFinding(BridgeCompatibilityStatus Status, DateOnly VerifiedOn, Uri Evidence, string? FixedBridgeVersion);
 
-public sealed record BridgeCompatibilityCheckResult(BridgeCompatibilityFinding? Finding, bool Revalidated);
+public enum BridgeCatalogError { Timeout, Unavailable, InvalidCatalog, RateLimited, Backoff }
+
+public sealed record BridgeCompatibilityCheckResult(BridgeCompatibilityFinding? Finding, bool Revalidated)
+{
+    public BridgeCatalogError? Error { get; init; }
+    public DateTimeOffset? RetryAt { get; init; }
+    public bool RequestAttempted { get; init; }
+}
 
 public sealed class BridgeCompatibilityCatalog : IDisposable
 {
@@ -20,6 +28,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     internal const int MaximumCatalogBytes = 96 * 1024;
     private const int MaximumCacheBytes = 132 * 1024;
     private const int MaximumEntries = 256;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan UnverifiedLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(24);
     private static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 5 };
@@ -42,7 +51,8 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     private DateTimeOffset retryAt;
     private int failures;
     private long refreshSequence;
-    private bool lastRefreshSucceeded;
+    private BridgeCatalogError? lastRefreshError;
+    private bool refreshing;
     private int disposed;
 
     private sealed record Snapshot(DateTimeOffset CheckedAt, string? ETag, byte[] Body,
@@ -68,7 +78,10 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     }
 
     public async Task<BridgeCompatibilityFinding?> LookupAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default) =>
-        (await CheckAsync(identity, manual: false, ct).ConfigureAwait(false)).Finding;
+        (await CheckAsync(identity, ct).ConfigureAwait(false)).Finding;
+
+    public Task<BridgeCompatibilityCheckResult> CheckAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default) =>
+        CheckAsync(identity, manual: false, ct);
 
     public Task<BridgeCompatibilityCheckResult> RefreshNowAsync(BridgeCompatibilityIdentity identity, CancellationToken ct = default) =>
         CheckAsync(identity, manual: true, ct);
@@ -79,29 +92,36 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
         long sequence;
         lock (stateLock)
         {
-            if (!NeedsRefresh(identity, manual)) return new(GetCached(identity), false);
+            if (!refreshing && CachedResult(identity, manual) is { } cached) return cached;
             sequence = refreshSequence;
         }
 
         await refresh.WaitAsync(ct).ConfigureAwait(false);
+        var started = false;
         try
         {
             lock (stateLock)
             {
                 // A timer or another manual request may already have checked the same catalog.
-                if (refreshSequence != sequence) return new(GetCached(identity), lastRefreshSucceeded);
-                if (!NeedsRefresh(identity, manual)) return new(GetCached(identity), false);
+                if (refreshSequence != sequence) return RefreshResult(identity, lastRefreshError);
+                if (CachedResult(identity, manual) is { } cached) return cached;
+                refreshing = started = true;
             }
 
-            var revalidated = await RefreshAsync(manual, ct).ConfigureAwait(false);
+            var error = await RefreshAsync(manual, ct).ConfigureAwait(false);
             lock (stateLock)
             {
                 refreshSequence++;
-                lastRefreshSucceeded = revalidated;
-                return new(GetCached(identity), revalidated);
+                lastRefreshError = error;
+                refreshing = started = false;
+                return RefreshResult(identity, error);
             }
         }
-        finally { refresh.Release(); }
+        finally
+        {
+            if (started) lock (stateLock) refreshing = false;
+            refresh.Release();
+        }
     }
 
     private Snapshot? ReadState()
@@ -115,35 +135,50 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
     }
 
     // Called with stateLock held.
-    private bool NeedsRefresh(BridgeCompatibilityIdentity identity, bool manual)
+    private BridgeCompatibilityCheckResult? CachedResult(BridgeCompatibilityIdentity identity, bool manual)
     {
         var now = clock.GetUtcNow();
-        if (Volatile.Read(ref disposed) != 0 || now < retryAt) return false;
         var snapshot = ReadState();
-        if (manual || snapshot is null) return true;
-        if (snapshot.Findings.GetValueOrDefault(identity)?.Status == BridgeCompatibilityStatus.Verified) return false;
-        return now - snapshot.CheckedAt >= UnverifiedLifetime;
+        var finding = snapshot?.Findings.GetValueOrDefault(identity);
+        if (Volatile.Read(ref disposed) != 0) return new(finding, false) { Error = BridgeCatalogError.Unavailable };
+        if (!manual && snapshot is not null &&
+            (finding?.Status == BridgeCompatibilityStatus.Verified || now - snapshot.CheckedAt < UnverifiedLifetime)) return new(finding, false);
+        if (now < retryAt) return new(finding, false) { Error = BridgeCatalogError.Backoff, RetryAt = retryAt };
+        return null;
     }
 
-    private async Task<bool> RefreshAsync(bool manual, CancellationToken ct)
+    // Called with stateLock held, including when a waiting caller shares a completed refresh.
+    private BridgeCompatibilityCheckResult RefreshResult(BridgeCompatibilityIdentity identity, BridgeCatalogError? error) =>
+        new(ReadState()?.Findings.GetValueOrDefault(identity), error is null)
+        {
+            Error = error, RequestAttempted = true, RetryAt = error is null ? null : retryAt
+        };
+
+    private async Task<BridgeCatalogError?> RefreshAsync(bool manual, CancellationToken ct)
     {
         Snapshot? previous;
         lock (stateLock) previous = ReadState();
         using var request = new HttpRequestMessage(HttpMethod.Get, Source);
         if (previous?.ETag is { } tag) request.Headers.IfNoneMatch.ParseAdd(tag);
         if (manual) request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        using var timeout = new CancellationTokenSource(RequestTimeout, clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         TimeSpan? suggestedDelay = null;
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
             suggestedDelay = DelayFrom(response.Headers.RetryAfter);
-            var now = clock.GetUtcNow();
+            if (BridgeUpdateHttp.IsRateLimited(response))
+                return RecordFailure(BridgeCatalogError.RateLimited, suggestedDelay);
+            if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout)
+                return RecordFailure(BridgeCatalogError.Timeout, suggestedDelay);
+            if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NotModified))
+                return RecordFailure(BridgeCatalogError.Unavailable, suggestedDelay);
             Snapshot? next = null;
             if (response.StatusCode == HttpStatusCode.NotModified && previous?.ETag is not null)
             {
-                next = previous with { CheckedAt = now };
+                next = previous with { CheckedAt = clock.GetUtcNow() };
             }
             else if (response.StatusCode == HttpStatusCode.OK && response.Content.Headers.ContentLength is not (<= 0 or > MaximumCatalogBytes))
             {
@@ -151,13 +186,10 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
                 var buffer = new byte[MaximumCatalogBytes + 1];
                 var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, deadline.Token).ConfigureAwait(false);
                 if (length is > 0 and <= MaximumCatalogBytes && Parse(buffer.AsMemory(0, length)) is { } findings)
-                    next = new(now, ValidTag(response.Headers.ETag?.ToString()), buffer[..length], findings);
+                    next = new(clock.GetUtcNow(), ValidTag(response.Headers.ETag?.ToString()), buffer[..length], findings);
             }
-            if (next is null)
-            {
-                RecordFailure(suggestedDelay);
-                return false;
-            }
+            deadline.Token.ThrowIfCancellationRequested();
+            if (next is null) return RecordFailure(BridgeCatalogError.InvalidCatalog, suggestedDelay);
 
             lock (stateLock)
             {
@@ -166,23 +198,25 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
                 retryAt = default;
             }
             WriteCache(next);
-            return true;
+            return null;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (JsonException)
         {
-            RecordFailure(suggestedDelay);
+            return RecordFailure(BridgeCatalogError.InvalidCatalog, suggestedDelay);
         }
-        catch (Exception error) when (error is HttpRequestException or IOException or JsonException or ObjectDisposedException)
+        catch (Exception error) when (error is HttpRequestException or IOException or ObjectDisposedException or
+            OperationCanceledException or TimeoutException or SocketException)
         {
-            RecordFailure(suggestedDelay);
+            ct.ThrowIfCancellationRequested();
+            return RecordFailure(timeout.IsCancellationRequested || BridgeUpdateHttp.IsTimeout(error)
+                ? BridgeCatalogError.Timeout : BridgeCatalogError.Unavailable, suggestedDelay);
         }
-        return false;
     }
 
     private TimeSpan? DelayFrom(RetryConditionHeaderValue? retry) =>
         retry?.Delta ?? (retry?.Date is { } date ? date - clock.GetUtcNow() : null);
 
-    private void RecordFailure(TimeSpan? suggestedDelay)
+    private BridgeCatalogError RecordFailure(BridgeCatalogError error, TimeSpan? suggestedDelay)
     {
         lock (stateLock)
         {
@@ -191,6 +225,7 @@ public sealed class BridgeCompatibilityCatalog : IDisposable
             var delay = suggestedDelay is { } retry && retry > defaultDelay ? retry : defaultDelay;
             retryAt = clock.GetUtcNow() + (delay < MaximumBackoff ? delay : MaximumBackoff);
         }
+        return error;
     }
 
     private Snapshot? ReadCache()

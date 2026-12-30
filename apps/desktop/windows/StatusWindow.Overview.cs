@@ -42,7 +42,10 @@ internal sealed partial class StatusWindow
     private readonly Label nextBridge = Label("", 9.5f, true);
     private readonly Button versions = IconButton("\uE946", UiText.Get("VersionDetails"));
     private readonly Label warning = Label("", 9.5f);
+    private readonly Label catalogStatus = Label("", 9.5f);
+    private readonly Label releaseStatus = Label("", 9.5f);
     private readonly Label downloadStatus = Label("", 9.5f);
+    private readonly Label preferenceStatus = Label("", 9.5f);
     private readonly Label closingHint = Label(UiText.Get("ClosingHint"), 9);
     private readonly Button quit = Button(UiText.Get("Quit"), quiet: true, glyph: "\uE7E8");
     private readonly Button hide = Button(UiText.Get("HideToTray"), glyph: "\uE8B7");
@@ -58,7 +61,7 @@ internal sealed partial class StatusWindow
         devices.Controls.Add(phones);
         network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort, login, desktopLogin]);
         releases.Controls.AddRange([updatesTitle, checkUpdates, bridgeIcon, bridgeCaption, bridgeVersion, nextBridge, serverIcon, serverCaption, versions,
-            serverVersion, warning, installBridge, downloadStatus, downloadUpdates]);
+            serverVersion, warning, catalogStatus, releaseStatus, installBridge, downloadStatus, preferenceStatus, downloadUpdates]);
         body.Controls.AddRange([hero, statusDot, status, originCaption, phoneAddress, copyPhone, folds[0], devices, folds[1], network, folds[2], releases]);
         canvas.Controls.Add(body);
         footer.Controls.AddRange([quit, closingHint, hide]);
@@ -262,19 +265,22 @@ internal sealed partial class StatusWindow
         var release = candidate;
         showBridge = release is not null && CanInstallBridge(release);
         updatesTitle.Text = UiText.Get("Updates") + (showBridge ? "  ·  1" : "");
-        folds[2].Text = updatesTitle.Text + (compatibilityAttention ? "   ⚠" : "") + "    ▾";
+        var attention = compatibilityAttention || catalogStatus.Text.Length > 0 || releaseFailure is not null ||
+            downloadFailure is not null || preferenceStatus.Text.Length > 0;
+        folds[2].Text = updatesTitle.Text + (attention ? "   ⚠" : "") + "    ▾";
         warning.ForeColor = compatibilityAttention ? Amber : Success;
+        catalogStatus.ForeColor = preferenceStatus.ForeColor = Amber;
         bridgeVersion.Text = installedVersion ?? Unknown;
         serverVersion.Text = appServer.InstalledVersion ?? Unknown;
         nextBridge.Text = showBridge ? "→  " + release!.Version : "";
         serverIcon.Visible = serverCaption.Visible = serverVersion.Visible = versions.Visible = showManagedVersions;
         checkUpdates.Visible = downloadUpdates.Visible = hasUpdateChannel;
         installBridge.Visible = showBridge;
-        var text = DownloadStatus();
-        if (checkFailed) text = UiText.Get("UpdateCheckFailed");
-        else if (!showBridge && releaseChecked && !checkingUpdates) text = UiText.Get("NoVerifiedUpdates");
-        downloadStatus.Text = hasUpdateChannel ? text : "";
-        downloadStatus.ForeColor = checkFailed || backgroundDownloadFailed ? Amber : Muted;
+        releaseStatus.Text = releaseFailure ??
+            (releaseChecked && !showBridge ? UiText.Get("NoVerifiedUpdates") : "");
+        releaseStatus.ForeColor = releaseFailure is null ? Muted : Amber;
+        downloadStatus.Text = hasUpdateChannel ? DownloadStatus() : "";
+        downloadStatus.ForeColor = downloadFailure is null ? Muted : Amber;
     }
 
     private void ShowVersions()

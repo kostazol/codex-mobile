@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,8 +11,28 @@ namespace CodexMobile.Host;
 public sealed record BridgeReleaseCandidate(string Version, string Tag, string SourceCommit, string FileName,
     string Sha256, long Length, long AssetId, AppServerCompatibility? AppServer = null);
 
-public enum BridgeReleaseError { AuthenticationRequired, Unavailable, InvalidRelease, InvalidDownload, DestinationUnavailable }
+public enum BridgeReleaseError
+{
+    AuthenticationRequired, Unavailable, InvalidRelease, InvalidDownload, DestinationUnavailable, Timeout, RateLimited
+}
 internal sealed record BridgeReleaseChannel(string Repository, bool AllowPrivateAccess);
+
+internal static class BridgeUpdateHttp
+{
+    public static bool IsTimeout(Exception error)
+    {
+        for (Exception? detail = error; detail is not null; detail = detail.InnerException)
+            if (detail is TimeoutException or SocketException { SocketErrorCode: SocketError.TimedOut })
+                return true;
+        return false;
+    }
+
+    public static bool IsRateLimited(HttpResponseMessage response, bool githubApi = true) =>
+        response.StatusCode == HttpStatusCode.TooManyRequests ||
+        githubApi && response.StatusCode == HttpStatusCode.Forbidden &&
+            (response.Headers.RetryAfter is not null ||
+             response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Any(value => value.Trim() == "0"));
+}
 
 public sealed class BridgeReleaseException(BridgeReleaseError error) : IOException(error.ToString())
 {
@@ -39,15 +60,18 @@ public sealed class BridgeReleaseClient : IDisposable
     private readonly Func<CancellationToken, Task<string?>> credential;
     private readonly BridgeReleaseChannel? channel;
     private readonly Uri? apiRoot;
+    private readonly TimeProvider clock;
 
     private sealed record Asset(long Id, string Name, long Length, string Sha256);
     private sealed record Release(string Tag, (Version Product, int Preview) Order, Asset Manifest, Asset Setup, Asset? AppServer);
 
-    internal BridgeReleaseClient(HttpMessageHandler handler, Func<CancellationToken, Task<string?>> credential, BridgeReleaseChannel? channel)
+    internal BridgeReleaseClient(HttpMessageHandler handler, Func<CancellationToken, Task<string?>> credential,
+        BridgeReleaseChannel? channel, TimeProvider? timeProvider = null)
     {
         http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         this.credential = credential;
         this.channel = channel;
+        clock = timeProvider ?? TimeProvider.System;
         if (channel is not null)
         {
             if (!ValidRepository(channel.Repository)) throw new ArgumentException("Invalid update repository.", nameof(channel));
@@ -103,8 +127,8 @@ public sealed class BridgeReleaseClient : IDisposable
 
     public async Task<BridgeReleaseCandidate?> FindLatestAsync(CancellationToken ct = default)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90), clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
         {
             var token = await VerifyRepositoryAsync(deadline.Token).ConfigureAwait(false);
@@ -133,23 +157,24 @@ public sealed class BridgeReleaseClient : IDisposable
                 if (rows.GetArrayLength() < PageSize) break;
             }
 
+            deadline.Token.ThrowIfCancellationRequested();
             if (latest is null) return null;
             using var manifest = new MemoryStream((int)latest.Manifest.Length);
             await TransferAsync(latest.Manifest, token, manifest, deadline.Token).ConfigureAwait(false);
             using var document = JsonDocument.Parse(manifest.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
             var candidate = ReadManifest(document.RootElement, latest);
+            deadline.Token.ThrowIfCancellationRequested();
             if (latest.AppServer is not { } native) return candidate;
             using var compatibility = new MemoryStream((int)native.Length);
             await TransferAsync(native, token, compatibility, deadline.Token).ConfigureAwait(false);
             using var nativeDocument = JsonDocument.Parse(compatibility.ToArray(), new JsonDocumentOptions { MaxDepth = 4 });
             var appServer = AppServerCompatibility.Parse(nativeDocument.RootElement)
                 ?? throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
+            deadline.Token.ThrowIfCancellationRequested();
             return candidate with { AppServer = appServer };
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
-        catch (HttpRequestException)
-        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (OperationCanceledException error) when (!ct.IsCancellationRequested)
+        { throw new BridgeReleaseException(timeout.IsCancellationRequested ? BridgeReleaseError.Timeout : NetworkError(error)); }
         catch (JsonException)
         { throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease); }
     }
@@ -169,8 +194,8 @@ public sealed class BridgeReleaseClient : IDisposable
         if (!Path.IsPathFullyQualified(destination) || Path.GetFileName(destination) != SetupFileName)
             throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable);
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(4));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4), clock);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         var staging = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         var created = false;
         try
@@ -196,10 +221,8 @@ public sealed class BridgeReleaseClient : IDisposable
             File.Move(staging, destination);
             created = false;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
-        catch (HttpRequestException)
-        { throw new BridgeReleaseException(BridgeReleaseError.Unavailable); }
+        catch (OperationCanceledException error) when (!ct.IsCancellationRequested)
+        { throw new BridgeReleaseException(timeout.IsCancellationRequested ? BridgeReleaseError.Timeout : NetworkError(error)); }
         catch (Exception error) when (error is IOException and not BridgeReleaseException or UnauthorizedAccessException)
         { throw new BridgeReleaseException(BridgeReleaseError.DestinationUnavailable); }
         finally
@@ -221,7 +244,7 @@ public sealed class BridgeReleaseClient : IDisposable
             RequireRepository(repository.RootElement, channel, JsonValueKind.False);
             return null;
         }
-        if (anonymous.StatusCode != HttpStatusCode.NotFound) throw new BridgeReleaseException(BridgeReleaseError.Unavailable);
+        if (anonymous.StatusCode != HttpStatusCode.NotFound) RequireOk(anonymous);
         if (!channel.AllowPrivateAccess) throw new BridgeReleaseException(BridgeReleaseError.InvalidRelease);
 
         var token = await credential(ct).ConfigureAwait(false);
@@ -266,12 +289,13 @@ public sealed class BridgeReleaseClient : IDisposable
             location.Fragment.Length != 0 || location.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
             throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
         using var redirected = await SendAsync(location, BinaryType, null, ct).ConfigureAwait(false);
-        await VerifyAssetAsync(redirected, asset, target, ct).ConfigureAwait(false);
+        await VerifyAssetAsync(redirected, asset, target, ct, githubApi: false).ConfigureAwait(false);
     }
 
-    private static async Task VerifyAssetAsync(HttpResponseMessage response, Asset asset, Stream target, CancellationToken ct)
+    private static async Task VerifyAssetAsync(HttpResponseMessage response, Asset asset, Stream target, CancellationToken ct,
+        bool githubApi = true)
     {
-        RequireOk(response);
+        RequireOk(response, githubApi);
         if (response.Content.Headers.ContentLength is long length && length != asset.Length ||
             response.Content.Headers.ContentEncoding.Count != 0)
             throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
@@ -288,20 +312,30 @@ public sealed class BridgeReleaseClient : IDisposable
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accepts));
         if (location.Host == "api.github.com") request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        try
+        {
+            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested)
+            {
+                response.Dispose();
+                ct.ThrowIfCancellationRequested();
+            }
+            return response;
+        }
+        catch (Exception error) when (IsTransportFailure(error)) { throw TransportFailure(error, ct); }
     }
 
     private static async Task<long> CopyAsync(HttpResponseMessage response, Stream target, long limit, IncrementalHash? hash, CancellationToken ct)
     {
         if (response.Content.Headers.ContentLength > limit)
             throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
-        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var stream = await OpenResponseStreamAsync(response, ct).ConfigureAwait(false);
         var buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
             long total = 0;
             int count;
-            while ((count = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) != 0)
+            while ((count = await ReadResponseAsync(stream, buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) != 0)
             {
                 total += count;
                 if (total > limit) throw new BridgeReleaseException(BridgeReleaseError.InvalidDownload);
@@ -313,10 +347,38 @@ public sealed class BridgeReleaseClient : IDisposable
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
-    private static void RequireOk(HttpResponseMessage response)
+    private static async Task<Stream> OpenResponseStreamAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try { return await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false); }
+        catch (Exception error) when (IsTransportFailure(error)) { throw TransportFailure(error, ct); }
+    }
+
+    private static async ValueTask<int> ReadResponseAsync(Stream stream, Memory<byte> buffer, CancellationToken ct)
+    {
+        try { return await stream.ReadAsync(buffer, ct).ConfigureAwait(false); }
+        catch (Exception error) when (IsTransportFailure(error)) { throw TransportFailure(error, ct); }
+    }
+
+    private static bool IsTransportFailure(Exception error) =>
+        error is HttpRequestException or SocketException or TimeoutException or IOException and not BridgeReleaseException;
+
+    private static BridgeReleaseException TransportFailure(Exception error, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return new BridgeReleaseException(NetworkError(error));
+    }
+
+    private static BridgeReleaseError NetworkError(Exception error) =>
+        BridgeUpdateHttp.IsTimeout(error) ? BridgeReleaseError.Timeout : BridgeReleaseError.Unavailable;
+
+    private static void RequireOk(HttpResponseMessage response, bool githubApi = true)
     {
         if (response.StatusCode == HttpStatusCode.OK) return;
-        throw new BridgeReleaseException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+        if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout)
+            throw new BridgeReleaseException(BridgeReleaseError.Timeout);
+        if (BridgeUpdateHttp.IsRateLimited(response, githubApi))
+            throw new BridgeReleaseException(BridgeReleaseError.RateLimited);
+        throw new BridgeReleaseException(githubApi && (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             ? BridgeReleaseError.AuthenticationRequired : BridgeReleaseError.Unavailable);
     }
 
