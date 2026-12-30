@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { assertReleasePath } from './release-paths.mjs';
 
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
@@ -206,7 +207,34 @@ export async function withDiagnosticChat(options, check) {
         pending.finally(() => pendingStarts.delete(pending)).catch(() => {});
         return pending;
     }
-    const context = Object.freeze({ threadId: ownedThreadId, runId, title,
+    // A cold catalog can lag native execution. Reconcile only the owned ID,
+    // and accept evidence only from a new unfiltered read on the same turn.
+    async function readRunningCatalog({ mobile, readActiveTurn, turnId }) {
+      const confirm = async () => {
+        owned();
+        requireThat(!admissionClosed && !receipt.deliveryUncertain && !pendingStarts.size &&
+          receipt.starts.some(item => item.acknowledged) && uuid(turnId), 'diagnostic_catalog_not_admitted');
+        requireThat(await readActiveTurn(ownedThreadId) === turnId, 'diagnostic_active_turn_changed');
+      };
+      await confirm();
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const reply = await mobile('/v1/threads');
+        requireThat(reply.status === 200 && Array.isArray(reply.value?.priority) && Array.isArray(reply.value.recent)
+          && typeof reply.etag === 'string' && reply.etag.trim(), 'diagnostic_catalog_invalid');
+        const priority = reply.value.priority.filter(row => row.id === ownedThreadId);
+        const recent = reply.value.recent.filter(row => row.id === ownedThreadId);
+        requireThat(priority.length + recent.length <= 1, 'duplicate_active_row');
+        await confirm();
+        if (priority[0]?.phase === 'running') return reply;
+        if (attempt === 0) {
+          const hint = await mobile('/v1/threads/lookup?ids=' + encodeURIComponent(ownedThreadId));
+          requireThat(hint.status === 200, 'diagnostic_lookup_unavailable');
+        }
+        if (attempt < 5) await delay(1500);
+      }
+      requireThat(false, 'active_chat_not_visible_after_refresh');
+    }
+    const context = Object.freeze({ threadId: ownedThreadId, runId, title, readRunningCatalog,
       startDesktop: payload => start(payload, 'desktop'), startTurn: payload => start(payload, 'native') });
     value = await check(context); receipt.checkPassed = true; await save('checked');
   } catch (error) {

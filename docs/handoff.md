@@ -1,5 +1,18 @@
 # Local operation
 
+## Reuse verified builds on a later publication request
+
+Delivery tooling now checks proposed versions, retains admitted local
+packages and prepares them from the original producer. Local fixtures cover
+delayed publication, release link changes, modified artifacts and recovery
+of cleaned APK outputs. Catalog security refresh, diagnostic catalog reads
+and local emulator reuse have focused coverage. No new release or installed
+server change is part of this tooling task. Check the current validation
+receipt for final admission. For the next product fix, start with
+`node scripts/mobile.mjs deliver preflight --targets apk --tag v<version>`
+using its actual version and affected platforms. See
+[retention and publication](test-validation.md#retain-a-verified-release).
+
 ## Published composer and history recovery release
 
 Stable v0.11.150 publishes Android (versionCode 158), Windows Bridge and the

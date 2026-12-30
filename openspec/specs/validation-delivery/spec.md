@@ -118,7 +118,8 @@ explicitly requested controlled benchmark checks pending for local completion.
 #### Scenario: Select C# fixture families and reuse an owned emulator
 
 - **WHEN** a local validation selects reviewed C# classes or consecutive
-  current-APK composer, queue and storage-recovery profiles
+  current-APK C# native selections, composer, queue, storage recovery, lazy
+  history, confirmations or questions
 - **THEN** the C# worker prepares the selected oracle families in an owned
   directory. The Android profiles can lease one runner-owned emulator in turn
   with fresh package state, pairing and server fixtures. Each profile retains
@@ -139,6 +140,28 @@ explicitly requested controlled benchmark checks pending for local completion.
 - **THEN** it checks the affected tooling and functional APK without requiring
   repeated D8/R8 measurements. The paired experiment remains available on an
   explicit performance or all recheck.
+
+#### Scenario: Publish an unchanged verified build later
+
+- **WHEN** a clean admitted producer has a locally retained release and the
+  owner later requests its publication
+- **THEN** preparation selects the matching release, checks the description
+  before collecting evidence and verifies the current admission, signed APK
+  and instrumentation pair, requested package hashes and applicable qualification.
+  It can restore missing Gradle outputs from the exact raw execution. It never
+  overwrites mismatched bytes or runs builds or tests.
+- **AND** local preflight and retention have no publication authority. A new
+  version conflicting with installed Setup is rejected before validation.
+
+#### Scenario: Admit release documentation after packaging
+
+- **WHEN** the current admitted commit descends from the retained producer
+  and differs only in allowlisted release guides, READMEs or the handoff
+- **THEN** the release keeps its tag on that producer and main includes the
+  admitted documentation. Other changed inputs block retained delivery.
+  Generated Bridge report and catalog commits require refreshed secret
+  coverage of current inputs and history. Reusing the parent's unchanged
+  source and dependency checks cannot extend their original expiration.
 
 #### Scenario: Deliver an admitted candidate
 

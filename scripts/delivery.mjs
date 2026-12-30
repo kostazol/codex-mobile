@@ -7,13 +7,15 @@ import {admitImpactValidation} from './impact-validation.mjs';
 import {safeImpactDirectory,impactDirectory,readJson,validateProof} from './impact-proof.mjs';
 import {featureSourceDigest} from './feature-inventory.mjs';
 import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
-import {ensureCurrentSecurityReceipt,requireCurrentSecurityReceipt} from './security.mjs';
+import {ensureCompatibilitySecurityReceipt,requireCurrentSecurityReceipt} from './security.mjs';
 import {assertReleasePath} from './release-paths.mjs';
 import {defaultBridgeReleaseTag,freezeBridgeSetup,isBridgeReleaseTag,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
 import {defaultMacReleaseTag,freezeMacServer,verifyFrozenMacServer} from './delivery-macos.mjs';
 import {readDeliveryConfig} from './delivery-config.mjs';
-import {freezeReleaseNotes,readFrozenReleaseNotes} from './delivery-notes.mjs';
-import {requiresBridgeCatalog,prepareBridgeCompatibilityCompanion,verifyBridgeCompatibilityCompanion,verifyPublicBridgeCatalog} from './delivery-bridge-compatibility.mjs';
+import {checkReleaseNotes,freezeReleaseNotes,readFrozenReleaseNotes} from './delivery-notes.mjs';
+import {requiresBridgeCatalog,qualifyBridgeCompatibility,prepareBridgeCompatibilityCompanion,verifyBridgeCompatibilityCompanion,verifyPublicBridgeCatalog} from './delivery-bridge-compatibility.mjs';
+import {admittedBuild,preflightRelease,qualificationFiles,readCandidate,retainedTags,saveCandidate,verifyReleaseAncestry,
+ requireRetainTargets} from './delivery-candidate.mjs';
 const ensure=(ok,message)=>{if(!ok)throw Error(message);};
 function requirePublicApk(config,distribution) {
  if(!config.private&&distribution)ensure(distribution.ownerPushConfigured===false,
@@ -59,6 +61,16 @@ export function assertDeliveryOrigin(origin,repository) {
  ensure(url.hostname==='github.com'&&['https:','ssh:'].includes(url.protocol)&&!url.password&&!url.search&&!url.hash&&['/'+repository,'/'+repository+'.git'].includes(url.pathname)
   &&(url.protocol==='https:'?!url.username&&!url.port:url.username==='git'&&['','22'].includes(url.port)),'Unexpected source remote');
 }
+async function acceptedSecurityReport(root,admission) {
+ const security=admission.security;
+ ensure(security,'Missing accepted security evidence');
+ ensure(/^\.local\/impact-validation\/objects\/[a-f0-9]{64}$/.test(security.file)&&security.file.endsWith(security.sha256),'Invalid security evidence reference');
+ const file=path.join(root,security.file);
+ await assertReleasePath(file,[path.join(root,'.local/bff')]);
+ const bytes=await readFile(file);
+ ensure(hash(bytes)===security.sha256,'Accepted security report changed');
+ return JSON.parse(bytes);
+}
 /** Read-only checks: never call a builder, test runner or network publisher here. */
 export async function validateDeliveryCandidate(root,admission,{inspect=inspectDistributionApk,security=requireCurrentSecurityReceipt,securityReport}={}) {
  ensure(!await lstat(path.join(root,'.local/validation-runner.lock')).catch(e=>{if(e.code!=='ENOENT')throw e;return null;}),'Validation is running');
@@ -69,8 +81,7 @@ export async function validateDeliveryCandidate(root,admission,{inspect=inspectD
  ensure(admission.sourceSha256===await featureSourceDigest(root),'Delivery source differs from accepted source');
  const policy=await readJson(path.join(root,'contracts/test-impact.json'));ensure(hash(stable(policy))===admission.policySha256,'Delivery impact policy changed');
  for(const item of admission.proofs){const proof=await validateProof(root,item.reference,{stage:item.stage,key:item.key});ensure(proof.executionSchema===2&&proof.phase==='raw-exit'&&proof.processExitCode===0&&item.collection?.passed===true,'Incomplete raw execution/collection');}
- let acceptedSecurity;
- if(admission.security){ensure(/^\.local\/impact-validation\/objects\/[a-f0-9]{64}$/.test(admission.security.file)&&admission.security.file.endsWith(admission.security.sha256),'Invalid security evidence reference');const bytes=await readFile(path.join(root,admission.security.file));ensure(hash(bytes)===admission.security.sha256,'Accepted security report changed');acceptedSecurity=JSON.parse(bytes);}else throw Error('Missing accepted security evidence');
+ const acceptedSecurity=await acceptedSecurityReport(root,admission);
  if(admission.distribution){
   const config=await readDeliveryConfig(root);
   const actual=await inspect(path.join(root,distributionPaths.apk));
@@ -79,38 +90,115 @@ export async function validateDeliveryCandidate(root,admission,{inspect=inspectD
   await security(securityReport??acceptedSecurity);return actual;
  }await security(securityReport??acceptedSecurity);return null;
 }
+/** Save only admitted local bytes. Release timing and authorization start separately. */
+export async function retainDelivery(root,{targets,tag,bridgeSetup,macosBuild,bridgeActivation,bridgeAcceptance},
+ {validate=validateDeliveryCandidate,repositoryGit=git,qualify=qualifyBridgeCompatibility}={}) {
+ requireRetainTargets(targets);
+ ensure(isBridgeReleaseTag(tag),'Provide the retained --tag');
+ const directory=await safeImpactDirectory(root);
+ const admission=await readJson(path.join(directory,'admission.json'));
+ const source=repositoryGit(root,['rev-parse','HEAD']).trim();
+ ensure(admission.producer===source&&!repositoryGit(root,['status','--porcelain']).trim(),'Retain the clean validated commit before editing release documentation');
+ const distribution=distributionForPublication(await validate(root,admission),targets);
+ const config=await readDeliveryConfig(root,{requireRepository:true});
+ requirePublicApk(config,distribution);
+ requireArtifactTargets(targets,distribution,bridgeSetup,macosBuild);
+ artifactPrerelease(tag,distribution);
+ const release={tag,source,sourceSha256:admission.sourceSha256,repository:config.repository,private:config.private};
+ const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,release):null;
+ const macos=macosBuild?await freezeMacServer(root,directory,macosBuild,release):null;
+ const qualification=await qualificationFiles(root,bridgeActivation,bridgeAcceptance);
+ const catalog=requiresBridgeCatalog(config,bridge);
+ ensure(!qualification||catalog,'Bridge qualification requires a public Setup');
+ if(catalog){
+  await qualify(root,{...release,bridge,activationFile:bridgeActivation,acceptanceFile:bridgeAcceptance},repositoryGit);
+ }
+ if(distribution)await freezeApk(root,directory,distribution);
+ ensure(repositoryGit(root,['rev-parse','HEAD']).trim()===source&&!repositoryGit(root,['status','--porcelain']).trim(),
+  'Source changed while retaining the candidate');
+ return saveCandidate(root,{schema:1,...release,targets:[...targets].sort(),build:admittedBuild(admission),bridge,macos,qualification});
+}
+
 export async function prepareDelivery(root,{tag,bridgeSetup,macosBuild,notesFile,bridgeActivation,bridgeAcceptance}={},
  {admit=admitImpactValidation,validate=validateDeliveryCandidate,repositoryGit=git,prepareCompatibility=prepareBridgeCompatibilityCompanion}={}) {
- const admission=await admit(root),admittedDistribution=await validate(root,admission);
- const config=await readDeliveryConfig(root,{requireRepository:true});
  const active=await readDeliveryRequest(root);
  const pending=active?.readyAt?null:active;
+ if(pending&&bridgeSetup&&!pending.targets.includes('bridge'))throw Error('The Windows installer must match the requested targets');
+ if(pending&&macosBuild&&!pending.targets.includes('macos'))throw Error('The macOS build must match the requested targets');
+ const artifacts=pending?.targets.filter(target=>['apk','bridge','macos'].includes(target));
+ if(notesFile||tag||bridgeSetup||macosBuild||artifacts?.length){
+  await checkReleaseNotes(root,notesFile);
+ }
+ if(!tag&&!bridgeSetup&&!macosBuild&&artifacts?.length){
+  const head=repositoryGit(root,['rev-parse','HEAD']).trim();
+  const matches=[];
+  for(const name of await retainedTags(root)){
+   if(name.includes('-'))continue;
+   const candidate=await readCandidate(root,name);
+   if(candidate?.source===head&&artifacts.every(target=>candidate.targets.includes(target)))matches.push(name);
+  }
+  ensure(matches.length<=1,'Multiple retained builds match. Select the intended --tag');
+  tag=matches[0];
+ }
+ const selected=pending&&tag?await readCandidate(root,tag):null;
+ if(selected){
+  ensure(artifacts.every(target=>selected.targets.includes(target)),'Retained build does not cover the requested targets');
+  verifyReleaseAncestry(root,selected.source,repositoryGit(root,['rev-parse','HEAD']).trim(),repositoryGit);
+ }
+ const admission=await admit(root,selected?.build?{retainedBuild:selected.build}:{}),admittedDistribution=await validate(root,admission);
+ const config=await readDeliveryConfig(root,{requireRepository:true});
  // A standalone macOS build receipt does not request publication of an APK used by validation.
  const targets=pending?.targets??(macosBuild?['macos',...(bridgeSetup?['bridge']:[])]:undefined);
  const distribution=distributionForPublication(admittedDistribution,targets);
  requirePublicApk(config,distribution);
- requireArtifactTargets(targets,distribution,bridgeSetup,macosBuild);
- const hasArtifacts=distribution||bridgeSetup||macosBuild;
  if(distribution)tag??='v'+distribution.versionName;
  else if(bridgeSetup)tag??=await defaultBridgeReleaseTag(root,bridgeSetup);
  else if(macosBuild)tag??=await defaultMacReleaseTag(root,macosBuild);
+ const retained=selected??(pending&&tag?await readCandidate(root,tag):null);
+ const reuseBridge=retained?.bridge&&targets.includes('bridge');
+ const reuseMac=retained?.macos&&targets.includes('macos');
+ requireArtifactTargets(targets,distribution,bridgeSetup||reuseBridge,macosBuild||reuseMac);
+ const hasArtifacts=distribution||bridgeSetup||macosBuild||reuseBridge||reuseMac;
  if(hasArtifacts)artifactPrerelease(tag,distribution);
  else ensure(!tag&&!notesFile,'Source-only delivery does not create a release tag or release notes');
  const directory=await safeImpactDirectory(root),admissionBytes=stable(admission),admissionSha256=hash(admissionBytes);
  const notes=hasArtifacts?await freezeReleaseNotes(root,notesFile,admission.proofs.map(item=>item.stage)):null;
- const source=repositoryGit(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
- const release={source,sourceSha256,tag,repository:config.repository,private:config.private};
- const bridge=bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,release):null;
+ const head=repositoryGit(root,['rev-parse','HEAD']).trim(),sourceSha256=admission.sourceSha256;
+ const source=retained?.source??head;
+ const publication=source===head?{}:{publicationBase:head};
+ const release={source,sourceSha256,tag,repository:config.repository,private:config.private,...publication};
+ if(retained){
+  ensure(admission.producer===head&&!repositoryGit(root,['status','--porcelain']).trim(),'Retained delivery requires the clean admitted checkout');
+  verifyReleaseAncestry(root,source,head,repositoryGit);
+  ensure(retained.sourceSha256===sourceSha256&&retained.repository===config.repository&&retained.private===config.private,
+   'Retained release inputs or channel changed');
+  ensure(artifacts.every(target=>retained.targets.includes(target))&&stable(admittedBuild(admission))===stable(retained.build),
+   'Retained build or APK pair differs from the admission');
+  if(bridgeSetup)ensure(stable(await freezeBridgeSetup(root,directory,bridgeSetup,release))===stable(retained.bridge),
+   'Setup differs from the retained release');
+  if(macosBuild)ensure(stable(await freezeMacServer(root,directory,macosBuild,release))===stable(retained.macos),
+   'macOS package differs from the retained release');
+  if(reuseBridge&&retained.qualification){
+   bridgeActivation??=retained.qualification.activation.file;
+   bridgeAcceptance??=retained.qualification.acceptance.file;
+   const current=await qualificationFiles(root,bridgeActivation,bridgeAcceptance);
+   ensure(current.activation.sha256===retained.qualification.activation.sha256&&
+    current.acceptance.sha256===retained.qualification.acceptance.sha256,'Retained Bridge qualification evidence changed');
+  }
+ }
+ const bridge=reuseBridge?retained.bridge:bridgeSetup?await freezeBridgeSetup(root,directory,bridgeSetup,release):null;
+ const macos=reuseMac?retained.macos:macosBuild?await freezeMacServer(root,directory,macosBuild,release):null;
+ if(reuseBridge)await verifyFrozenBridgeSetup(root,directory,bridge,release);
+ if(reuseMac)await verifyFrozenMacServer(root,directory,macos,release);
  ensure((!bridgeActivation&&!bridgeAcceptance)||requiresBridgeCatalog(config,bridge),'Bridge catalog evidence belongs to a public Windows Bridge release');
  const bridgeCompatibility=requiresBridgeCatalog(config,bridge)?await prepareCompatibility(root,{
   ...release,bridge,activationFile:bridgeActivation,acceptanceFile:bridgeAcceptance,
   verifiedOn:admission.checkedAt?.slice(0,10)
  },repositoryGit):null;
- const macos=macosBuild?await freezeMacServer(root,directory,macosBuild,release):null;
  const immutable=path.join(directory,'admissions');await mkdir(immutable,{recursive:true});const admissionFile=impactDirectory+'/admissions/'+admissionSha256+'.json';
  await writeFile(path.join(root,admissionFile),admissionBytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
  const asset=distribution?await freezeApk(root,directory,distribution):null;
- const request=await bindDeliveryCandidate(root,{source,sourceSha256,apkSha256:distribution?.sha256??null,
+ const request=await bindDeliveryCandidate(root,{source,sourceSha256,...publication,apkSha256:distribution?.sha256??null,
   ...(bridgeCompatibility?{publicSource:bridgeCompatibility.publicSource,compatibilitySha256:hash(stable(bridgeCompatibility))}:{}),
   ...(bridge?{bridgeSha256:bridge.sha256}:{}),...(macos?{macosSha256:macos.sha256}:{}),...(notes?{notesSha256:notes.sha256}:{})},
   {requestId:pending?.id,targets:targets??(bridge?[...(distribution?['apk']:[]),'bridge']:undefined)});
@@ -127,7 +215,7 @@ function github(root,args) {
  return result.stdout;
 }
 export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git,
- verifyCompatibility=verifyBridgeCompatibilityCompanion,refreshCompatibilitySecurity=ensureCurrentSecurityReceipt,
+ verifyCompatibility=verifyBridgeCompatibilityCompanion,refreshCompatibilitySecurity=ensureCompatibilitySecurityReceipt,
  readbackCompatibility=verifyPublicBridgeCatalog}={}) {
  ensure(ownerAuthorized===true,'Owner publication authorization is required');
  const uploadStarted=Date.now();
@@ -141,18 +229,25 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  const request=plan.requestId?await readDeliveryRequest(root,plan.requestId):null;
  const catalogRequired=requiresBridgeCatalog(config,plan.bridge);
  ensure(catalogRequired===Boolean(plan.bridgeCompatibility)&&catalogRequired===Boolean(plan.publicSource),'Public Bridge release requires a prepared compatibility catalog');
- const publicSource=plan.publicSource??plan.source;
+ const publicationBase=plan.publicationBase??plan.source;
+ const publicSource=plan.publicSource??publicationBase;
  const head=repositoryGit(root,['rev-parse','HEAD']).trim();
- ensure(!repositoryGit(root,['status','--porcelain']).trim()&&(head===plan.source||head===publicSource),'Commit and freeze the accepted source before publication');
+ ensure(!repositoryGit(root,['status','--porcelain']).trim()&&(head===publicationBase||head===publicSource),'Commit and freeze the accepted source before publication');
+ ensure(request?.candidate?.publicationBase===plan.publicationBase,'Publication base differs from the frozen request');
+ if(plan.publicationBase){
+  ensure(admission.producer===publicationBase&&request.candidate.source===plan.source,'Retained build or documentation commit changed');
+  verifyReleaseAncestry(root,plan.source,publicationBase,repositoryGit);
+ }
  if(catalogRequired){
   ensure(request?.candidate?.publicSource===publicSource&&
    request.candidate.compatibilitySha256===hash(stable(plan.bridgeCompatibility)),'Bridge compatibility companion differs from the frozen request');
   await verifyCompatibility(root,plan,repositoryGit);
  }
  let securityReport;
+ const refreshCatalog=async()=>refreshCompatibilitySecurity(admission.security?await acceptedSecurityReport(root,admission):null,plan);
  // A retry can begin with the generated catalog commits already applied.
  if(catalogRequired&&head===publicSource){
-  securityReport=await refreshCompatibilitySecurity();
+  securityReport=await refreshCatalog();
   ensure(securityReport?.passed===true,'Compatibility catalog security check failed');
  }
  const admittedDistribution=await validate(root,admission,securityReport?{securityReport}:undefined);
@@ -160,6 +255,8 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  requirePublicApk(config,distribution);
  ensure(distribution?plan.distribution?.sha256===distribution.sha256:!plan.distribution&&!plan.asset,
   'Delivery plan APK differs from the requested publication');
+ if(distribution)ensure(request?.candidate?.source===plan.source&&request.candidate.apkSha256===distribution.sha256&&
+  request.candidate.sourceSha256===admission.sourceSha256,'APK publication differs from its frozen request');
  requireArtifactTargets(request?.targets,distribution,plan.bridge,plan.macos);
  const hasArtifacts=distribution||plan.bridge||plan.macos;
  const prerelease=hasArtifacts?artifactPrerelease(plan.tag,distribution):false;
@@ -205,10 +302,10 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  }
  if(plan.bridge)assets.push(...(await verifyFrozenBridgeSetup(root,directory,plan.bridge,plan)).map(asset=>({...asset,requireDigest:true})));
  assets.push(...macAssets.map(asset=>({...asset,requireDigest:true})));
- if(catalogRequired&&head===plan.source){
+ if(catalogRequired&&head===publicationBase){
   repositoryGit(root,['merge','--ff-only',publicSource]);
   ensure(repositoryGit(root,['rev-parse','HEAD']).trim()===publicSource&&!repositoryGit(root,['status','--porcelain']).trim(),'Compatibility companion checkout changed');
-  securityReport=await refreshCompatibilitySecurity();
+  securityReport=await refreshCatalog();
   ensure(securityReport?.passed===true,'Compatibility catalog security check failed');
   // The generated commits contain catalog/evidence only. Revalidate the
   // admitted artifact proofs and verify the security report for their new tip.
@@ -289,6 +386,7 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
  const publicAssets=items=>items.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}));
  const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',
   source:plan.source,tag:plan.tag,...(release?{isPrerelease:release.isPrerelease}:{}),
+  ...(plan.publicationBase?{publicSource}:{}),
   ...(catalogRequired?{publicSource,bridgeCompatibilitySha256:plan.bridgeCompatibility.catalogSha256,
    compatibilitySecurity}:{}),
   apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,
@@ -311,12 +409,26 @@ export async function deliveryCommand(root,args){
  const [action='prepare',...rest]=args;let tag,ownerAuthorized=false,targets,requestedAt,newRequest=false,evidence,bridgeSetup,macosBuild,notesFile,bridgeActivation,bridgeAcceptance;
  const take=i=>{const value=rest[i];ensure(value&&!value.startsWith('--'),'Missing delivery argument');return value;};
  for(let i=0;i<rest.length;i++)if(rest[i]==='--tag')tag=take(++i);else if(rest[i]==='--targets')targets=take(++i).split(',');else if(rest[i]==='--requested-at')requestedAt=take(++i);else if(rest[i]==='--new-request')newRequest=true;else if(rest[i]==='--evidence')evidence=take(++i);else if(rest[i]==='--bridge-setup')bridgeSetup=take(++i);else if(rest[i]==='--macos-build')macosBuild=take(++i);else if(rest[i]==='--notes-file')notesFile=take(++i);else if(rest[i]==='--bridge-activation')bridgeActivation=take(++i);else if(rest[i]==='--bridge-acceptance')bridgeAcceptance=take(++i);else if(rest[i]==='--confirm-owner-publication')ownerAuthorized=true;else throw Error('Unknown delivery argument');
- ensure(!bridgeSetup||action==='prepare','--bridge-setup belongs to deliver prepare');
- ensure(!macosBuild||action==='prepare','--macos-build belongs to deliver prepare');
- ensure(!notesFile||action==='prepare','--notes-file belongs to deliver prepare');
- ensure((!bridgeActivation&&!bridgeAcceptance)||action==='prepare'&&bridgeSetup,'Bridge qualification receipts belong to deliver prepare with --bridge-setup');
+ const packages=action==='prepare'||action==='retain';
+ ensure(!bridgeSetup||packages,'--bridge-setup belongs to deliver prepare or retain');
+ ensure(!macosBuild||packages,'--macos-build belongs to deliver prepare or retain');
+ ensure(!notesFile||action==='prepare'||action==='preflight','--notes-file belongs to deliver prepare or preflight');
+ ensure((!bridgeActivation&&!bridgeAcceptance)||packages&&(bridgeSetup||tag),'Bridge qualification receipts belong to deliver prepare or retain with --bridge-setup or a retained tag');
  ensure(Boolean(bridgeActivation)===Boolean(bridgeAcceptance),'Provide both --bridge-activation and --bridge-acceptance');
- if(action==='begin'){ensure(!ownerAuthorized&&!tag&&!evidence,'Begin only records the owner request');console.log(JSON.stringify(await beginDeliveryRequest(root,{targets,requestedAt,newRequest}),null,2));return;}
+ if(action==='begin'){
+  ensure(!ownerAuthorized&&!tag&&!evidence,'Begin only records the owner request');
+  const request=await beginDeliveryRequest(root,{targets,requestedAt,newRequest});
+  console.log(JSON.stringify({...request,retainedTags:await retainedTags(root)},null,2));
+  return;
+ }
+ if(action==='preflight'||action==='retain'){
+  ensure(!ownerAuthorized&&!requestedAt&&!newRequest&&!evidence,'Local candidate checks do not start a delivery request');
+  if(notesFile)await checkReleaseNotes(root,notesFile);
+  const result=action==='preflight'?await preflightRelease(root,{targets,tag})
+   :await retainDelivery(root,{targets,tag,bridgeSetup,macosBuild,bridgeActivation,bridgeAcceptance});
+  console.log(JSON.stringify(result,null,2));
+  return;
+ }
  if(action==='status'){const request=await readDeliveryRequest(root);console.log(JSON.stringify(request?deliveryTiming(request):{requestStartKnown:false},null,2));return;}
  if(action==='server-ready'){ensure(evidence&&!ownerAuthorized,'Provide server readback evidence');const request=await readDeliveryRequest(root);console.log(JSON.stringify(await recordServerDelivery(root,request?.id,evidence),null,2));return;}
  ensure(!targets&&!requestedAt&&!newRequest&&!evidence,'Request options belong to deliver begin');

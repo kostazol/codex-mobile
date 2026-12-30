@@ -14,29 +14,60 @@ const profiles = new Map([
   ['composer', '--composer-send-only'],
   ['queue', '--queue-layout-only'],
   ['storage-recovery', '--storage-recovery-only'],
+  ['lazy', '--lazy-history-only'],
+  ['confirmations', '--pending-confirmation-only'],
+  ['questions', '--question-answer-only'],
 ]);
+const selectedNativeStages = new Set(['native-apk', 'native-server', 'native-smoke']);
 
 function profileFlag(id) {
-  const profile = /^native-(?:server-)?(composer|queue|storage-recovery)$/.exec(id)?.[1];
+  const profile = /^native-(?:server-)?([a-z-]+)$/.exec(id)?.[1];
   return profiles.get(profile);
 }
 
 export function canShareNativeEmulator(stage) {
+  if (stage.dotnet !== true || stage._upgrade?.upgradeFrom) return false;
+  if (selectedNativeStages.has(stage.id))
+    return stage.kind === 'native' && stage.args === undefined && Array.isArray(stage.tests) && stage.tests.length > 0;
   const flag = profileFlag(stage.id);
-  return Boolean(flag && stage.kind === 'legacy-ui' && stage.dotnet === true &&
+  return Boolean(flag && stage.kind === 'legacy-ui' &&
     stage.args?.length === 2 && stage.args[0] === flag && stage.args[1] === '--csharp-server');
 }
 
 export async function sharedNativeStage(root, out, args) {
   const stage = process.env[envKey];
   if (stage === undefined) return null;
-  const flag = profileFlag(stage);
-  if (!flag || !process.send || !process.connected || path.basename(out) !== stage + '-artifacts' ||
-      args.length !== 5 || args[0] !== flag || args[1] !== '--csharp-server' ||
-      args[2] !== '--prepared-apk' || args[3] !== '--evidence-dir' || path.resolve(args[4]) !== out)
+  const directory = path.dirname(out);
+  const selected = selectedNativeStages.has(stage);
+  const selectionFile = path.join(directory, stage + '-selection.json');
+  const offset = selected ? 2 : 1;
+  const matchingProfile = selected
+    ? args[0] === '--impact-selection' && args[1] && path.resolve(args[1]) === selectionFile
+    : Boolean(profileFlag(stage) && args[0] === profileFlag(stage));
+  if (!matchingProfile || !process.send || !process.connected || process.env.GITHUB_ACTIONS === 'true' ||
+      path.basename(out) !== stage + '-artifacts' || args.length !== offset + 4 ||
+      args[offset] !== '--csharp-server' || args[offset + 1] !== '--prepared-apk' ||
+      args[offset + 2] !== '--evidence-dir' || !args[offset + 3] || path.resolve(args[offset + 3]) !== out)
     throw Error('Shared emulator requires the exact current owned native profile.');
-  await assertOwnedRun(root, path.dirname(out), process.ppid, true);
+  await assertOwnedRun(root, directory, process.ppid, true);
+  if (selected) await assertReleasePath(selectionFile, [path.join(root, '.local/bff')]);
   return stage;
+}
+
+export function assertNoSharedNativeReverse(adb) {
+  if (adb(['reverse', '--list']).trim()) throw Error('Shared emulator retained an unexpected fixture transport.');
+}
+
+/** Reset both packages and transient UI between independent current-APK profiles. */
+export function resetSharedNativeDevice(adb, packageName) {
+  adb(['shell', 'cmd', 'statusbar', 'collapse']);
+  adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+  for (const target of [packageName, packageName + '.test']) {
+    if (adb(['shell', 'pm', 'clear', target]).trim() !== 'Success')
+      throw Error('Could not reset Android package ' + target);
+  }
+  adb(['shell', 'rm', '-f', '/sdcard/Download/mobile-composer-probe.txt', '/sdcard/Download/mobile-composer-second.txt']);
+  adb(['logcat', '-c']);
 }
 
 export function watchSharedNativeAbort(abort) {
@@ -94,7 +125,7 @@ export function createSharedNativeEmulator(root, runDirectory, { signal, start =
     async open({ artifactDir, workerEnvironment, workerSignal }) {
       if (closing || active) throw Error('Shared emulator is closing or already has a native worker.');
       const stage = path.basename(artifactDir).replace(/-artifacts$/, '');
-      if (!profileFlag(stage) || artifactDir !== path.join(runDirectory, stage + '-artifacts'))
+      if ((!profileFlag(stage) && !selectedNativeStages.has(stage)) || artifactDir !== path.join(runDirectory, stage + '-artifacts'))
         throw Error('Shared emulator requires its exact owned stage evidence path.');
       const lease = Promise.withResolvers();
       const bootSignal = AbortSignal.any([signal, workerSignal].filter(Boolean));

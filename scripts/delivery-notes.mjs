@@ -77,7 +77,7 @@ function validateReleaseNotes(text, stages) {
 
 const frozenPath = digest => `${impactDirectory}/delivery/notes/${digest}.md`;
 
-export async function freezeReleaseNotes(root, notesFile, stages = []) {
+export async function checkReleaseNotes(root, notesFile, stages = []) {
   ensure(typeof notesFile === 'string' && notesFile, 'Provide substantive bilingual release notes with --notes-file');
   const file = path.resolve(root, notesFile);
   const relative = path.relative(root, file);
@@ -90,6 +90,11 @@ export async function freezeReleaseNotes(root, notesFile, stages = []) {
   validateReleaseNotes(text, stages);
   const bytes = Buffer.from(text);
   ensure(bytes.length <= notesLimit, 'Canonical release notes exceed 64 KiB');
+  return bytes;
+}
+
+export async function freezeReleaseNotes(root, notesFile, stages = []) {
+  const bytes = await checkReleaseNotes(root, notesFile, stages);
   const digest = hash(bytes);
   const destination = path.join(root, frozenPath(digest));
   await assertReleasePath(destination, [path.join(root, '.local/bff')]);

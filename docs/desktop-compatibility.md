@@ -203,6 +203,14 @@ during an active turn.
    separate Desktop chat appears in `priority` with its exact phase and is
    absent from `recent`. Check again after verified completion. Its working
    indicator clears and the new catalog revision invalidates the running ETag.
+   In an owned diagnostic chat, use
+   `chat.readRunningCatalog({ mobile, readActiveTurn, turnId })` after the
+   acknowledged start. Supply an authenticated GET adapter returning status,
+   value and ETag as `etag`, and an independent native reader returning the
+   currently active turn ID for the given thread. The helper issues one
+   exact-ID metadata lookup on a miss, then retries unfiltered reads up to
+   five times at 1.5 second intervals. Only a unique running priority row
+   on the same turn qualifies. Never repeat a send to refresh the catalog.
    For a pagination regression, exercise a continuation minted before the
    phase changes so exact loaded metadata and an older list row can overlap.
    Include the [project and workspace file checks](#project-and-workspace-file-checks)
@@ -391,7 +399,8 @@ qualification even when the owner remains on the same Desktop and App Server.
 2. When fresh qualification is required, use the normal [state-preserving
    candidate installation](pc-server-lifecycle.md#windows-setup-update)
    and the scoped live acceptance above. Provide the existing private
-   installed readback and live acceptance JSON files to `deliver prepare`
+   installed readback and live acceptance JSON files to `deliver retain`
+   for later publication, or directly to `deliver prepare`
    using `--bridge-activation` and `--bridge-acceptance`. The release tool
    binds the receipts to the exact candidate source, version, Setup digest,
    owner and verified operations. It generates an immutable public report
@@ -400,6 +409,10 @@ qualification even when the owner remains on the same Desktop and App Server.
    commits and binds them to the frozen request. `deliver publish` verifies
    the generated metadata diff, refreshes the required security receipt for
    the catalog commit and reuses the admitted artifact's functional proofs.
+   For the exact report and catalog commits it checks the current tree and
+   reachable history for secrets again. Source and dependency checks retain
+   their original expiry only if the full parent receipt, inputs, history,
+   tools and policy match. Otherwise the full security gate applies.
    The release tag identifies the exact Setup build source and main includes
    the companion catalog. The publisher reads back the raw public catalog
    before making the draft release available. No separate functional test

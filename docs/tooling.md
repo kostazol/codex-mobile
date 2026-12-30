@@ -131,6 +131,8 @@ commands.
 | --- | --- |
 | Select checks for the current changes | `validation plan --summary` |
 | Standard run with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |
+| Check a proposed release before validation | `deliver preflight --targets <artifacts> --tag v<version> [--notes-file <workspace-md>]` |
+| Keep verified packages locally for later publication | `deliver retain --targets <artifacts> --tag v<version>` with [package receipts](test-validation.md#retain-a-verified-release) |
 | Recover a lost result | `validation status --summary` |
 | Independently verify admission | `validation admit` |
 | Iterate without security admission | `validation run --functional-only --summary` |

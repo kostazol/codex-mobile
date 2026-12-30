@@ -32,6 +32,18 @@ export function inspectSecurityReceipt(report, current, now = Date.now()) {
       || typeof servicing.securityRelease !== 'boolean' || servicing.archivesChecked !== 2
       || !Array.isArray(servicing.components) || [...servicing.components].sort().join() !== ['Microsoft.AspNetCore.App', 'Microsoft.NETCore.App'].join()
       || !Array.isArray(servicing.findings) || servicing.findings.length) throw failure();
+  if (report.catalogReuse !== undefined) {
+    const reuse = report.catalogReuse, scan = Date.parse(reuse?.secretsCheckedAt);
+    if (reuse?.schema !== 1 || !/^[a-f0-9]{40}$/.test(reuse.source) || !/^[a-f0-9]{40}$/.test(reuse.publicSource)
+        || !/^[a-f0-9]{64}$/.test(reuse.parentReceiptSha256) || !Number.isFinite(scan) || scan < checked || scan > now || scan >= until) throw failure();
+  }
+  return report;
+}
+
+/** A catalog refresh can only reuse the original full gate before its deadline. */
+export function inspectCatalogSecurityParent(report, current, policy, now = Date.now()) {
+  inspectSecurityReceipt(report, current, now);
+  if (report.catalogReuse !== undefined || Date.parse(report.validUntil) > Date.parse(securityValidUntil(policy, Date.parse(report.checkedAt)))) throw failure();
   return report;
 }
 

@@ -220,13 +220,22 @@ export async function admitImpactValidation(root,options={}) {
   stage.key=await stageExecutionKey(root,stage);
   const entry=execution.proofs.find(x=>x.stage===stage.id&&x.key===stage.key);
   if(!entry)throw Error('Missing required impact stage '+stage.id);
+  if(stage.kind==='build'&&options.retainedBuild){
+   if(entry.reference.id!==options.retainedBuild.executionId)throw Error('Retained APK execution differs from the admission');
+   await requirePreparedImpactApk(root,{retainedBuild:options.retainedBuild});
+  }
   const {proof,verifiedText}=await rawProof(root,entry.reference,stage);
   const collection=await (options.collectStage??collectImpactStage)(root,stage,proof,{...args,verifiedText});
   collected.push({stage:stage.id,rawExecutionId:entry.reference.id,...collection});
   if(stage.kind==='build'&&plan.targets.apk)distribution=collection.distribution;
   if(stage.kind==='security'){const output=proof.outputs.find(x=>path.posix.basename(x.original)==='security.json');security={file:output.file,sha256:output.sha256,validUntil:collection.security.report.validUntil};}
  }
- if(!security)throw Error('Missing fresh security admission');if(plan.targets.apk){await requirePreparedImpactApk(root);const actual=await (options.inspect??inspectDistributionApk)(path.join(root,distributionPaths.apk),{baseline:args.upgradeFrom});if(actual.sha256!==distribution.sha256)throw Error('Candidate APK changed');}
+ if(!security)throw Error('Missing fresh security admission');
+ if(plan.targets.apk){
+  if(!options.retainedBuild)await requirePreparedImpactApk(root);
+  const actual=await (options.inspect??inspectDistributionApk)(path.join(root,distributionPaths.apk),{baseline:args.upgradeFrom});
+  if(actual.sha256!==distribution.sha256)throw Error('Candidate APK changed');
+ }
  const admission={schema:1,kind:'impact-admission',passed:true,executionSchema:2,executionSha256:hash(executionBytes),planId:plan.id,sourceSha256:plan.sourceSha256,producer:plan.producer,policySha256:plan.policySha256,distribution,security,proofs:execution.proofs,collection:{identity:options.collectorIdentity??await collectorIdentity(root),records:collected},coverage:plan.coverage,checkedAt:new Date().toISOString(),publicationAuthorized:false};
  const target=path.join(await safeImpactDirectory(root),'admission.json');
  const lockFile=path.join(root,'.local/validation-runner.lock');

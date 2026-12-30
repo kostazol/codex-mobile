@@ -63,7 +63,7 @@ function scannerJson(result) {
   try { return JSON.parse(result.stdout); }
   catch { throw Error('Security scanner output is incomplete; raw output has been withheld.'); }
 }
-export async function scanSecretInputs(tools, directory, privateDirectory, policy, history = false) {
+export async function scanSecretInputs(tools, directory, privateDirectory, policy, history = false, expectedHistory) {
   const config = path.join(root, 'security/gitleaks.toml');
   const lines = (await readFile(config, 'utf8')).split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
   if (JSON.stringify(lines) !== JSON.stringify(['title = "Codex Mobile default provider and generic secret detection"', '[extend]', 'useDefault = true'])) throw Error('Default secret detectors must not be overridden or disabled.');
@@ -75,7 +75,9 @@ export async function scanSecretInputs(tools, directory, privateDirectory, polic
     // ignore controls. No remote fetch, checkout, hook or source mutation occurs.
     scanRoot = path.join(privateDirectory, 'history-' + randomUUID() + '.git');
     const copied = captureSecurityCommand('git', ['clone', '--mirror', '--shared', '--no-hardlinks', '--', directory, scanRoot], { cwd: privateDirectory });
-    if (copied.status !== 0 || gitHistoryIdentity(scanRoot).sha256 !== gitHistoryIdentity(directory).sha256) throw Error('Full security history mirror is incomplete.');
+    if (copied.status !== 0) throw Error('Full security history mirror is incomplete.');
+    const observed = gitHistoryIdentity(scanRoot).sha256;
+    if (observed !== gitHistoryIdentity(directory).sha256 || expectedHistory && observed !== expectedHistory.sha256) throw Error('Full security history mirror is incomplete.');
   } else {
     scanRoot = path.join(privateDirectory, 'current-inputs');
     if (path.resolve(directory) !== path.join(scanRoot, 'tree')) throw Error('Security current-input scan requires its generated private snapshot.');
@@ -98,7 +100,48 @@ export function gitHistoryIdentity(directory) {
   // A push can move origin/main without adding any input to the history scan.
   const head = git(directory, ['rev-parse', 'HEAD']).trim();
   const commits = git(directory, ['rev-list', '--all']).trim().split(/\r?\n/).filter(Boolean).sort();
+  return historyIdentity(head, commits);
+}
+function historyIdentity(head, commits) {
   return { sha256: createHash('sha256').update(head + '\n' + commits.join('\n')).digest('hex'), commits: commits.length };
+}
+
+/** Recover the exact pre-catalog security inputs, including checkout line endings. */
+export async function catalogSecurityParent(directory, files, plan, tree = directory, expectedHistory) {
+  const companion = plan.bridgeCompatibility, source = plan.publicationBase ?? plan.source;
+  const catalog = 'compatibility/windows-shared.json';
+  const commitId = /^[a-f0-9]{40}$/;
+  const valid = value => { if (!value) throw Error('Security catalog reuse inputs differ from the admitted parent.'); };
+  valid(companion && commitId.test(source) && commitId.test(companion.reportSource) && commitId.test(plan.publicSource)
+    && companion.publicSource === plan.publicSource && /^v\d+\.\d+\.\d+(?:-preview\.\d+)?$/.test(plan.tag));
+  const { reportPath, reportSource, publicSource } = companion;
+  valid(reportPath === 'docs/reference/shared-compatibility-bridge-' + plan.tag.slice(1).replaceAll('.', '-') + '.md');
+  valid(git(directory, ['rev-parse', '--is-shallow-repository']).trim() === 'false'
+    && git(directory, ['rev-parse', 'HEAD']).trim() === publicSource
+    && !git(directory, ['status', '--porcelain', '--untracked-files=all']).trim());
+  for (const [parent, child, change, file, digest] of [
+    [source, reportSource, 'A', reportPath, companion.reportSha256],
+    [reportSource, publicSource, 'M', catalog, companion.catalogSha256],
+  ]) {
+    valid(git(directory, ['rev-list', '--parents', '-n', '1', child]).trim() === child + ' ' + parent
+      && git(directory, ['diff', '--name-status', '--no-renames', parent, child, '--']).trim() === change + '\t' + file
+      && /^100644 blob [a-f0-9]{40}\t/.test(git(directory, ['ls-tree', child, '--', file])));
+    const bytes = execFileSync('git', ['cat-file', 'blob', child + ':' + file], { cwd: directory, windowsHide: true });
+    const checkout = execFileSync('git', ['cat-file', '--filters', child + ':' + file], { cwd: directory, windowsHide: true });
+    valid(createHash('sha256').update(bytes).digest('hex') === digest && checkout.equals(await readFile(path.join(tree, file))));
+  }
+  valid(files.includes(catalog) && files.includes(reportPath));
+  const parentCatalog = execFileSync('git', ['cat-file', '--filters', source + ':' + catalog], { cwd: directory, windowsHide: true });
+  const hash = createHash('sha256');
+  for (const file of files) {
+    if (file === reportPath) continue;
+    hash.update(file + '\0');
+    hash.update(file === catalog ? parentCatalog : await readFile(path.join(tree, file)));
+  }
+  const commits = git(directory, ['rev-list', '--all']).trim().split(/\r?\n/).filter(Boolean).sort();
+  valid(commits.includes(source) && commits.includes(reportSource) && commits.includes(publicSource)
+    && (!expectedHistory || historyIdentity(publicSource, commits).sha256 === expectedHistory.sha256));
+  return { sourceInputsSha256: hash.digest('hex'), history: historyIdentity(source, commits.filter(commit => commit !== reportSource && commit !== publicSource)) };
 }
 export function sastTargetBatches(executable, flags, targets) {
   // Leave headroom below the Windows UTF-16 command-line limit. Reserve space

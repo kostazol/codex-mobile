@@ -8,7 +8,8 @@ import {
   bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
 } from '../scripts/delivery-bridge.mjs';
 import { macServerBuildReceipt, macServerName, writeMacServerReceipt } from '../scripts/delivery-macos.mjs';
-import { deliveryCommand, prepareDelivery, publishDelivery } from '../scripts/delivery.mjs';
+import { deliveryCommand, prepareDelivery, publishDelivery, retainDelivery } from '../scripts/delivery.mjs';
+import { preflightRelease, readCandidate, retainedTags } from '../scripts/delivery-candidate.mjs';
 import { freezeReleaseNotes } from '../scripts/delivery-notes.mjs';
 import { readDeliveryConfig } from '../scripts/delivery-config.mjs';
 import { beginDeliveryRequest, bindDeliveryCandidate, completeDeliveryTarget, readDeliveryRequest } from '../scripts/delivery-timeline.mjs';
@@ -309,7 +310,8 @@ async function macPublicationFixture(t, targets) {
   await mkdir(path.dirname(apkPath), { recursive: true });
   await writeFile(apkPath, apk);
   const distribution = { versionName: version, versionCode: 99, sha256: hash(apk), ownerPushConfigured: false };
-  const admission = { sourceSha256, distribution, proofs: [{ stage: 'synthetic' }] };
+  const admission = { producer: source, sourceSha256, distribution, proofs: [{ stage: 'apk-build',
+    reference: { id: hash('build execution') }, collection: { distribution, testsSha256: hash('instrumentation') } }] };
   const name = macServerName(version);
   const build = path.join(root, 'artifacts', name);
   const installer = Buffer.from('synthetic installer');
@@ -324,11 +326,111 @@ async function macPublicationFixture(t, targets) {
   const git = syntheticGit({ releaseTag });
   const validate = async (_, accepted) => accepted.distribution;
   const preparation = { admit: async () => admission, validate, repositoryGit: git.invoke };
-  const request = await beginDeliveryRequest(root, { targets });
+  const request = targets.length ? await beginDeliveryRequest(root, { targets }) : null;
   const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC' });
   const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
   return { root, name, releaseTag, request, input, preparation, options, remote, git, receiptPath };
 }
+
+async function retainedFixture(t) {
+  const fixture = await macPublicationFixture(t, []);
+  const { root, releaseTag, receiptPath, preparation, input } = fixture;
+  const targets = ['apk', 'bridge', 'macos'];
+  const admission = await preparation.admit();
+  await writeFile(path.join(root, impactDirectory, 'admission.json'), stable(admission));
+  const retain = { targets, tag: releaseTag, bridgeSetup: receiptPath, macosBuild: input.macosBuild };
+  const saved = await retainDelivery(root, retain, preparation);
+  assert.deepEqual(await retainDelivery(root, retain, preparation), saved);
+  assert.deepEqual(await retainedTags(root), [releaseTag]);
+  assert.equal(await readDeliveryRequest(root), null);
+  assert.equal(fixture.remote.calls.length, 0);
+  return { ...fixture, admission, targets, retain };
+}
+
+test('publish later automatically selects the verified set without the build folders or a new test execution', async t => {
+  const { root, releaseTag, targets, input, preparation, options, remote, receiptPath, admission } = await retainedFixture(t);
+  await rm(receiptPath);
+  await rm(input.macosBuild);
+  const request = await beginDeliveryRequest(root, { targets });
+  const plan = await prepareDelivery(root, { notesFile: input.notesFile }, { ...preparation,
+    admit: async (_, { retainedBuild }) => {
+      assert.equal(retainedBuild.executionId, admission.proofs[0].reference.id);
+      assert.equal(retainedBuild.testsSha256, hash('instrumentation'));
+      return admission;
+    } });
+  assert.equal(plan.tag, releaseTag);
+  assert.equal(plan.requestId, request.id);
+  await assert.rejects(publishDelivery(root, plan, { ...options, ownerAuthorized: false }), /authorization/);
+  assert.equal(remote.calls.length, 0);
+  const result = await publishDelivery(root, plan, options);
+  assert.equal(remote.assets.size, 9);
+  assert.deepEqual(result.timing.pendingTargets, []);
+  assert.equal(result.apkSha256, admission.distribution.sha256);
+});
+
+test('admitted release links advance main but the stable tag remains on the tested producer', async t => {
+  const { root, releaseTag, input, targets, admission, preparation, options } = await retainedFixture(t);
+  const head = 'd'.repeat(40);
+  const git = syntheticGit({ head, releaseTag });
+  let diff = 'docs/windows-installer.md\0';
+  const repositoryGit = (dir, args) => args[0] === 'diff' ? diff : git.invoke(dir, args);
+  const settings = { ...preparation, repositoryGit, admit: async () => ({ ...admission, producer: head }) };
+  const args = { tag: releaseTag, notesFile: input.notesFile };
+  await beginDeliveryRequest(root, { targets });
+  for (const file of ['docs/windows-installer.md', 'server/Changed.cs', 'apps/android/app/build.gradle.kts']) {
+    diff = file + '\0';
+    await assert.rejects(prepareDelivery(root, args, settings), /allowlist/);
+  }
+  diff = 'README.md\0docs/handoff.md\0';
+  const plan = await prepareDelivery(root, args, settings);
+  assert.equal(plan.publicationBase, head);
+  assert.equal(plan.source, source);
+  const result = await publishDelivery(root, plan, { ...options, repositoryGit });
+  assert.equal(git.main(), head);
+  assert.ok(git.calls.some(call => call[0] === 'tag' && call[2] === releaseTag && call[3] === source));
+  assert.equal(result.publicSource, head);
+  assert.equal(result.source, source);
+});
+
+test('retained Android tests, package bytes and local record cannot be silently replaced', async t => {
+  const { root, releaseTag, targets, input, preparation, admission } = await retainedFixture(t);
+  await beginDeliveryRequest(root, { targets });
+  const args = { tag: releaseTag, notesFile: input.notesFile };
+  const changed = structuredClone(admission);
+  changed.proofs[0].collection.testsSha256 = hash('different tests');
+  await assert.rejects(prepareDelivery(root, args, { ...preparation, admit: async () => changed }), /APK pair/);
+  const candidate = await readCandidate(root, releaseTag);
+  await writeFile(path.join(root, candidate.bridge.assets[0].file), 'changed');
+  await assert.rejects(prepareDelivery(root, args, preparation), /Setup|Bridge|installer/);
+  const record = path.join(root, impactDirectory, 'candidates', releaseTag + '.json');
+  await writeFile(record, stable({ candidate, sha256: hash('different') }));
+  await assert.rejects(prepareDelivery(root, args, preparation), /record changed/);
+});
+
+test('local preflight catches an installed Bridge, occupied tag and old APK code before building', async t => {
+  const { root, releaseTag } = await macPublicationFixture(t, []);
+  const settings = { localAppData: root, repositoryGit: () => '' };
+  const options = { targets: ['apk', 'bridge', 'macos'], tag: releaseTag };
+  const version = path.join(root, 'CodexMobile/Windows/app/bridge-release.version');
+  await mkdir(path.dirname(version), { recursive: true });
+  await writeFile(version, '0.11.99');
+  await assert.rejects(preflightRelease(root, options, settings), /is installed/);
+  await assert.rejects(preflightRelease(root, options, { ...settings, repositoryGit: () => releaseTag }), /already exists/);
+  await writeFile(version, '0.11.98');
+  const gradle = path.join(root, 'apps/android/app/build.gradle.kts');
+  await writeFile(gradle, '  versionName = "0.11.99"\n  versionCode = 98');
+  await assert.rejects(preflightRelease(root, options, settings), /greater versionCode/);
+  await writeFile(gradle, '  versionName = "0.11.99"\n  versionCode = 99');
+  assert.equal((await preflightRelease(root, options, settings)).availableLocally, true);
+  assert.equal(await readDeliveryRequest(root), null);
+});
+
+test('invalid release notes stop before the admission is collected', async t => {
+  const { root, releaseTag, preparation } = await macPublicationFixture(t, ['apk']);
+  const notesFile = await writeNotes(root, 'Wrong headings');
+  await assert.rejects(prepareDelivery(root, { tag: releaseTag, notesFile },
+    { ...preparation, admit: () => assert.fail('Unexpected admission') }), /Release notes/);
+});
 
 test('stable Android, Windows and macOS publication freezes and verifies all nine assets and can be retried', async t => {
   const { root, name, releaseTag, request, input, preparation, options, remote } =
@@ -639,6 +741,36 @@ test('Bridge-only publication completes the release target and retains the prior
 
 const catalogRepository = 'kostazol/codex-mobile';
 const catalogPublicSource = 'b'.repeat(40);
+
+test('a retained public Setup supplies its original private qualification files and rejects changed evidence', async t => {
+  const tag = 'v0.11.99', targets = ['bridge'];
+  const { root, directory, receiptPath, receipt } = await setupFixture(t, tag);
+  const channel = { schema: 1, repository: catalogRepository, private: false };
+  await mkdir(path.join(root, 'config'));
+  await writeFile(path.join(root, 'config/delivery.json'), stable(channel));
+  await writeFile(receiptPath, stable({ ...receipt, updateChannel: channel,
+    ownerPushConfigured: false, sourcePathsNormalized: true }));
+  const admission = { source, producer: source, sourceSha256, proofs: [] };
+  await writeFile(path.join(directory, 'admission.json'), stable(admission));
+  const bridgeActivation = '.local/activation.json', bridgeAcceptance = '.local/qualification.json';
+  await writeFile(path.join(root, bridgeActivation), '{"activation":true}');
+  await writeFile(path.join(root, bridgeAcceptance), '{"acceptance":true}');
+  const repositoryGit = syntheticGit({ publicationRepository: catalogRepository, releaseTag: tag }).invoke;
+  const verify = (_, options) => {
+    assert.equal(options.activationFile, bridgeActivation);
+    assert.equal(options.acceptanceFile, bridgeAcceptance);
+    return { publicSource: catalogPublicSource };
+  };
+  const settings = { repositoryGit, qualify: verify, prepareCompatibility: verify, validate: async () => null, admit: async () => admission };
+  await retainDelivery(root, { tag, targets, bridgeSetup: receiptPath, bridgeActivation, bridgeAcceptance }, settings);
+  await beginDeliveryRequest(root, { targets });
+  const args = { tag, notesFile: await writeNotes(root) };
+  const plan = await prepareDelivery(root, args, settings);
+  assert.equal(plan.publicSource, catalogPublicSource);
+  assert.ok(!JSON.stringify(plan).includes(bridgeAcceptance));
+  await writeFile(path.join(root, bridgeAcceptance), '{}');
+  await assert.rejects(prepareDelivery(root, args, settings), /qualification evidence changed/);
+});
 
 test('public Bridge publication requires a prepared compatibility companion and keeps the release private until catalog readback', async t => {
   const releaseTag = 'v0.11.99';

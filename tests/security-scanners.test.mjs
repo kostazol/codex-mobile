@@ -6,7 +6,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { root } from '../scripts/bootstrap.mjs';
 import { verifySecurityTools, verifySecurityBinary, securityEnvironment } from '../scripts/security-tools.mjs';
-import { privateSecurityDirectory, gitInputFiles, snapshotSecurityInputs, scanSecretInputs, scanSourceInputs, removeSecuritySnapshot, captureSecurityCommand, sastTargetBatches } from '../scripts/security-scans.mjs';
+import { privateSecurityDirectory, gitInputFiles, snapshotSecurityInputs, scanSecretInputs, scanSourceInputs, removeSecuritySnapshot, captureSecurityCommand, sastTargetBatches, gitHistoryIdentity } from '../scripts/security-scans.mjs';
 
 const policy = { schema: 1, exceptions: [] };
 test('SAST batches preserve every target and budget executable flags quoting and UTF-16', () => {
@@ -51,7 +51,9 @@ test('real secret scanner detects deleted historical secrets and ignores neither
   try {
     await f.write('source.ts', `export const credential = '${token}'; // gitleaks:allow\n`); f.git(['add', 'source.ts']); f.git(['commit', '-m', 'Synthetic historical fixture']);
     await f.write('source.ts', 'export const credential = undefined;\n'); f.git(['add', 'source.ts']); f.git(['commit', '-m', 'Remove synthetic value']);
-    const historical = await scanSecretInputs(tools, f.repo, f.directory, policy, true);
+    const historyIdentity = gitHistoryIdentity(f.repo);
+    const historical = await scanSecretInputs(tools, f.repo, f.directory, policy, true, historyIdentity);
+    await assert.rejects(scanSecretInputs(tools, f.repo, f.directory, policy, true, { ...historyIdentity, sha256: '0'.repeat(64) }), /history mirror is incomplete/);
     assert.ok(historical.findings.some(row => row.file === 'source.ts' && row.rule === 'github-pat'));
     assert.ok(!JSON.stringify(historical).includes(token));
     const files = await gitInputFiles(f.repo), tree = await snapshotSecurityInputs(f.repo, f.directory, files);

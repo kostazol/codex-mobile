@@ -153,6 +153,44 @@ test('an owned idle chat is persisted, muted and named before any Desktop turn a
   assert.ok(!JSON.stringify(records).includes('private diagnostic prompt'));
 });
 
+test('a late active row gets one exact lookup and must pass a new unfiltered read on the same turn', async () => {
+  const { options, calls, threadId } = scenario();
+  const turnId = randomUUID(), reads = [];
+  const result = await withDiagnosticChat(options, async chat => {
+    await chat.startDesktop('message');
+    return chat.readRunningCatalog({ turnId, readActiveTurn: async id => id === threadId && turnId,
+      mobile: async (...args) => {
+        assert.equal(args.length, 1);
+        reads.push(args[0]);
+        return { status: 200, etag: '"catalog-' + reads.length + '"',
+          value: { priority: reads.length === 1 ? [] : [{ id: threadId, phase: 'running' }], recent: [] } };
+      } });
+  });
+  assert.deepEqual(reads, ['/v1/threads', '/v1/threads/lookup?ids=' + threadId, '/v1/threads']);
+  assert.equal(result.value.etag, '"catalog-3"');
+  assert.equal(calls.filter(item => item === 'start').length, 1);
+});
+
+test('catalog evidence rejects duplicates, changed turns, missing revisions and reads before start', async () => {
+  const { options, threadId } = scenario();
+  const turnId = randomUUID(), row = { id: threadId, phase: 'running' };
+  await withDiagnosticChat(options, async chat => {
+    const check = { turnId, readActiveTurn: async () => turnId, mobile: async () => ({
+      status: 200, etag: '"revision"', value: { priority: [row], recent: [] } }) };
+    await assert.rejects(chat.readRunningCatalog(check), { code: 'diagnostic_catalog_not_admitted' });
+    await chat.startDesktop('message');
+    for (const value of [{ priority: [row, row], recent: [] }, { priority: [row], recent: [row] }]) {
+      await assert.rejects(chat.readRunningCatalog({ ...check, mobile: async () => ({ ...await check.mobile(), value }) }),
+        { code: 'duplicate_active_row' });
+    }
+    await assert.rejects(chat.readRunningCatalog({ ...check, mobile: async () => ({ ...await check.mobile(), etag: null }) }),
+      { code: 'diagnostic_catalog_invalid' });
+    const turns = [turnId, randomUUID()];
+    await assert.rejects(chat.readRunningCatalog({ ...check, readActiveTurn: async () => turns.shift() }),
+      { code: 'diagnostic_active_turn_changed' });
+  });
+});
+
 test('quiet registration refusal prevents all turns but still cleans up the confirmed idle creation', async () => {
   const { options, calls } = scenario({ async registerQuiet() { return { registered: false }; } });
   await assert.rejects(withDiagnosticChat(options, async chat => chat.startDesktop('message')), error => {

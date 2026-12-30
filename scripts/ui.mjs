@@ -15,7 +15,7 @@ import { inspectPerformanceArtifacts } from './performance-artifacts.mjs';
 import { createNativeFixture } from './native-fixture-storage.mjs';
 import { gradleInvocation } from './impact-command.mjs';
 import { androidEmulatorCores as emulatorCores, androidEmulatorRenderer as renderer, assertOwnedAndroidDevice, ownedAdbConnection, ownedAdbEnvironment, ownedAndroidSerial, startOwnedAndroidEmulator } from './owned-android-emulator.mjs';
-import { requestSharedNativeTransport, sharedNativeStage, watchSharedNativeAbort } from './shared-native-emulator.mjs';
+import { assertNoSharedNativeReverse, requestSharedNativeTransport, resetSharedNativeDevice, sharedNativeStage, watchSharedNativeAbort } from './shared-native-emulator.mjs';
 
 const args = process.argv.slice(2);
 const pushLiveOnly = args.includes('--push-live-only');
@@ -157,6 +157,7 @@ function detachSharedNativeDevice() {
       reverseInstalled = false;
       runAdb(['reverse', '--remove', 'tcp:8788']);
     }
+    assertNoSharedNativeReverse(runAdb);
   }
 }
 async function checkWithoutFixtureTransport(check) {
@@ -541,6 +542,7 @@ try {
       assertOwnedAndroidDevice(adbText, serial);
       if (adbText(['shell', 'getprop', 'ro.kernel.qemu']).trim() !== '1')
         throw Error('Shared Android transport is not an emulator.');
+      assertNoSharedNativeReverse(adbText);
       console.log('Attached to the validation runner’s owned Android emulator.');
     }
     await writeFile(path.join(out, 'adb-scope.json'), JSON.stringify({
@@ -570,12 +572,7 @@ try {
   adbText(['install', '-r', ...(upgradeApk ? ['-d'] : []), '-t', upgradeApk || path.join(root, distributionPaths.apk)], 60000);
   adbText(['install', '-r', '-t', baselineTestApk || path.join(root, distributionPaths.testApk)], 60000);
   if (sharedScope) {
-    for (const target of [packageName, packageName + '.test']) {
-      if (adbText(['shell', 'pm', 'clear', target]).trim() !== 'Success')
-        throw Error('Could not reset Android package ' + target);
-    }
-    adbText(['shell', 'rm', '-f', '/sdcard/Download/mobile-composer-probe.txt', '/sdcard/Download/mobile-composer-second.txt']);
-    adbText(['logcat', '-c']);
+    resetSharedNativeDevice(adbText, packageName);
   } else {
     adbText(['shell', 'pm', 'clear', packageName]);
   }

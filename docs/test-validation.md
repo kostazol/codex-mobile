@@ -119,7 +119,8 @@ select `GoalTests` even when the test file itself is unchanged.
    `verify` and `release-validate` use this same default.
 3. Use the returned summary. Fix a failure before resuming the same command.
    Successful stages reuse immutable raw results only when relevant inputs match.
-4. Delivery uses `deliver prepare --notes-file <workspace-md>` for artifact
+4. For a publication request, go straight to [the retained build](#retain-a-verified-release)
+   when available. Delivery uses `deliver prepare --notes-file <workspace-md>` for artifact
    releases (`deliver prepare` for source-only), then `deliver publish --confirm-owner-publication`
    only with applicable owner authorization. Prepare is local. Publish checks the
    admitted source, exact frozen APK/checksum, configured channel and signing identity;
@@ -252,9 +253,65 @@ continues to identify the exact admitted Setup build source. Retry the same
 prepared publication if the companion security or public catalog readback
 fails. The next impact plan starts at the published companion tip.
 
+### Retain a verified release
+
+Before a new build, compare the proposed version with the published versions
+and tags for all affected platforms. Set the Android version and code, then
+check the proposed version locally. The command checks local tags, retained
+versions, installed Windows Setup version and the published APK code as
+applicable. The optional notes file gets an early structural check.
+
+```powershell
+node scripts/mobile.mjs deliver preflight --targets apk,bridge,macos --tag "v$version" --notes-file $notesFile
+```
+
+Commit product changes, version, handoff and known release links together.
+Run normal validation once. Build the Windows and Mac packages from the
+same clean commit, complete the applicable installation and qualification,
+and keep the exact local bytes for later. For a fresh Bridge qualification
+add both `--bridge-activation` and `--bridge-acceptance`. Use only the affected
+targets and their corresponding receipt arguments. APK-only retention needs
+just `--targets apk --tag "v$version"`.
+
+```powershell
+node scripts/mobile.mjs deliver retain --targets apk,bridge,macos --tag "v$version" --bridge-setup $setupReceipt --macos-build $macReceipt
+```
+
+Retention writes a private immutable record in
+`.local/impact-validation/candidates/`. Keep its frozen assets, raw execution
+objects, admission, build index and referenced private qualification files.
+Retention does not start the owner's clock or publish anything.
+
+On the owner's later request, begin immediately with the requested targets.
+Use the retained tag and the final bilingual notes. No rebuilding, new version
+or validation run is needed when the inputs and admission are current.
+
+```powershell
+node scripts/mobile.mjs deliver begin --targets apk,bridge,macos
+node scripts/mobile.mjs deliver prepare --tag "v$version" --notes-file $notesFile
+node scripts/mobile.mjs deliver publish --confirm-owner-publication
+```
+
+Begin lists retained tags. With no tag or package arguments, prepare selects
+a unique stable set matching the exact current commit and requested artifacts.
+It checks the notes before collecting proofs. The original signed APK and
+instrumentation pair can be restored from verified raw objects after Gradle
+cleanup. Existing mismatched files, changed receipts or missing raw evidence
+block reuse. Check the actual failure before retrying.
+
+After a committed change to release links or the handoff, specify the original
+tag. If the admission needs refreshing, run the normal impact plan and runner
+once. Matching functional results stay reusable. A new security check covers
+the new history or an expired receipt. Only the two root READMEs, handoff,
+agent installation guide and Quick Start and Push Notifications wiki pages
+can follow a retained build. The release tag stays on its producer. Main
+includes the admitted documentation and any generated catalog commits.
+Changes to packaged files or product inputs require a new candidate.
+
 ### Joint Android and server release
 
 Start the request with `node scripts/mobile.mjs deliver begin --targets apk,bridge,macos`.
+When no retained set exists, use the matching original package receipts.
 After validating the clean source and obtaining the Windows Setup receipt,
 use the same plain version for the Mac package, APK and Windows installer.
 
@@ -401,12 +458,14 @@ The first C# native worker publishes the test host for that validation attempt.
 Later workers verify its source and runtime-file hashes before reusing the
 package. Each worker starts its own fixture and the runner disposes of the
 package when the attempt ends.
-Consecutive local composer, queue and storage-recovery profiles can lease one
-runner-owned emulator in turn. A profile verifies its prepared inputs before
+Consecutive local C# selections for APK, server or smoke checks and the
+composer, queue, storage recovery, lazy history, confirmation and question
+profiles can lease one runner-owned emulator in turn. A profile verifies its prepared inputs before
 acquiring the emulator, resets the app and test packages, and enrolls against
 its own C# fixture. The child drains its fixture and releases its device
 mapping before the next profile. The runner closes the emulator and ADB
-before another stage or the terminal receipt. CI and signed-upgrade runs use
+before another stage or the terminal receipt. CI, full UI, live Push,
+performance, project creation and signed-upgrade runs use
 separate emulator runs.
 The C# test host and each executed controlled measurement verify the frozen
 reference before starting the emulator. The Android fixture asset cache covers

@@ -193,6 +193,19 @@ test('qualification cannot inherit a row whose release tag is outside candidate 
   }));
 });
 
+test('catalog follows admitted release links and keeps the original Setup producer', async t => {
+  const {root,source}=await fixture(t);
+  await put(root,'docs/handoff.md','Link to the exact original build');
+  const publicationBase=commit(root,'Record release links');
+  const options={source,publicationBase,tag,bridge:{sha256:setupSha256},verifiedOn:'2026-12-29'};
+  const companion=await prepareBridgeCompatibilityCompanion(root,options);
+  const plan={...options,publicSource:companion.publicSource,bridgeCompatibility:companion};
+  assert.equal(git(root,['rev-parse',companion.reportSource+'^']).trim(),publicationBase);
+  assert.ok(git(root,['show',companion.reportSource+':'+companion.reportPath]).includes('source '+source));
+  assert.deepEqual(verifyBridgeCompatibilityCompanion(root,plan),companion);
+  assert.throws(()=>verifyBridgeCompatibilityCompanion(root,{...plan,publicationBase:source}),/ancestry/);
+});
+
 test('the generated catalog companion is deterministic and keeps the release source and working tree unchanged', async t => {
   const {root,source,verified,incompatible}=await fixture(t);
   const options={source,tag,bridge:{sha256:setupSha256},verifiedOn:'2026-12-29'};

@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,writeFile,readdir} from 'node:fs/promises';
+import {readFile,writeFile,readdir,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {fixture,put,minimalClient,nativeRaw} from './impact-fixture.mjs';
-import {hash,stable} from '../scripts/impact-util.mjs';
+import {git,hash,stable} from '../scripts/impact-util.mjs';
+import {prepareDelivery,retainDelivery,validateDeliveryCandidate} from '../scripts/delivery.mjs';
+import {beginDeliveryRequest} from '../scripts/delivery-timeline.mjs';
+import {distributionPaths} from '../scripts/distribution.mjs';
 import {createImpactPlan} from '../scripts/impact-plan.mjs';
 import {gradleInvocation} from '../scripts/impact-command.mjs';
 import {runImpactValidation,admitImpactValidation} from '../scripts/impact-validation.mjs';
@@ -35,6 +38,41 @@ test('identical and security-expiry runs launch zero additional compile/native e
  const second=await runImpactValidation(root,plan,options);assert.equal(counts.build,1);assert.equal(counts.native,1);assert(second.actions.every(x=>x.state==='reused'));
  clock.value+=20000;const third=await runImpactValidation(root,plan,options);assert.equal(counts.build,1);assert.equal(counts.native,1);assert.equal(counts.security,2);assert.deepEqual(third.proofs.filter(x=>x.stage!=='security').map(x=>x.reference.id),first.proofs.filter(x=>x.stage!=='security').map(x=>x.reference.id));
  const raw=await validateProof(root,third.proofs.find(x=>x.stage==='native-apk').reference);assert.equal(raw.producer,plan.producer);assert.equal(raw.executionSchema,2);await admitImpactValidation(root,options);
+}));
+
+test('a later owner request admits the retained execution after Gradle cleanup without any new worker',()=>fixture(async root=>{
+ await minimalClient(root);
+ const commit=message=>{
+  git(root,['add','.']);
+  git(root,['-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm',message]);
+  return git(root,['rev-parse','HEAD']).trim();
+ };
+ const source=commit('Tested product');
+ const clock={value:Date.now()},counts={},options=hooks(clock,counts);
+ options.inspect=async()=>({...await unitInspect(),versionName:'1.2.3'});
+ const validate=(root,admission)=>validateDeliveryCandidate(root,admission,{inspect:options.inspect,security:options.validateSecurity});
+ const admit=(root,extra)=>admitImpactValidation(root,{...options,...extra});
+ await runImpactValidation(root,await createImpactPlan(root),options);
+ const admission=await admit(root),before={...counts};
+ const targets=['apk'],tag='v1.2.3',notesFile='.local/release-notes.md';
+ await retainDelivery(root,{targets,tag},{validate});
+ for(const file of [distributionPaths.apk,distributionPaths.testApk])await unlink(path.join(root,file));
+ await put(root,notesFile,'# Русский\n## Изменения\nИсправлена загрузка истории.\n# English\n## Changes\nFixed history loading.\n');
+ await beginDeliveryRequest(root,{targets});
+ const plan=await prepareDelivery(root,{notesFile},{validate,admit});
+ assert.equal(plan.tag,tag);
+ assert.equal(plan.source,source);
+ assert.equal((await readJson(admissionFile(root))).executionSha256,admission.executionSha256);
+ assert.deepEqual(counts,before);
+ assert.equal(await readFile(path.join(root,distributionPaths.testApk),'utf8'),'test');
+ await put(root,'README.md','Final download link');
+ const publicationBase=commit('Update the release link');
+ await assert.rejects(prepareDelivery(root,{tag,notesFile},{validate,admit}),/differs from tested plan/);
+ await runImpactValidation(root,await createImpactPlan(root),options);
+ const refreshed=await prepareDelivery(root,{tag,notesFile},{validate,admit});
+ assert.equal(refreshed.publicationBase,publicationBase);
+ assert.equal(refreshed.source,source);
+ assert.deepEqual(counts,{...before,security:before.security+1});
 }));
 
 test('offline validation defers external checks and shares exact functional evidence with a normal run',()=>fixture(async root=>{

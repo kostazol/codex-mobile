@@ -159,6 +159,18 @@ test('prepared APK index cannot rebind another APK or changed compile inputs to 
   compileInputs:inputs,candidateApkSha256:hash('apk'),instrumentationApkSha256:hash('tests')},[apk,tests]);
  const build={schema:2,compileInputs:inputs,apkSha256:hash('apk'),testsSha256:hash('tests'),key,execution};
  await put(root,index,stable(build));assert.equal((await requirePreparedImpactApk(root)).apkSha256,build.apkSha256);
+ const retainedBuild={executionId:execution.id,apkSha256:build.apkSha256,testsSha256:build.testsSha256};
+ await rm(path.join(root,apk));
+ await assert.rejects(requirePreparedImpactApk(root),{code:'ENOENT'});
+ await assert.rejects(requirePreparedImpactApk(root,{retainedBuild:{...retainedBuild,executionId:hash('another')}}),/Retained APK pair/);
+ await put(root,tests,'other');
+ await assert.rejects(requirePreparedImpactApk(root,{retainedBuild}),/bytes changed/);
+ await assert.rejects(readFile(path.join(root,apk)),{code:'ENOENT'});
+ assert.equal(await readFile(path.join(root,tests),'utf8'),'other');
+ await rm(path.join(root,tests));
+ await requirePreparedImpactApk(root,{retainedBuild});
+ assert.equal(await readFile(path.join(root,apk),'utf8'),'apk');
+ assert.equal(await readFile(path.join(root,tests),'utf8'),'tests');
  await put(root,apk,'replacement');await put(root,index,stable({...build,apkSha256:hash('replacement')}));
  await assert.rejects(requirePreparedImpactApk(root),/archived execution/);
  await put(root,apk,'apk');await put(root,'apps/android/app/src/main/Example.kt','new production source');

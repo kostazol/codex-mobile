@@ -28,7 +28,7 @@ const identity=row=>[row.bridgeVersion,row.desktopVersion,row.appServerVersion,r
 
 export const requiresBridgeCatalog=(channel,bridge)=>Boolean(bridge&&channel.private===false&&channel.repository===repository);
 
-function compareVersion(a,b){
+export function compareVersion(a,b){
  const parts=value=>{const [base,preview]=value.split('-preview.');return [...base.split('.').map(Number),preview===undefined?Number.MAX_SAFE_INTEGER:Number(preview)];};
  const x=parts(a),y=parts(b);
  for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]-y[i];
@@ -61,12 +61,13 @@ export function canReuseCompatibility(root,previousSource,source,repositoryGit=g
  try{repositoryGit(root,['merge-base','--is-ancestor',previousSource,source]);}catch{return false;}
  const changes=repositoryGit(root,['diff','--name-only','--no-renames',previousSource,source,'--']).trim().split(/\r?\n/).filter(Boolean);
  return changes.every(file=>['AGENTS.md','README.md','contracts/test-impact.json','contracts/feature-baseline.json','contracts/server-migration.json',
-  'scripts/delivery.mjs','scripts/delivery-timeline.mjs','scripts/delivery-bridge-compatibility.mjs','scripts/delivery-notes.mjs'].includes(file)||
+  'scripts/delivery.mjs','scripts/delivery-timeline.mjs','scripts/delivery-bridge-compatibility.mjs','scripts/delivery-notes.mjs',
+  'scripts/delivery-candidate.mjs'].includes(file)||
   ['docs/','compatibility/','tests/','server/CodexMobile.Tests/','apps/desktop/tests/','apps/desktop/windows-tests/','apps/android/'].some(prefix=>file.startsWith(prefix))||
   /^scripts\/impact-[^/]*\.mjs$/.test(file)&&file!=='scripts/impact-util.mjs');
 }
 
-async function privateReceipt(root,file){
+export async function readBridgeQualificationReceipt(root,file){
  const target=path.resolve(root,file),relative=path.relative(root,target);
  ensure(relative&&relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative),'Compatibility evidence must be inside the workspace');
  await assertReleasePath(target,[path.join(root,'.local/bff')]);
@@ -137,7 +138,7 @@ export async function qualifyBridgeCompatibility(root,{source,tag,bridge,activat
    'The current shared Desktop or App Server lacks matching qualification; provide its live candidate receipts');
   return qualified;
  };
- if(activationFile)return requireCurrent(liveQualification(await privateReceipt(root,activationFile),await privateReceipt(root,acceptanceFile),source,bridge,bridgeVersion));
+ if(activationFile)return requireCurrent(liveQualification(await readBridgeQualificationReceipt(root,activationFile),await readBridgeQualificationReceipt(root,acceptanceFile),source,bridge,bridgeVersion));
  ensure(validDate(verifiedOn),'Invalid compatibility verification date');
  const versions=[...new Set(catalog.entries.filter(row=>row.status==='verified'&&compareVersion(row.bridgeVersion,bridgeVersion)<0).map(row=>row.bridgeVersion))]
   .sort((a,b)=>compareVersion(b,a));
@@ -196,7 +197,8 @@ function metadataCommit(root,parent,file,content,message,date,repositoryGit){
 }
 
 export async function prepareBridgeCompatibilityCompanion(root,options,repositoryGit=git){
- const {source,tag,bridge}=options;
+ const {tag}=options;
+ const source=options.publicationBase??options.source;
  const qualification=await qualifyBridgeCompatibility(root,options,repositoryGit);
  const reportPath='docs/reference/shared-compatibility-bridge-'+tag.slice(1).replaceAll('.','-')+'.md';
  ensure(!repositoryGit(root,['ls-tree',source,'--',reportPath]).trim(),'Compatibility evidence path already exists');
@@ -220,17 +222,18 @@ export async function prepareBridgeCompatibilityCompanion(root,options,repositor
 /** Verify the entire companion diff and its content, including the immutable evidence link. */
 export function verifyBridgeCompatibilityCompanion(root,plan,repositoryGit=git){
  const companion=plan.bridgeCompatibility;
+ const base=plan.publicationBase??plan.source;
  ensure(companion&&commitId.test(companion.publicSource)&&commitId.test(companion.reportSource)&&
   companion.publicSource===plan.publicSource&&companion.reportPath==='docs/reference/shared-compatibility-bridge-'+plan.tag.slice(1).replaceAll('.','-')+'.md'&&
   sha256.test(companion.reportSha256)&&sha256.test(companion.catalogSha256),'Missing or invalid prepared Bridge catalog companion');
- ensure(repositoryGit(root,['rev-list','--parents','-n','1',companion.reportSource]).trim()===companion.reportSource+' '+plan.source&&
+ ensure(repositoryGit(root,['rev-list','--parents','-n','1',companion.reportSource]).trim()===companion.reportSource+' '+base&&
   repositoryGit(root,['rev-list','--parents','-n','1',companion.publicSource]).trim()===companion.publicSource+' '+companion.reportSource,'Bridge catalog companion has a different source ancestry');
- ensure(repositoryGit(root,['diff','--name-only','--no-renames',plan.source,companion.reportSource,'--']).trim()===companion.reportPath&&
+ ensure(repositoryGit(root,['diff','--name-only','--no-renames',base,companion.reportSource,'--']).trim()===companion.reportPath&&
   repositoryGit(root,['diff','--name-only','--no-renames',companion.reportSource,companion.publicSource,'--']).trim()===catalogPath,'Bridge catalog companion changes unrelated files');
  const report=repositoryGit(root,['show',companion.reportSource+':'+companion.reportPath]);
  const catalog=repositoryGit(root,['show',companion.publicSource+':'+catalogPath]);
  ensure(hash(report)===companion.reportSha256&&hash(catalog)===companion.catalogSha256,'Bridge compatibility companion content changed');
- const before=readCompatibilityCatalog(repositoryGit(root,['show',plan.source+':'+catalogPath]));
+ const before=readCompatibilityCatalog(repositoryGit(root,['show',base+':'+catalogPath]));
  const after=readCompatibilityCatalog(catalog);
  ensure(Array.isArray(companion.rows)&&companion.rows.length>0&&companion.rows.every(row=>row.status==='verified'&&row.bridgeVersion===plan.tag.slice(1)&&
   row.evidence==='https://github.com/'+repository+'/blob/'+companion.reportSource+'/'+companion.reportPath)&&
