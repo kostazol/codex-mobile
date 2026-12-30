@@ -1,4 +1,23 @@
 import { parseArgs } from 'node:util';
+import { nativeClassesInSource } from './impact-kotlin.mjs';
+
+/** @param {string} source */
+export function serverClassesInSource(source) {
+  return [...new Set([...source.matchAll(/^public\s+(?:(?:sealed|partial)\s+)*class\s+(\w+Tests)\b/gm)].map(match => match[1]))];
+}
+
+/** @param {string} target @param {string} source */
+export function directTestFile(target, source) {
+  if (/^server\/CodexMobile\.Tests\/[^/]+\.cs$/.test(target)) {
+    const csharp = serverClassesInSource(source);
+    if (csharp.length) return { csharp, jvm: [], node: [] };
+  }
+  if (target.startsWith('apps/android/app/src/test/') && target.endsWith('.kt')) {
+    const jvm = nativeClassesInSource(source).filter(s => s.methods.length).map(s => s.suite);
+    if (jvm.length) return { jvm, csharp: [], node: [] };
+  }
+  if (/^tests\/[\w./-]+\.test\.(?:mjs|ts)$/.test(target)) return { node: [target], jvm: [], csharp: [] };
+}
 
 /** @param {string[]} args */
 export function parseDev(args) {

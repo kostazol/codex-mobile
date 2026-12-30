@@ -58,8 +58,11 @@ up to 40 source paths, spec references, direct tests and consumers. Inspect
 the files that own the behavior first. Use `validation plan --summary` for
 the full selection, including other changes already in the checkout.
 
-`check` uses directly named JVM and C# suites, or Node tests if neither
-applies. The `server` shortcut exercises HTTP admission, isolation and source
+`check` accepts a test path to run just that Node file or the JVM or C#
+classes declared in it. For example, `dev check server/CodexMobile.Tests/AttachmentApiTests.cs`
+generates only the attachment API data. For a module it uses directly named
+JVM and C# suites, or Node tests if neither applies.
+The `server` shortcut exercises HTTP admission, isolation and source
 lifecycle. Choose a narrower feature when a wildcard covers every suite.
 The JVM path enables the Gradle daemon and incremental Kotlin compilation.
 The runner serializes with normal validation and writes private logs under
@@ -79,6 +82,12 @@ Check module ownership separately in `contracts/test-impact.json`. Run
 registry comparisons. Review major upgrades as migrations and change the
 respective verification locks together. The Renovate configuration groups
 updates when a runner is connected. It does not install a service.
+
+The frozen Fastify oracle uses a separate Ajv 8.20.0 override. Later coercion
+of a single null array element changes expected command and receipt fields.
+Keep this boundary when updating the independent contract validator. The
+catalog generator preserves Unicode 16 casing under Node 24 and checks the
+entire table against the existing C# source.
 
 ## Preview the next run
 

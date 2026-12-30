@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { parseDev, classesFor, normalizedTarget, quickGradleTasks } from './dev-scope.mjs';
+import { parseDev, classesFor, normalizedTarget, quickGradleTasks, directTestFile } from './dev-scope.mjs';
 import { owners, selectImpact, validateImpactManifest } from './impact-plan.mjs';
 import { sourceFiles, matches } from './impact-util.mjs';
 import { assertReleasePath } from './release-paths.mjs';
@@ -112,6 +112,11 @@ export async function dev(root, args) {
   }
   const manifest = validateImpactManifest(JSON.parse(await readFile(path.join(root, 'contracts/test-impact.json'), 'utf8')));
   const scope = scopeFor(manifest, options.target, await sourceFiles(root));
+  if (/^(?:server\/CodexMobile\.Tests\/|apps\/android\/app\/src\/test\/|tests\/)/.test(scope.target)) {
+    const source = path.join(root, scope.target);
+    await assertReleasePath(source);
+    Object.assign(scope, directTestFile(scope.target, await readFile(source, 'utf8')));
+  }
   if (options.action === 'context') {
     const { sources, ...detail } = scope;
     return emit({ ...detail, files: sources.length, sources: sources.slice(0, 40), guidance: 'docs/agent-workflows.md',

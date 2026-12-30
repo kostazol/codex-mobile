@@ -1,12 +1,25 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { dependencyReport } from '../scripts/dev-deps.mjs';
 import { root } from '../scripts/bootstrap.mjs';
 
 const locate = (report, ecosystem, name, alias) => report.dependencies.find(row => row.ecosystem === ecosystem && row.name === name && row.alias === alias);
+
+test('frozen Fastify fixtures keep the legacy coercion of a single null array element', () => {
+  const fastify = createRequire(import.meta.resolve('fastify'));
+  const compiler = createRequire(fastify.resolve('@fastify/ajv-compiler'));
+  const Ajv = compiler('ajv');
+  const check = new Ajv({ coerceTypes: 'array' }).compile({
+    type: 'object', properties: { effort: { type: ['string', 'null'] } },
+  });
+  const value = { effort: [null] };
+  assert.ok(check(value));
+  assert.equal(value.effort, '');
+});
 
 test('offline development dependency report inventories pinned declarations without any registry request', async () => {
   const original = globalThis.fetch;

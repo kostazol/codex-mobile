@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { applyLegacyFixtureCleanup, createLegacyFixtureBackup, createLegacyFixtureDirectory, planLegacyFixtureCleanup, planLegacyFixtureResume, removeSuccessfulLegacyReceiptFixtures, resumeLegacyFixtureCleanup } from '../scripts/server-fixture-storage.mjs';
 import { selectedLegacyReceiptFixtureFamilies, unclassifiedLegacyFixtureClasses } from '../scripts/server-fixtures.mjs';
+import { serverClassesInSource } from '../scripts/dev-scope.mjs';
 
 test('reviewed C# module selectors use their owned oracle families in full-generator order', async () => {
   const { modules } = JSON.parse(await readFile(new URL('../contracts/test-impact.json', import.meta.url), 'utf8'));
@@ -30,6 +31,15 @@ test('every explicit C# impact selector has a reviewed or intentionally full ora
   const { modules } = JSON.parse(await readFile(new URL('../contracts/test-impact.json', import.meta.url), 'utf8'));
   const classes = Object.values(modules).flatMap(module => module.csharp ?? []);
   assert.deepEqual(unclassifiedLegacyFixtureClasses(classes), []);
+  const directory = new URL('../server/CodexMobile.Tests/', import.meta.url);
+  for (const file of (await readdir(directory)).filter(f => f.endsWith('.cs'))) {
+    const source = await readFile(new URL(file, directory), 'utf8');
+    const suites = serverClassesInSource(source);
+    if (/\[(?:Fact|Theory)\b/.test(source)) assert.ok(suites.length, 'Review test declarations in ' + file);
+    assert.deepEqual(unclassifiedLegacyFixtureClasses(suites), [], file);
+  }
+  assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['AttachmentStoreTests', 'AttachmentApiTests']), ['upload', 'attachment-api']);
+  assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['PcQueueNativeTests', 'NativeQueueImageTests', 'StorageNativeTests']), ['queue-command']);
   assert.deepEqual(unclassifiedLegacyFixtureClasses(['*', 'ReceiptCompatibilityTests', 'UnreviewedTests']), ['UnreviewedTests']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['ComposerControlHttpTests']), ['composer-control']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['StorageLifetimeTests']), ['queue-command']);

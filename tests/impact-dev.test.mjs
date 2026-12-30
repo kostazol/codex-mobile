@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { parseDev, quickGradleTasks } from '../scripts/dev-scope.mjs';
+import { parseDev, quickGradleTasks, directTestFile } from '../scripts/dev-scope.mjs';
 import { scopeFor } from '../scripts/dev.mjs';
 import { registerChecks, checkShapes } from '../scripts/dev-contracts.mjs';
 
@@ -21,6 +21,10 @@ test('agent checks select domain suites without starting consumers, publishing o
   assert.throws(() => parseDev(['deps', 'queue']));
   assert.deepEqual(parseDev(['register','history.search','--suite','Example','--test','one','--test','two']).test, ['one','two']);
   assert.ok(scopeFor(impact,'server',[]).csharp.length);
+  const partial = 'server/CodexMobile.Tests/AttachmentConcurrencyTests.cs';
+  assert.deepEqual(directTestFile(partial, await readFile(partial, 'utf8')), { csharp: ['AttachmentStoreTests'], node: [], jvm: [] });
+  assert.deepEqual(directTestFile('tests/impact-dev.test.mjs', '').node, ['tests/impact-dev.test.mjs']);
+  assert.deepEqual(directTestFile('apps/android/app/src/test/java/Check.kt', 'class Simple {\n@Test fun ok() {}\n}').jvm, ['Simple']);
 });
 
 test('agent registration adds both sides once and keeps extra migration evidence and accepted profiles', () => {

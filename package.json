@@ -25,6 +25,9 @@
     "ws": "8.23.4"
   },
   "overrides": {
+    "@fastify/ajv-compiler": {
+      "ajv": "8.20.0"
+    },
     "@fission-ai/openspec": {
       "cross-spawn": "7.1.1"
     }
