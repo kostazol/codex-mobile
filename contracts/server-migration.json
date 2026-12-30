@@ -1108,6 +1108,9 @@
       "status": "verified",
       "checks": [
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / coalescedFailureIsReportedOnceAndCannotCancelUnrelatedWork",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / groupedHistoryRefreshDoesNotReplaceDisjointReadWindowOrClearItsLatestMarker",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / lastPromptSearchReadsTheNearestRootPagesBeforeOlderTurnsAndDoesNotOpenGroups",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / lastPromptNavigationLoadsEarlierRootWithoutSendingAndRetainsDraft",
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / cancelledLatestCannotPublishAfterSameThreadReplacement",
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / retiringDuringRevocationLetsSuspendingCleanupFinishWithoutASecondFailure",
         "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / twoLoadsAndPinnedPreviewRespectTheSixteenMiBVolatileBudget",
@@ -1261,6 +1264,7 @@
         "jvm: dev.codex.mobile.ReadRetryBackoffTest / tlsPeerDisconnectsRecoverWhileCertificateAndHostnameFailuresStayExplicit",
         "jvm: dev.codex.mobile.ReadRetryBackoffTest / rateLimitingNeverBecomesAFastRetryAfterTheThirdFailure",
         "jvm: dev.codex.mobile.StateTest / automaticReadRecoveryClearsEveryObserverWithoutATapAndPreservesPendingCommands",
+        "jvm: dev.codex.mobile.StateTest / composerRecoversWithItsOwnBackoffEvenAfterCatalogAndHistoryCannotRefresh",
         "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry"
       ]
     },
@@ -1373,6 +1377,7 @@
         "node: server-migration.test.mjs / C# foundation preserves permanent pairing isolated state source fences and uncertain command delivery",
         "node: queue-claims.test.js / identity receipts survive restart, remain scoped, and never inspect active claims or another source",
         "jvm: dev.codex.mobile.SharedQueueStateTest / verifiedDeliveryReceiptClearsOnlyMatchingUncertainOperationWithoutReplayAndSurvivesRelaunch",
+        "jvm: dev.codex.mobile.SharedQueueStateTest / aLostEditResponseSettlesOnlyTheExactEditorAfterDesktopReplacesTheItemId",
         "node: queue-reconciliation.test.js / ongoing tool output and appended agent events do not block complete delivery verification",
         "node: queue-reconciliation.test.js / delivery arriving in the new history prefix is detected before granting recovery",
         "node: queue-claims.test.js / an incomplete pre-dispatch verification is a known refusal and retries after five seconds without a send loop",
