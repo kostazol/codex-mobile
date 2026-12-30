@@ -1,14 +1,17 @@
 # Local operation
 
-## Windows Bridge update feedback
+## Windows Bridge 0.11.156
 
 Bridge checks releases and compatibility in parallel with separate 90 and
 45 second deadlines. The Updates section replaces the combined failure
 dialog and compatibility balloons. Setup still requires explicit confirmation.
-The Windows tests cover both languages, slow responses, backoff and recovery.
-The separate Desktop mode-change alert remains. Server and mobile protocols
-are unchanged. Run `node scripts/mobile.mjs validation plan --summary` for
-the next change. Public compatibility still requires the exact release entry.
+The separate Desktop mode-change alert remains. The retained Windows Setup
+comes from `38c192ba`. Its installation preserved pairing, startup and the
+running Desktop and App Server. The installed client read both GitHub sources
+in 60 seconds. A quiet shared chat confirmed four ordered turns including
+the edited and moved queue items. Android and macOS remain at 0.11.155.
+See the [Windows release](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.156).
+Use `node scripts/mobile.mjs validation plan --summary` for the next change.
 
 ## Joint 0.11.155 release
 
