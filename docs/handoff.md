@@ -9,9 +9,13 @@ new drafts. Pending rows preserve the text and operation state for reopening
 or safe receipt recovery. On acceptance a durable shortcut links to the real
 conversation until the matching catalog row catches up; background completion
 does not change the user's current selection. No PC server change is required.
-The separate local Bridge visualization-title work remains on its original
-branch. Validate the frozen Android source with
-`node scripts/mobile.mjs validation run --summary` and retain the signed APK.
+The complete impact validation passed on the signed APK (156), attempt
+`266e4d58-d09f-4310-9b1e-7b917ed7ec18`. The retained artifact is
+`artifacts/codex-mobile-0.11.148.apk`, SHA-256
+`7db76d4690ccf96ac4c12c4b1cacec3921eb9d311aae250fa6f2a2b81d266dc9`.
+The physical-phone experience remains unverified. For the Android-only release,
+refresh admission for the publication links and use `deliver prepare --tag
+v0.11.148 --notes-file <release-notes.md>` followed by the authorized publish.
 
 ## Queue-aware outgoing feedback
 
