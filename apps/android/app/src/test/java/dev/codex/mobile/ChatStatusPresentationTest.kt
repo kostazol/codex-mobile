@@ -57,12 +57,13 @@ class ChatStatusPresentationTest {
         for (phase in listOf("running", "waiting")) {
             val saved = state(phase, current = false).copy(activityError = FAILURE_OFFLINE, catalog = catalog, catalogCurrent = true)
             val status = saved.activityProgressUi()
-            assertEquals(phase, status.phase)
-            assertTrue(status.lastKnown)
+            assertEquals("idle", status.phase)
+            assertEquals(phase, status.lastKnownPhase)
+            assertEquals(phase, saved.copy(catalogCurrent = false).activityProgressUi().lastKnownPhase)
             assertFalse(status.activityCurrent)
             assertNull(status.timing)
             val other = saved.copy(selectedId = "other").activityProgressUi()
-            assertFalse(other.lastKnown)
+            assertNull(other.lastKnownPhase)
             assertNull(other.phase)
         }
     }

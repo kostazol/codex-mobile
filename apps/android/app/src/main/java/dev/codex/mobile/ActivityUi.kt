@@ -33,23 +33,24 @@ internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiS
 
 internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,
     val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null,
-    val retry: TurnRetryState? = null, val timing: ActivityTiming? = null, val lastKnown: Boolean = false)
+    val retry: TurnRetryState? = null, val timing: ActivityTiming? = null, val lastKnownPhase: String? = null)
 
 internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
     val activity = this.activity?.takeIf { it.threadId == selectedId }
     val currentChat = if (catalogCurrent) catalog?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
     val currentProjectChat = if (projectChatsCurrent) projectChats?.let { (it.priority + it.recent).find { chat -> chat.id == selectedId } } else null
-    // Keep the last confirmed state visible on a failed read without authorizing
-    // actions or implying that an older idle catalog row ended the turn.
-    val lastKnown = !activityCurrent && (activityError != null || historyError != null) &&
-        (activity?.phase == "running" || activity?.phase == "waiting")
-    val phase = if (activityCurrent || lastKnown) activity?.phase else (currentChat ?: currentProjectChat)?.phase
+    // A cached phase is display evidence only. Keep the current catalog or
+    // project authoritative when the direct status read is unavailable.
+    val phase = if (activityCurrent) activity?.phase else (currentChat ?: currentProjectChat)?.phase
+    val lastKnownPhase = activity?.phase?.takeIf {
+        !activityCurrent && (activityError != null || historyError != null) && (it == "running" || it == "waiting")
+    }
     return ActivityProgressUiState(phase, activityCurrent,
         if (activityCurrent) activity?.items?.lastOrNull { it.status == "running" } else null,
         activity?.progress?.takeIf { it.text.isNotBlank() }, activityError,
         activity?.failure?.takeUnless { phase == "running" }?.let { it.copy(canRetry = it.canRetry && activityCurrent && !isSubagent) },
         turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId && !it.continuingInterrupted },
-        activeTiming(), lastKnown)
+        activeTiming(), lastKnownPhase)
 }
 
 internal interface ActivityUiActions {

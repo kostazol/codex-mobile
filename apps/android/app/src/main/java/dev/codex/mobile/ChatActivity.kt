@@ -177,14 +177,14 @@ import kotlinx.coroutines.delay
     val active = phase == "running" || phase == "waiting"
     val currentItem = state.currentItem
     val progress = state.progress
-    if (!active && readError == null && (progress == null || (state.activityCurrent && phase == "idle"))) return
+    if (!active && state.lastKnownPhase == null && readError == null && (progress == null || (state.activityCurrent && phase == "idle"))) return
     val description = listOf(protocolStateDescription(phase), observedDescription(state.activityCurrent, R.string.semantic_details_unavailable)).joinToString("; ")
-    ActivityProgressRow(spinning = phase == "running" && !state.lastKnown,
+    ActivityProgressRow(spinning = phase == "running" && state.lastKnownPhase == null,
         modifier = Modifier.testTag("activity-progress").semantics { stateDescription = description }) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val headline = when {
                 progress != null && !state.activityCurrent -> stringResource(R.string.ui_last_observed, progress.text)
-                state.lastKnown -> stringResource(R.string.ui_last_observed_badge, protocolStateDescription(phase))
+                state.lastKnownPhase != null -> stringResource(R.string.ui_last_observed_badge, protocolStateDescription(state.lastKnownPhase))
                 progress != null && !active -> stringResource(R.string.ui_last_step, progress.text)
                 progress != null -> progress.text
                 phase == "running" -> currentItem?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ui_working)
@@ -192,7 +192,7 @@ import kotlinx.coroutines.delay
                 else -> stringResource(R.string.ui_activity_updates_failed)
             }
             Text(headline, maxLines = if (progress != null) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = if (progress != null) Modifier.testTag("activity-headline") else Modifier)
-            if (progress != null && phase == "waiting" && !state.lastKnown) Text(stringResource(R.string.ui_waiting_input), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (progress != null && phase == "waiting" && state.lastKnownPhase == null) Text(stringResource(R.string.ui_waiting_input), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.timing?.let { ActivityTimingLabel(it) }
             if (progress?.truncated == true) Text(stringResource(R.string.ui_progress_shortened), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("activity-headline-truncated"))
             val preview = if (progress == null) currentItem?.text?.lineSequence()?.firstOrNull { it.isNotBlank() } else null
