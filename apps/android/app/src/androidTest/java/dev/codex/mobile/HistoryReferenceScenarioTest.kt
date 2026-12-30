@@ -752,10 +752,10 @@ class HistoryReferenceScenarioTest {
             val event = hasTestTag("timeline-event-$id")
             val target = if (matching) event and hasAnyAncestor(hasTestTag("history-search-match")) else event
             try {
-                compose.waitUntil(5000) { runCatching {
-                    compose.onNodeWithTag("history-request-older").assertIsEnabled()
-                    compose.onNode(target, useUnmergedTree = true).assertIsDisplayed()
-                }.isSuccess }
+                compose.waitUntil(5000) {
+                    compose.onNode(hasTestTag("history-request-older") and isEnabled()).isDisplayed() &&
+                        compose.onNode(target, useUnmergedTree = true).isDisplayed()
+                }
             } catch (failure: ComposeTimeoutException) {
                 val status = compose.onAllNodesWithTag("history-search-status").fetchSemanticsNodes().size
                 val matched = compose.onAllNodesWithTag("history-search-match", useUnmergedTree = true).fetchSemanticsNodes().size

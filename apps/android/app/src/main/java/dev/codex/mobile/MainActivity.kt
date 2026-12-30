@@ -693,16 +693,19 @@ class MainActivity : ComponentActivity() {
                 followLatest = false
                 disclosureAnchor = null; disclosureTopSpace = 0
                 controller.rememberHistoryPosition(chatId, 0, 0, false, target.key)
-                val index = withTimeoutOrNull(5000) {
-                    snapshotFlow { latestRows.indexOfFirst { it.key == target.key } }.first { it >= 0 }
+                // The IME and the find panel can resize the viewport in the same
+                // frame as a page change. Let LazyColumn measure on its next pass.
+                withTimeoutOrNull(5000) {
+                    val index = snapshotFlow { latestRows.indexOfFirst { it.key == target.key } }.first { it >= 0 }
+                    list.requestScrollToItem(index + latestOutgoingCount)
+                    snapshotFlow { list.layoutInfo }.first { layout ->
+                        layout.visibleItemsInfo.any { item ->
+                            item.key == target.key && item.size > 0 &&
+                                item.offset < layout.viewportEndOffset - layout.afterContentPadding &&
+                                item.offset + item.size > layout.viewportStartOffset + layout.beforeContentPadding
+                        }
+                    }
                 } ?: throw IllegalStateException(promptResources.getString(R.string.history_prompt_unavailable))
-                list.scrollToItem(index + latestOutgoingCount)
-                val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target.key }
-                if (item != null) {
-                    val layout = list.layoutInfo
-                    val room = (layout.viewportEndOffset - layout.viewportStartOffset - layout.beforeContentPadding - layout.afterContentPadding - item.size).coerceAtLeast(0)
-                    if (room > 0) list.scrollToItem(item.index, -room)
-                }
                 saveReadingPosition(false)
                 ownTarget = target
                 if (request.query != null) searchTarget = target
@@ -879,7 +882,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (historyFindOpen) HistoryFindPanel(historyQuery, onQuery = { value ->
-            cancelPrompt(); historyQuery = value; searchTarget = null
+            if (value != historyQuery) { cancelPrompt(); historyQuery = value; searchTarget = null }
         }, hasMatch = searchTarget != null, busy = seekingPrompt && panelSeek, available = !seekingPrompt,
             error = promptError.takeIf { panelSeek }, noResult = noPrompt.takeIf { panelSeek } == true, lastSeek = lastSeek,
             onFind = { seekText(HistorySeekDirection.Older, restart = true) }, onOlderMatch = { seekText(HistorySeekDirection.Older) },
