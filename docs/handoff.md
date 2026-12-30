@@ -1,5 +1,17 @@
 # Local operation
 
+## Joint 0.11.155 release
+
+The retained Android APK (versionCode 163), Windows Setup and Apple silicon
+preview share producer `d208990e`. The admitted run passed with nine executed
+and nine reused stages. The installed Windows Bridge preserved pairing and
+the running Desktop. A fresh diagnostic confirmed four exact turns, including
+the edited and reordered queue. One earlier attempt missed the running
+catalog entry before enqueue. Physical phone and macOS runtime remain
+unverified. See the [release](https://github.com/kostazol/codex-mobile/releases/tag/v0.11.155)
+for the public assets and `node scripts/mobile.mjs validation plan --summary`
+for the next change. Preserve the producer tag when updating download links.
+
 ## Chat settings and queue continuity
 
 The local 0.11.155 candidate (Android versionCode 163) keeps explicit mobile
