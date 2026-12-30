@@ -1,5 +1,6 @@
 package dev.codex.mobile
 
+import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
@@ -42,22 +43,31 @@ import androidx.core.view.WindowInsetsCompat
     var bounds by remember(root, margin) { mutableStateOf(safeBounds()) }
     DisposableEffect(root, margin) {
         // Window size and system bars can change without recreating the Activity.
-        // Observe them without replacing Compose's window-insets listener.
+        // A root relayout can precede its final screen origin/insets. Observe
+        // both the layout change and the resulting frame without replacing
+        // Compose's window-insets listener.
         val tree = root.viewTreeObserver
-        val listener = ViewTreeObserver.OnGlobalLayoutListener { bounds = safeBounds() }
-        tree.addOnGlobalLayoutListener(listener)
+        val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bounds = safeBounds() }
+        val preDraw = ViewTreeObserver.OnPreDrawListener { bounds = safeBounds(); true }
+        root.addOnLayoutChangeListener(layout)
+        tree.addOnPreDrawListener(preDraw)
         bounds = safeBounds()
-        onDispose { if (tree.isAlive) tree.removeOnGlobalLayoutListener(listener) }
+        onDispose {
+            root.removeOnLayoutChangeListener(layout)
+            if (tree.isAlive) tree.removeOnPreDrawListener(preDraw)
+        }
     }
     if (bounds.width == 0 || bounds.height == 0) return
     val maxWidth = minOf(320.dp, with(density) { bounds.width.toDp() })
     val maxHeight = minOf(540.dp, with(density) { bounds.height.toDp() })
-    val provider = remember(bounds, alignEnd) {
+    val provider = remember(root, bounds, alignEnd) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
                 // Compose 1.10's default DropdownMenu uses the IME-reduced visible
                 // frame. This menu is bounded by system bars, not by the keyboard.
-                val (left, top, right, bottom) = bounds
+                // Position calculation can run before the asynchronous
+                // recomposition which updates the popup's size constraints.
+                val (left, top, right, bottom) = safeBounds()
                 val x = if ((layoutDirection == LayoutDirection.Ltr) == alignEnd) right - popupContentSize.width else left
                 val y = (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(top, (bottom - popupContentSize.height).coerceAtLeast(top))
                 return IntOffset(x.coerceAtLeast(left), y)
