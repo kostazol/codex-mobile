@@ -59,14 +59,30 @@ public sealed class WindowsBridgeStartup
             shortcut.Description = "Codex Mobile Bridge with automatic process recovery";
             shortcut.WindowStyle = 7;
             shortcut.Save();
-            try { File.Move(temporary, shortcutFile); }
-            catch (IOException) when (File.Exists(shortcutFile))
-            {
-                // A concurrent registration is accepted only for the exact same command.
-            }
+            PublishShortcut(temporary);
             RequireOwned();
         }
         finally { File.Delete(temporary); }
+    }
+
+    private void PublishShortcut(string temporary)
+    {
+        // Windows may briefly open the new .lnk without sharing delete access.
+        // Reuse the saved file. Never overwrite a concurrent registration.
+        const int sharingViolation = unchecked((int)0x80070020);
+        for (var delay = 20; ; delay *= 2)
+        {
+            try { File.Move(temporary, shortcutFile); return; }
+            catch (IOException) when (File.Exists(shortcutFile))
+            {
+                // RequireOwned verifies the winner before SetEnabled returns.
+                return;
+            }
+            catch (IOException error) when (error.HResult == sharingViolation && delay <= 320)
+            {
+                Thread.Sleep(delay);
+            }
+        }
     }
 
     public bool TryRun()
