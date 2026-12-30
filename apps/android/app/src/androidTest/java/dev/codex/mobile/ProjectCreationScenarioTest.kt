@@ -28,6 +28,30 @@ class ProjectCreationScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     private fun saved() = runBlocking { EncryptedStore(compose.activity).load() }
+
+    // The full native run shares a pairing across scenarios. Use the app's
+    // normal refresh path before test-only reads with an expiring access token.
+    private fun <T> readProjectApi(read: suspend HttpApi.(String) -> T): T {
+        val stored = saved()
+        val previous = requireNotNull(stored.session)
+        fun request(state: SavedState): T =
+            runBlocking { HttpApi(state.serverUrl).read(requireNotNull(state.session).accessToken) }
+        fun refresh(): SavedState {
+            val current = controller()
+            compose.runOnIdle { current.refreshProjects() }
+            compose.waitUntil(15000) {
+                val session = saved().session
+                session != null && session.accessToken != previous.accessToken &&
+                    session.accessExpiresAt > System.currentTimeMillis() + 10_000
+            }
+            return saved()
+        }
+        if (previous.accessExpiresAt <= System.currentTimeMillis() + 10_000) return request(refresh())
+        return try { request(stored) } catch (failure: ApiFailure) {
+            if (failure.status != 401) throw failure
+            request(refresh())
+        }
+    }
     private fun waitTag(tag: String) = compose.waitUntil(20000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
     private fun capture(name: String) {
@@ -49,14 +73,11 @@ class ProjectCreationScenarioTest {
     }
 
     private fun assertFolderHistory(projectId: String?, projectName: String, chatId: String): Chat {
-        val privateState = saved()
-        val session = requireNotNull(privateState.session)
-        val page = runBlocking {
-            requireNotNull(HttpApi(privateState.serverUrl)
-                .projectChats(session.accessToken, projectId, projectless = projectId == null).body)
+        val page = readProjectApi { token ->
+            requireNotNull(projectChats(token, projectId, projectless = projectId == null).body)
         }
         val chat = (page.priority + page.recent).single { it.id == chatId }
-        val pcName = controller().state.value.serverLabel(privateState.serverUrl)
+        val pcName = controller().state.value.serverLabel(saved().serverUrl)
         val header = compose.activity.getString(R.string.feed_folder_title, pcName, projectName)
         compose.onNodeWithText(header, useUnmergedTree = true).assertIsDisplayed()
 
@@ -77,9 +98,8 @@ class ProjectCreationScenarioTest {
         return page.recent.first()
     }
 
-    private fun readChatChoice(chatId: String): NewChatModelChoice = runBlocking {
-        val state = saved()
-        val options = HttpApi(state.serverUrl).composer(requireNotNull(state.session).accessToken, chatId)
+    private fun readChatChoice(chatId: String): NewChatModelChoice = readProjectApi { token ->
+        val options = composer(token, chatId)
         NewChatModelChoice(requireNotNull(options.selectedModel), requireNotNull(options.selectedEffort))
     }
 
@@ -220,18 +240,12 @@ class ProjectCreationScenarioTest {
             item.messages.any { it.role == "user" && it.text == text }
         }
         val request = MessageRequest(turn.id, text, model = choice.model, effort = choice.effort, delivery = "now")
-        val state = saved()
-        val receipt = runBlocking {
-            HttpApi(state.serverUrl).messageReceipt(requireNotNull(state.session).accessToken, threadId, request)
-        }
+        val receipt = readProjectApi { token -> messageReceipt(token, threadId, request) }
         assertEquals(CommandResult(turn.id, "accepted", "send"), receipt)
     }
 
-    private fun catalog(): Set<String> = runBlocking {
-        val privateState = saved()
-        val api = HttpApi(privateState.serverUrl)
-        val session = requireNotNull(privateState.session)
-        val chats = requireNotNull(api.chats(session.accessToken).body)
+    private fun catalog(): Set<String> = readProjectApi { token ->
+        val chats = requireNotNull(chats(token).body)
         (chats.recent + chats.priority).map { it.id }.toSet()
     }
 
