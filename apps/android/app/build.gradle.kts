@@ -96,7 +96,8 @@ tasks.register("performanceConfiguration") {
         file.parentFile.mkdirs()
         file.writeText(JsonOutput.toJson(mapOf("schema" to 1, "runId" to runId, "mode" to mode,
             "variants" to variants, "mainKotlinModules" to modules, "unoptimizedBenchmark" to unoptimizedBenchmark, "artifactOutputs" to artifactOutputs,
-            "optimizedResourceShrinking" to providers.gradleProperty("android.r8.optimizedResourceShrinking").orElse("false").get().toBooleanStrict(),
+            // AGP 9 integrates optimized resource shrinking into isShrinkResources.
+            "optimizedResourceShrinking" to app.buildTypes.getByName("preview").isShrinkResources,
             "fullMode" to providers.gradleProperty("android.enableR8.fullMode").orElse("true").get().toBooleanStrict())), Charsets.UTF_8)
     }
 }
@@ -183,7 +184,7 @@ android {
             signingConfig = signingConfigs.getByName("releaseExternal")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-kotlin-facades.pro")
         }
         create("preview") {
             initWith(getByName("release"))
