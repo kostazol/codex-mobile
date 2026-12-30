@@ -1,5 +1,34 @@
 # Local operation
 
+## Published composer and history recovery release
+
+Stable v0.11.150 publishes Android (versionCode 158), Windows Bridge and the
+unsigned Apple silicon macOS preview. Artifact source is `52e75a9b`, public main
+is `4037aac8`, and validation attempt `60bf2bc7-be23-4b21-b71b-01f8652b6891`
+passed with no pending checks. The release includes independent composer
+settings, earlier-history cursor recovery and optional visualization titles.
+The signed APK is `artifacts/codex-mobile-0.11.150.apk`. The published release
+and updated Wiki links passed readback.
+
+The installed Bridge 0.11.150 retained permanent pairing, startup, Desktop,
+App Server and seven independent processes. A live acceptance retry passed the
+exact shared tuple and all required authenticated reads, three FIFO turns,
+archive and temporary pairing revocation. Check now displayed verified shared
+compatibility. The first live attempt after activation did not show the active
+chat in priority within 43 seconds. On retry it appeared after 3.3 seconds.
+Physical-phone and macOS runtime acceptance remain open. Install the published
+APK on the phone for the original model and history scenarios.
+
+Retain `.local/release-150-1230/` for the installed readback, both live attempts
+and compatibility refresh, and `artifacts/windows-installer/setup-40yxCc/` for
+the published Setup. Keep `.local/release-149-1230/activation/` and
+`artifacts/windows-installer/setup-wGXxex/` until the same-version package
+identity refusal is no longer needed for diagnosis. Its activation was rejected
+before replacement, with the prior package and owner intact. The unpacked
+inspectors and unused macOS 0.11.149 package were removed. The delivery request
+`82886817-00b1-4028-a706-c3126d04e5dd` reached ready in 61m 14s, including a
+3m 40s publish command.
+
 ## Independent composer settings
 
 Android 0.11.149 (157) retains the current reasoning effort when another
