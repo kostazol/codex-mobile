@@ -1742,6 +1742,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.TimelineCoordinatorTest",
           "test": "freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "lateEarlyRootCannotReplaceAnInstalledMetadataOutline"
         }
       ]
     },

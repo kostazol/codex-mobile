@@ -1128,7 +1128,8 @@
         "ui: dev.codex.mobile.ReadingOwnershipScenarioTest / oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft",
         "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / changingTheSourceDuringPreviewDoesNotBlockAnotherRead",
         "jvm: dev.codex.mobile.MessageMediaCoordinatorTest / aLargeFileBodyLivesOnlyForItsPinnedPreview",
-        "jvm: dev.codex.mobile.TimelineCoordinatorTest / freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata"
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata",
+        "jvm: dev.codex.mobile.TimelineCoordinatorTest / lateEarlyRootCannotReplaceAnInstalledMetadataOutline"
       ]
     },
     {

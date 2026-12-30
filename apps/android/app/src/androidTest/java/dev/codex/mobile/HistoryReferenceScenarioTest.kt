@@ -731,6 +731,11 @@ class HistoryReferenceScenarioTest {
             history = HistoryPage(1, thread, listOf(turn), revision = "current", observedAt = 1), freshness = "Up to date",
             timelines = mapOf(turn.id to TimelineWindow(page, page, current = true)))
         try {
+            compose.waitUntil(5000) {
+                val current = fixture.controller.state.value
+                current.ready && current.historyThreadOwner() == state.historyThreadOwner() &&
+                    current.historyResetGeneration == state.historyResetGeneration
+            }
             compose.setFixtureContent { HistoryWithMenu(state, fixture.controller) }
             compose.onNodeWithTag("timeline-event-progress-18").assertIsDisplayed()
             openHistoryTool("history-my-messages-open")
@@ -743,6 +748,7 @@ class HistoryReferenceScenarioTest {
             val before = compose.onNodeWithTag("timeline-event-last-request").fetchSemanticsNode().boundsInRoot
             openHistoryTool("history-my-messages-open")
             compose.onNodeWithTag("history-my-messages-close").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("history-my-messages").fetchSemanticsNodes().isEmpty() }
             val after = compose.onNodeWithTag("timeline-event-last-request").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertEquals("Closing the list must preserve the reading anchor", before.top, after.top, 2f)
             openHistoryTool("history-my-messages-open")

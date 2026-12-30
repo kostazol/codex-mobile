@@ -219,9 +219,13 @@ internal class TimelineCoordinator(
                 }
                 if (!stillSelected()) return@launch
                 val recoveredPage = recovered
-                view = computeStable(::stillSelected) { windows, reading ->
-                    validateTimeline(page, id, turnId)
+                val admitted = computeStable(::stillSelected) { windows, reading ->
                     val current = windows.timelines[turnId] ?: window
+                    // A metadata outline may arrive while the independent root read is pending.
+                    // Keep the installed root if that read conflicts with the newly known revision.
+                    if (!older && current.latest?.revision != window.latest?.revision &&
+                        current.latest?.revision != page.revision) return@computeStable null
+                    validateTimeline(page, id, turnId)
                     val next = if (!older) admitLatestRoot(windows, turnId, page, reading.position, reset)
                     else if (recoveredPage != null) {
                         val groups = if (recoveredPage.grouped) retainHistoryGroups(windows.historyGroups, recoveredPage, current.page) else windows.historyGroups
@@ -234,7 +238,8 @@ internal class TimelineCoordinator(
                     val size = all.sumOf { bytes(it) } + next.historyGroups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
                     if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
                     next
-                }
+                } ?: return@launch
+                view = admitted
                 retry.reset()
                 val reading = context()
                 val latestTurn = reading.history?.turns?.lastOrNull()?.id ?: if (reading.history == null) storage.latestTimeline(id)?.page?.turnId else null

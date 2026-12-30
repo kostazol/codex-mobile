@@ -59,6 +59,55 @@ class TimelineCoordinatorTest {
         } finally { c.stop() }
     }
 
+    @Test fun lateEarlyRootCannotReplaceAnInstalledMetadataOutline() = runTest {
+        val id = "old"
+        val turnId = "live-turn"
+        val message = Message("live-user", "user", "Synthetic accepted request")
+        val metadataRoot = TimelinePage(1, id, turnId, listOf(TimelineEvent(message.id, "message", message = message)),
+            revision = "metadata", observedAt = 1001, grouped = true)
+        val stale = metadataRoot.copy(events = emptyList(), revision = "stale", observedAt = 1000)
+        val refreshed = metadataRoot.copy(revision = "refreshed", observedAt = 1002)
+        val release = CompletableDeferred<Unit>()
+        val revisions = mutableListOf<String?>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                revisions += revision
+                assertEquals(metadataRoot.turnId, turnId)
+                if (revisions.size == 1) {
+                    release.await()
+                    return Reply(stale)
+                }
+                return Reply(refreshed)
+            }
+        }
+        val activity = ActivityPage(1, id, turnId, "running", emptyList(), revision = "live", observedAt = 1000)
+        var context = TimelineContext(id, HistoryPage(1, id, emptyList(), revision = "before", observedAt = 1000),
+            activity, HistoryPosition(), ownedHistoryCapabilities, true, activityCurrent = true, activityConfirmedAt = 1000)
+        val storage = TimelineMemory()
+        val c = TimelineCoordinator(timelineAccess(api), storage, backgroundScope,
+            { 1000 + testScheduler.currentTime }, { context }, {}, {}, {})
+        try {
+            c.startPolling(); runCurrent()
+            assertEquals(listOf<String?>(null), revisions)
+            val history = context.history!!.copy(turns = listOf(Turn(turnId, "inProgress", messages = listOf(message), outline = metadataRoot)))
+            c.installHistoryOutlines(history)
+            context = context.copy(history = history)
+            assertEquals(metadataRoot, c.state.value.timelines[turnId]?.page)
+            release.complete(Unit); runCurrent()
+            val retained = c.state.value.timelines.getValue(turnId)
+            assertEquals(metadataRoot, retained.page)
+            assertEquals(metadataRoot, retained.latest)
+            assertTrue(retained.current)
+            assertFalse(retained.busy)
+            assertNull(storage.latestTimeline(id))
+
+            advanceTimeBy(5000); runCurrent()
+            assertEquals(listOf(null, "metadata"), revisions)
+            assertEquals(refreshed, c.state.value.timelines[turnId]?.latest)
+            assertEquals(refreshed, storage.latestTimeline(id)?.page)
+        } finally { release.complete(Unit); c.stop() }
+    }
+
     @Test fun refreshedLegacyCacheIsUpgradedWhileRootMetadataIsStillPending() = runTest {
         val original = TimelinePage(1, "old", "old-turn", emptyList(), revision = "legacy", observedAt = 1000)
         val fresh = original.copy(revision = "current", grouped = true)

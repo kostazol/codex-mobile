@@ -8,9 +8,11 @@ the exact message identity while retaining the mounted composer and draft.
 The model control is centered between the action groups and remains usable
 with a generated suggestion. Explicitly changing the suggestion settings
 adopts its text as a draft. The unchanged suggestion retains its verified
-turn settings. The settings popup tracks the safe rectangle after changes
-to the window size and system bars. A current active turn can load its root before history
-metadata arrives, and the accepted preview shows a short sent status.
+turn settings. The settings popup tracks the safe rectangle in window
+coordinates after changes to the window size and system bars. An active turn
+can load its root before history metadata arrives. A late conflicting root
+response preserves the metadata outline already installed by the reader.
+The accepted preview shows a short sent status.
 Android versionCode is 164. Use
 `node scripts/mobile.mjs validation plan --summary` for subsequent changes.
 

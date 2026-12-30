@@ -452,23 +452,34 @@ class ComposerReferenceScenarioTest {
             compose.waitUntil(5000) { window.decorView.height <= (300 * density).toInt() }
             compose.waitForIdle()
             fun assertPopupFits() {
+                var lastGeometry = "Window geometry not observed"
                 fun geometry(): Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>? {
                     val root = window.decorView
                     val origin = IntArray(2).also(root::getLocationOnScreen)
-                    val bars = root.rootWindowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
-                    val node = compose.onAllNodesWithTag("model-settings-menu").fetchSemanticsNodes().singleOrNull() ?: return null
+                    val inWindow = IntArray(2).also(root::getLocationInWindow)
+                    val nodes = compose.onAllNodesWithTag("model-settings-menu").fetchSemanticsNodes()
+                    val host = "root=${root.width}x${root.height}, screenOrigin=${origin.contentToString()}, windowOrigin=${inWindow.contentToString()}, popupNodes=${nodes.size}"
+                    val bars = root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars())
+                    lastGeometry = "$host, systemBars=$bars"
+                    if (bars == null) return null
+                    val node = nodes.singleOrNull() ?: return null
                     // A Popup has its own window; boundsInWindow alone starts at zero.
                     val position = node.positionOnScreen
                     val popup = androidx.compose.ui.geometry.Rect(position.x, position.y, position.x + node.size.width, position.y + node.size.height)
                     val safe = androidx.compose.ui.geometry.Rect((origin[0] + bars.left).toFloat(), (origin[1] + bars.top).toFloat(),
                         (origin[0] + root.width - bars.right).toFloat(), (origin[1] + root.height - bars.bottom).toFloat())
+                    lastGeometry = "$host, popup=$popup, safe=$safe, popupInWindow=${node.boundsInWindow}"
                     return popup to safe
                 }
                 // The Activity and its separate popup window are relaid out on
                 // different frames. Require the actual new bounds to converge.
-                compose.waitUntil(5000) { geometry()?.let { (popup, safe) ->
-                    popup.top >= safe.top && popup.bottom <= safe.bottom && popup.left >= safe.left && popup.right <= safe.right
-                } == true }
+                try {
+                    compose.waitUntil(5000) { geometry()?.let { (popup, safe) ->
+                        popup.top >= safe.top && popup.bottom <= safe.bottom && popup.left >= safe.left && popup.right <= safe.right
+                    } == true }
+                } catch (error: ComposeTimeoutException) {
+                    throw AssertionError("Settings did not fit the resized window: $lastGeometry", error)
+                }
                 val (popup, safe) = requireNotNull(geometry())
                 assertTrue("Settings must fit the current window's safe height: $popup, safe=$safe",
                     popup.top >= safe.top && popup.bottom <= safe.bottom)
