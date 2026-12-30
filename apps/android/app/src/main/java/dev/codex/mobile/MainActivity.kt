@@ -691,14 +691,19 @@ class MainActivity : ComponentActivity() {
                     if (room > 0) list.scrollToItem(item.index, -room)
                 }
                 saveReadingPosition(false)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                if (promptAttempt == attempt) promptError = when ((failure as? ApiFailure)?.code) {
-                    "latest_prompt_limit", "latest_prompt_window_full" -> promptResources.getString(R.string.history_prompt_limit)
-                    "latest_prompt_timeout" -> promptResources.getString(R.string.history_prompt_timeout)
-                    "latest_prompt_changed", "group_changed" -> promptResources.getString(R.string.history_prompt_changed)
-                    "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> promptResources.getString(R.string.history_prompt_incomplete)
-                    else -> failure.message ?: promptResources.getString(R.string.history_prompt_unavailable)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (promptAttempt == attempt) {
+                    val code = (failure as? ApiFailure)?.code
+                    val resource = when (code) {
+                        "latest_prompt_limit", "latest_prompt_window_full" -> R.string.history_prompt_limit
+                        "latest_prompt_timeout" -> R.string.history_prompt_timeout
+                        "latest_prompt_changed", "group_changed" -> R.string.history_prompt_changed
+                        "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> R.string.history_prompt_incomplete
+                        else -> R.string.history_prompt_unavailable
+                    }
+                    promptError = promptResources.getString(resource)
                 }
             } finally {
                 if (promptAttempt == attempt) { seekingPrompt = false; promptJob = null }
@@ -801,9 +806,7 @@ class MainActivity : ComponentActivity() {
                     saveReadingPosition(followLatest, expandedWork)
                 } } }
                 if (history != null) item(key = "history-earlier-boundary") {
-                    HistoryEarlier(state.historyPagingUi(), object : HistoryPagingUiActions by controller.historyPagingUiActions {
-                        override fun reloadTimeline(turnId: String) = revealLatest()
-                    }) {
+                    HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions, onLoadLatest = { revealLatest() }) {
                         if (currentServer()) { cancelPrompt(); readingMode(false); controller.loadEarlierHistory() }
                     }
                 }

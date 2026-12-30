@@ -10,7 +10,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 /** One visible loading boundary, before all readable conversation content. */
-@Composable internal fun HistoryEarlier(state: HistoryPagingUiState, controller: HistoryPagingUiActions, onLoadEarlier: () -> Unit = { controller.loadEarlierHistory() }) {
+@Composable internal fun HistoryEarlier(
+    state: HistoryPagingUiState,
+    controller: HistoryPagingUiActions,
+    onLoadLatest: (String) -> Unit = controller::reloadTimeline,
+    onLoadEarlier: () -> Unit = { controller.loadEarlierHistory() },
+) {
     val busy = state.busy
     val error = state.error
     val controlHeight = 48.dp
@@ -32,7 +37,7 @@ import androidx.compose.ui.unit.dp
             state.beginning -> Text(stringResource(R.string.history_beginning), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         state.newerTurnId?.let { turnId ->
-            TextButton(onClick = { controller.reloadTimeline(turnId) }, modifier = Modifier.testTag("latest-events-$turnId")) { Text(stringResource(R.string.history_newer_available)) }
+            TextButton(onClick = { onLoadLatest(turnId) }, modifier = Modifier.testTag("latest-events-$turnId")) { Text(stringResource(R.string.history_newer_available)) }
         }
         state.timelineRetry?.takeUnless { LocalConversationRecovery.current }?.let { retry ->
             ErrorCard(retry.error, { controller.refreshTimeline(retry.turnId) }, actionLabel = stringResource(R.string.history_retry_earlier))
