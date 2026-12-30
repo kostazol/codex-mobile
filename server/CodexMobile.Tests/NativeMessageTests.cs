@@ -161,7 +161,7 @@ public sealed class NativeMessageTests
     public async Task ModelChangeKeepsCompatibleSpeedOrAppliesNearestAdvertisedFallback(string route, string name, bool supportsUltra)
     {
         var ct = TestContext.Current.CancellationToken;
-        var row = NativeMessagePeer.Node(await Case(route, name, ct))!.AsObject();
+        var row = LegacyJson.Own(await Case(route, name, ct))!.AsObject();
         row["resume"]!["serviceTier"] = "ultrafast";
         var tiers = new JsonArray(new JsonObject { ["id"] = "priority" });
         if (supportsUltra) tiers.Add(new JsonObject { ["id"] = "ultrafast" });
