@@ -11,10 +11,37 @@ model. Explicit speed changes still use the current-owner confirmation path.
 Android also recovers a refused earlier-history cursor by fetching a new outline,
 paging back to the previous reading boundary, and keeping the draft and anchor.
 An unavailable boundary retains the displayed history and offers a reload.
-Run `node scripts/mobile.mjs validation run --summary` for the APK and server
-impact gate, then activate the admitted compatible server package through the
-installed lifecycle procedure. The signed APK and installed readback are
-required before completion.
+Impact validation passed on source `e8ac6c5e`, attempt
+`8357f00f-346f-480f-b54c-611105476c36`, with no pending checks. The retained
+signed APK is `artifacts/codex-mobile-0.11.149.apk` (157), SHA-256
+`d79f28c20dcafb228dcb6352b2dc9ef3bfb330bba8125f707d3221913c0c0f37`.
+Windows Setup installed Bridge 0.11.149 from the same admitted source, including
+the previously installed visualization-title fix. The distinct Setup receipt is
+`artifacts/windows-installer/setup-STcji3/bridge-setup-build.json`. Activation
+preserved Desktop, launcher, managed App Server, seven independent processes,
+permanent pairing, startup supervision and the rollback inventory.
+
+A quiet live chat used GPT-6 Luna at low effort. The immediate message and two
+queued follow-ups completed once each in order, and the archived Mobile queue
+was empty. Native and Desktop reads confirmed the same three completed turns.
+An earlier assertion that the active diagnostic chat appeared in priority did
+not succeed; the subsequent read-only reconciliation verified the send and
+queue outcomes without another turn. All temporary pairings were revoked.
+Retain `.local/composer-preservation-activation/` for the activation, original
+diagnostic failure and reconciled receipts. The affected send, queue and history
+reads are compatible with Desktop 26.1218.14179.0 and managed App Server 0.180.0;
+priority visibility and physical-phone acceptance remain unverified.
+
+The private history diagnostic measured 12 successful earlier pages and later
+reproduced `409 group_changed` using a saved expired cursor. After the update,
+the original conversation's latest history and a fresh earlier-event page
+returned HTTP 200. Its ignored private evidence under `.local/history-diagnostic-*`
+is retained until the owner confirms the history fix. Failed/interrupted
+generated fixture corpora remain eligible for the maintained
+`server-fixture-cleanup` procedure after its retention interval. The private
+`cleanup-retained.json` in the activation evidence directory records each
+retained item and its removal condition. Install the
+retained APK to verify the model switch and earlier-page loading on the phone.
 
 ## Background first send and local conversation row
 
