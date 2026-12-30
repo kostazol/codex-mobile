@@ -906,6 +906,16 @@ disable duplicate retries.
   stay at the source boundary, while the failure shares the bottom recovery
   surface. Closed bodies SHALL NOT become recovery fetch targets.
 
+#### Scenario: An earlier event cursor becomes stale
+- **WHEN** the server refuses a previously issued earlier-event cursor with
+  `group_changed` because its bounded history window changed or expired
+- **THEN** Android reads a fresh outline and pages back to the oldest event in
+  the displayed window, using stable event IDs or group keys, before admitting
+  additional earlier events. It retains the user's reading anchor and draft.
+- **AND** if the old boundary cannot be recovered within the existing reading
+  limits, the readable window remains available and an explicit reload is
+  offered. The same stale cursor is never used repeatedly inside one recovery.
+
 ### Requirement: Read-only conversation recovery
 Retry SHALL restart exhausted read loops and failed, already requested visible
 pages/media, preserving the draft and reading window. It SHALL NOT replay sends,

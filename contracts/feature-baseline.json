@@ -3191,8 +3191,18 @@
     },
     {
       "id": "history.top-paging",
-      "behavior": "Older pages load only at the top without moving the read message. Long turns show the latest messages first and keep earlier pages and their action groups reachable across bounded reads.",
+      "behavior": "Older pages load only at the top without moving the read message. Long turns show the latest messages first and keep earlier pages and their action groups reachable across bounded reads. An expired event cursor rebuilds contiguous history to the previous reading boundary before loading earlier events; if that boundary cannot be found, the existing readable window remains available with a reload action.",
       "checks": [
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineStateTest",
+          "test": "expiredEarlierCursorRebuildsTheReadingWindowThroughItsOldestVisibleEvent"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineStateTest",
+          "test": "expiredEarlierCursorWithMissingAnchorKeepsTheReadableWindowAndOffersReload"
+        },
         {
           "layer": "ui",
           "suite": "dev.codex.mobile.HistoryPagingScenarioTest",

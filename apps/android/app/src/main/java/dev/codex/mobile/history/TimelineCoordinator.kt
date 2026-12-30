@@ -111,6 +111,39 @@ internal class TimelineCoordinator(
         val outlines = history?.turns.orEmpty().mapNotNull { turn -> turn.outline?.let { turn.id to TimelineWindow(it, it) } }.toMap()
         return old + outlines
     }
+
+    private suspend fun recoverEarlierTimeline(id: String, turnId: String, previous: TimelinePage,
+                                               selected: () -> Boolean): Pair<TimelinePage, TimelinePage> {
+        suspend fun read(cursor: String?): TimelinePage {
+            if (!selected()) throw CancellationException("Reading owner changed.")
+            val page = sessions.authorized { timeline(it, id, turnId, cursor) }.body
+                ?: throw ApiFailure(502, "The PC returned no event page.")
+            if (!selected()) throw CancellationException("Reading owner changed.")
+            computation.calculate { validateTimeline(page, id, turnId) }
+            return page
+        }
+        val latest = read(null)
+        val anchor = previous.events.firstOrNull()
+        fun anchorIndex(page: TimelinePage) = if (anchor == null) 1 else page.events.indexOfFirst {
+            it.id == anchor.id || anchor.group != null && it.group?.key == anchor.group.key
+        }
+        var merged = latest
+        val seen = mutableSetOf<String>()
+        while (anchorIndex(merged) <= 0) {
+            val cursor = merged.olderCursor ?: break
+            if (!seen.add(cursor) || seen.size > 2000) throw ApiFailure(502, "The PC returned a repeated history window.")
+            val older = read(cursor)
+            merged = computation.calculate {
+                val next = mergeTimelineEarlier(merged, older)
+                if (bytes(next) > TIMELINE_WINDOW_BYTES || next.events.size > 2000)
+                    throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
+                next
+            }
+        }
+        if (anchorIndex(merged) < 0) throw ApiFailure(409, "This history changed. Reload latest events to continue.", code = "group_changed")
+        return latest to merged
+    }
+
     fun loadTimeline(turnId: String, older: Boolean, reset: Boolean, explicit: Boolean) {
         val id = context().threadId ?: return
         val requestOwner = owner
@@ -128,14 +161,22 @@ internal class TimelineCoordinator(
             update(window.copy(busy = !older, olderBusy = older, error = window.error.takeIf { !explicit && !older }))
             try {
                 val cached = window.latest.takeUnless { reset || older }
-                val response = sessions.authorized { timeline(it, id, turnId, cursor, cached?.revision) }
+                var recovered: TimelinePage? = null
+                val page = try {
+                    val response = sessions.authorized { timeline(it, id, turnId, cursor, cached?.revision) }
+                    response.body ?: cached ?: throw ApiFailure(502, "The PC returned no event page.")
+                } catch (failure: ApiFailure) {
+                    if (!older || failure.code != "group_changed" || window.page == null) throw failure
+                    val (fresh, expanded) = recoverEarlierTimeline(id, turnId, window.page, ::stillSelected)
+                    recovered = expanded
+                    fresh
+                }
                 if (!stillSelected()) return@launch
-                val page = response.body ?: cached ?: throw ApiFailure(502, "The PC returned no event page.")
                 view = computeStable(::stillSelected) { windows, reading ->
                     validateTimeline(page, id, turnId)
                     val current = windows.timelines[turnId] ?: window
-                    val merged = when { older -> mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this turn's events."), page); reset -> page; else -> mergeTimelineLatest(current.page, page) ?: page.takeIf { reading.position.followLatest } }
-                    val groups = if (merged?.grouped == true && !older && current.latest?.revision != page.revision)
+                    val merged = recovered ?: when { older -> mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this turn's events."), page); reset -> page; else -> mergeTimelineLatest(current.page, page) ?: page.takeIf { reading.position.followLatest } }
+                    val groups = if (merged?.grouped == true && (!older || recovered != null) && current.latest?.revision != page.revision)
                         retainHistoryGroups(windows.historyGroups, merged, current.page) else windows.historyGroups
                     val next = if (merged == null) {
                         current.copy(latest = page, busy = false, current = false, newerAvailable = true, error = null, backgroundRetry = false)
@@ -143,7 +184,7 @@ internal class TimelineCoordinator(
                         val all = windows.timelines.mapValues { (key, value) -> if (key == turnId) merged else value.page }.values.filterNotNull()
                         val size = all.sumOf { bytes(it) } + groups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
                         if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
-                        if (older) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false, backgroundRetry = false)
+                        if (older && recovered == null) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false, backgroundRetry = false)
                         else TimelineWindow(merged, page, current = true)
                     }
                     windows.copy(timelines = windows.timelines + (turnId to next), historyGroups = groups)
@@ -151,7 +192,7 @@ internal class TimelineCoordinator(
                 retry.reset()
                 val reading = context()
                 val latestTurn = reading.history?.turns?.lastOrNull()?.id ?: if (reading.history == null) storage.latestTimeline(id)?.page?.turnId else null
-                if (!older && latestTurn == turnId) {
+                if ((!older || recovered != null) && latestTurn == turnId) {
                     storage.rememberTimeline(id, page)
                     persistLatest()
                 }
@@ -161,7 +202,9 @@ internal class TimelineCoordinator(
                 if (error is ApiFailure && error.status == 401) revoked(error.message)
                 else {
                     retry.failed(error, now())
-                    update((view.timelines[turnId] ?: window).copy(current = false, error = error.message ?: "Events could not be loaded.", failedOlder = older,
+                    val previous = view.timelines[turnId] ?: window
+                    update(previous.copy(current = false, error = error.message ?: "Events could not be loaded.", failedOlder = older,
+                        newerAvailable = previous.newerAvailable || older && error is ApiFailure && error.code == "group_changed",
                         backgroundRetry = !explicit && !older && error.isTransientReadFailure()))
                 }
             } finally {

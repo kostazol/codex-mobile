@@ -1544,6 +1544,8 @@
         "ReadingEarlierSurvivesAnAppendButCannotCrossTurnCompletionOrReconnect",
         "LargeHistoryResumesAtFirstWholePageOutsideTheByteBudget",
         "HistoryRejectsAnOlderCursorCycleAcrossSlowWindows",
+        "jvm: dev.codex.mobile.TimelineStateTest / expiredEarlierCursorRebuildsTheReadingWindowThroughItsOldestVisibleEvent",
+        "jvm: dev.codex.mobile.TimelineStateTest / expiredEarlierCursorWithMissingAnchorKeepsTheReadableWindowAndOffersReload",
         "LazyGroupsHashesHierarchyAndTopPaginationMatchActualLegacyIndexer",
         "LazyHistoryDesktopViewsCachingAndEnvelopeMatchActualLegacyIndexer",
         "ui: dev.codex.mobile.HistoryPagingScenarioTest / oneTopBoundarySupportsButtonAndRealGestureWithoutMovingTheReadMessage"

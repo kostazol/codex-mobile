@@ -179,6 +179,61 @@ class TimelineStateTest {
         assertEquals(listOf("started", "completed"), c.state.value.timelines["parent-turn"]!!.page!!.events.mapNotNull { it.participant?.event })
         assertEquals(3, api.reads.size); c.background()
     }
+
+    @Test fun expiredEarlierCursorRebuildsTheReadingWindowThroughItsOldestVisibleEvent() = runTest {
+        var expired = false
+        val api = object : TimelineApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                reads += id to cursor
+                if (expired && cursor != null && !cursor.startsWith("fresh:"))
+                    throw ApiFailure(409, "This history window changed. Reload it.", code = "group_changed")
+                val end = cursor?.substringAfterLast(':')?.toInt() ?: events.size
+                val start = (end - 20).coerceAtLeast(0)
+                return Reply(TimelinePage(1, id, turnId, events.subList(start, end),
+                    olderCursor = if (start == 0) null else if (expired) "fresh:$start" else start.toString(),
+                    revision = "r${events.size}-$cursor", observedAt = 1))
+            }
+        }
+        val c = MobileController({ api }, TimelineStore(), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        c.earlierEvents("parent-turn"); runCurrent()
+        assertEquals(api.events.drop(10), c.state.value.timelines.getValue("parent-turn").page!!.events)
+        c.rememberHistoryPosition("parent", 12, 14, false, "event:parent-turn:event-19")
+        expired = true
+        api.events = api.events + TimelineEvent("event-50", "message", message = Message("event-50", "assistant", "New reply"))
+        c.earlierEvents("parent-turn"); runCurrent()
+
+        val recovered = c.state.value.timelines.getValue("parent-turn")
+        assertEquals(api.events, recovered.page!!.events)
+        assertNull(recovered.page.olderCursor)
+        assertNull(recovered.error)
+        assertEquals(listOf(null, "30", "10", null, "fresh:31", "fresh:11"), api.reads.map { it.second })
+        assertEquals("event:parent-turn:event-19", c.state.value.historyPosition.anchorKey)
+        assertEquals("Keep this draft", c.state.value.draft)
+        c.background()
+    }
+
+    @Test fun expiredEarlierCursorWithMissingAnchorKeepsTheReadableWindowAndOffersReload() = runTest {
+        var expired = false
+        val api = object : TimelineApi() {
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                if (expired && cursor != null) throw ApiFailure(409, "This history window changed. Reload it.", code = "group_changed")
+                if (expired) return Reply(TimelinePage(1, id, turnId, listOf(TimelineEvent("new", "message", message = Message("new", "assistant", "Changed history"))), revision = "new", observedAt = 2))
+                return super.timeline(token, id, turnId, cursor, revision)
+            }
+        }
+        val c = MobileController({ api }, TimelineStore(), backgroundScope) { 1000 }
+        runCurrent(); c.foreground(); runCurrent()
+        val previous = c.state.value.timelines.getValue("parent-turn").page
+        expired = true; c.earlierEvents("parent-turn"); runCurrent()
+        val failed = c.state.value.timelines.getValue("parent-turn")
+        assertEquals(previous, failed.page)
+        assertTrue(failed.newerAvailable)
+        assertNotNull(failed.error)
+        c.reloadTimeline("parent-turn"); runCurrent()
+        assertEquals(listOf("new"), c.state.value.timelines.getValue("parent-turn").page!!.events.map { it.id })
+        c.background()
+    }
     @Test fun refreshReplacesStatusesWithoutDroppingEarlierRowsOrTheReadingAnchor() = runTest {
         val api = TimelineApi(); val c = MobileController({ api }, TimelineStore(), backgroundScope) { 1000 }
         runCurrent(); c.foreground(); runCurrent(); c.earlierEvents("parent-turn"); runCurrent(); c.earlierEvents("parent-turn"); runCurrent()
