@@ -12,7 +12,11 @@ turn settings. The settings popup tracks the safe rectangle in window
 coordinates after changes to the window size and system bars. An active turn
 can load its root before history metadata arrives. A late conflicting root
 response preserves the metadata outline already installed by the reader.
-The accepted preview shows a short sent status.
+The accepted preview shows a short sent status. Once the active turn is
+available, the timeline renders the confirmed user message and opens its
+attachments even while the history read is delayed.
+The npm development graph resolves Miniflare to the project's patched
+ws 8.23.4. Remove the override when Miniflare pins a patched version.
 Android versionCode is 164. Use
 `node scripts/mobile.mjs validation plan --summary` for subsequent changes.
 
