@@ -58,6 +58,7 @@ export function trxReport(text) {
   const summary = one(report, 'ResultSummary');
   const counters = Object.fromEntries(Object.entries(one(summary, 'Counters').attrs).map(([key, value]) => [key, counter(value)]));
   const rows = children(one(report, 'Results'), 'UnitTestResult').map(row => row.attrs);
+  if (rows.some(row => row.outcome === 'NotExecuted')) throw Error('Incomplete executed C# results');
   if (counters.total <= 0 || counters.total !== rows.length || counters.executed !== counters.total || counters.passed !== counters.total
     || Object.entries(counters).some(([key, value]) => !Number.isSafeInteger(value) || !['total', 'executed', 'passed', 'completed'].includes(key) && value !== 0)
     || summary.attrs.outcome !== undefined && summary.attrs.outcome !== 'Completed' || rows.some(row => row.outcome !== 'Passed')) {
