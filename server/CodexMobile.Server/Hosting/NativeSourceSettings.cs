@@ -11,11 +11,12 @@ public sealed class NativeSourceSettings
     public string CodexHome { get; init; } = "";
     public string ObservationMode { get; init; } = "desktop";
     public string AccountMode { get; init; } = "chatgpt";
+    internal bool SharedManagedProfile => Enabled && ObservationMode == "shared" && StartDaemon &&
+        Path.IsPathFullyQualified(CodexExecutable) && Path.IsPathFullyQualified(CodexHome) &&
+        ManagedCodexExecutable.UsesManagedPackage(CodexExecutable, CodexHome);
     public void Validate()
     {
-        if (AccountMode is not ("chatgpt" or LocalCodexLbMode) || AccountMode == LocalCodexLbMode &&
-            (!Enabled || ObservationMode != "shared" || !StartDaemon || !Path.IsPathFullyQualified(CodexExecutable) ||
-             !Path.IsPathFullyQualified(CodexHome) || !ManagedCodexExecutable.UsesManagedPackage(CodexExecutable, CodexHome)))
+        if (AccountMode is not ("chatgpt" or LocalCodexLbMode) || AccountMode == LocalCodexLbMode && !SharedManagedProfile)
             throw new InvalidDataException("Local codex-lb identity requires the shared profile and its managed Codex App Server.");
         if (!Enabled) return;
         if (!Path.IsPathFullyQualified(CodexExecutable) || CodexExecutable.Any(char.IsControl) ||

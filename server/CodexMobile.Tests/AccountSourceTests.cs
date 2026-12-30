@@ -32,6 +32,10 @@ internal sealed class FixtureAccountSource(AccountClock clock) : ILocalAccountSo
 
 public sealed class AccountSourceTests
 {
+    private const string LocalGatewayRoute = "https://gateway.example.invalid/v1";
+    private static readonly string SharedCodexHome = Path.GetFullPath("codex-home-fixture");
+    private static readonly HostIdentity SharedHost = new(1, "host-fixture", "pairing-fixture");
+
     internal static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value, ApiJson.Wire);
     internal static NativeAuthSnapshot Credentials(AccountClock clock, string id, string suffix = "synthetic", double? expires = null)
     {
@@ -40,19 +44,155 @@ public sealed class AccountSourceTests
         return new(Json(new { account = new { type = "chatgpt", email = "same@example.invalid", planType = "fixture" }, workspaceRouting = new { chatgptAccountId = id } }),
             Json(new { requirements = (object?)null }), Json(new { authMethod = "chatgpt", authToken = "fixture." + payload + "." + suffix }));
     }
-    private static FixtureRpcFactory Serving(Func<string, JsonElement, object> response) => new()
+    private static FixtureRpcFactory Serving(Func<string, JsonElement, object> response, string? codexHome = null) => new()
     {
         Create = () =>
         {
-            var transport = new FixtureRpcTransport();
+            var transport = new FixtureRpcTransport { HandshakeAutomatically = codexHome is null };
             transport.OnSend = request =>
             {
                 var method = request.GetProperty("method").GetString()!;
-                if (method is not ("initialize" or "initialized")) transport.Reply(request, response(method, request.GetProperty("params")));
+                if (method == "initialize" && codexHome is not null)
+                    transport.Reply(request, new { userAgent = "codex/0.172.0 fixture", codexHome });
+                else if (method is not ("initialize" or "initialized"))
+                    transport.Reply(request, response(method, request.GetProperty("params")));
             };
             return transport;
         }
     };
+
+    private static object LocalGatewayProviders(string route, string defaultProvider) => new
+    {
+        defaultProviderId = defaultProvider,
+        canChangeDefault = true,
+        data = new[]
+        {
+            new { id = "codex-lb", name = "codex-lb", baseUrl = route, canEdit = true,
+                settings = new { type = "customGateway", auth = new { mode = "environmentVariable", envKey = "CODEXLB_API_KEY" } } }
+        }
+    };
+
+    [Fact]
+    public async Task ManagedSharedSourceSwitchesToVerifiedLocalGatewayAndBackOnOneConnection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new AccountClock();
+        var source = new FixtureAccountSource(clock);
+        var nativeOAuth = Credentials(clock, "stale-at-connect");
+        var accountless = false;
+        var accountlessWire = Json(new { account = (object?)null, requiresOpenaiAuth = false });
+        var factory = Serving((method, parameters) =>
+        {
+            switch (method)
+            {
+                case "account/read":
+                    Assert.False(parameters.GetProperty("refreshToken").GetBoolean());
+                    return accountless ? accountlessWire : nativeOAuth.Account;
+                case "modelProvider/list":
+                    Assert.Empty(parameters.EnumerateObject());
+                    return LocalGatewayProviders(LocalGatewayRoute, accountless ? "codex-lb" : "openai");
+                case "getAuthStatus":
+                    Assert.False(accountless);
+                    return nativeOAuth.Auth;
+                case "account/login/start":
+                    Assert.False(accountless);
+                    Assert.Equal("chatgptAuthTokens", parameters.GetProperty("type").GetString());
+                    Assert.Equal("current", parameters.GetProperty("chatgptAccountId").GetString());
+                    nativeOAuth = source.Value;
+                    return new { type = "chatgptAuthTokens" };
+                case "thread/start":
+                    Assert.True(accountless);
+                    Assert.Equal("codex-lb", parameters.GetProperty("modelProvider").GetString());
+                    return new { thread = new { modelProvider = "codex-lb" } };
+                default:
+                    throw new InvalidOperationException("Unexpected native RPC during shared source selection.");
+            }
+        }, SharedCodexHome);
+        await using var refreshes = new NativeRefreshCache(clock);
+        var rpc = new NativeRpc(factory, clock, localAccount: new(source, refreshes),
+            localCodexLb: new(SharedCodexHome, () => SharedHost, followAccountMode: true));
+
+        await using var context = new NativeSourceContext(rpc, new SessionThreadObservations(rpc));
+        var oauthScope = context.Capture(await context.IdentityAsync(ct));
+        var oauth = await rpc.ReadAccountAsync(ct);
+        Assert.Equal("current", oauth.AccountId);
+        Assert.False(oauth.VerifiedLocalCodexLb);
+        Assert.Equal(oauth.Epoch, await rpc.IdentityAsync(ct));
+        Assert.True(oauth.IsCurrent);
+        Assert.Equal(1, source.Reads);
+        var transport = Assert.Single(factory.Connections);
+        Assert.Single(transport.Methods, method => method == "account/login/start");
+        var beforeSwitch = transport.Methods.Count;
+
+        accountless = true;
+        var local = await rpc.ReadAccountAsync(ct);
+        Assert.Null(local.AccountId);
+        Assert.True(local.VerifiedLocalCodexLb);
+        Assert.NotEqual(oauth.Epoch, local.Epoch);
+        Assert.Equal(oauth.Generation, local.Generation);
+        Assert.Equal(local.Epoch, await rpc.IdentityAsync(ct));
+        Assert.True(local.IsCurrent);
+        Assert.False(oauth.IsCurrent);
+        await rpc.SynchronizeAccountAsync(ct);
+        var providerScope = context.Capture(await context.IdentityAsync(ct));
+        Assert.False(((CodexMobile.Core.Queues.ILegacyQueueRecoveryPolicy)new NativeCodexSource(context, new SessionThreadObservations(rpc), clock)).AllowUnscopedRecovery);
+        Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() =>
+            context.CommandAsync(oauthScope, NativeCommand.CreateThread, new { }, () => { }, ct))).Code);
+        await context.CommandAsync(providerScope, NativeCommand.CreateThread, new { }, () => { }, ct);
+        Assert.Single(transport.Methods, method => method == "thread/start");
+        var localMethods = transport.Methods.Skip(beforeSwitch);
+        Assert.Contains("modelProvider/list", localMethods);
+        Assert.DoesNotContain("getAuthStatus", localMethods);
+        Assert.DoesNotContain("account/login/start", localMethods);
+        Assert.Equal(1, source.Reads);
+        Assert.Equal(0, source.Refreshes);
+
+        accountless = false;
+        nativeOAuth = Credentials(clock, "stale-after-switch");
+        var returned = await rpc.ReadAccountAsync(ct);
+        Assert.False(returned.VerifiedLocalCodexLb);
+        Assert.Equal(oauth.AccountId, returned.AccountId);
+        Assert.Equal(oauth.Epoch, returned.Epoch);
+        Assert.Equal(oauth.Generation, returned.Generation);
+        Assert.Equal(returned.Epoch, await rpc.IdentityAsync(ct));
+        Assert.True(returned.IsCurrent);
+        Assert.False(local.IsCurrent);
+        Assert.Equal("source_changed", Assert.Throws<ApiFault>(() => context.Check(providerScope)).Code);
+        Assert.False(oauth.IsCurrent);
+        Assert.Equal(2, source.Reads);
+        Assert.Equal(2, transport.Methods.Count(method => method == "account/login/start"));
+        Assert.Same(transport, Assert.Single(factory.Connections));
+    }
+
+    [Theory]
+    [InlineData("openai", LocalGatewayRoute)]
+    [InlineData("codex-lb", "https://user:secret@gateway.example.invalid/v1")]
+    public async Task ManagedSharedSourceRejectsUnverifiedAccountlessRouteWithoutOAuthFallback(string provider, string route)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new AccountClock();
+        var source = new FixtureAccountSource(clock);
+        var account = Json(new { account = (object?)null, requiresOpenaiAuth = false });
+        var factory = Serving((method, _) => method switch
+        {
+            "account/read" => account,
+            "modelProvider/list" => LocalGatewayProviders(route, provider),
+            _ => throw new InvalidOperationException("Unexpected native RPC for an unverified accountless route.")
+        }, SharedCodexHome);
+        await using var refreshes = new NativeRefreshCache(clock);
+        await using var rpc = new NativeRpc(factory, clock, localAccount: new(source, refreshes),
+            localCodexLb: new(SharedCodexHome, () => SharedHost, followAccountMode: true));
+
+        var failure = await Assert.ThrowsAsync<ApiFault>(() => rpc.ReadAccountAsync(ct));
+        Assert.Equal("codex_lb_provider_unverified", failure.Code);
+        Assert.DoesNotContain("secret", failure.Message);
+        Assert.Equal(0, source.Reads);
+        Assert.Equal(0, source.Refreshes);
+        var transport = Assert.Single(factory.Connections);
+        Assert.Contains("modelProvider/list", transport.Methods);
+        Assert.DoesNotContain("getAuthStatus", transport.Methods);
+        Assert.DoesNotContain("account/login/start", transport.Methods);
+    }
 
     [Fact]
     public async Task LocalProxyCoalescesAccountHandoffAndRefreshesBeforeExpiryWithoutSessionReplay()

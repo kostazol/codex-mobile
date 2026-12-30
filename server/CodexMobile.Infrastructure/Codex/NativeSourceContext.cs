@@ -136,9 +136,18 @@ public sealed class NativeSourceContext : IAsyncDisposable
     }
     public void Check(NativeReadScope scope)
     {
-        var state = rpc.CaptureState();
-        lock (gate) if (closed || account is null || version != scope.Version || account.Epoch != scope.Epoch || !state.Available || state.Generation != scope.Generation) throw ApiFault.SourceChanged();
+        NativeAccountObservation current;
+        lock (gate)
+        {
+            if (closed || account is null || version != scope.Version || account.Epoch != scope.Epoch || account.Generation != scope.Generation)
+                throw ApiFault.SourceChanged();
+            current = account;
+        }
+        if (!current.IsCurrent) throw ApiFault.SourceChanged();
     }
+
+    internal bool VerifiedLocalCodexLb
+    { get { lock (gate) return account is { VerifiedLocalCodexLb: true }; } }
     public Task<JsonElement> ReadAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken) =>
         ReadCoreAsync(scope, method, parameters, cancellationToken, scope.Background);
     internal Task<JsonElement> ReadBackgroundAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken) =>
@@ -178,6 +187,8 @@ public sealed class NativeSourceContext : IAsyncDisposable
     public async Task<NativeAuthSnapshot> DictationAuthAsync(NativeReadScope scope, CancellationToken ct)
     {
         Check(scope); using var canceled = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+        if (scope.VerifiedLocalCodexLb)
+            throw new ApiFault(503, "codex_dictation_unavailable", "ChatGPT dictation is unavailable with the configured codex-lb provider.");
         var result = await rpc.DictationAuthAsync(scope.Generation, canceled.Token).ConfigureAwait(false); Check(scope);
         // A transient A -> B -> A must not let a B credential batch pass a later
         // A identity recheck. Reuse precisely the normal account fingerprint;
@@ -208,7 +219,7 @@ public sealed class NativeSourceContext : IAsyncDisposable
         {
             try { Check(scope); verify(); }
             catch (ApiFault failure) when (notDispatched is not null) { throw notDispatched(failure); }
-        }).ConfigureAwait(false);
+        }, scope.VerifiedLocalCodexLb).ConfigureAwait(false);
     }
     public ValueTask DisposeAsync()
     { lock (gate) { closed = true; account = null; version++; return new(disposal ??= Task.Run(DisposeCoreAsync)); } }

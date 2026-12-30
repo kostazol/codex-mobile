@@ -72,6 +72,19 @@ matching evidence and owns any necessary retry.
   test devices. Retain ownership receipts, archive settled chats in `finally`
   and report deferred cleanup; never infer ownership from a title.
 
+## Shared App Server account changes
+
+When changing account discovery, readiness, or source authorization, run
+`AccountSourceTests` and `LocalCodexLbRpcTests` through the server-source
+impact plan. Keep the same phone pairing across ChatGPT account changes
+and the OAuth → accountless codex-lb → OAuth transition. Exercise the
+transition on one native connection with the previous OAuth session still
+stored. The active App Server selects authority. Keep provider verification,
+restricted commands, and invalidation of prior in-flight work in that test
+boundary. For installed readback, verify readiness and paired catalog access
+in the current mode. Report that mode and distinguish it from the isolated
+transition test.
+
 ## Desktop history and read recovery
 
 Chat archiving uses the [server-native archive contract](chat-archive.md).

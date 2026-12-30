@@ -59,8 +59,8 @@ public static class NativeSourceComposition
                 managedAccount = new LocalAccountAuthority(account, refreshes);
                 accountResources = [account, refreshes];
             }
-            var localAuthority = localCodexLb ? new LocalCodexLbAuthority(settings.CodexHome,
-                () => provider.GetRequiredService<DeviceAuthorization>().Identity) : null;
+            var localAuthority = settings.SharedManagedProfile ? new LocalCodexLbAuthority(settings.CodexHome,
+                () => provider.GetRequiredService<DeviceAuthorization>().Identity, followAccountMode: !localCodexLb) : null;
             var proxy = new ActiveProxyFactory(executable, settings.CodexHome, settings.StartDaemon);
             var sharedMode = settings.ObservationMode == "shared";
             var liveEvents = provider.GetService<CodexMobile.Core.Observation.LiveEventHub>();

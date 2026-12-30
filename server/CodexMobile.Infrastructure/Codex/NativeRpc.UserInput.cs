@@ -119,7 +119,7 @@ public sealed partial class NativeRpc
                 active.Generation != request.Generation) throw ApiFault.SourceChanged();
             connection = active;
         }
-        if (localCodexLb is not null)
+        if (UsesLocalCodexLb(connection))
             await RequireCodexLbThreadAsync(request.Generation, request.ThreadId, cancellationToken).ConfigureAwait(false);
         // Passing a numeric JsonElement through the legacy canonical writer
         // can round large App Server IDs. Emit the exact typed JSON-RPC value.

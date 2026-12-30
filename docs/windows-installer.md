@@ -92,15 +92,14 @@ separately.
   tested release and preserves the installed package.
   [Release compatibility manifest](../config/app-server-compatibility.json)
 
-For a Windows profile intentionally using the custom `codex-lb` provider
-without a ChatGPT sign-in, use `CodexMobileSetup.exe -LocalCodexLb` on the
-first installation. The managed App Server must already select `codex-lb`
-with its environment credential and `requires_openai_auth=false`. The
-Bridge keeps the same Windows Codex home and authorizes phones with normal
-local pairing. ChatGPT quota and dictation require an account and are
-unavailable in this mode. To enable it on an existing installation, apply
-the matching local codex-lb runtime update. Setup repair keeps the installed
-runtime and mode.
+Bridge follows the active provider of the verified managed App Server in
+shared mode. An existing paired phone can use `codex-lb` when the App Server
+selects it with its environment credential and `requires_openai_auth=false`.
+The same pairing works when the PC returns to ChatGPT. ChatGPT quota and
+dictation are unavailable while the provider runs without a ChatGPT account.
+For a dedicated provider-only installation, use
+`CodexMobileSetup.exe -LocalCodexLb` on first installation. Setup repair keeps
+the installed runtime and that mode selection.
 
 For a Windows user without a managed App Server, open Setup and confirm
 **Install Bridge and App Server**. Setup uses the verified, pinned OpenAI

@@ -32,7 +32,8 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public NativeStoredContext? StoredContext { private get; init; }
     public IScheduledTasks? Scheduler { get; init; }
     public bool LocalCodexLb { private get; init; }
-    bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !LocalCodexLb;
+    private bool UsesLocalCodexLb => LocalCodexLb || context.VerifiedLocalCodexLb;
+    bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !UsesLocalCodexLb;
     // The host starts recovery only after acquiring its private-state lease.
     public void StartProjectMemberships()
     {
@@ -41,7 +42,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     }
     // This is a partial migration candidate, never a claim that unavailable
     // legacy features have been ported. The cutover manifest remains pending.
-    public Capabilities Capabilities => new() { SessionStatus = true, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !LocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
+    public Capabilities Capabilities => new() { SessionStatus = true, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !UsesLocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
     public SourceHealth Health => context.Health;
     public async Task<string> IdentityAsync(CancellationToken cancellationToken)
     {
@@ -83,7 +84,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     }
     private async Task<LimitMeasurements> ReadLimitsAsync(NativeReadScope scope, CancellationToken cancellationToken)
     {
-        if (LocalCodexLb) return new([], "ChatGPT usage limits are unavailable with the local codex-lb provider.", false);
+        if (LocalCodexLb || scope.VerifiedLocalCodexLb) return new([], "ChatGPT usage limits are unavailable with the local codex-lb provider.", false);
         try
         {
             var rate = await context.ReadAsync(scope, "account/rateLimits/read", new { excludeResetCreditDetails = true }, cancellationToken).ConfigureAwait(false);

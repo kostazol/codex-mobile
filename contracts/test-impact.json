@@ -777,6 +777,7 @@
         "NativeDaemonTests",
         "ManagedCodexExecutableTests",
         "AccountSourceTests",
+        "LocalCodexLbRpcTests",
         "NativeItemPagingTests",
         "NativeSourceTests",
         "NativeCatalogTests",

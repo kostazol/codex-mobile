@@ -16,9 +16,12 @@ public sealed partial class NativeRpc
     /// <summary>Local proxies follow this PC; remote shared connections own their login.</summary>
     public async Task SynchronizeAccountAsync(CancellationToken cancellationToken)
     {
-        if (localCodexLb is not null || localAccount is null || mode != NativeRpcMode.Shared) return;
+        if (LocalCodexLbOnly || localAccount is null || mode != NativeRpcMode.Shared) return;
         var connection = await ConnectedAsync(cancellationToken).ConfigureAwait(false);
-        await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (localCodexLb is { FollowAccountMode: true })
+            await ReadAccountAsync(connection, cancellationToken).ConfigureAwait(false);
+        else
+            await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     // All waiters must know whether this check involved credentials, including
@@ -127,9 +130,10 @@ public sealed partial class NativeRpc
     private async Task HandleServerRequestAsync(Connection connection, string method, JsonElement id, JsonElement? parameters)
     {
         object reply;
+        var returnsCredentials = false;
         try
         {
-            if (localCodexLb is not null || localAccount is null || mode != NativeRpcMode.Shared || method != AccountRefreshMethod ||
+            if (UsesLocalCodexLb(connection) || localAccount is null || mode != NativeRpcMode.Shared || method != AccountRefreshMethod ||
                 id.ValueKind is not (JsonValueKind.String or JsonValueKind.Number) || id.GetRawText().Length > 128) throw LocalAccountSource.AuthUnavailable();
             string? previous = null;
             if (parameters is { } input)
@@ -145,11 +149,16 @@ public sealed partial class NativeRpc
             var credential = NativeLogin.Validate(snapshot.Value, clock);
             if (await localAccount.Source.RevisionAsync(connection.Abort.Token).ConfigureAwait(false) != snapshot.Revision || previous is not null && previous != credential.ChatgptAccountId) throw LocalAccountSource.SourceChanged();
             reply = new { id, result = LoginParameters(credential, false) };
+            returnsCredentials = true;
         }
         catch { reply = new { id, error = new { code = -32000, message = "PC sign-in changed or is unavailable; refresh the source before retrying." } }; }
         try
         {
-            await WriteAsync(connection, JsonSerializer.SerializeToUtf8Bytes(reply, ApiJson.Wire), connection.Abort.Token, () => AssertCurrent(connection)).ConfigureAwait(false);
+            await WriteAsync(connection, JsonSerializer.SerializeToUtf8Bytes(reply, ApiJson.Wire), connection.Abort.Token, () =>
+            {
+                AssertCurrent(connection);
+                if (returnsCredentials && UsesLocalCodexLb(connection)) throw LocalAccountSource.SourceChanged();
+            }).ConfigureAwait(false);
         }
         catch { /* a retired generation must never answer on its replacement */ }
     }
@@ -167,17 +176,58 @@ public sealed partial class NativeRpc
     public async Task<NativeAccountObservation> ReadAccountAsync(CancellationToken cancellationToken)
     {
         var connection = await ConnectedAsync(cancellationToken).ConfigureAwait(false);
-        if (localCodexLb is not null) return await ReadLocalCodexLbAsync(connection, cancellationToken).ConfigureAwait(false);
+        return await ReadAccountAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<NativeAccountObservation> ReadAccountAsync(Connection connection, CancellationToken cancellationToken)
+    {
+        if (LocalCodexLbOnly) return await ReadLocalCodexLbAsync(connection, cancellationToken).ConfigureAwait(false);
+        Task<JsonElement> ReadNativeAccount(Admission admission) =>
+            DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: admission);
+
+        // A signed-out provider may coexist with a retained OAuth file. Select
+        // authority from the active App Server before reading or applying tokens.
+        JsonElement account = default;
+        if (localCodexLb is { FollowAccountMode: true })
+        {
+            account = await ReadNativeAccount(Admission.IdentityRead).ConfigureAwait(false);
+            if (IsAccountlessProvider(account))
+                return await ReadLocalCodexLbAsync(connection, cancellationToken).ConfigureAwait(false);
+        }
+
         var synchronized = localAccount is not null && mode == NativeRpcMode.Shared &&
             await SynchronizeAccountAsync(connection, cancellationToken).ConfigureAwait(false);
         // A transition of the managed credentials must complete its own confirmation.
-        var admission = synchronized ? Admission.Identity : Admission.IdentityRead;
-        var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: admission).ConfigureAwait(false);
-        if (localAccount is not null && await localAccount.Source.RevisionAsync(cancellationToken).ConfigureAwait(false) != connection.AccountRevision) throw LocalAccountSource.SourceChanged();
-        AssertCurrent(connection);
+        if (synchronized || account.ValueKind == JsonValueKind.Undefined)
+            account = await ReadNativeAccount(synchronized ? Admission.Identity : Admission.IdentityRead).ConfigureAwait(false);
+        if (localAccount is not null && await localAccount.Source.RevisionAsync(cancellationToken).ConfigureAwait(false) != connection.AccountRevision)
+            throw LocalAccountSource.SourceChanged();
         var selectedAccount = AccountIdentity(account);
-        return new(selectedAccount.Epoch, selectedAccount.AccountId, connection.Generation, () =>
-        { var state = CaptureState(); return state.Available && state.Generation == connection.Generation; });
+        return ObserveAccount(connection, selectedAccount.Epoch, selectedAccount.AccountId, providerOnly: false);
+    }
+
+    private NativeAccountObservation ObserveAccount(Connection connection, string epoch, string? accountId, bool providerOnly)
+    {
+        AccountRoute route;
+        lock (lifecycle)
+        {
+            AssertCurrent(connection);
+            var prior = connection.AccountRoute;
+            if (prior is not null && prior.Epoch == epoch && prior.ProviderOnly == providerOnly)
+                route = prior;
+            else
+            {
+                route = new(epoch, providerOnly);
+                Volatile.Write(ref connection.AccountRoute, route);
+                if (providerOnly) connection.AccountRevision = null;
+            }
+        }
+        return new(epoch, accountId, connection.Generation, () =>
+        {
+            var state = CaptureState();
+            return state.Available && state.Generation == connection.Generation &&
+                ReferenceEquals(Volatile.Read(ref connection.AccountRoute), route);
+        }) { VerifiedLocalCodexLb = providerOnly };
     }
     internal static (string Epoch, string? AccountId) AccountIdentity(JsonElement account)
     {

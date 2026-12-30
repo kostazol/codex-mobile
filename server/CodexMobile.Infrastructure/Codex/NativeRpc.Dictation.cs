@@ -5,7 +5,7 @@ public sealed partial class NativeRpc
     // Credentials never enter the public read-method allowlist or HTTP contracts.
     internal async Task<NativeAuthSnapshot> DictationAuthAsync(long generation, CancellationToken ct)
     {
-        if (localCodexLb is not null)
+        if (LocalCodexLbOnly)
             throw new CodexMobile.Core.ApiFault(503, "codex_dictation_unavailable", "ChatGPT dictation is unavailable with the configured codex-lb provider.");
         var account = ReadAsync("account/read", new { refreshToken = false }, ct, generation);
         var requirements = ReadAsync("configRequirements/read", new { }, ct, generation);

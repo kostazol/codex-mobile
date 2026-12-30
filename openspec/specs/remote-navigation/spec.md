@@ -46,6 +46,21 @@ foreground resume SHALL retain their established destinations.
   keep their restricted listing. A change of source cannot replay commands
   or confer ownership of a thread.
 
+#### Scenario: Switch between ChatGPT and an API-key provider on the paired computer
+
+- **WHEN** the current managed shared App Server confirms the paired PC's
+  Codex home, an accountless response, and its qualified local `codex-lb`
+  route before and after the account read
+- **THEN** Bridge SHALL follow that provider with the existing phone pairing,
+  even when the profile still stores a prior OAuth sign-in.
+- **AND** Bridge SHALL preserve the provider's restricted chat listing,
+  provider-bound commands, and unavailable ChatGPT quota and dictation.
+- **AND** returning to ChatGPT SHALL revalidate the active OAuth account.
+  Every source switch SHALL invalidate outstanding authorization for the
+  previous source, including when a previous account returns.
+- **AND** Bridge SHALL reject an unknown provider, another Codex home or a
+  route that changes during verification without trying OAuth as a fallback.
+
 #### Scenario: Search loaded rows or the full catalog
 - **WHEN** a query is entered
 - **THEN** the phone immediately filters its loaded rows, matching titles,

@@ -53,6 +53,8 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
     public event Action<RpcNotification>? Notification;
     public event Action? Disconnected;
 
+    private sealed record AccountRoute(string Epoch, bool ProviderOnly);
+
     private sealed class Connection(IRpcTransport transport) : IAsyncDisposable
     {
         public long Generation { get; set; }
@@ -65,6 +67,8 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
         public Task Reader { get; set; } = Task.CompletedTask;
         public Task<bool>? AccountSync { get; set; }
         public string? AccountRevision { get; set; }
+        public bool LocalCodexLbHomeVerified { get; set; }
+        public AccountRoute? AccountRoute;
         public double RefreshAfter { get; set; }
         public ConcurrentDictionary<long, Task> ServerRequests { get; } = new();
         public PendingQuestionTracker Questions { get; } = new();
@@ -191,7 +195,8 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
             if (initialize.ValueKind != JsonValueKind.Object || !initialize.TryGetProperty("userAgent", out var agent) ||
                 agent.ValueKind != JsonValueKind.String || !CodexProviderIdentity.IsUserAgent(agent.GetString()))
                 throw new ApiFault(502, "codex_protocol_error", "Invalid app-server initialization response.");
-            if (localCodexLb is not null) RequireLocalCodexLbHome(initialize);
+            connection.LocalCodexLbHomeVerified = ConfirmLocalCodexLbHome(initialize);
+            if (LocalCodexLbOnly && !connection.LocalCodexLbHomeVerified) throw LocalCodexLbHomeMismatch();
             await WriteAsync(connection, JsonSerializer.SerializeToUtf8Bytes(new { method = "initialized" }, ApiJson.Wire), lifetime.Token).ConfigureAwait(false);
             lock (lifecycle)
             {
@@ -214,9 +219,12 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
         return InvokeAsync(method, parameters ?? new { }, false, cancellationToken, expectedGeneration);
     }
     public Task<JsonElement> CommandAsync(NativeCommand command, object parameters, CancellationToken cancellationToken, long? expectedGeneration = null, Action? verify = null)
+        => CommandAsync(command, parameters, cancellationToken, expectedGeneration, verify, verifiedLocalCodexLb: false);
+
+    internal Task<JsonElement> CommandAsync(NativeCommand command, object parameters, CancellationToken cancellationToken, long? expectedGeneration, Action? verify, bool verifiedLocalCodexLb)
     {
         if (mode == NativeRpcMode.ManagedAccountReader) throw new ApiFault(403, "rpc_forbidden", "The managed sign-in reader cannot command sessions.");
-        if (localCodexLb is not null && UsesCodexLbModel(command))
+        if ((LocalCodexLbOnly || verifiedLocalCodexLb) && UsesCodexLbModel(command))
             return CommandLocalCodexLbAsync(command, parameters, cancellationToken, expectedGeneration, verify);
         return InvokeAsync(CommandMethods[command], parameters, true, cancellationToken, expectedGeneration, verify);
     }
@@ -335,7 +343,7 @@ public sealed partial class NativeRpc(IRpcTransportFactory factory, TimeProvider
                     {
                         // An error reply can settle a request also awaiting Desktop's response.
                         if (mode == NativeRpcMode.Shared && preserveUnhandledServerRequests &&
-                            (name != AccountRefreshMethod || localCodexLb is not null))
+                            (name != AccountRefreshMethod || UsesLocalCodexLb(connection)))
                         {
                             if (name is UserInputMethod or ConfirmationMethod or FilePermissionMethod or CommandApprovalMethod)
                                 ObservePendingQuestion(connection, name, requestId, message);

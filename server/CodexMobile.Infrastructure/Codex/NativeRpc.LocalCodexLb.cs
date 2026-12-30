@@ -6,10 +6,11 @@ using CodexMobile.Core.Persistence;
 
 namespace CodexMobile.Infrastructure.Codex;
 
-public sealed class LocalCodexLbAuthority(string codexHome, Func<HostIdentity> hostIdentity)
+public sealed class LocalCodexLbAuthority(string codexHome, Func<HostIdentity> hostIdentity, bool followAccountMode = false)
 {
     internal string CodexHome { get; } = codexHome;
     internal Func<HostIdentity> HostIdentity { get; } = hostIdentity;
+    internal bool FollowAccountMode { get; } = followAccountMode;
 }
 
 public sealed partial class NativeRpc
@@ -17,12 +18,21 @@ public sealed partial class NativeRpc
     private const string CodexLbProviderId = "codex-lb";
     private const string ProviderListMethod = "modelProvider/list";
 
-    private void RequireLocalCodexLbHome(JsonElement initialize)
-    {
-        var home = CodexLbText(initialize, "codexHome");
-        if (mode != NativeRpcMode.Shared || !SameAbsoluteHome(localCodexLb!.CodexHome, home))
-            throw new ApiFault(503, "codex_lb_home_mismatch", "The shared App Server did not confirm the configured local Codex home.", true);
-    }
+    private bool LocalCodexLbOnly => localCodexLb is { FollowAccountMode: false };
+
+    private bool UsesLocalCodexLb(Connection connection) =>
+        LocalCodexLbOnly || Volatile.Read(ref connection.AccountRoute) is { ProviderOnly: true };
+
+    private static ApiFault LocalCodexLbHomeMismatch() =>
+        new(503, "codex_lb_home_mismatch", "The shared App Server did not confirm the configured local Codex home.", true);
+
+    private bool ConfirmLocalCodexLbHome(JsonElement initialize) =>
+        mode == NativeRpcMode.Shared && localCodexLb is not null &&
+        SameAbsoluteHome(localCodexLb.CodexHome, CodexLbText(initialize, "codexHome"));
+
+    private static bool IsAccountlessProvider(JsonElement account) =>
+        CodexLbField(account, "requiresOpenaiAuth").ValueKind == JsonValueKind.False &&
+        CodexLbField(account, "account").ValueKind == JsonValueKind.Null;
 
     private static bool SameAbsoluteHome(string expected, string? reported)
     {
@@ -41,11 +51,11 @@ public sealed partial class NativeRpc
 
     private async Task<NativeAccountObservation> ReadLocalCodexLbAsync(Connection connection, CancellationToken cancellationToken)
     {
+        if (!connection.LocalCodexLbHomeVerified) throw LocalCodexLbHomeMismatch();
         var before = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.IdentityRead).ConfigureAwait(false));
         // Once the first route was observed, an incomplete comparison must fail closed.
         var account = await DispatchAsync(connection, "account/read", new { refreshToken = false }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false);
-        if (CodexLbField(account, "requiresOpenaiAuth").ValueKind != JsonValueKind.False ||
-            CodexLbField(account, "account").ValueKind != JsonValueKind.Null) throw CodexLbUnavailable();
+        if (!IsAccountlessProvider(account)) throw CodexLbUnavailable();
         // Both calls read current config separately. Reject a changed route
         // observed around the account read before publishing an identity.
         var after = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false));
@@ -56,12 +66,7 @@ public sealed partial class NativeRpc
         {
             authority = "codex-mobile/local-codex-lb/v1", host.ServerId, host.AccountEpoch, route = after
         }, ApiJson.Wire));
-        AssertCurrent(connection);
-        return new(epoch, null, connection.Generation, () =>
-        {
-            var state = CaptureState();
-            return state.Available && state.Generation == connection.Generation;
-        }) { VerifiedLocalCodexLb = true };
+        return ObserveAccount(connection, epoch, null, providerOnly: true);
     }
 
     private static string CodexLbRoute(JsonElement reply)
