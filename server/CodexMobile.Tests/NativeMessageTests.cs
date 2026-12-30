@@ -173,7 +173,7 @@ public sealed class NativeMessageTests
 
         var writes = peer.Writes.Select(NativeMessagePeer.Element).ToArray();
         var method = route == "desktop" ? supportsUltra ? "model" : "composer" : name.StartsWith("active", StringComparison.Ordinal) ? "thread/settings/update" : "turn/start";
-        var settings = Assert.Single(writes.Where(write => write.GetProperty("method").GetString() == method)).GetProperty(route == "desktop" ? "settings" : "params");
+        var settings = Assert.Single(writes, write => write.GetProperty("method").GetString() == method).GetProperty(route == "desktop" ? "settings" : "params");
         Assert.Equal("model-b", settings.GetProperty("model").GetString());
         Assert.Equal("high", settings.GetProperty("effort").GetString());
         Assert.Equal(!supportsUltra, settings.TryGetProperty("serviceTier", out var speed));

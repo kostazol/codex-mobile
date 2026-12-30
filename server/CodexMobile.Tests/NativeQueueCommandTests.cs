@@ -91,7 +91,7 @@ public sealed class NativeQueueCommandTests
         await peer.Queues.EnqueueAsync("chat", request, [], peer.Authority(epoch), ct);
 
         var writes = peer.Writes.Select(NativeQueueCommandPeer.Element).ToArray();
-        var settings = Assert.Single(writes.Where(write => Text(write, "method") == (route == "desktop" ? "composer" : "thread/settings/update")))
+        var settings = Assert.Single(writes, write => Text(write, "method") == (route == "desktop" ? "composer" : "thread/settings/update"))
             .GetProperty(route == "desktop" ? "settings" : "params");
         Assert.Equal("model-b", Text(settings, "model"));
         Assert.Equal("high", Text(settings, "effort"));
