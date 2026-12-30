@@ -103,6 +103,23 @@ export async function installArchive(item, destination, { retainDownload = true 
     await rm(stage, { recursive: true, force: true, maxRetries: 3 });
   }
 }
+// The Android 37.1 archive contains source.properties only. Older SDK local
+// scanners cannot parse its decimal API level without repository metadata.
+export async function registerCompilePlatform(sdk) {
+  const folder = path.join(sdk, 'platforms/android-37.1');
+  const metadata = path.join(folder, 'package.xml');
+  if (await exists(metadata)) return;
+  const props = await readFile(path.join(folder, 'source.properties'), 'utf8');
+  for (const value of ['AndroidVersion.ApiLevel=37.1', 'Pkg.Revision=1', 'AndroidVersion.ExtensionLevel=23', 'Layoutlib.Api=15'])
+    if (!props.split(/\r?\n/).includes(value)) throw Error('Unexpected Android compile platform revision');
+  await writeFile(metadata, `<?xml version="1.0" encoding="UTF-8"?>
+<r:repository xmlns:r="http://schemas.android.com/repository/android/common/02" xmlns:sdk="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <localPackage path="platforms;android-37.1" obsolete="false">
+    <type-details xsi:type="sdk:platformDetailsType"><api-level>37.1</api-level><extension-level>23</extension-level><base-extension>true</base-extension><layoutlib api="15"/></type-details>
+    <revision><major>1</major></revision><display-name>Android SDK Platform 37.1</display-name>
+  </localPackage>
+</r:repository>`, { flag: 'wx' });
+}
 async function registerGenericSdkPackage(destination, id, version, label) {
   const metadata = path.join(destination, 'package.xml');
   if (await exists(metadata)) return;
@@ -156,7 +173,7 @@ export async function bootstrap(ui = false) {
   if (!java) throw new Error('JDK 17/21 failed validation. Check the downloaded JDK and java -version.');
   let sdk;
   for (const candidate of [process.env.ANDROID_HOME, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk')].filter(Boolean)) {
-    if (await exists(path.join(candidate, 'platforms', 'android-36', 'android.jar')) &&
+    if (await exists(path.join(candidate, 'platforms', 'android-37.1', 'android.jar')) &&
         await exists(path.join(candidate, 'build-tools', '36.0.0', win ? 'aapt2.exe' : 'aapt2')) &&
         await exists(path.join(candidate, 'cmdline-tools', 'latest', 'bin', win ? 'sdkmanager.bat' : 'sdkmanager')) && !ui) { sdk = candidate; break; }
   }
@@ -169,6 +186,7 @@ export async function bootstrap(ui = false) {
       const destination = path.join(sdk, pkg.destination);
       const retainDownload = pkg.id !== 'emulator' && pkg !== lock.playReferenceImage;
       await installArchive(pkg, destination, { retainDownload });
+      if (pkg.id === 'platforms;android-37.1') await registerCompilePlatform(sdk);
       if (pkg.id === 'emulator') await registerGenericSdkPackage(destination, pkg.id, pkg.version, 'Android Emulator');
     }
   }

@@ -8,11 +8,11 @@ internal sealed class PhoneRow : Panel
     private const TextFormatFlags Plain = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | BridgeUi.KeepPaintClip;
     private const TextFormatFlags Wrap = Plain | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl;
     private readonly Button header = new() { FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, TabIndex = 0 };
-    private readonly Label caption = BridgeUi.Label(UiText.Text("Device ID", "ID устройства"), 8.5f);
+    private readonly Label caption = BridgeUi.Label(UiText.Get("DeviceId"), 8.5f);
     private readonly Label id = new() { UseMnemonic = false };
-    private readonly Button copy = BridgeUi.IconButton("\uE8C8", UiText.Text("Copy device ID", "Скопировать ID устройства"));
-    private readonly Label access = BridgeUi.Label(UiText.Text("Allowed until revoked", "Доступ до отзыва"), 9.5f);
-    private readonly Button revoke = BridgeUi.Button(UiText.Text("Revoke access", "Отозвать доступ"), quiet: true);
+    private readonly Button copy = BridgeUi.IconButton("\uE8C8", UiText.Get("CopyDeviceId"));
+    private readonly Label access = BridgeUi.Label(UiText.Get("AllowedUntilRevoked"), 9.5f);
+    private readonly Button revoke = BridgeUi.Button(UiText.Get("RevokeAccess"), quiet: true);
     private readonly Font nameFont = new("Segoe UI Semibold", 10.5f);
     private readonly Font mono = new("Consolas", 8.75f);
     private readonly string name;
@@ -42,11 +42,11 @@ internal sealed class PhoneRow : Panel
             try
             {
                 Clipboard.SetText(device.Id);
-                hints.Show(UiText.Text("ID copied", "ID скопирован"), copy, 0, copy.Height, 1500);
+                hints.Show(UiText.Get("DeviceIdCopied"), copy, 0, copy.Height, 1500);
             }
             catch (ExternalException)
             {
-                MessageBox.Show(this, UiText.Text("Windows could not copy. Try again.", "Windows не удалось скопировать. Попробуйте ещё раз."), caption.Text);
+                MessageBox.Show(this, UiText.Get("WindowsCopyFailed"), caption.Text);
             }
         };
         revoke.TabIndex = 2;
@@ -82,8 +82,8 @@ internal sealed class PhoneRow : Panel
     {
         expanded = value;
         header.AccessibleName = name + ", " + shortId + ", " + (expanded
-            ? UiText.Text("Collapse details", "Свернуть сведения")
-            : UiText.Text("Show details", "Показать сведения"));
+            ? UiText.Get("CollapseDetails")
+            : UiText.Get("ShowDetails"));
         caption.Visible = id.Visible = copy.Visible = access.Visible = revoke.Visible = expanded;
         ApplyTheme();
     }

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdir, readdir, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { bootstrap, bootstrapReferenceImage, digest, environment, exists, root, run, win } from './bootstrap.mjs';
+import { bootstrap, bootstrapReferenceImage, digest, environment, exists, root, run, toolsRoot, win } from './bootstrap.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { loadFeatureBaseline, requireFeatureEvidence, readJvmEvidence, featureSourceDigest } from './feature-baseline.mjs';
@@ -28,16 +28,29 @@ async function checkJvmFeatures(expectedSource) {
 
 const [command = 'doctor', ...args] = process.argv.slice(2);
 const ui = args.includes('--ui');
+// Security negative controls copy this entry point without the workspace
+// manifest. They must reach the normal fail-closed security check.
+const manifestFile = path.join(root, 'package.json');
+const pinnedNode = await exists(manifestFile) ? JSON.parse(await readFile(manifestFile, 'utf8')).engines?.node : undefined;
+if (pinnedNode && /^24\.\d+\.\d+$/.test(pinnedNode) && process.versions.node !== pinnedNode) {
+  const local = path.join(toolsRoot, 'node', pinnedNode, win ? 'node.exe' : 'bin/node');
+  if (path.resolve(local) === process.execPath || !await exists(local)) throw Error('Run scripts/mobile.ps1 bootstrap or bash scripts/mobile.sh bootstrap to install Node ' + pinnedNode);
+  const child = spawnSync(local, process.argv.slice(1), { stdio: 'inherit', windowsHide: true });
+  if (child.error) throw child.error;
+  process.exit(child.status ?? 1);
+}
+process.env.PATH = path.dirname(process.execPath) + path.delimiter + process.env.PATH;
+process.env.npm_config_cache ??= path.join(toolsRoot, 'npm-cache');
 async function doctor() {
   const env = await environment();
   const checks = [];
   const check = (name, ok, remedy) => checks.push({ name, ok, remedy: ok ? null : remedy });
-  check('Node 22.18+ or 24', /^(22|24)\./.test(process.versions.node), 'Run bootstrap; it installs a private pinned Node if necessary.');
-  check('JDK 17/21 (not stale JAVA_HOME)', Boolean(env.JAVA_HOME), 'Run bootstrap; global JDK 25 is not used with Gradle 8.13.');
-  for (const [name, relative] of [['Android API 36', 'platforms/android-36/android.jar'], ['Build tools 36.0.0', `build-tools/36.0.0/aapt2${win ? '.exe' : ''}`], ['ADB', `platform-tools/adb${win ? '.exe' : ''}`], ['Command-line tools', `cmdline-tools/latest/bin/sdkmanager${win ? '.bat' : ''}`]])
+  check('Node ' + pinnedNode, process.versions.node === pinnedNode, 'Run bootstrap; it installs a private pinned Node if necessary.');
+  check('JDK 17/21 (not stale JAVA_HOME)', Boolean(env.JAVA_HOME), 'Run bootstrap; global JDK 25 is not used with Gradle 9.8.1.');
+  for (const [name, relative] of [['Android API 37.1', 'platforms/android-37.1/android.jar'], ['Build tools 36.0.0', `build-tools/36.0.0/aapt2${win ? '.exe' : ''}`], ['ADB', `platform-tools/adb${win ? '.exe' : ''}`], ['Command-line tools', `cmdline-tools/latest/bin/sdkmanager${win ? '.bat' : ''}`]])
     check(name, await exists(path.join(env.ANDROID_HOME, relative)), 'Run bootstrap. Existing SDKs are reused only when the required packages exist.');
   const wrapper = path.join(root, 'apps/android/gradle/wrapper/gradle-wrapper.jar');
-  check('Gradle Wrapper SHA-256', await exists(wrapper) && await digest(wrapper) === '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f', 'Restore the tracked, verified Gradle 8.13 wrapper JAR; do not install global Gradle.');
+  check('Gradle Wrapper SHA-256', await exists(wrapper) && await digest(wrapper) === '3b8a25775a69158b5ad2b1d17a80a88dc7b40a352a73eb27d06c612a7ce68e98', 'Restore the tracked, verified Gradle 9.8.1 wrapper JAR; do not install global Gradle.');
   check('Local OpenSpec', await exists(path.join(root, 'node_modules/@fission-ai/openspec/bin/openspec.js')), 'Run bootstrap or npm ci.');
   try { await verifySecurityTools(); check('Pinned security binaries and rules', true, ''); }
   catch { check('Pinned security binaries and rules', false, 'Run security-bootstrap; altered tools must be preserved and moved aside explicitly.'); }
@@ -69,18 +82,25 @@ async function gradle(tasks) {
 }
 try {
   switch (command) {
+    case 'dev': await (await import('./dev.mjs')).dev(root, args); break;
     case 'push-relay': run(process.execPath, ['scripts/push-relay.mjs', ...args]); break;
     case 'push-client-config': {
       const { configurePushClient } = await import('./push-client-config.mjs');
       console.log(JSON.stringify(await configurePushClient(root, args)));
       break;
     }
+    case 'ci-plan': {
+      if (args.length || process.env.GITHUB_ACTIONS !== 'true') throw Error('ci-plan is only for the GitHub Actions workflow.');
+      const { writeCiImpactPlan } = await import('./impact-ci.mjs');
+      await writeCiImpactPlan(root);
+      break;
+    }
     case 'bootstrap':
       if (args.includes('--ci')) {
         if (args.length !== 1 || process.env.GITHUB_ACTIONS !== 'true') throw Error('bootstrap --ci is only for the GitHub Actions workflow.');
-        const { writeCiImpactPlan } = await import('./impact-ci.mjs');
-        const plan = await writeCiImpactPlan(root);
-        await bootstrap(plan.targets.client);
+        const client = process.env.NEEDS_EMULATOR;
+        if (!['true','false'].includes(client)) throw Error('Missing ci-plan client selection');
+        await bootstrap(client === 'true');
         // Security audits the pinned .NET dependencies even for a client-only plan.
         const { bootstrapDotnet } = await import('./dotnet-sdk.mjs');
         await bootstrapDotnet();
@@ -230,6 +250,6 @@ try {
       await queueFixtures();
       run(process.execPath, ['scripts/ui.mjs', ...args], { env: await environment() }); break;
     case 'ui-baseline': run(process.execPath, ['scripts/ui-baseline.mjs', ...args]); break;
-    default: throw new Error(`Unknown command ${command}. Use validation plan|explain|run|admit|status, recheck server|apk|all|<feature>, deliver preflight|retain|begin|prepare|publish|status|server-ready, release-validate [--full], bootstrap [--ui] [--performance], doctor [--ui], security-bootstrap, security, reference-bootstrap, reference, reference-runtime, composer-acceptance, verify, apk, inspect-apk <candidate.apk> [baseline.apk], feature-check, performance [--measure-unoptimized|--collect-baseline], performance-lock, bff, server-preview-check, pair, revoke, storage-status, storage-backup, storage-maintain or ui.`);
+    default: throw new Error(`Unknown command ${command}. Use dev context|check|register|contracts|deps, validation plan|explain|run|admit|status, recheck server|apk|all|<feature>, deliver preflight|retain|begin|prepare|publish|status|server-ready, release-validate [--full], bootstrap [--ui] [--performance], doctor [--ui], security-bootstrap, security, reference-bootstrap, reference, reference-runtime, composer-acceptance, verify, apk, inspect-apk <candidate.apk> [baseline.apk], feature-check, performance [--measure-unoptimized|--collect-baseline], performance-lock, bff, server-preview-check, pair, revoke, storage-status, storage-backup, storage-maintain or ui.`);
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -42,6 +42,44 @@ record without the lock is interrupted. Use the existing interruption
 procedure below to investigate a stale lock. Status is a read operation,
 so inspect its JSON even when the status command exits zero.
 
+## Agent checks
+
+Run these commands from the repository root with the pinned tools installed.
+
+```powershell
+node scripts/mobile.mjs dev context history
+node scripts/mobile.mjs dev check history
+node scripts/mobile.mjs dev check server
+node scripts/mobile.mjs dev contracts
+```
+
+`context` accepts a module or repository-relative source path. It returns
+up to 40 source paths, spec references, direct tests and consumers. Inspect
+the files that own the behavior first. Use `validation plan --summary` for
+the full selection, including other changes already in the checkout.
+
+`check` uses directly named JVM and C# suites, or Node tests if neither
+applies. The `server` shortcut exercises HTTP admission, isolation and source
+lifecycle. Choose a narrower feature when a wildcard covers every suite.
+The JVM path enables the Gradle daemon and incremental Kotlin compilation.
+The runner serializes with normal validation and writes private logs under
+`.local/dev-checks`. A `dev-passed` result has `admission: false`. Never use it
+to package, activate or publish. Successful cached Gradle tasks may be up to date.
+
+For new Kotlin tests, run `dev register <feature> --suite Class` to preview
+unregistered methods. Use `--test method` to narrow the list and `--profile`
+for a specific instrumentation profile. Review the delta, repeat with
+`--write` and inspect the resulting contract diff. The suite must have one
+source definition. Use `dev register all` to preview missing migration entries
+for already accepted checks. This operation preserves existing assertions.
+Check module ownership separately in `contracts/test-impact.json`. Run
+`dev contracts` to check the three manifests and their shared inventory.
+
+`dev deps` inventories pinned versions offline. Use `--online` for public
+registry comparisons. Review major upgrades as migrations and change the
+respective verification locks together. The Renovate configuration groups
+updates when a runner is connected. It does not install a service.
+
 ## Preview the next run
 
 Use `node scripts/mobile.mjs validation explain --summary` for a read-only

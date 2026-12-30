@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { featureSourceDigest, featureDigest, loadFeatureBaseline, requireFeatureEvidence, readJvmEvidence } from './feature-inventory.mjs';
 import { distributionPaths } from './distribution.mjs';
+import { trxReport } from './impact-xml.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -19,20 +20,12 @@ function checkRecords(baseline, layer, records) {
   requireFeatureEvidence(baseline, layer, records);
 }
 function checkTrx(bytes, manifest) {
-  const xml = bytes.toString('utf8');
-  const counterTags = [...xml.matchAll(/<Counters\b([^>]+)\/>/g)];
-  ensure(counterTags.length === 1 && /<TestRun\b/.test(xml) && /<\/TestRun>\s*$/.test(xml)
-    && /<ResultSummary\s+outcome="Completed">/.test(xml), 'Incomplete C# execution evidence');
-  const counters = Object.fromEntries([...counterTags[0][1].matchAll(/([A-Za-z]+)="(\d+)"/g)].map(([, key, value]) => [key, Number(value)]));
-  const resultBlocks = [...xml.matchAll(/<Results>([\s\S]*?)<\/Results>/g)];
-  ensure(resultBlocks.length === 1, 'Incomplete C# results');
-  const rows = [...resultBlocks[0][1].matchAll(/<UnitTestResult\b([^>]+)>/g)].map(([, attributes]) => ({
-    name: /\btestName="([^"]+)"/.exec(attributes)?.[1]?.split('(')[0].split('.').at(-1),
-    outcome: /\boutcome="([^"]+)"/.exec(attributes)?.[1]
-  }));
-  ensure(counters.total > 0 && counters.total === rows.length && counters.executed === counters.total && counters.passed === counters.total
-    && Object.entries(counters).every(([key, value]) => ['total', 'executed', 'passed', 'completed'].includes(key) || value === 0)
-    && rows.every(row => row.name && row.outcome === 'Passed'), 'Failed or skipped C# execution evidence');
+  let report;
+  try { report = trxReport(bytes.toString('utf8')); }
+  catch { throw Error('Incomplete or failed C# execution evidence'); }
+  ensure(report.summary.outcome === 'Completed', 'Incomplete C# execution evidence');
+  const rows = report.rows.map(row => ({ name: row.testName?.split('(')[0].split('.').at(-1) }));
+  ensure(rows.every(row => row.name), 'Incomplete C# execution evidence');
   const passed = new Set(rows.map(row => row.name));
   for (const entry of [...manifest.routes, ...(manifest.additionalRoutes ?? []), ...manifest.features])
     for (const method of entry.checks.filter(name => !name.includes(':')))

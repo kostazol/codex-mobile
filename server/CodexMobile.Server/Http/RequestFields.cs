@@ -34,22 +34,8 @@ public static partial class RequestFields
         if (!request.HasJsonContentType()) throw new ApiFault(415, "unsupported_media_type", "Use application/json.");
         // Parsing first also rejects duplicate keys instead of accepting a different
         // value from the one another implementation may authorize or hash.
-        using var document = await JsonDocument.ParseAsync(request.Body, new JsonDocumentOptions { MaxDepth = 64 }, cancellationToken);
-        ValidateUnique(document.RootElement);
+        using var document = await JsonDocument.ParseAsync(request.Body, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false }, cancellationToken);
         return document.RootElement.Deserialize<T>(ApiJson.Requests) ?? throw ApiFault.InvalidRequest();
-    }
-    private static void ValidateUnique(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var keys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in value.EnumerateObject())
-            {
-                if (!keys.Add(property.Name)) throw ApiFault.InvalidRequest();
-                ValidateUnique(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var child in value.EnumerateArray()) ValidateUnique(child);
     }
     public static async Task<JsonElement> LimitedJsonAsync(HttpRequest request, int maximumBytes, CancellationToken cancellationToken, bool allowDuplicateMembers = false)
     {
@@ -65,8 +51,7 @@ public static partial class RequestFields
         using var bytes = new MemoryStream(); var buffer = new byte[bufferBytes]; int count;
         while ((count = await request.Body.ReadAsync(buffer, cancellationToken)) > 0)
         { if (bytes.Length + count > maximumBytes) throw new ApiFault(413, "body_too_large", "Request exceeds the size limit."); bytes.Write(buffer, 0, count); }
-        using var document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 64 });
-        if (!allowDuplicateMembers) ValidateUnique(document.RootElement);
+        using var document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = allowDuplicateMembers });
         return document.RootElement.Clone();
     }
     public static async Task EmptyBodyAsync(HttpRequest request, CancellationToken cancellationToken)

@@ -13,9 +13,10 @@
     <ProjectReference Include="../CodexMobile.Server/CodexMobile.Server.csproj" />
     <ProjectReference Include="../../apps/desktop/core/CodexMobile.Host.Core.csproj" />
     <ProjectReference Include="../CodexMobile.TestProvider/CodexMobile.TestProvider.csproj" ReferenceOutputAssembly="false" />
-    <PackageReference Include="xunit.v3" Version="4.0.2" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
   </ItemGroup>
   <Target Name="CopySyntheticNativeProvider" AfterTargets="Build">
     <MSBuild Projects="../CodexMobile.TestProvider/CodexMobile.TestProvider.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" BuildInParallel="false">

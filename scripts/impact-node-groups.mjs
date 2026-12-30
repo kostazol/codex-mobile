@@ -14,6 +14,7 @@ const groups = {
 const owners = new Map(Object.entries(groups).flatMap(([id, names]) =>
   names.map(name => ['tests/' + name + '.test.mjs', id])));
 
+/** @param {string[]} files */
 export function nodeGroups(files) {
   const grouped = new Map();
   for (const file of files) {
@@ -26,8 +27,9 @@ export function nodeGroups(files) {
 
 // Imports, child entry points and literal file references are followed by
 // scriptClosure. Include the reporter, tsc inputs and computed reads too.
+/** @param {{id:string, files:string[]}} stage @param {string[]} files */
 export function nodeGroupInputs(stage, files) {
-  if (!groups[stage.id] || !stage.files.every(file => owners.get(file) === stage.id)) return null;
+  if (!Object.hasOwn(groups, stage.id) || !stage.files.every(file => owners.get(file) === stage.id)) return null;
   const inputs = files.filter(file => file.endsWith('.ts') ||
     file.startsWith('config/') || file.startsWith('security/') || /^scripts\/.*\.lock(?:\.json)?$/.test(file));
   if (stage.id === 'node-security') {

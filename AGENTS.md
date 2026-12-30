@@ -10,6 +10,18 @@ waiting for a reminder. Start in the primary checkout. Answer in the user's
 language and write repository prose in English. Keep shared rules here and
 topic details in [domain workflows](docs/agent-workflows.md).
 
+## Find the change and check it locally
+
+- Use `node scripts/mobile.mjs dev context <module-or-path>` to find owned
+  files, relevant specs, direct tests and downstream consumers. Start with
+  a narrow module such as `history`, `composer` or `queue`.
+- During edits use `node scripts/mobile.mjs dev check <module-or-path>`
+  for short feedback. Read the indicated local log only on failure. This
+  command never produces release evidence. Keep the final run below.
+- Preview new Android test registrations with `dev register <feature> --suite Class`
+  before using `--write`. See [agent checks](docs/test-validation.md#agent-checks)
+  for contract synchronization, dependency review and selection limits.
+
 ## Test runs in every session
 
 These defaults apply to Codex, Antigravity and delegated agents, including

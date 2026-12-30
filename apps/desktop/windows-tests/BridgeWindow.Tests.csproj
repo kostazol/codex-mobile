@@ -5,10 +5,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <StartupObject>LayoutCheck</StartupObject>
+    <RootNamespace>CodexMobile.Bridge</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="QRCoder" Version="1.7.0" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <ProjectReference Include="../core/CodexMobile.Host.Core.csproj" />
     <Compile Include="../windows/*.cs" Exclude="../windows/Program.cs" Link="Bridge/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../windows/BridgeStrings*.resx" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

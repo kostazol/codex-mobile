@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="AddPhone" xml:space="preserve"><value>Добавить телефон</value></data>
+  <data name="AddPhoneButton" xml:space="preserve"><value>+  Добавить</value></data>
+  <data name="AddPhoneHint" xml:space="preserve"><value>Нажмите «Добавить», чтобы создать QR-код.</value></data>
+  <data name="AddPhoneWhenReady" xml:space="preserve"><value>Добавить телефон можно будет, когда Bridge будет готов.</value></data>
+  <data name="AllowedUntilRevoked" xml:space="preserve"><value>Доступ до отзыва</value></data>
+  <data name="AppServerUntested" xml:space="preserve"><value>App Server {0} не тестировался с этой версией Bridge.</value></data>
+  <data name="ApplyPort" xml:space="preserve"><value>Применить порт</value></data>
+  <data name="BridgeAlreadyRunning" xml:space="preserve"><value>Это подключение уже работает в трее.</value></data>
+  <data name="BridgeLogin" xml:space="preserve"><value>Запускать Bridge при входе в Windows</value></data>
+  <data name="BridgeStartFailed" xml:space="preserve"><value>Не удалось запустить подключение. Проверьте настройки и журнал. Другой сервер не изменён.</value></data>
+  <data name="BridgeStopping" xml:space="preserve"><value>Bridge останавливается.</value></data>
+  <data name="BridgeUpdateAvailable" xml:space="preserve"><value>Доступно обновление Bridge.</value></data>
+  <data name="BundledAppServer" xml:space="preserve"><value>Базовая версия App Server в установщике</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="ChangePort" xml:space="preserve"><value>Изменить порт</value></data>
+  <data name="ChangingPort" xml:space="preserve"><value>Смена порта…</value></data>
+  <data name="CheckBridgeRefresh" xml:space="preserve"><value>Проверьте Bridge и обновите список.</value></data>
+  <data name="CheckForUpdates" xml:space="preserve"><value>Проверить обновления</value></data>
+  <data name="CheckNow" xml:space="preserve"><value>Проверить</value></data>
+  <data name="CheckingGitHub" xml:space="preserve"><value>Проверяем GitHub…</value></data>
+  <data name="Close" xml:space="preserve"><value>Закрыть</value></data>
+  <data name="ClosingHint" xml:space="preserve"><value>При закрытии окна Bridge продолжит работу</value></data>
+  <data name="CollapseDetails" xml:space="preserve"><value>Свернуть сведения</value></data>
+  <data name="CompatibilityChangesNeeded" xml:space="preserve"><value>Для этой связки в общем режиме нужны изменения Bridge.</value></data>
+  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Не удалось обновить каталог совместимости. Показан последний доступный статус.</value></data>
+  <data name="CompatibilityRequiresBridge" xml:space="preserve"><value>Для этой связки в общем режиме требуется Bridge {0}.</value></data>
+  <data name="CompatibilityUnknown" xml:space="preserve"><value>Совместимость этих версий в общем режиме ещё не подтверждена.</value></data>
+  <data name="CompatibilityVerified" xml:space="preserve"><value>Совместимость в общем режиме подтверждена {0:d}.</value></data>
+  <data name="Connection" xml:space="preserve"><value>Подключение</value></data>
+  <data name="ConnectionAndUpdates" xml:space="preserve"><value>Подключение и обновления</value></data>
+  <data name="CopyAddressFailed" xml:space="preserve"><value>Не удалось скопировать адрес.</value></data>
+  <data name="CopyDeviceId" xml:space="preserve"><value>Скопировать ID устройства</value></data>
+  <data name="CopyLocalAddress" xml:space="preserve"><value>Скопировать локальный адрес</value></data>
+  <data name="CopyPhoneAddress" xml:space="preserve"><value>Скопировать адрес для телефона</value></data>
+  <data name="DesktopLaunchFailed" xml:space="preserve"><value>Windows не удалось запустить установленный ChatGPT Desktop.</value></data>
+  <data name="DesktopLogin" xml:space="preserve"><value>Запускать ChatGPT Desktop при входе в общем режиме</value></data>
+  <data name="DesktopModeUnverified" xml:space="preserve"><value>Общий режим Desktop не подтверждён.</value></data>
+  <data name="DesktopNotRunning" xml:space="preserve"><value>Не запущен</value></data>
+  <data name="DesktopOrdinary" xml:space="preserve"><value>Codex Desktop {0} открыт в обычном режиме. Для работы с телефона завершите работу в Desktop и выберите «Перезапустить в общем режиме».</value></data>
+  <data name="DesktopReopened" xml:space="preserve"><value>Codex Desktop {0} открылся вне общего режима. Завершите работу в Desktop и выберите в Bridge «Перезапустить в общем режиме», чтобы восстановить отправку с телефона.</value></data>
+  <data name="DesktopRunning" xml:space="preserve"><value>ChatGPT Desktop запущен</value></data>
+  <data name="DesktopRunningUnverified" xml:space="preserve"><value>Общий режим Desktop не подтверждён. Кнопка запуска недоступна, пока Desktop открыт в любом режиме.</value></data>
+  <data name="DesktopShared" xml:space="preserve"><value>Codex Desktop {0} открыт в общем режиме.</value></data>
+  <data name="DesktopStartupBlocked" xml:space="preserve"><value>Windows отключила автозапуск Desktop в общем режиме</value></data>
+  <data name="DesktopStartupChangeFailed" xml:space="preserve"><value>Не удалось изменить автозапуск Desktop. Проверьте папку автозагрузки Windows. Если лаунчера нет, запустите Setup.</value></data>
+  <data name="DesktopStartupEnable" xml:space="preserve"><value>Включите запись Desktop в общем режиме в Windows → Приложения → Автозагрузка.</value></data>
+  <data name="DesktopStartupRequiresBridge" xml:space="preserve"><value>Для запуска Desktop в общем режиме также включите автозапуск Bridge.</value></data>
+  <data name="DesktopStartupUnverified" xml:space="preserve"><value>Не удалось проверить автозапуск Desktop в общем режиме</value></data>
+  <data name="DeviceId" xml:space="preserve"><value>ID устройства</value></data>
+  <data name="DeviceIdCopied" xml:space="preserve"><value>ID скопирован</value></data>
+  <data name="DownloadPreferenceFailed" xml:space="preserve"><value>Bridge не удалось сохранить настройку загрузки.</value></data>
+  <data name="DownloadUpdates" xml:space="preserve"><value>Загружать обновления заранее</value></data>
+  <data name="Downloading" xml:space="preserve"><value>Скачиваем…</value></data>
+  <data name="DownloadingSetup" xml:space="preserve"><value>Загружается установщик…</value></data>
+  <data name="HideToTray" xml:space="preserve"><value>Скрыть в трей</value></data>
+  <data name="InstalledAppServer" xml:space="preserve"><value>Установленная версия App Server</value></data>
+  <data name="InstalledVersions" xml:space="preserve"><value>Сведения о версиях</value></data>
+  <data name="LoadingPhones" xml:space="preserve"><value>Загрузка списка телефонов…</value></data>
+  <data name="LocalPort" xml:space="preserve"><value>Локальный порт</value></data>
+  <data name="ModeUnverified" xml:space="preserve"><value>Режим не подтверждён</value></data>
+  <data name="NoNewerUpdate" xml:space="preserve"><value>Для этой установки нет подтверждённого более свежего обновления.</value></data>
+  <data name="NoPhones" xml:space="preserve"><value>Пока нет телефонов</value></data>
+  <data name="NoVerifiedUpdates" xml:space="preserve"><value>Нет доступных проверенных обновлений</value></data>
+  <data name="OnThisPc" xml:space="preserve"><value>На этом ПК</value></data>
+  <data name="OpenBridge" xml:space="preserve"><value>Открыть Bridge</value></data>
+  <data name="OpeningDesktop" xml:space="preserve"><value>Bridge запускает Desktop.</value></data>
+  <data name="OrdinaryMode" xml:space="preserve"><value>Обычный режим</value></data>
+  <data name="PairedPhones" xml:space="preserve"><value>Привязанные телефоны</value></data>
+  <data name="PairingBridgeNotReady" xml:space="preserve"><value>Запустите Codex Mobile Bridge и дождитесь подключения к Codex.</value></data>
+  <data name="PairingCheckingAddress" xml:space="preserve"><value>Проверяем адрес…</value></data>
+  <data name="PairingCodeCopied" xml:space="preserve"><value>Скопировано</value></data>
+  <data name="PairingCodeLifetime" xml:space="preserve"><value>Одноразовый код на 5 минут. Не делитесь им.</value></data>
+  <data name="PairingComputerAddress" xml:space="preserve"><value>Адрес компьютера</value></data>
+  <data name="PairingConnectHeading" xml:space="preserve"><value>Подключите телефон</value></data>
+  <data name="PairingCopyCode" xml:space="preserve"><value>Копировать код</value></data>
+  <data name="PairingCopyFailed" xml:space="preserve"><value>Не удалось скопировать. Попробуйте ещё раз.</value></data>
+  <data name="PairingCopyLink" xml:space="preserve"><value>Копировать ссылку</value></data>
+  <data name="PairingCreateInstructions" xml:space="preserve"><value>Создайте QR-код и отсканируйте его в приложении Codex Mobile на телефоне.</value></data>
+  <data name="PairingCreateQr" xml:space="preserve"><value>Создать QR-код</value></data>
+  <data name="PairingEnterAddress" xml:space="preserve"><value>Введите настроенный HTTPS-адрес этого компьютера. Он должен открываться с телефона.</value></data>
+  <data name="PairingExpired" xml:space="preserve"><value>Срок действия кода истёк. Создайте новый QR-код.</value></data>
+  <data name="PairingInvalidOrigin" xml:space="preserve"><value>Введите HTTPS-адрес, например https://mobile.example.com.</value></data>
+  <data name="PairingInvitationFailed" xml:space="preserve"><value>Не удалось создать приглашение. Проверьте состояние Codex Mobile Bridge и повторите попытку.</value></data>
+  <data name="PairingLinkCopied" xml:space="preserve"><value>Ссылка скопирована</value></data>
+  <data name="PairingLinkInstructions" xml:space="preserve"><value>Передайте ссылку на свой телефон и вставьте её в Codex Mobile.</value></data>
+  <data name="PairingLocalOnly" xml:space="preserve"><value>HTTPS проверен только на компьютере. Проверьте доступ с телефона.</value></data>
+  <data name="PairingLocalOwner" xml:space="preserve"><value>Проверьте состояние Codex Mobile Bridge на компьютере и повторите попытку.</value></data>
+  <data name="PairingManualInstructions" xml:space="preserve"><value>Или выберите «Вручную» на телефоне и введите адрес выше и этот код.</value></data>
+  <data name="PairingPublicInternalRoute" xml:space="preserve"><value>Перед подключением закройте публичный доступ к /internal/.</value></data>
+  <data name="PairingPublicRoutes" xml:space="preserve"><value>Проверьте, что HTTPS-адрес перенаправляет /healthz и /v1/ в Codex Mobile.</value></data>
+  <data name="PairingPublicTls" xml:space="preserve"><value>Windows не смогла проверить HTTPS-сертификат этого адреса.</value></data>
+  <data name="PairingPublicUnavailable" xml:space="preserve"><value>Проверьте адрес и подключение компьютера к сети.</value></data>
+  <data name="PairingQrAccessibleName" xml:space="preserve"><value>QR-код подключения</value></data>
+  <data name="PairingQrTooLarge" xml:space="preserve"><value>QR-код слишком большой. Используйте ссылку или код.</value></data>
+  <data name="PairingScanHeading" xml:space="preserve"><value>Сканируйте QR-код</value></data>
+  <data name="PairingScanInstructions" xml:space="preserve"><value>В Codex Mobile на телефоне нажмите «Сканировать QR-код» и подтвердите адрес.</value></data>
+  <data name="PairingShowCode" xml:space="preserve"><value>Показать код</value></data>
+  <data name="PairingShowQr" xml:space="preserve"><value>Показать QR-код</value></data>
+  <data name="PairingTimeLeft" xml:space="preserve"><value>Осталось {0}</value></data>
+  <data name="PairingWithoutCamera" xml:space="preserve"><value>Подключить без камеры</value></data>
+  <data name="PairingWithoutCameraHeading" xml:space="preserve"><value>Подключение без камеры</value></data>
+  <data name="PhaseConflict" xml:space="preserve"><value>Порт или данные заняты другим сервером</value></data>
+  <data name="PhaseError" xml:space="preserve"><value>Требуется проверка подключения</value></data>
+  <data name="PhaseReady" xml:space="preserve"><value>Подключено к ChatGPT Desktop</value></data>
+  <data name="PhaseRecovering" xml:space="preserve"><value>Восстановление подключения…</value></data>
+  <data name="PhaseSharedReady" xml:space="preserve"><value>Bridge подключён к App Server</value></data>
+  <data name="PhaseStarting" xml:space="preserve"><value>Запуск подключения…</value></data>
+  <data name="PhaseStopped" xml:space="preserve"><value>Подключение остановлено</value></data>
+  <data name="PhaseWaitingForAppServer" xml:space="preserve"><value>Ожидание общего App Server</value></data>
+  <data name="PhaseWaitingForDesktop" xml:space="preserve"><value>Ожидание ChatGPT Desktop</value></data>
+  <data name="PhoneAddress" xml:space="preserve"><value>Адрес для телефона</value></data>
+  <data name="PhoneAlreadyAbsent" xml:space="preserve"><value>Телефона уже нет в списке активных.</value></data>
+  <data name="PhoneListUnavailable" xml:space="preserve"><value>Список недоступен</value></data>
+  <data name="PhoneRevoked" xml:space="preserve"><value>Доступ телефона отозван.</value></data>
+  <data name="Phones" xml:space="preserve"><value>Телефоны</value></data>
+  <data name="PortBusy" xml:space="preserve"><value>Этот порт занят. Выберите другой порт.</value></data>
+  <data name="PortHelp" xml:space="preserve"><value>По умолчанию 8787. После смены порта обновите правила перенаправления прокси, роутера или брандмауэра.</value></data>
+  <data name="PortSaveFailed" xml:space="preserve"><value>Не удалось сохранить и запустить порт. Выбран прежний порт. Проверьте состояние Bridge.</value></data>
+  <data name="PreparingUpdate" xml:space="preserve"><value>Подготовка обновления…</value></data>
+  <data name="Quit" xml:space="preserve"><value>Выйти</value></data>
+  <data name="ReconnectPhone" xml:space="preserve"><value>Для повторного подключения понадобится новая ссылка или код.</value></data>
+  <data name="RefreshPhones" xml:space="preserve"><value>Обновить список телефонов</value></data>
+  <data name="RestartBridge" xml:space="preserve"><value>Перезапустить Bridge</value></data>
+  <data name="RestartDesktop" xml:space="preserve"><value>Перезапустить Desktop…</value></data>
+  <data name="RestartInSharedMode" xml:space="preserve"><value>Перезапустить в общем режиме…</value></data>
+  <data name="RestartingBridge" xml:space="preserve"><value>Перезапуск Bridge…</value></data>
+  <data name="RevokeAccess" xml:space="preserve"><value>Отозвать доступ</value></data>
+  <data name="RevokePhonePrompt" xml:space="preserve"><value>Отозвать доступ к «{0}»?</value></data>
+  <data name="RevokeRefreshRequired" xml:space="preserve"><value>Не удалось подтвердить отзыв. Обновите список перед повторной попыткой.</value></data>
+  <data name="RevokeUnconfirmed" xml:space="preserve"><value>Отзыв доступа не подтверждён. Список обновлён.</value></data>
+  <data name="RevokingAccess" xml:space="preserve"><value>Отзыв доступа…</value></data>
+  <data name="Running" xml:space="preserve"><value>Запущен</value></data>
+  <data name="RunningAppServer" xml:space="preserve"><value>Запущенная версия App Server</value></data>
+  <data name="SetDuringPairing" xml:space="preserve"><value>Указывается при привязке</value></data>
+  <data name="SetupDownloadPaused" xml:space="preserve"><value>Загрузка установщика прервалась. Bridge попробует снова.</value></data>
+  <data name="SetupDownloaded" xml:space="preserve"><value>Установщик загружен.</value></data>
+  <data name="SetupOpen" xml:space="preserve"><value>Открыт установщик…</value></data>
+  <data name="SharedLauncherFailed" xml:space="preserve"><value>Не удалось запустить Desktop через общий App Server. Восстановите установку Bridge через Setup.</value></data>
+  <data name="SharedLauncherUnverified" xml:space="preserve"><value>Не удалось подтвердить общий сеанс Desktop. Проверьте его состояние и установленную версию Bridge.</value></data>
+  <data name="SharedModeOn" xml:space="preserve"><value>Общий режим включён</value></data>
+  <data name="ShowDetails" xml:space="preserve"><value>Показать сведения</value></data>
+  <data name="StartDesktop" xml:space="preserve"><value>Запустить ChatGPT Desktop</value></data>
+  <data name="StartShared" xml:space="preserve"><value>Запустить в общем режиме</value></data>
+  <data name="StartupChangeFailed" xml:space="preserve"><value>Автозапуск не изменён. Проверьте ярлык Bridge в автозагрузке.</value></data>
+  <data name="StartupUnavailablePreview" xml:space="preserve"><value>Автозапуск недоступен в Preview</value></data>
+  <data name="StoppingBridge" xml:space="preserve"><value>Остановка подключения…</value></data>
+  <data name="Unknown" xml:space="preserve"><value>Неизвестно</value></data>
+  <data name="UnnamedPhone" xml:space="preserve"><value>Телефон без имени</value></data>
+  <data name="UpdateBridge" xml:space="preserve"><value>Обновить Bridge</value></data>
+  <data name="UpdateCheckFailed" xml:space="preserve"><value>Не удалось проверить обновления. Повторите проверку.</value></data>
+  <data name="UpdateSignIn" xml:space="preserve"><value>Войдите в GitHub через Git Credential Manager или GitHub CLI и проверьте доступ к настроенному репозиторию обновлений.</value></data>
+  <data name="UpdateVerificationFailed" xml:space="preserve"><value>Не удалось проверить выпуск или открыть установщик Bridge. Повторите из этой учётной записи Windows.</value></data>
+  <data name="Updates" xml:space="preserve"><value>Обновления</value></data>
+  <data name="VersionDetails" xml:space="preserve"><value>Сведения о версиях</value></data>
+  <data name="WindowsCopyFailed" xml:space="preserve"><value>Windows не удалось скопировать. Попробуйте ещё раз.</value></data>
+</root>

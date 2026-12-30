@@ -13,6 +13,7 @@ using CodexMobile.Server.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
 using Xunit;
@@ -48,12 +49,26 @@ internal sealed class StorageTimerClock : TimeProvider
 {
     internal TaskCompletionSource<Timer> Created { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource<Timer> HistoryCreated { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Each observed timer is independently controlled because the history and
+    // push tests need to run an exact tick while unrelated workers stay idle.
     internal sealed class Timer(TimerCallback callback, object? state) : ITimer
     {
-        internal bool Disposed; internal TimeSpan Due, Period;
-        public bool Change(TimeSpan due, TimeSpan period) { if (Disposed) return false; Due = due; Period = period; return true; }
-        internal void Fire() { if (!Disposed) callback(state); }
-        public void Dispose() => Disposed = true;
+        private readonly FakeTimeProvider clock = new();
+        private ITimer? timer;
+        internal bool Disposed { get; private set; }
+        internal TimeSpan Due { get; private set; }
+        internal TimeSpan Period { get; private set; }
+        public bool Change(TimeSpan due, TimeSpan period)
+        {
+            if (Disposed) return false;
+            Due = due; Period = period;
+            if (timer is not null) return timer.Change(due, period);
+            timer = clock.CreateTimer(callback, state, due, period);
+            return true;
+        }
+        internal void Advance(TimeSpan duration) => clock.Advance(duration);
+        internal void Fire() => Advance(Period);
+        public void Dispose() { Disposed = true; timer?.Dispose(); }
         public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
@@ -81,9 +96,10 @@ public sealed class StorageLifetimeTests
         Task? closing = null;
         try
         {
-            timer.Fire(); await pruner.Entered.Task.WaitAsync(ct); var pass = server.Services.GetRequiredService<StorageMaintenance>().RunAsync(ct); Assert.Equal(1, pruner.Calls);
+            timer.Advance(TimeSpan.FromMinutes(1) - TimeSpan.FromMilliseconds(1)); Assert.False(pruner.Entered.Task.IsCompleted);
+            timer.Advance(TimeSpan.FromMilliseconds(1)); await pruner.Entered.Task.WaitAsync(ct); var pass = server.Services.GetRequiredService<StorageMaintenance>().RunAsync(ct); Assert.Equal(1, pruner.Calls);
             var worker = Assert.Single(server.Services.GetServices<IHostedService>(), service => service.GetType().Name == "StorageWorker"); await worker.StopAsync(ct); Assert.True(timer.Disposed); Assert.False(pass.IsCompleted);
-            timer.Fire(); closing = server.Services.GetRequiredService<ServerLifetime>().DisposeAsync().AsTask(); Assert.False(closing.IsCompleted); pruner.Release.TrySetResult(); Assert.Equal(new StorageMaintenanceResult(0, 0, 0), await pass); await closing; Assert.Equal(1, pruner.Calls);
+            timer.Advance(TimeSpan.FromMinutes(1)); closing = server.Services.GetRequiredService<ServerLifetime>().DisposeAsync().AsTask(); Assert.False(closing.IsCompleted); pruner.Release.TrySetResult(); Assert.Equal(new StorageMaintenanceResult(0, 0, 0), await pass); await closing; Assert.Equal(1, pruner.Calls);
         }
         finally { pruner.Release.TrySetResult(); if (closing is not null) await closing; }
     }

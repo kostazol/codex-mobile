@@ -22,7 +22,7 @@ async function fixture(t) {
   const reset = async () => {
     await put('contracts/server-migration.json', { routes: [{ checks: ['RequiredCase'] }], features: [] });
     await put('artifacts/features-node.json', { schema: 1, runId, records: [{ suite: 'synthetic.test.mjs', test: 'accepted node', status: 'passed' }] });
-    await put(path.join(distributionPaths.unitResults, 'TEST-Synthetic.xml'), '<testsuite><testcase classname="Synthetic" name="acceptedJvm" /></testsuite>');
+    await put(path.join(distributionPaths.unitResults, 'TEST-Synthetic.xml'), '<testsuite tests="1"><testcase classname="Synthetic" name="acceptedJvm" /></testsuite>');
     await put('artifacts/server-tests/CodexMobile.Tests_net10.0_x64.trx', '<TestRun><Results><UnitTestResult testName="Example.RequiredCase(value: 1)" outcome="Passed" /></Results><ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" notExecuted="0" /></ResultSummary></TestRun>');
     await writeServerAggregateEvidence(workspace, source, runId, options);
     await writeJvmAcceptanceEvidence(workspace, source, options);
@@ -82,7 +82,7 @@ test('code evidence refuses changed missing failed skipped or unexecuted accepte
   await f.patch('artifacts/server-aggregate.json', report => { report.nodeSha256 = sha(node); });
   await assert.rejects(f.check(), /did not run/);
   await f.reset(); await rm(f.file(path.join(distributionPaths.unitResults, 'TEST-Synthetic.xml'))); await assert.rejects(f.check(), /Changed JVM/);
-  await f.reset(); await f.put(path.join(distributionPaths.unitResults, 'TEST-Synthetic.xml'), '<testsuite><testcase classname="Synthetic" name="acceptedJvm"><skipped /></testcase></testsuite>');
+  await f.reset(); await f.put(path.join(distributionPaths.unitResults, 'TEST-Synthetic.xml'), '<testsuite tests="1" skipped="1"><testcase classname="Synthetic" name="acceptedJvm"><skipped /></testcase></testsuite>');
   await assert.rejects(f.check(), /Changed JVM/);
   await assert.rejects(writeJvmAcceptanceEvidence(f.workspace, f.source, f.options), /Incomplete jvm/);
 });

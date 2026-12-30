@@ -34,6 +34,55 @@ import org.junit.Test
 class HistoryReferenceScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun aViewportMoveReusesTheIndexedHistoryAndRowPresentationUntilTheReadableIntervalChanges() {
+        val thread = "fixture-chat"
+        val turns = listOf("first", "second").map { id -> Turn(id, "completed", messages = emptyList()) }
+        val timelines = turns.associate { turn ->
+            val event = TimelineEvent("message-${turn.id}", "message", message = Message("message-${turn.id}", "user", "Request ${turn.id}"))
+            val page = TimelinePage(1, thread, turn.id, listOf(event), revision = "r-${turn.id}", observedAt = 1, grouped = true)
+            turn.id to TimelineWindow(page, page, current = true)
+        }
+        var state by mutableStateOf(ScreenState(selectedId = thread, history = HistoryPage(1, thread, turns, revision = "r", observedAt = 1), timelines = timelines))
+        lateinit var projection: HistoryProjection
+        lateinit var presentation: HistoryRowPresentation
+        compose.setFixtureContent {
+            val current = rememberHistoryProjection(state, emptySet())
+            val rowUi = rememberHistoryRowPresentation(state, current.source)
+            SideEffect { projection = current; presentation = rowUi }
+        }
+        val initial = compose.runOnIdle { projection }
+        val initialUi = compose.runOnIdle { presentation }
+        compose.runOnIdle { state = state.copy(historyPosition = HistoryPosition(index = 1, offset = 12, followLatest = false, anchorKey = "event:first:message-first")) }
+        compose.runOnIdle { assertSame(initial, projection); assertSame(initialUi, presentation) }
+        compose.runOnIdle { state = state.copy(historyPosition = HistoryPosition(index = 0, offset = 75, followLatest = false, anchorKey = "event:second:message-second")) }
+        compose.runOnIdle { assertSame(initial, projection); assertSame(initialUi, presentation) }
+        compose.runOnIdle { state = state.copy(theme = "light") }
+        compose.runOnIdle { assertSame(initial, projection); assertNotSame(initialUi, presentation) }
+        compose.runOnIdle {
+            val next = timelines.getValue("second")
+            state = state.copy(historyPosition = HistoryPosition(followLatest = false, anchorKey = "event:first:message-first"),
+                timelines = timelines + ("second" to next.copy(page = next.page!!.copy(olderCursor = "unread"))))
+        }
+        compose.runOnIdle {
+            assertNotSame(initial, projection)
+            assertEquals(listOf("first"), projection.slice.turns.map { it.id })
+            assertNull(projection.indexOf("event:second:message-second"))
+        }
+    }
+
+    @Test fun escapedTablePipesRenderAsLiteralTextInTheirNativeCells() {
+        compose.setFixtureContent {
+            ChatTheme("dark") {
+                Surface {
+                    ChatMarkdown("| Left \\| right | `code\\|value` |\n| --- | --- |\n| **bold\\|text** | \\|edge\\| |",
+                        Modifier.fillMaxWidth())
+                }
+            }
+        }
+        listOf("Left | right", "code|value", "bold|text", "|edge|").forEach { text -> compose.onNodeWithText(text).assertExists() }
+        compose.onNodeWithText("Left \\").assertDoesNotExist()
+    }
+
     @Test fun desktopMarkupShowsCompletionAndOpensTheExactReferencedChat() {
         val fixture = ComposerReferenceFixture()
         val created = "019a0000-0000-7000-8000-000000000001"

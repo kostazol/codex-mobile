@@ -1,5 +1,7 @@
 // Limit competing HTTP fixture collections without changing .NET's view of
 // processor capacity for the server and native helpers exercised by the tests.
+/** @param {string} resultsDirectory
+ * @param {{project?:string,classes?:string[],platform?:string}} [options] */
 export function serverTestArguments(resultsDirectory, {
   project = 'server/CodexMobile.Tests/CodexMobile.Tests.csproj',
   classes = ['*'],

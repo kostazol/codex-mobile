@@ -1,4 +1,5 @@
-import {completeXml,xmlReport,xmlValue} from './impact-xml.mjs';
+import {jvmReport,trxReport,requirePassingLint} from './impact-xml.mjs';
+import {requirePortableHostEvidence} from './desktop-host-evidence.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {hash,stable} from './impact-util.mjs';
@@ -15,18 +16,19 @@ export function requireSelectedJvm(baseline,classes,rows){const selected={...bas
 
 export async function collectorIdentity(root){const files=await scriptClosure(root,['scripts/impact-collect.mjs']);const inputs=[];for(const f of files)inputs.push({file:f,sha256:hash(await readFile(path.join(root,f)))});return hash(stable(inputs));}
 export function parseJvm(text) {
- const suite=xmlReport(text,'testsuite'),a=suite.attrs;
- const rows=suite.children.filter(x=>x.name==='testcase').map(x=>({suite:xmlValue(x.attrs.classname),test:xmlValue(x.attrs.name),status:x.children.some(n=>['failure','error','skipped'].includes(n.name))?'failed-or-skipped':'passed'}));
- if(!Number(a.tests)||Number(a.tests)!==rows.length||rows.some(x=>!x.suite||!x.test)||['errors','failures','skipped'].some(x=>Number(a[x]??0)!==0))throw Error('Incomplete JVM suite counters');return rows;
+ const rows=jvmReport(text);
+ if(!rows.length||rows.some(row=>row.status!=='passed'))throw Error('Incomplete JVM suite counters');
+ return rows;
 }
-export function parseTrx(bytes) {
- const report=xmlReport(bytes,'TestRun'),one=(nodes,name)=>{const result=nodes.filter(x=>x.name===name);if(result.length!==1)throw Error('Missing or duplicate C# '+name);return result[0];};
- const v=Object.fromEntries(Object.entries(one(one(report.children,'ResultSummary').children,'Counters').attrs).map(([k,x])=>[k,Number(x)]));
- if(!v.total||v.passed!==v.total||v.executed!==v.total||v.failed||v.notExecuted||v.error||v.aborted||v.timeout)throw Error('Failed, skipped or incomplete C# tests');
- const definitions=new Map(one(report.children,'TestDefinitions').children.filter(x=>x.name==='UnitTest').map(x=>[x.attrs.id,xmlValue(one(x.children,'TestMethod').attrs.className)?.replace('CodexMobile.Tests.','')]));
- const executed=one(report.children,'Results').children.filter(x=>x.name==='UnitTestResult').map(x=>x.attrs);
- if(executed.length!==v.total||new Set(executed.map(x=>x.testId)).size!==executed.length||executed.some(x=>x.outcome!=='Passed'||!definitions.get(x.testId)))throw Error('Incomplete executed C# results');
- return {count:v.total,records:unique(executed.map(x=>definitions.get(x.testId))).map(id=>({id,status:'passed'}))};
+export function parseTrx(text) {
+ const report=trxReport(text),definitions=new Map();
+ for(const row of report.definitions()){
+  if(!row.id||!row.className||definitions.has(row.id))throw Error('Incomplete C# test definitions');
+  definitions.set(row.id,row.className.replace('CodexMobile.Tests.',''));
+ }
+ const executed=report.rows;
+ if(new Set(executed.map(x=>x.testId)).size!==executed.length||executed.some(x=>!definitions.get(x.testId)))throw Error('Incomplete executed C# results');
+ return {count:executed.length,records:unique(executed.map(x=>definitions.get(x.testId))).map(id=>({id,status:'passed'}))};
 }
 async function collectCSharp(reports,get,classes) {
  if(!reports.length)throw Error('Missing C# TRX');
@@ -59,7 +61,7 @@ export async function collectImpactStage(root,stage,proof,options={}) {
    extra.csharp=await collectCSharp(reports,get,stage.csharpClasses);
   }
  }
- else if(stage.kind==='jvm'){const xml=outputs.filter(x=>path.posix.basename(x.original).startsWith('TEST-')&&x.original.endsWith('.xml'));if(!xml.length)throw Error('Missing JVM raw tests');const rows=[];for(const o of xml){if(o.mtimeMs<proof.testStartedAt)throw Error('Stale JVM execution output');rows.push(...parseJvm(await get(o)));}records=rows.map(x=>({id:x.suite.replace('dev.codex.mobile.',''),test:x.test,status:x.status}));requireRecords(records,stage.classes.includes('*')?[]:stage.classes);requireSelectedJvm(await loadFeatureBaseline(root),stage.classes,rows);const lint=await get(outputs.find(x=>x.original.endsWith('lint-results-preview.xml')));completeXml(lint,'issues');if(/severity="(?:Error|Fatal)"/.test(lint))throw Error('Failed lint');}
+ else if(stage.kind==='jvm'){const xml=outputs.filter(x=>path.posix.basename(x.original).startsWith('TEST-')&&x.original.endsWith('.xml'));if(!xml.length)throw Error('Missing JVM raw tests');const rows=[];for(const o of xml){if(o.mtimeMs<proof.testStartedAt)throw Error('Stale JVM execution output');rows.push(...parseJvm(await get(o)));}records=rows.map(x=>({id:x.suite.replace('dev.codex.mobile.',''),test:x.test,status:x.status}));requireRecords(records,stage.classes.includes('*')?[]:stage.classes);requireSelectedJvm(await loadFeatureBaseline(root),stage.classes,rows);const lint=await get(outputs.find(x=>x.original.endsWith('lint-results-preview.xml')));requirePassingLint(lint);}
  else if(stage.kind==='server') {
   const result=await collectCSharp(outputs.filter(x=>x.original.endsWith('.trx')),get,stage.classes);
   records=result.records;
@@ -86,7 +88,7 @@ export async function collectImpactStage(root,stage,proof,options={}) {
   extra.isolation={runtime:result.serverRuntime,upstream:result.upstreamSource,selected:stage.tests?.map(x=>x.id)??[],raw:outputs.filter(x=>x.original.endsWith('.txt')).map(x=>path.posix.basename(x.original))};
  }
  else if(stage.kind==='security'){const output=byBase('security.json'),report=JSON.parse(await get(output));await (options.validateSecurity??requireCurrentSecurityReceipt)(report);extra.security={report,sha256:output.sha256};}
- else if(stage.kind==='desktop'){if(!/passed|PASS|Passed/.test(await get(byBase(stage.id+'.log'))))throw Error('Desktop execution has no success result');}
+ else if(stage.kind==='desktop'){requirePortableHostEvidence(await get(byBase(stage.id+'.log')));}
  else if(stage.kind==='performance-check'){
   const report=JSON.parse(await get(byBase('performance-admission.json')));
   if(report.passed!==true||report.candidateApkSha256!==proof.candidateApkSha256||report.featureSourceSha256!==proof.sourceSha256

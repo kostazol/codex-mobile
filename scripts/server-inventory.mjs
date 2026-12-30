@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import ts from 'typescript';
+import ts from 'typescript-ast';
 import { prepareLegacyReference } from './legacy-reference.mjs';
 
 export const legacyRouteFiles = ['services/bff/server.ts', 'services/bff/chat-routes.ts', 'services/bff/attachment-routes.ts', 'services/bff/push-routes.ts'];

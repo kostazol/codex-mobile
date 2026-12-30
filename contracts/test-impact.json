@@ -45,7 +45,9 @@
         "apps/android/**/SettingsOverview.kt",
         "apps/android/**/SettingsSearch.kt",
         "apps/android/**/OverviewColors.kt",
-        "apps/android/**/res/**/settings.xml"
+        "apps/android/**/res/**/settings.xml",
+        "apps/android/**/NavigationScreens.kt",
+        "apps/android/**/ComposerSettingsCoordinator.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -92,7 +94,8 @@
         "apps/android/**/PushRegistrationStateTest.kt",
         "apps/android/**/LivePushScenarioTest.kt",
         "apps/android/**/PushNotificationScenarioTest.kt",
-        "config/push-public.json"
+        "config/push-public.json",
+        "apps/android/**/PushHttp.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -115,7 +118,10 @@
       "owns": [
         "apps/android/**/Question*.kt",
         "apps/android/**/ChatQuestions.kt",
-        "apps/android/**/ApprovalWaitingScenarioTest.kt"
+        "apps/android/**/ApprovalWaitingScenarioTest.kt",
+        "apps/android/**/QuestionsHttp.kt",
+        "apps/android/**/HistoryProjection.kt",
+        "apps/android/**/ChatTimeline.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -158,7 +164,9 @@
         "apps/android/**/LazyHistory*.kt",
         "apps/android/**/MessageEdit*.kt",
         "apps/android/**/ConversationRead*.kt",
-        "apps/android/**/CompleteHistory*.kt"
+        "apps/android/**/CompleteHistory*.kt",
+        "apps/android/**/CommonMarkHistoryCandidate.kt",
+        "apps/android/**/HistoryHttp.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -197,7 +205,11 @@
         "apps/android/**/Composer*.kt",
         "apps/android/**/Editor*.kt",
         "apps/android/**/Goal*.kt",
-        "apps/android/**/MessageBranch*.kt"
+        "apps/android/**/MessageBranch*.kt",
+        "apps/android/**/MessagesHttp.kt",
+        "apps/android/**/TurnRetryCoordinator.kt",
+        "apps/android/**/NewChatPreferences.kt",
+        "apps/android/**/BranchCoordinator.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -227,7 +239,9 @@
       "owns": [
         "apps/android/**/ChatQueue.kt",
         "apps/android/**/Queue*.kt",
-        "apps/android/**/SharedQueue*.kt"
+        "apps/android/**/SharedQueue*.kt",
+        "apps/android/**/ComposerHttp.kt",
+        "apps/android/**/MessagesHttp.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -261,7 +275,10 @@
         "apps/android/**/assets/visualization/**",
         "apps/android/**/res/**/visualization.xml",
         "apps/android/**/ChatFile*.kt",
-        "apps/android/**/MessageDownload*.kt"
+        "apps/android/**/MessageDownload*.kt",
+        "apps/android/**/MediaHttp.kt",
+        "apps/android/**/UploadsHttp.kt",
+        "apps/android/**/ChatMarkdown.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -292,7 +309,8 @@
       "owns": [
         "apps/android/**/ScheduledTask*.kt",
         "apps/android/**/ScheduledChatGroups*.kt",
-        "apps/android/**/res/**/scheduled_task*.xml"
+        "apps/android/**/res/**/scheduled_task*.xml",
+        "apps/android/**/ScheduledTasksHttp.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -331,7 +349,12 @@
         "apps/android/**/Subagent*.kt",
         "apps/android/**/DesktopApplication*.kt",
         "apps/android/**/ConversationCatalogWireTest.kt",
-        "apps/android/**/res/**/conversation_feed.xml"
+        "apps/android/**/res/**/conversation_feed.xml",
+        "apps/android/**/ChatCatalogCoordinator.kt",
+        "apps/android/**/CatalogHttp.kt",
+        "apps/android/**/ServerBrowser.kt",
+        "apps/android/**/NewChatPreferences.kt",
+        "apps/android/**/BranchCoordinator.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -400,7 +423,9 @@
         "apps/android/**/ChatActivity*.kt",
         "apps/android/**/Timeline*.kt",
         "apps/android/**/Observation*.kt",
-        "apps/android/**/ReadingComputation*.kt"
+        "apps/android/**/ReadingComputation*.kt",
+        "apps/android/**/LiveEventsHttp.kt",
+        "apps/android/**/LiveReadCoordinator.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -423,7 +448,10 @@
         "apps/android/**/Http*.kt",
         "apps/android/**/CommandTransport*.kt",
         "apps/android/**/ReadTransport*.kt",
-        "apps/android/**/SessionRepository*.kt"
+        "apps/android/**/SessionRepository*.kt",
+        "apps/android/**/BridgeTransport.kt",
+        "apps/android/**/SessionHttp.kt",
+        "apps/android/**/LiveEventsHttp.kt"
       ],
       "target": "apk",
       "jvm": [
@@ -465,7 +493,9 @@
         "apps/android/**/QuickServerPicker*.kt",
         "apps/android/**/SavedServerNames*.kt",
         "apps/android/**/res/**/server_connections.xml",
-        "apps/android/**/res/**/server_quick_picker.xml"
+        "apps/android/**/res/**/server_quick_picker.xml",
+        "apps/android/**/NavigationScreens.kt",
+        "apps/android/**/ServerBrowser.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -498,7 +528,8 @@
         "apps/android/**/ReadObservationScheduler.kt",
         "apps/android/**/ReadObservationSchedulerTest.kt",
         "apps/android/**/ApplicationObservationStateTest.kt",
-        "apps/android/**/ApplicationOwnershipScenarioTest.kt"
+        "apps/android/**/ApplicationOwnershipScenarioTest.kt",
+        "apps/android/**/LiveReadCoordinator.kt"
       ],
       "target": "apk",
       "dependsOn": [
@@ -807,7 +838,8 @@
         "scripts/server-handoff-operations.mjs",
         "tests/desktop-*.test.mjs",
         "tests/fixtures/bridge-job*",
-        "tests/fixtures/bridge-startup.ps1"
+        "tests/fixtures/bridge-startup.ps1",
+        "scripts/desktop-host-evidence.mjs"
       ],
       "target": "server",
       "csharp": [
@@ -1046,7 +1078,8 @@
         ".nvmrc",
         ".gitattributes",
         ".gitignore",
-        "config/delivery.json"
+        "config/delivery.json",
+        "renovate.json"
       ],
       "target": "source",
       "fallback": true,

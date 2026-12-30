@@ -139,3 +139,17 @@ test('state-changing composer and queue journeys receive fresh server fixtures',
   assert.deepEqual(matching[0].tests.map(x=>x.suite),id==='composer'?['ComposerScenarioTest','LaunchReadyScenarioTest']:['QueueScenarioTest']);
  }
 }));
+
+test('hosted runtime keeps one portable Desktop execution and binds its non-import source inputs',()=>fixture(async root=>{
+ const hosted='tests/csharp-hosted-runtime.test.mjs', portable='tests/desktop-host.test.mjs';
+ const plan={checks:{node:[hosted],csharp:[],nativeDotnet:[],desktop:true},targets:{client:false},inputs:[],modules:[]};
+ const stages=await impactStages(root,plan), stage=stages.find(item=>item.kind==='node');
+ assert.deepEqual(stage.files,[hosted,portable]);
+ assert(!stages.some(item=>item.kind==='desktop'));
+ assert((await impactStages(root,{...plan,checks:{...plan.checks,node:[]}})).some(item=>item.kind==='desktop'));
+ for(const source of ['apps/desktop/tests/Program.cs','server/CodexMobile.Server/Program.cs','scripts/desktop-tools.lock.json','compatibility/windows-shared.json','global.json']){
+  const before=await stageExecutionKey(root,stage);
+  await put(root,source,'changed');
+  assert.notEqual(await stageExecutionKey(root,stage),before,source);
+ }
+}));

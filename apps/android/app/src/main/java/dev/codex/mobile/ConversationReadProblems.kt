@@ -9,7 +9,8 @@ internal fun ScreenState.backgroundReadErrorsWith(area: ConversationReadArea, me
     if (message == null) backgroundReadErrors - area else backgroundReadErrors + (area to message)
 
 /** Current failed observations only. Never turn this plan into a write retry. */
-internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<String> = state.historyPosition.expandedWork.toSet()): List<ConversationReadFailure> = buildList {
+internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<String> = state.historyPosition.expandedWork.toSet(),
+    projection: HistoryProjection? = null): List<ConversationReadFailure> = buildList {
     if (state.selectedId == null) return@buildList
     fun error(area: ConversationReadArea, message: String?) {
         if (!message.isNullOrBlank()) add(ConversationReadFailure(area, message, backgroundRetry = state.backgroundReadErrors[area] == message))
@@ -21,16 +22,16 @@ internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<Stri
     error(ConversationReadArea.Questions, state.questionsError)
     error(ConversationReadArea.Queue, state.queueError)
     error(ConversationReadArea.Older, state.olderError.takeIf { state.history?.nextCursor != null })
-    val rows = conversationRows(state, expandedWork)
-    val readable = historySlice(state).turns.map { it.id }.toSet()
+    val visible = projection ?: historyProjection(state, expandedWork)
+    val readable = visible.readableTurnIds
     state.timelines.filterKeys { it in readable }.forEach { (turnId, window) ->
         window.error?.let { add(ConversationReadFailure(ConversationReadArea.Timeline, it, turnId, backgroundRetry = window.backgroundRetry)) }
     }
-    rows.filter { it.expanded && it.remoteGroup != null }.forEach { row ->
+    visible.openGroups.forEach { row ->
         val group = row.remoteGroup!!
         state.historyGroups[group.id]?.error?.let { add(ConversationReadFailure(ConversationReadArea.Group, it, row.turn.id, group)) }
     }
-    val messages = rows.flatMap { row -> listOfNotNull(row.event?.message?.id) + if (row.event == null && row.remoteGroup == null && row.remoteControl == null) row.turn.messages.map { it.id } else emptyList() }.toSet()
+    val messages = visible.visibleMessageIds
     state.messageMedia.forEach { (target, media) ->
         if (target.threadId == state.selectedId && (target.messageId in messages || target == state.mediaPreview)) media.error?.let { add(ConversationReadFailure(ConversationReadArea.Media, it, media = target)) }
     }

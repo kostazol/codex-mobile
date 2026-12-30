@@ -1,14 +1,17 @@
 ## MODIFIED Requirements
 
 ### Requirement: State-matched prototype and release evidence
-Composer/queue redesign SHALL first trace components, handlers and state
-transitions in a verified original APK and reconstruct confirmed behavior in
-independent native code. It SHALL then use behavioral tests and a native
-prototype, with original runtime/visual comparison as supplementary evidence.
-Decompiler errors, feature gates and unresolved callbacks SHALL remain explicit
-unknowns. Visual parity claims SHALL compare matching viewport, typography,
-locale, theme, IME and semantic state. Functional tests alone SHALL NOT establish
-original visual or complete interaction equivalence.
+Composer and queue redesign SHALL trace components, handlers and transitions
+in a verified original APK, rebuild confirmed behavior independently in native
+code, then use behavioral tests and a native prototype. Original runtime and
+visual comparisons SHALL be supplementary. Decompiler errors, feature gates
+and unresolved callbacks SHALL remain explicit unknowns.
+
+#### Scenario: Assess visual or interaction parity
+- **WHEN** a comparison claims visual parity
+- **THEN** viewport, typography, locale, theme, IME and semantic state SHALL match.
+- **AND** functional tests alone SHALL NOT establish original visual or complete
+  interaction equivalence.
 
 #### Scenario: Confirmed static behavior without compatible original runtime
 - **WHEN** verified original code establishes an action or state transition but

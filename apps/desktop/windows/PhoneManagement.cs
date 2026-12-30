@@ -7,18 +7,18 @@ internal sealed class PhoneManagement : UserControl
 {
     private readonly BackendSupervisor supervisor;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Label heading = BridgeUi.Label(UiText.Text("Phones", "Телефоны"), 11.5f, bold: true);
+    private readonly Label heading = BridgeUi.Label(UiText.Get("Phones"), 11.5f, bold: true);
     private readonly Label count = BridgeUi.Label("", 8.5f);
     private readonly Label emptyTitle = BridgeUi.Label("", 10.5f, bold: true);
     private readonly Label emptyIcon = new() { TextAlign = ContentAlignment.MiddleCenter, AccessibleRole = AccessibleRole.None };
     private readonly Label feedback = BridgeUi.Label("", 9.5f);
     private readonly Button add = BridgeUi.Button(AddCaption, primary: true);
-    private readonly Button refresh = BridgeUi.IconButton("\uE72C", UiText.Text("Refresh phones", "Обновить список телефонов"));
+    private readonly Button refresh = BridgeUi.IconButton("\uE72C", UiText.Get("RefreshPhones"));
     private readonly Panel viewport = new() { AutoScroll = true };
     private readonly Panel list = new() { Dock = DockStyle.Top, Height = 0 };
     private readonly ToolTip hints = new();
     private PhoneRow? selected;
-    private static string AddCaption => UiText.Text("+  Add", "+  Добавить");
+    private static string AddCaption => UiText.Get("AddPhoneButton");
     private BridgeSnapshot snapshot = new(BridgePhase.Stopped);
     private int ownerPort;
     private int generation;
@@ -41,10 +41,10 @@ internal sealed class PhoneManagement : UserControl
         count.TextAlign = emptyTitle.TextAlign = ContentAlignment.MiddleCenter;
         emptyIcon.Font = new Font(refresh.Font.FontFamily, 18);
         feedback.UseMnemonic = false;
-        add.AccessibleName = UiText.Text("Add phone", "Добавить телефон");
+        add.AccessibleName = UiText.Get("AddPhone");
         hints.SetToolTip(add, add.AccessibleName);
         hints.SetToolTip(refresh, refresh.AccessibleName);
-        viewport.AccessibleName = UiText.Text("Paired phones", "Привязанные телефоны");
+        viewport.AccessibleName = UiText.Get("PairedPhones");
         viewport.Controls.Add(list);
         list.Resize += (_, _) => ArrangeRows();
         Controls.AddRange([heading, count, refresh, add, viewport, emptyIcon, emptyTitle, feedback]);
@@ -150,10 +150,10 @@ internal sealed class PhoneManagement : UserControl
         if (stopping || busy || !validList || selected != row) return;
         var phone = row.Device;
         var observed = generation;
-        var title = UiText.Text("Revoke access", "Отозвать доступ");
-        var prompt = UiText.Text($"Revoke access for “{DisplayName(phone)}”?", $"Отозвать доступ к «{DisplayName(phone)}»?")
+        var title = UiText.Get("RevokeAccess");
+        var prompt = UiText.Format("RevokePhonePrompt", DisplayName(phone))
             + Environment.NewLine + Environment.NewLine + "ID " + phone.Id + Environment.NewLine
-            + UiText.Text("To connect this phone again, create a new link or code.", "Для повторного подключения понадобится новая ссылка или код.");
+            + UiText.Get("ReconnectPhone");
         if (MessageBox.Show(this, prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes ||
             observed != generation || selected != row || !CanRead || !validList || busy) return;
         await SynchronizeAsync(phone);
@@ -167,7 +167,7 @@ internal sealed class PhoneManagement : UserControl
         var observed = generation;
         var token = lifetime.Token;
         var client = new BridgeDeviceClient(supervisor.Settings, Path.Combine(AppContext.BaseDirectory, "CodexMobileBridge.exe"));
-        ShowFeedback(revokePhone is null ? UiText.Text("Loading phones…", "Загрузка списка телефонов…") : UiText.Text("Revoking access…", "Отзыв доступа…"), pending: true);
+        ShowFeedback(revokePhone is null ? UiText.Get("LoadingPhones") : UiText.Get("RevokingAccess"), pending: true);
         UpdateActions();
         try
         {
@@ -187,15 +187,15 @@ internal sealed class PhoneManagement : UserControl
                         var result = await client.RevokeAsync(revokePhone.Id, token);
                         current = result.Devices;
                         message = result.RevocationConfirmed
-                            ? UiText.Text("Phone access revoked.", "Доступ телефона отозван.")
-                            : UiText.Text("The phone is already absent from the active list.", "Телефона уже нет в списке активных.");
+                            ? UiText.Get("PhoneRevoked")
+                            : UiText.Get("PhoneAlreadyAbsent");
                     }
                     catch (IOException)
                     {
                         // Reconcile a possibly completed revoke through a fresh list.
                         if (token.IsCancellationRequested || generation != observed) return;
                         current = await client.ListAsync(token);
-                        message = UiText.Text("Revoke not confirmed. The list has been refreshed.", "Отзыв доступа не подтверждён. Список обновлён.");
+                        message = UiText.Get("RevokeUnconfirmed");
                     }
                 }
                 if (token.IsCancellationRequested || generation != observed) return;
@@ -204,8 +204,7 @@ internal sealed class PhoneManagement : UserControl
             catch (IOException)
             {
                 if (token.IsCancellationRequested || generation != observed) return;
-                var message = revokePhone is null ? UnavailableMessage() : UiText.Text(
-                    "Could not confirm the revoke. Refresh the list before trying again.", "Не удалось подтвердить отзыв. Обновите список перед повторной попыткой.");
+                var message = revokePhone is null ? UnavailableMessage() : UiText.Get("RevokeRefreshRequired");
                 UpdateList([], message, available: false);
             }
         }
@@ -276,12 +275,12 @@ internal sealed class PhoneManagement : UserControl
         showingHint = empty && validList && value.Length == 0;
         if (showingHint)
             value = snapshot.Phase == BridgePhase.Ready
-                ? UiText.Text("Select Add to create a QR code.", "Нажмите «Добавить», чтобы создать QR-код.")
-                : UiText.Text("You can add a phone once Bridge is ready.", "Добавить телефон можно будет, когда Bridge будет готов.");
+                ? UiText.Get("AddPhoneHint")
+                : UiText.Get("AddPhoneWhenReady");
         var showTitle = empty && !stopping && !pending;
         emptyTitle.Visible = emptyIcon.Visible = showTitle;
-        emptyTitle.Text = !showTitle ? "" : validList ? UiText.Text("No phones paired yet", "Пока нет телефонов")
-            : UiText.Text("Phone list unavailable", "Список недоступен");
+        emptyTitle.Text = !showTitle ? "" : validList ? UiText.Get("NoPhones")
+            : UiText.Get("PhoneListUnavailable");
         emptyIcon.Text = validList ? "\uE8EA" : "\uE7BA";
         feedback.TextAlign = empty ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft;
         feedback.Text = value;
@@ -290,13 +289,13 @@ internal sealed class PhoneManagement : UserControl
     }
 
     private string UnavailableMessage() => stopping
-        ? UiText.Text("Bridge is stopping.", "Bridge останавливается.")
-        : UiText.Text("Check Bridge and refresh the list.", "Проверьте Bridge и обновите список.");
+        ? UiText.Get("BridgeStopping")
+        : UiText.Get("CheckBridgeRefresh");
 
     private static string DisplayName(DeviceInfo phone)
     {
         var name = new string(phone.Name.Select(value => char.IsControl(value) ? ' ' : value).ToArray()).Trim();
-        return name.Length == 0 ? UiText.Text("Unnamed phone", "Телефон без имени") : name;
+        return name.Length == 0 ? UiText.Get("UnnamedPhone") : name;
     }
 
     protected override void Dispose(bool disposing)

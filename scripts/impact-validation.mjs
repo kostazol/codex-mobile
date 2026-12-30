@@ -367,10 +367,21 @@ export async function explainImpactValidation(root,plan,options={}) {
 
 export async function impactCommand(root,args,{force=false}={}) {
  const words=[...args],action=words.shift()??'run';if(!['plan','explain','run','admit','status'].includes(action))throw Error('Use validation plan|explain|run|admit|status');
- const summary=words.includes('--summary');
- if(summary)words.splice(words.indexOf('--summary'),1);
- const options={modules:[],force},take=()=>{const x=words.shift();if(!x||x.startsWith('--'))throw Error('Missing validation argument');return x;};
- while(words.length){const flag=words.shift();if(flag==='--base')options.base=take();else if(flag==='--module')options.modules.push(take());else if(flag==='--ci')options.ci=true;else if(flag==='--functional-only')options.functionalOnly=true;else if(flag==='--offline')options.offline=true;else if(flag==='--upgrade-from')options.upgradeFrom=path.resolve(take());else if(flag==='--baseline-test-apk')options.baselineTests=path.resolve(take());else throw Error('Unknown validation argument '+flag);}
+ const {parseArgs}=await import('node:util');
+ const {values}=parseArgs({args:words,strict:true,options:{
+  summary:{type:'boolean'},base:{type:'string'},module:{type:'string',multiple:true},
+  ci:{type:'boolean'},'functional-only':{type:'boolean'},offline:{type:'boolean'},
+  'upgrade-from':{type:'string'},'baseline-test-apk':{type:'string'},
+ }});
+ const {summary}=values;
+ const options={modules:values.module??[],force};
+ for(const [key,value] of Object.entries(values)){
+  if(value===''||Array.isArray(value)&&value.includes(''))throw Error('Missing validation argument');
+  if(key==='upgrade-from')options.upgradeFrom=path.resolve(value);
+  else if(key==='baseline-test-apk')options.baselineTests=path.resolve(value);
+  else if(key==='functional-only')options.functionalOnly=value;
+  else if(key!=='summary'&&key!=='module')options[key]=value;
+ }
  if(options.offline&&(!['run','explain'].includes(action)||options.ci))throw Error('--offline is available for a local validation run');
  if(Boolean(options.upgradeFrom)!==Boolean(options.baselineTests))throw Error('Provide both upgrade APK and matching baseline test APK');
  if(action==='explain'){

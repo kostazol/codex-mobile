@@ -8,7 +8,6 @@ import org.gradle.api.artifacts.dsl.RepositoryHandler
 
 plugins {
     id("com.android.test")
-    id("org.jetbrains.kotlin.android")
 }
 
 val policy = JsonSlurper().parse(rootProject.file("../../contracts/performance-policy.json")) as Map<*, *>
@@ -43,7 +42,7 @@ tasks.register("securityCoordinates") {
 
 android {
     namespace = "dev.codex.mobile.performance"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "36.0.0"
     targetProjectPath = ":app"
     defaultConfig {
@@ -90,5 +89,5 @@ dependencies {
     }
     implementation("androidx.test.ext:junit:1.3.0")
     implementation("androidx.test:runner:1.7.0")
-    implementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    implementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }

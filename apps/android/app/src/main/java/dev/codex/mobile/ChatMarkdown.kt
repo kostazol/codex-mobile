@@ -86,6 +86,38 @@ private fun codeSpanAfter(line: String, initial: Int): Int {
     return delimiter
 }
 
+private data class MarkdownTableLine(val cells: List<String>, val separated: Boolean)
+
+/** A pipe preceded by an odd run of backslashes belongs to the cell, even inside code spans. */
+private fun markdownTableLine(source: String): MarkdownTableLine {
+    val line = source.trim()
+    val cells = mutableListOf<String>()
+    val cell = StringBuilder()
+    var backslashes = 0
+    var leading = false
+    var trailing = false
+    var separated = false
+    line.forEachIndexed { index, char ->
+        if (char == '|') {
+            if (backslashes % 2 == 0) {
+                separated = true
+                leading = leading || index == 0
+                trailing = index == line.lastIndex
+                cells += cell.toString().trim()
+                cell.clear()
+            } else {
+                // GFM removes the delimiter escape before inline parsing. The
+                // remaining escapes and code span content are left to that parser.
+                cell.deleteCharAt(cell.lastIndex)
+                cell.append(char)
+            }
+        } else cell.append(char)
+        backslashes = if (char == '\\') backslashes + 1 else 0
+    }
+    cells += cell.toString().trim()
+    return MarkdownTableLine(cells.drop(if (leading) 1 else 0).dropLast(if (trailing) 1 else 0), separated)
+}
+
 /** Render Markdown natively and recognize only source-backed visualization actions. */
 internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = emptySet(), renderDesktopMarkup: Boolean = false): List<MarkdownBlock> {
     val lines = text.replace("\r\n", "\n").lines()
@@ -94,7 +126,13 @@ internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = em
     val heading = Regex("^(#{1,6})\\s+(.+)$")
     val bullet = Regex("^\\s*([-*+] |[0-9]+[.)] )(.+)$")
     val tableDivider = Regex(":?-{3,}:?")
-    fun tableCells(line: String) = line.trim().trim('|').split('|').map(String::trim)
+    fun tableHeader(at: Int): List<String>? {
+        if (at + 1 >= lines.size || '|' !in lines[at]) return null
+        val header = markdownTableLine(lines[at])
+        if (!header.separated || header.cells.isEmpty()) return null
+        val divider = markdownTableLine(lines[at + 1]).cells
+        return header.cells.takeIf { it.size == divider.size && divider.all(tableDivider::matches) }
+    }
     fun visualizationTarget(line: String): String? {
         if (visualizationTargets.isEmpty()) return null
         return standaloneFileLink.matchEntire(line)?.groupValues?.get(1)?.takeIf(visualizationTargets::contains)
@@ -105,6 +143,7 @@ internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = em
         val visualization = visualizationTarget(line)
         val desktop = desktopMarkup(line)
         val fence = openingFence(line)
+        val header = tableHeader(index)
         when {
             line.isBlank() -> index++
             fence != null -> {
@@ -123,9 +162,9 @@ internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = em
                 result += MarkdownBlock.Desktop(desktop)
                 index++
             }
-            index + 1 < lines.size && line.contains('|') && tableCells(lines[index + 1]).all(tableDivider::matches) -> {
-                val rows = mutableListOf(tableCells(line)); index += 2
-                while (index < lines.size && '|' in lines[index] && desktopMarkup(lines[index]) == null) rows += tableCells(lines[index++])
+            header != null -> {
+                val rows = mutableListOf(header); index += 2
+                while (index < lines.size && '|' in lines[index] && desktopMarkup(lines[index]) == null) rows += markdownTableLine(lines[index++]).cells
                 result += MarkdownBlock.Table(rows)
             }
             heading.matches(line) -> { val match = heading.find(line)!!; result += MarkdownBlock.Heading(match.groupValues[2], match.groupValues[1].length); index++ }
@@ -147,7 +186,7 @@ internal fun markdownBlocks(text: String, visualizationTargets: Set<String> = em
                     if (next.isBlank() || openingFence(next) != null || heading.matches(next) ||
                         bullet.matches(next) || next.trimStart().startsWith("> ") || visualizationTarget(next) != null ||
                         codeSpan == 0 && desktopMarkup(next) != null ||
-                        (index + 1 < lines.size && next.contains('|') && tableCells(lines[index + 1]).all(tableDivider::matches))
+                        tableHeader(index) != null
                     ) break
                     paragraph += next
                     if (renderDesktopMarkup) codeSpan = codeSpanAfter(next, codeSpan)
@@ -194,7 +233,7 @@ internal fun inlineMarkdown(
         if (depth > 8) { append(input); return }
         var index = 0
         while (index < input.length) {
-            if (input[index] == '\\' && index + 1 < input.length && input[index + 1] in "\\`*_{}[]()#+-.!>~&") {
+            if (input[index] == '\\' && index + 1 < input.length && input[index + 1] in "\\`*_{}[]()#+-.!>~&|") {
                 append(input[index + 1]); index += 2; continue
             }
             if (input[index] == '`') {
@@ -292,8 +331,19 @@ internal fun inlineMarkdown(
     val blocks = remember(text, visualizationTargets, renderDesktopMarkup) { markdownBlocks(text, visualizationTargets, renderDesktopMarkup) }
     val colors = MaterialTheme.colorScheme
     val linkColor = LocalContentColor.current
-    val renderInline: (String) -> AnnotatedString = {
-        inlineMarkdown(it, colors.surfaceContainerHigh, linkColor, fileLinks, openThread, localImageAltText = renderDesktopMarkup)
+    val currentFiles by rememberUpdatedState(fileLinks)
+    val currentThreadAction by rememberUpdatedState(openThread)
+    val stableFileLinks = remember(fileLinks.keys) { fileLinks.keys.associateWith { target -> { currentFiles[target]?.invoke(); Unit } } }
+    val stableThreadAction: ((String) -> Unit)? = remember(openThread != null) {
+        if (openThread == null) null else { id -> currentThreadAction?.invoke(id); Unit }
+    }
+    val renderInline: (String) -> AnnotatedString = remember(text, colors.surfaceContainerHigh, linkColor, stableFileLinks,
+        stableThreadAction, renderDesktopMarkup) {
+        val annotations = mutableMapOf<String, AnnotatedString>()
+        val render: (String) -> AnnotatedString = { source -> annotations.getOrPut(source) {
+            inlineMarkdown(source, colors.surfaceContainerHigh, linkColor, stableFileLinks, stableThreadAction, localImageAltText = renderDesktopMarkup)
+        } }
+        render
     }
     SelectionContainer {
         Column(modifier) {

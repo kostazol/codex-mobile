@@ -113,11 +113,11 @@ internal sealed partial class AddPhoneDialog : Form
         if (remaining > TimeSpan.Zero)
         {
             var seconds = (int)Math.Ceiling(remaining.TotalSeconds);
-            countdown.Text = T("Time left ", "Осталось ") + $"{seconds / 60}:{seconds % 60:00}";
+            countdown.Text = UiText.Format("PairingTimeLeft", $"{seconds / 60}:{seconds % 60:00}");
             return;
         }
         ClearInvitation();
-        ShowPage(T("This code expired. Create a new QR code.", "Срок действия кода истёк. Создайте новый QR-код."));
+        ShowPage(UiText.Get("PairingExpired"));
         ActiveControl = generate;
     }
 
@@ -147,12 +147,12 @@ internal sealed partial class AddPhoneDialog : Form
         try
         {
             copy(useLink ? current.Link : current.Code);
-            copyLink.Text = useLink ? T("Link copied", "Ссылка скопирована") : CopyLinkCaption;
-            copyCode.Text = useLink ? CopyCodeCaption : T("Copied", "Скопировано");
+            copyLink.Text = useLink ? UiText.Get("PairingLinkCopied") : CopyLinkCaption;
+            copyCode.Text = useLink ? CopyCodeCaption : UiText.Get("PairingCodeCopied");
         }
         catch (ExternalException)
         {
-            MessageBox.Show(this, T("Windows could not copy. Try again.", "Не удалось скопировать. Попробуйте ещё раз."), Text);
+            MessageBox.Show(this, UiText.Get("PairingCopyFailed"), Text);
         }
     }
 
@@ -185,17 +185,15 @@ internal sealed partial class AddPhoneDialog : Form
         base.Dispose(disposing);
     }
 
-    private static string T(string english, string russian) => UiText.Text(english, russian);
-
     private static string PairingError(BridgePairingError error) => error switch
     {
-        BridgePairingError.InvalidOrigin => T("Enter an HTTPS address such as https://mobile.example.com.", "Введите HTTPS-адрес, например https://mobile.example.com."),
-        BridgePairingError.PublicUnavailable => T("Check the address and the network connection on this computer.", "Проверьте адрес и подключение компьютера к сети."),
-        BridgePairingError.PublicTls => T("Windows could not verify the HTTPS certificate for this address.", "Windows не смогла проверить HTTPS-сертификат этого адреса."),
-        BridgePairingError.PublicRoutes => T("Check that the HTTPS address forwards /healthz and /v1/ to Codex Mobile.", "Проверьте, что HTTPS-адрес перенаправляет /healthz и /v1/ в Codex Mobile."),
-        BridgePairingError.PublicInternalRoute => T("Block public access to /internal/ before connecting.", "Перед подключением закройте публичный доступ к /internal/."),
-        BridgePairingError.BridgeNotReady => T("Start Codex Mobile Bridge and wait for it to connect to Codex.", "Запустите Codex Mobile Bridge и дождитесь подключения к Codex."),
-        BridgePairingError.LocalOwner => T("Check the status of Codex Mobile Bridge on this computer and try again.", "Проверьте состояние Codex Mobile Bridge на компьютере и повторите попытку."),
-        _ => T("Could not create an invitation. Check Codex Mobile Bridge and try again.", "Не удалось создать приглашение. Проверьте состояние Codex Mobile Bridge и повторите попытку.")
+        BridgePairingError.InvalidOrigin => UiText.Get("PairingInvalidOrigin"),
+        BridgePairingError.PublicUnavailable => UiText.Get("PairingPublicUnavailable"),
+        BridgePairingError.PublicTls => UiText.Get("PairingPublicTls"),
+        BridgePairingError.PublicRoutes => UiText.Get("PairingPublicRoutes"),
+        BridgePairingError.PublicInternalRoute => UiText.Get("PairingPublicInternalRoute"),
+        BridgePairingError.BridgeNotReady => UiText.Get("PairingBridgeNotReady"),
+        BridgePairingError.LocalOwner => UiText.Get("PairingLocalOwner"),
+        _ => UiText.Get("PairingInvitationFailed")
     };
 }

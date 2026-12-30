@@ -12,6 +12,24 @@ same synthetic account and retained pairing.
 
 ## Requirements
 
+### Requirement: Agent feedback stays separate from admission
+The development CLI SHALL resolve owned paths and direct suites from the
+impact manifest, list downstream consumers and keep quick checks outside
+release evidence. Registration SHALL preview additions by default and
+preserve accepted checks. Validation SHALL verify the contract shapes,
+require a fixture policy for every explicitly selected server class and
+collect the full portable Desktop scenario set from one execution.
+
+#### Scenario: Iterate on one feature
+- **WHEN** an agent requests a quick check for a feature with named JVM suites
+- **THEN** the CLI runs those suites with incremental compilation and emits a local log path and a non-admission result
+- **AND** the next normal validation still requires evidence for all affected consumers
+
+#### Scenario: Collect structured reports
+- **WHEN** a report contains XML entities, single-quoted attributes or text in CDATA
+- **THEN** the collector uses the parsed attributes and element structure to determine results
+- **AND** it rejects DTDs, malformed XML and inconsistent test totals
+
 ### Requirement: State the Desktop compatibility verdict
 
 For relevant Desktop/native or adapter updates, the agent SHALL follow the

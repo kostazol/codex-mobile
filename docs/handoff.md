@@ -1,5 +1,22 @@
 # Local operation
 
+## Agent development and build migration
+
+The local 0.11.153 candidate (Android versionCode 161) separates the history
+index and screen, controller responsibilities and HTTP operations. It bounds
+live reads, preserves escaped table separators and uses satellite resources
+for the Windows Bridge. The CommonMark comparison stays in JVM tests. SDK
+and package changes require a fresh selection. Keep the 0.11.151 joint and
+0.11.152 Android receipts separate.
+
+Start a narrow edit with `node scripts/mobile.mjs dev context history` or
+replace history with the affected path. Follow [agent checks](test-validation.md#agent-checks)
+and use `node scripts/mobile.mjs validation explain --summary` for the
+admission forecast. The final impact receipt, signed package inspection and
+installed Setup readback establish the respective results. Local measurements
+do not establish hosted CI or physical phone performance. Publication requires
+a separate owner request.
+
 ## Android chat navigation and validation cost
 
 Android 0.11.152 (versionCode 160) adds local text search, previous and next

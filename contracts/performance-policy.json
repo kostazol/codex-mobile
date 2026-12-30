@@ -14,13 +14,13 @@
     ]
   },
   "artifactInspection": {
-    "agpVersion": "8.13.2",
-    "kotlinVersion": "2.2.21",
-    "compilerVersion": "8.13.19",
+    "agpVersion": "9.4.1",
+    "kotlinVersion": "2.5.0",
+    "compilerVersion": "9.4.24",
     "minimumApi": 28,
     "anchors": [
       { "id": "startup", "holder": "Ldev/codex/mobile/MainActivity;", "method": "onCreate" },
-      { "id": "history", "holder": "Ldev/codex/mobile/MainActivityKt;", "method": "HistoryScreen" },
+      { "id": "history", "holder": "Ldev/codex/mobile/HistoryScreenKt;", "method": "HistoryScreen" },
       { "id": "message", "holder": "Ldev/codex/mobile/ChatMessageKt;", "method": "MessageView" }
     ]
   },

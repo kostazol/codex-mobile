@@ -1,6 +1,6 @@
 import {readFile,lstat,readdir} from 'node:fs/promises';
 import path from 'node:path';
-import ts from 'typescript';
+import ts from 'typescript-ast';
 import {hash,stable,matches,sourceFiles,git} from './impact-util.mjs';
 import {environment} from './bootstrap.mjs';
 import {assertReleasePath} from './release-paths.mjs';
@@ -67,12 +67,17 @@ export async function compileInputs(root){const files=await sourceFiles(root),cl
  const configuration=await buildConfiguration(root);
  return {schema:2,scope:'impact-compile',sha256:hash(stable({inputs,java,configuration,node:process.versions.node,platform:process.platform,arch:process.arch})),inputs,java,configuration};}
 export async function stageInputs(root,stage,plan){const files=await sourceFiles(root),entry=handlerFile(stage);let chosen=[...common,...files.filter(frozenOracle),...plan.unknown??[],'scripts/impact-executor.mjs',entry];
- if(stage.kind==='specs')chosen.push(...files.filter(f=>f.startsWith('openspec/')));
+ if(stage.kind==='specs')chosen.push('contracts/test-impact.json','contracts/server-migration.json','contracts/feature-baseline.json',...files.filter(f=>f.startsWith('openspec/')));
  else if(stage.kind==='node') {
   const scoped=nodeGroupInputs(stage,files);
   const dependencies=scoped??plan.inputs.filter(x=>!x.file.endsWith('.md')&&!x.file.startsWith('openspec/')&&!x.file.startsWith('apps/android/')).map(x=>x.file);
   chosen.push(...stage.files,...dependencies,'scripts/impact-node-reporter.mjs');
+  if(stage.files.includes('tests/impact-dev-deps.test.mjs'))chosen.push(...files.filter(f=>f.endsWith('.csproj')||f.endsWith('packages.lock.json')||f.endsWith('.gradle.kts')||f==='renovate.json'));
   if(stage.csharpClasses)chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')));
+  if(stage.files.includes('tests/desktop-host.test.mjs')||stage.files.includes('tests/csharp-hosted-runtime.test.mjs')){
+   chosen.push('scripts/desktop-tools.lock.json',...files.filter(f=>f.startsWith('apps/desktop/')||f==='compatibility/windows-shared.json'||serverSource(f)&&!f.startsWith('server/')));
+   if(stage.files.includes('tests/csharp-hosted-runtime.test.mjs'))chosen.push(...files.filter(serverSource));
+  }
  }
  else if(stage.kind==='jvm')chosen.push(...files.filter(f=>compiled(f)||tsSource(f)||f.startsWith('apps/android/app/src/test/')||f.startsWith('contracts/fixtures/')),...await generatedFixtures(root));
  else if(stage.kind==='server'||stage.kind==='desktop')chosen.push(...files.filter(f=>serverSource(f)||tsSource(f)||f.startsWith('contracts/fixtures/')||stage.kind==='desktop'&&(f.startsWith('apps/desktop/')||f==='compatibility/windows-shared.json')));

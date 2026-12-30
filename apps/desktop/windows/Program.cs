@@ -42,7 +42,7 @@ internal static class Program
             }
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(settings.StateDirectory).ToUpperInvariant())));
             using var instance = new Mutex(true, "Global\\CodexMobileBridge-" + key, out var created);
-            if (!created) { if (!background) MessageBox.Show(UiText.Text("This bridge is already running in the notification area.", "Это подключение уже работает в трее."), "Codex Mobile Bridge"); Environment.ExitCode = 2; return; }
+            if (!created) { if (!background) MessageBox.Show(UiText.Get("BridgeAlreadyRunning"), "Codex Mobile Bridge"); Environment.ExitCode = 2; return; }
             RecordLifecycle(settings, "started");
             using var probe = new LocalBridgeProbe();
             var supervisor = new BackendSupervisor(settings, new ServerBackendFactory(), probe);
@@ -63,7 +63,7 @@ internal static class Program
         {
             Environment.ExitCode = 3;
             if (settings is not null) RecordLifecycle(settings, "failed", error.GetType().Name);
-            if (!background) MessageBox.Show(UiText.Text("The bridge could not start. Check its private configuration and log folder. The other server was not changed.", "Не удалось запустить подключение. Проверьте настройки и журнал. Другой сервер не изменён."), "Codex Mobile Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!background) MessageBox.Show(UiText.Get("BridgeStartFailed"), "Codex Mobile Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

@@ -8,7 +8,7 @@ internal fun questionHistoryMessage(message: Message): Message {
     val text = message.text.substringAfterLast("\n## My request:\n").trim()
     val opening = "<send_user_message_question_reply>"
     val closing = "</send_user_message_question_reply>"
-    if (text.toByteArray().size > 65536 || !text.startsWith(opening) || !text.endsWith(closing)) return message
+    if (!text.startsWith(opening) || !text.endsWith(closing) || text.toByteArray().size > 65536) return message
     return runCatching {
         val decoded = WireJson.parseToJsonElement(text.removePrefix(opening).removeSuffix(closing))
         val rows = if (decoded is JsonArray) decoded else JsonArray(listOf(decoded))
@@ -26,9 +26,13 @@ internal fun questionHistoryMessage(message: Message): Message {
     }.getOrDefault(message)
 }
 
-internal fun historyQuestionAnswer(state: ScreenState, turnId: String, questionId: String): String? {
-    val messages = state.history?.turns.orEmpty().flatMap { it.messages } + (state.timelines.values + state.historyGroups.values).flatMap { window -> window.page?.events.orEmpty().mapNotNull { it.message } }
-    val sourceAnswer = messages.flatMap { questionHistoryMessage(it).questionReplies }.lastOrNull { it.questionId == questionId }?.answer
+internal fun historyQuestionAnswer(state: ScreenState, turnId: String, questionId: String,
+    source: HistorySourceIndex? = null): String? {
+    val sourceAnswer = if (source != null) source.sourceAnswer(questionId) else {
+        val messages = state.history?.turns.orEmpty().asSequence().flatMap { it.messages.asSequence() } +
+            sequenceOf(state.timelines.values, state.historyGroups.values).flatten().flatMap { window -> window.page?.events.orEmpty().asSequence().mapNotNull { it.message } }
+        messages.flatMap { questionHistoryMessage(it).questionReplies.asSequence() }.lastOrNull { it.questionId == questionId }?.answer
+    }
     return sourceAnswer
         ?: state.questionAnswerReceipts.lastOrNull { it.turnId == turnId && it.questionId == questionId }?.answer
         ?: state.questions?.takeIf { it.threadId == state.selectedId }?.questions?.find { it.turnId == turnId && it.id == questionId }?.answer

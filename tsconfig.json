@@ -4,6 +4,8 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
+    "allowJs": true,
+    "checkJs": true,
     "noUncheckedIndexedAccess": true,
     "esModuleInterop": true,
     "rootDir": ".",
@@ -24,6 +26,11 @@
     "services/**/*.ts",
     "contracts/**/*.ts",
     "tests/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "scripts/dev-scope.mjs",
+    "scripts/impact-kotlin.mjs",
+    "scripts/impact-native.mjs",
+    "scripts/impact-node-groups.mjs",
+    "scripts/server-test-arguments.mjs"
   ]
 }

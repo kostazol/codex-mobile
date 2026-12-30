@@ -195,6 +195,11 @@ test('CI runs both controlled measurements before aggregate admission and retain
   // CI must never label unexecuted local controlled measurements as passed.
   const workflow = await readFile(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
   assert.deepEqual(workflow.match(/scripts\/mobile\.sh bootstrap[^\r\n]*/g), ['scripts/mobile.sh bootstrap --ci']);
+  const planStep = workflow.indexOf('bash scripts/mobile.sh ci-plan');
+  const emulator = workflow.indexOf("if: steps.plan.outputs.client == 'true'");
+  assert.ok(planStep > 0 && planStep < emulator && emulator < workflow.indexOf('bash scripts/mobile.sh bootstrap --ci'));
+  assert.match(workflow, /!\.tools\/android-sdk\/system-images/);
+  assert.doesNotMatch(workflow, /^\s*\.tools\/(?:security\s*$|downloads|security\/.*rules)/m);
   assert.ok(workflow.indexOf('sudo chmod a+rw /dev/kvm') < workflow.indexOf('bash scripts/mobile.sh "${args[@]}"'));
   assert.match(workflow, /args=\(validation run --ci\)/);
   assert.match(workflow, /IMPACT_MODULE/);

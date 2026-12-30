@@ -24,6 +24,8 @@ export async function checkMigrationInventory(root) {
 }
 
 export async function run(root, plan, stage, directory) {
+  const { manageContracts } = await import('../dev-contracts.mjs');
+  await manageContracts(root, {action:'contracts'});
   await checkMigrationInventory(root);
   const log = path.join(directory, stage.id + '.log');
   execute(process.execPath, ['node_modules/@fission-ai/openspec/bin/openspec.js', 'validate', '--all', '--strict', '--no-interactive'],

@@ -26,9 +26,53 @@ internal static class LayoutCheck
             Exercise(args.Contains("--ru") ? "ru-RU" : "en-US", capture: false, visible: true);
             return;
         }
+        CheckLocalizedResources();
         CheckSharedDesktopRegistration();
         foreach (var culture in new[] { "ru-RU", "en-US" }) Exercise(culture, args.Contains("--capture"));
         Console.WriteLine("PASS Windows overview modes, update choices, DPI layout and placement");
+    }
+
+    private static void CheckLocalizedResources()
+    {
+        var resources = new System.Resources.ResourceManager("CodexMobile.Bridge.BridgeStrings", typeof(UiText).Assembly);
+        Dictionary<string, string> ReadExact(CultureInfo culture)
+        {
+            var set = resources.GetResourceSet(culture, createIfNotExists: true, tryParents: false)
+                ?? throw new InvalidOperationException($"Missing Bridge resources for {culture.Name}.");
+            return set.Cast<System.Collections.DictionaryEntry>()
+                .ToDictionary(entry => (string)entry.Key, entry => (string)entry.Value!, StringComparer.Ordinal);
+        }
+
+        var english = ReadExact(CultureInfo.InvariantCulture);
+        var russian = ReadExact(CultureInfo.GetCultureInfo("ru"));
+        if (english.Count == 0 || !english.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(russian.Keys))
+            throw new InvalidOperationException("The English and Russian Bridge resource keys must match.");
+        foreach (var (key, value) in english)
+        {
+            if (string.IsNullOrWhiteSpace(value) || string.IsNullOrWhiteSpace(russian[key]) ||
+                System.Text.CompositeFormat.Parse(value).MinimumArgumentCount !=
+                System.Text.CompositeFormat.Parse(russian[key]).MinimumArgumentCount)
+                throw new InvalidOperationException($"Invalid Bridge translation for {key}.");
+        }
+
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            var date = new DateOnly(2026, 12, 30);
+            foreach (var culture in new[] { "ru-RU", "en-US", "ru-KZ", "fr-FR" })
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+                bool ru = culture.StartsWith("ru-", StringComparison.Ordinal);
+                if (UiText.Get("PairingCreateQr") != (ru ? "Создать QR-код" : "Create QR code") ||
+                    UiText.Phase(BridgePhase.Ready, false) != (ru ? "Подключено к ChatGPT Desktop" : "Connected to ChatGPT Desktop") ||
+                    UiText.Format("PairingTimeLeft", "1:03") != (ru ? "Осталось 1:03" : "Time left 1:03") ||
+                    UiText.CompatibilityVerified(date) != (ru
+                        ? $"Совместимость в общем режиме подтверждена {date:d}."
+                        : $"Shared-mode compatibility verified on {date:d}."))
+                    throw new InvalidOperationException($"Wrong Bridge translation or formatting for {culture}.");
+            }
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
     }
 
     private static void CheckSharedDesktopRegistration()

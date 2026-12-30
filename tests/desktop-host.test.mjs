@@ -2,15 +2,62 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { desktopDotnet, desktopEnvironment } from '../scripts/desktop.mjs';
+import { portableHostScenarios, requirePortableHostEvidence } from '../scripts/desktop-host-evidence.mjs';
 import { root, win } from '../scripts/bootstrap.mjs';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { SaxesParser } from 'saxes';
+
+function bridgeStrings(xml) {
+  const resources = new Map();
+  const parser = new SaxesParser();
+  let key, value;
+  parser.on('doctype', () => { throw Error('A resource file cannot contain a DTD'); });
+  parser.on('opentag', tag => {
+    if (tag.name === 'data') key = tag.attributes.name;
+    if (key && tag.name === 'value') value = '';
+  });
+  parser.on('text', text => { if (value !== undefined) value += text; });
+  parser.on('closetag', tag => {
+    if (key && tag.name === 'value') {
+      assert.ok(!resources.has(key) && value?.trim(), 'Missing or duplicate Bridge string ' + key);
+      resources.set(key, value);
+      value = undefined;
+    }
+    if (tag.name === 'data') key = undefined;
+  });
+  parser.write(xml).close();
+  return resources;
+}
 
 test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable-port window', async () => {
   const directory = path.join(root, 'apps/desktop/windows');
   const text = await readFile(path.join(directory, 'UiText.cs'), 'utf8');
-  assert.ok(text.includes('Connected to ChatGPT Desktop'));
-  assert.ok(text.includes('Ожидание ChatGPT Desktop'));
+  const [english, russian] = await Promise.all(['BridgeStrings.resx', 'BridgeStrings.ru.resx']
+    .map(file => readFile(path.join(directory, file), 'utf8').then(bridgeStrings)));
+  assert.match(text, /BridgePhase\.Ready => Get\("PhaseReady"\)/);
+  assert.equal(english.get('PhaseReady'), 'Connected to ChatGPT Desktop');
+  assert.match(text, /BridgePhase\.WaitingForCodex => Get\("PhaseWaitingForDesktop"\)/);
+  assert.equal(russian.get('PhaseWaitingForDesktop'), 'Ожидание ChatGPT Desktop');
+  // The layout test checks the compiled resource sets. Also cover references
+  // in rarely visited failure branches and the production-only entry point.
+  const files = (await readdir(directory)).filter(file => file.endsWith('.cs'));
+  const used = new Set();
+  for (const file of files) {
+    const source = await readFile(path.join(directory, file), 'utf8');
+    const pattern = file === 'UiText.cs' ? /\b(Get|Format)\("(\w+)"/g : /\bUiText\.(Get|Format)\("(\w+)"/g;
+    for (const [, method, key] of source.matchAll(pattern)) {
+      used.add(key);
+      for (const resources of [english, russian]) {
+        const value = resources.get(key);
+        assert.ok(value, file + ' references a missing resource ' + key);
+        assert.equal(/\{0[:}]/.test(value), method === 'Format', file + ' must match the format of ' + key);
+      }
+    }
+  }
+  for (const resources of [english, russian]) {
+    assert.deepEqual(new Set(resources.keys()), used);
+  }
   const project = await readFile(path.join(directory, 'CodexMobile.Bridge.csproj'), 'utf8');
   assert.match(project, /<ApplicationIcon>Assets\/codex-mobile\.ico<\/ApplicationIcon>/);
   assert.match(project, /EmbeddedResource Include="Assets\/codex-mobile\.ico"/);
@@ -22,7 +69,8 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
     .map(file => readFile(path.join(directory, file), 'utf8')));
   assert.ok(!(tray + window).includes('SystemIcons.Application'));
   assert.match(tray, /new StatusWindow\(/);
-  assert.match(window, /Start ChatGPT Desktop/);
+  assert.match(window, /startCodex = BridgeUi\.Button\(UiText\.Get\("StartDesktop"\)/);
+  assert.equal(english.get('StartDesktop'), 'Start ChatGPT Desktop');
   assert.match(window, /switchCodex\.Visible = HasSharedModeRestart;/);
   assert.match(window, /switchCodex\.Click[^\n]+SwitchCodexAsync\(\)/);
   assert.match(tray, /if \(window\.HasSharedModeRestart\)/);
@@ -34,7 +82,8 @@ test('Windows Bridge identifies ChatGPT Desktop and ships a branded configurable
   assert.match(window, /releaseTimer\.Tick[^\n]+CheckForUpdatesAsync\(reportResult: false\)/);
   assert.match(window, /var compatibilityRefreshed = await RefreshAppServerAsync\(manual: reportResult\);[\s\S]*?var release = await client\.FindLatestAsync/);
   assert.match(window, /if \(manual\)[\s\S]*?await catalog\.RefreshNowAsync\(identity, lifetime\.Token\)/);
-  assert.match(window, /if \(compatibilityRefreshed == false\)[\s\S]*?Could not refresh the compatibility catalog/);
+  assert.match(window, /if \(compatibilityRefreshed == false\)[\s\S]*?UiText\.Get\("CompatibilityRefreshFailed"\)/);
+  assert.match(english.get('CompatibilityRefreshFailed'), /Could not refresh the compatibility catalog/);
   assert.match(window, /CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;/);
   assert.doesNotMatch(window, /CanUseConnectionActions =>[^\n]+checkingUpdates/);
   const releaseCheck = window.split('private async Task CheckForUpdatesAsync')[1].split('private async Task InstallBridgeUpdateAsync')[0];
@@ -74,24 +123,15 @@ test('the portable tray supervisor preserves isolation recovery ownership and ca
     cwd: path.join(root, 'apps/desktop'), env: desktopEnvironment(dotnet), encoding: 'utf8', windowsHide: true, timeout: 55000
   });
   assert.equal(result.status, 0, 'Portable host checks failed; run desktop-test for bounded synthetic diagnostics.');
-  for (const name of ['preview rejects production port and overlapping state', 'concurrent start coalesces and stop owns only its child',
-    'production declares its exact target and rejects linked state before writes',
-    'source loss and recovery keep the same bridge process', 'restart retries failed factories with bounded backoff',
-    'stop cancels a pending recovery', 'late source observation cannot overwrite a new generation',
-    'dispose serializes with start and prevents resurrection', 'occupied candidate port never starts or stops a foreign server',
-    'C# preview rejects the existing tray port and legacy host configuration', 'private readiness accepts the C# owner token and rejects foreign records',
-    'dispose joins retired observations before releasing its probe', 'dispose immediately closes start and restart admission',
-    'dispose immediately closes automatic recovery admission',
-    'local control reports status without launching the backend or Codex', 'local control coalesces replay and rejects changed payload or host',
-    'local control reports backend startup failures without a false success',
-    'local control receipts retain their own outcome across a later host command',
-    'local control cannot dispatch unknown fields commands or oversized frames', 'local control drains an admitted operation after its caller disconnects',
-    'local quit returns its receipt and signals the host exactly once',
-    'port changes persist the exact profile and current control address',
-    'occupied and invalid ports preserve the running backend and settings',
-    'failed port starts and concurrent configuration edits roll back safely',
-    'concurrent port changes serialize and stale probes retain their generation',
-    'explicit shared restart uses the installed launcher while Desktop is running',
-    'a newer ordinary Desktop after a shared exit prompts for the shared restart'])
-    assert.ok(result.stdout.split(/\r?\n/).includes('PASS ' + name), 'A required host journey did not execute: ' + name);
+  requirePortableHostEvidence(result.stdout);
+});
+
+test('portable Desktop evidence requires every accepted behavioral result exactly once', () => {
+  const lines = portableHostScenarios.map(name => 'PASS ' + name);
+  assert.equal(lines.length, 39);
+  const summary = 'Desktop host: 39 behavioral checks passed.';
+  assert.doesNotThrow(() => requirePortableHostEvidence([...lines, summary].join('\n')));
+  assert.throws(() => requirePortableHostEvidence([...lines.slice(1), summary].join('\n')));
+  assert.throws(() => requirePortableHostEvidence([...lines.slice(1), lines[1], summary].join('\n')));
+  assert.throws(() => requirePortableHostEvidence(lines.join('\n')));
 });

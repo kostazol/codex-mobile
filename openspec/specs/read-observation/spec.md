@@ -7,6 +7,17 @@ usable private snapshots and drafts across lifecycle and network interruptions.
 
 ## Requirements
 
+### Requirement: Complete or cancel each live read
+Android SHALL finish a live wait with a result or failure when the response
+body fails after headers. Cancellation SHALL close the active call. Event
+streams SHALL bound each line to 16 KiB and each event to 64 KiB. A long
+poll response SHALL be limited to 64 KiB.
+
+#### Scenario: An incomplete event arrives
+- **WHEN** a stream ends before an event separator or exceeds a byte limit
+- **THEN** the reader discards the incomplete event and releases the response
+- **AND** the observation failure cannot replay a write
+
 ### Requirement: Durable user intent is not a disposable cache
 Android SHALL retain every admitted unsent draft and completed attachment within
 the existing private-file byte budget, including scopes older than twenty chat

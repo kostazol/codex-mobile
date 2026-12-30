@@ -11,14 +11,14 @@ internal sealed partial class StatusWindow : Form
     private readonly CodexLauncher launcher;
     private readonly SharedDesktopStartup? desktopStartup;
     private readonly PhoneManagement phones;
-    private readonly Button startCodex = BridgeUi.Button(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), primary: true, glyph: "\uE768");
+    private readonly Button startCodex = BridgeUi.Button(UiText.Get("StartDesktop"), primary: true, glyph: "\uE768");
     private readonly Button switchCodex = BridgeUi.Button(UiText.RestartInSharedMode, glyph: "\uE72C");
     private readonly Button restart = BridgeUi.Button(UiText.RestartBridge, quiet: true, glyph: "\uE72C");
     private readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535 };
     private readonly Button checkUpdates = BridgeUi.Button(CheckCaption, quiet: true, glyph: "\uE72C");
-    private readonly Button installBridge = BridgeUi.Button(UiText.Text("Update Bridge", "Обновить Bridge"), primary: true);
-    private readonly CheckBox downloadUpdates = new BridgeUi.Switch(UiText.Text("Download updates in the background", "Загружать обновления заранее"));
-    private static string CheckCaption => UiText.Text("Check now", "Проверить");
+    private readonly Button installBridge = BridgeUi.Button(UiText.Get("UpdateBridge"), primary: true);
+    private readonly CheckBox downloadUpdates = new BridgeUi.Switch(UiText.Get("DownloadUpdates"));
+    private static string CheckCaption => UiText.Get("CheckNow");
     private bool releaseChecked;
     private bool checkFailed;
     private DesktopConnectionState desktop;
@@ -158,8 +158,8 @@ internal sealed partial class StatusWindow : Form
     private bool CanUseUpdateActions => CanUseConnectionActions && !checkingUpdates;
     private string ConnectionActionNote()
     {
-        if (stopping) return UiText.Text("Bridge is stopping.", "Bridge останавливается.");
-        if (startingCodex) return UiText.Text("Bridge is opening Desktop.", "Bridge запускает Desktop.");
+        if (stopping) return UiText.Get("BridgeStopping");
+        if (startingCodex) return UiText.Get("OpeningDesktop");
         return string.Empty;
     }
     public bool CanStartCodex => CanUseConnectionActions && !desktop.Running && !launcher.IsRunning();
@@ -181,14 +181,14 @@ internal sealed partial class StatusWindow : Form
         var client = new BridgePairingClient(supervisor.Settings, settingsFile, Path.Combine(AppContext.BaseDirectory, "CodexMobileBridge.exe"));
         var origin = client.ReadConfiguredOrigin();
         copyPhone.Enabled = origin is not null;
-        phoneAddress.Text = origin ?? UiText.Text("Set during pairing", "Указывается при привязке");
+        phoneAddress.Text = origin ?? UiText.Get("SetDuringPairing");
         hints.SetToolTip(phoneAddress, phoneAddress.Text);
     }
 
     public void CopyLocalAddress()
     {
         try { Clipboard.SetText(supervisor.Settings.Address); }
-        catch (ExternalException) { MessageBox.Show(this, UiText.Text("Windows could not copy. Try again.", "Windows не удалось скопировать. Попробуйте ещё раз."), Text); }
+        catch (ExternalException) { MessageBox.Show(this, UiText.Get("WindowsCopyFailed"), Text); }
     }
 
     public void UpdateSnapshot(BridgeSnapshot value)
@@ -208,7 +208,7 @@ internal sealed partial class StatusWindow : Form
         releaseTimer.Stop();
         CancelBackgroundDownload();
         lifetime.Cancel();
-        status.Text = UiText.Text("Stopping bridge…", "Остановка подключения…");
+        status.Text = UiText.Get("StoppingBridge");
         phones.SetStopping();
         UpdateActions();
     }
@@ -240,15 +240,13 @@ internal sealed partial class StatusWindow : Form
         }
         catch (SharedDesktopLauncherUnavailableException) when (restartShared)
         {
-            MessageBox.Show(this, UiText.Text("Could not verify the shared Desktop launcher. Check Desktop and the installed Bridge version.",
-                "Не удалось подтвердить общий сеанс Desktop. Проверьте его состояние и установленную версию Bridge."), Text);
+            MessageBox.Show(this, UiText.Get("SharedLauncherUnverified"), Text);
         }
         catch (SharedDesktopLauncherUnavailableException)
         {
-            MessageBox.Show(this, UiText.Text("The shared Desktop launcher could not start. Run Setup to repair the Bridge installation.",
-                "Не удалось запустить Desktop через общий App Server. Восстановите установку Bridge через Setup."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, UiText.Get("SharedLauncherFailed"), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-        catch { MessageBox.Show(this, UiText.Text("Windows could not launch the registered ChatGPT Desktop app.", "Windows не удалось запустить установленный ChatGPT Desktop."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        catch { MessageBox.Show(this, UiText.Get("DesktopLaunchFailed"), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
         finally { startingCodex = false; if (!IsDisposed) UpdateActions(); }
     }
 
@@ -260,11 +258,11 @@ internal sealed partial class StatusWindow : Form
         try { await supervisor.ChangePortAsync(decimal.ToInt32(port.Value), settingsFile); }
         catch (BridgeConflictException)
         {
-            MessageBox.Show(this, UiText.Text("This port is busy. Choose another port.", "Этот порт занят. Выберите другой порт."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, UiText.Get("PortBusy"), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch
         {
-            if (!stopping) MessageBox.Show(this, UiText.Text("The port could not be saved and started. The previous port is selected. Check the Bridge status.", "Не удалось сохранить и запустить порт. Выбран прежний порт. Проверьте состояние Bridge."), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!stopping) MessageBox.Show(this, UiText.Get("PortSaveFailed"), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -292,10 +290,10 @@ internal sealed partial class StatusWindow : Form
     private string DownloadStatus()
     {
         if (backgroundDownload is not null)
-            return UiText.Text("Downloading Setup…", "Загружается установщик…");
+            return UiText.Get("DownloadingSetup");
         if (backgroundDownloadFailed && automaticDownload)
-            return UiText.Text("Setup download paused. Bridge will retry.", "Загрузка установщика прервалась. Bridge попробует снова.");
-        return updateDownloaded ? UiText.Text("Setup is downloaded.", "Установщик загружен.") : "";
+            return UiText.Get("SetupDownloadPaused");
+        return updateDownloaded ? UiText.Get("SetupDownloaded") : "";
     }
 
     private static string? ReadInstalledVersion()
@@ -390,7 +388,7 @@ internal sealed partial class StatusWindow : Form
             using var client = BridgeReleaseClient.CreateDefault();
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
-            checkUpdates.Text = UiText.Text("Checking GitHub…", "Проверяем GitHub…");
+            checkUpdates.Text = UiText.Get("CheckingGitHub");
             var compatibilityRefreshed = await RefreshAppServerAsync(manual: reportResult);
             if (IsDisposed || stopping || updating) return;
             var release = await client.FindLatestAsync(deadline.Token);
@@ -410,12 +408,10 @@ internal sealed partial class StatusWindow : Form
                 if (noUpdate || compatibilityRefreshed == false)
                 {
                     var message = noUpdate
-                        ? UiText.Text("No verified newer update is available for this installation.", "Для этой установки нет подтверждённого более свежего обновления.")
-                        : UiText.Text("A Bridge update is available.", "Доступно обновление Bridge.");
+                        ? UiText.Get("NoNewerUpdate")
+                        : UiText.Get("BridgeUpdateAvailable");
                     if (compatibilityRefreshed == false)
-                        message += Environment.NewLine + Environment.NewLine + UiText.Text(
-                            "Could not refresh the compatibility catalog. The last available status is displayed.",
-                            "Не удалось обновить каталог совместимости. Показан последний доступный статус.");
+                        message += Environment.NewLine + Environment.NewLine + UiText.Get("CompatibilityRefreshFailed");
                     else if (compatibilityRefreshed == true)
                         message += Environment.NewLine + Environment.NewLine + warning.Text;
                     MessageBox.Show(this, message, Text);
@@ -443,7 +439,7 @@ internal sealed partial class StatusWindow : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             downloadUpdates.Checked = automaticDownload;
-            MessageBox.Show(this, UiText.Text("Bridge could not save the download preference.", "Bridge не удалось сохранить настройку загрузки."), Text);
+            MessageBox.Show(this, UiText.Get("DownloadPreferenceFailed"), Text);
             return;
         }
 
@@ -504,7 +500,7 @@ internal sealed partial class StatusWindow : Form
         deadline.CancelAfter(TimeSpan.FromMinutes(20));
         try
         {
-            checkUpdates.Text = UiText.Text("Downloading…", "Скачиваем…");
+            checkUpdates.Text = UiText.Get("Downloading");
             var executable = await updateCache.GetOrDownloadAsync(release, deadline.Token);
             if (IsDisposed || stopping) return;
             updateDownloaded = true;
@@ -519,7 +515,7 @@ internal sealed partial class StatusWindow : Form
             setup.ArgumentList.Add("-ShowUpdateUi");
             setup.ArgumentList.Add("-Update");
             using var installer = Process.Start(setup) ?? throw new InvalidOperationException("Setup did not start.");
-            checkUpdates.Text = UiText.Text("Setup is open…", "Открыт установщик…");
+            checkUpdates.Text = UiText.Get("SetupOpen");
             await installer.WaitForExitAsync(lifetime.Token);
             if (IsDisposed || stopping) return;
             await RefreshAppServerAsync();
@@ -535,10 +531,8 @@ internal sealed partial class StatusWindow : Form
     {
         if (IsDisposed || stopping) return;
         var message = error is BridgeReleaseException { Error: BridgeReleaseError.AuthenticationRequired }
-            ? UiText.Text("Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.",
-                "Войдите в GitHub через Git Credential Manager или GitHub CLI и проверьте доступ к настроенному репозиторию обновлений.")
-            : UiText.Text("Bridge could not verify the release or open Setup. Try again from this Windows account.",
-                "Не удалось проверить выпуск или открыть установщик Bridge. Повторите из этой учётной записи Windows.");
+            ? UiText.Get("UpdateSignIn")
+            : UiText.Get("UpdateVerificationFailed");
         MessageBox.Show(this, message, Text);
     }
 

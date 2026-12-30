@@ -1,7 +1,10 @@
 export const impactBaselineSuite='ImpactBaselineScenarioTest';
 /** Every independently selected method starts from the encrypted paired baseline.
  * The control methods are executed by the harness, with all ordinary assertions
- * retained. Physical-device/serial admission is already refused by ui.mjs. */
+ * retained. Physical-device/serial admission is already refused by ui.mjs.
+ * @template {{id: string, suite: string}} T
+ * @param {T[]} tests
+ * @param {{stop: ()=>Promise<void>, capture: ()=>Promise<void>, restore:(id:string)=>Promise<void>,run:(item:T)=>Promise<void>}} actions */
 export async function runSelectedNative(tests,{stop,capture,restore,run}) {
  if(!tests.length)throw Error('Missing selected native tests');
  await stop();await capture();

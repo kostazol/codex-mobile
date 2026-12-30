@@ -56,12 +56,12 @@ export async function loadFeatureBaseline(root) {
   const problems = validateBaseline(baseline, previous); if (problems.length) throw Error(problems.join('\n'));
   return baseline;
 }
-const xmlAttr = (text, name) => new RegExp(`\\b${name}="([^"]*)"`).exec(text)?.[1]?.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 export async function readJvmEvidence(directory) {
+  // Source-only tooling snapshots also use this module without an npm install.
+  const { jvmReport } = await import('./impact-xml.mjs');
   const records = [];
   for (const file of await readdir(directory)) if (file.startsWith('TEST-') && file.endsWith('.xml')) {
-    const xml = await readFile(path.join(directory, file), 'utf8');
-    for (const match of xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) records.push({ suite: xmlAttr(match[1], 'classname'), test: xmlAttr(match[1], 'name'), status: /<(?:failure|error|skipped)\b/.test(match[2] ?? '') ? 'failed-or-skipped' : 'passed' });
+    records.push(...jvmReport(await readFile(path.join(directory, file), 'utf8')));
   }
   return records;
 }

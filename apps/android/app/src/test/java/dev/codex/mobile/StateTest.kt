@@ -490,6 +490,38 @@ class StateTest {
         controller.refreshComposer(); runCurrent()
         assertEquals(1, connects)
     }
+    @Test fun retiredLiveSubscriptionCannotRefreshTheSameChatAfterReselection() = runTest {
+        var generation = 1
+        var connected = 0
+        var wakeups = 0
+        var refreshes = 0
+        lateinit var emit: suspend () -> Unit
+        val api = object : FakeApi() {
+            override suspend fun streamEvents(token: String, threadId: String?, catalogRevision: String?, historyRevision: String?,
+                activityRevision: String?, onConnected: () -> Unit, onEvent: suspend (LiveWaitResult) -> Unit) {
+                assertEquals("chat-01", threadId)
+                assertEquals("current", historyRevision)
+                emit = { onConnected(); onEvent(LiveWaitResult(changed = true, historyChanged = true)) }
+                CompletableDeferred<Unit>().await()
+            }
+        }
+        val session = object : AuthorizedSession {
+            override suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T = api.block("synthetic")
+        }
+        val current = ScreenState(selectedId = "chat-01", history = sampleHistory())
+        val reads = LiveReadCoordinator(session, { true }, { current }, { generation }, { true }) { refreshes++ }
+        val stream = async { reads.observe({ connected++ }, { wakeups++ }) }
+        runCurrent()
+        emit()
+        generation++ // A new selection can have the same thread ID.
+        emit()
+        stream.cancel()
+        stream.join()
+        assertEquals(1, connected)
+        assertEquals(1, wakeups)
+        assertEquals(1, refreshes)
+    }
+
     @Test fun foregroundComposerKeepsTenSecondReadsWhileQuietSseSuppressesCatalogPolling() = runTest {
         val capabilities = composerCapabilities.copy(sessionConnect = true, liveEvents = true)
         val api = object : ComposerApi() {

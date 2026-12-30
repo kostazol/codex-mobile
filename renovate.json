@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": ["npm", "gradle", "nuget"],
+  "dependencyDashboard": true,
+  "dependencyDashboardApproval": true,
+  "automerge": false,
+  "prConcurrentLimit": 3,
+  "lockFileMaintenance": { "enabled": false },
+  "ignorePaths": ["test-oracles/**"],
+  "packageRules": [
+    {
+      "description": "Keep the frozen oracle and the coordinated Node/TypeScript compiler inputs on their reviewed pins",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["fastify", "stream-json", "ws", "@types/ws", "cross-spawn", "@types/node", "typescript", "typescript-ast", "node"],
+      "enabled": false
+    },
+    {
+      "description": "Group independent development tooling proposals",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@fission-ai/openspec", "ajv", "saxes", "wrangler"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Node development tools"
+    },
+    {
+      "description": "AGP, Kotlin, Compose BOM and performance verification pins are updated together with reviewed hashes",
+      "matchManagers": ["gradle"],
+      "matchPackageNames": ["com.android.application", "com.android.test", "com.android.tools.build:gradle", "com.android.tools.build:builder", "org.jetbrains.kotlin.plugin.compose", "org.jetbrains.kotlin.plugin.serialization", "org.jetbrains.kotlin:kotlin-gradle-plugin", "org.jetbrains.kotlin:kotlin-stdlib", "androidx.compose:compose-bom", "androidx.benchmark:benchmark-macro-junit4", "com.squareup.wire:wire-runtime", "com.squareup.wire:wire-runtime-jvm"],
+      "enabled": false
+    },
+    {
+      "description": "Review Android library changes with the repository Gradle verification workflow",
+      "matchManagers": ["gradle"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Android dependencies"
+    },
+    {
+      "description": "The .NET SDK selection must stay synchronized with the platform archives and hashes",
+      "matchManagers": ["nuget"],
+      "matchDepTypes": ["dotnet-sdk", "msbuild-sdk"],
+      "enabled": false
+    },
+    {
+      "description": "SDK/runtime and native SQLite pins require coordinated project lock updates",
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["Microsoft.AspNetCore.Mvc.Testing", "Microsoft.Data.Sqlite.Core", "SQLitePCLRaw.bundle_e_sqlite3"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["xunit.v3", "Microsoft.Testing.Extensions.TrxReport", "Microsoft.Extensions.TimeProvider.Testing"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "CSharp test tooling"
+    },
+    {
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["QRCoder"],
+      "groupName": "Windows Bridge QR dependency"
+    }
+  ]
+}

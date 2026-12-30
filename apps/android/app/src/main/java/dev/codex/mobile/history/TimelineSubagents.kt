@@ -60,14 +60,20 @@ internal fun groupTimelineSubagents(rows: List<ConversationRow>): List<Conversat
     }
 }
 
-internal fun ConversationRow.containsHistoryAnchor(anchor: String): Boolean {
-    if (key == anchor) return true
+internal fun ConversationRow.historyAnchorKeys(): Sequence<String> = sequence {
+    yield(key)
     // An open summary has real child rows with their own exact anchors.
-    if (serverProjected && work.isNotEmpty()) return !expanded && work.any {
-        it.group?.key == anchor || timelineEventKey(turn.id, it.id) == anchor
+    if (serverProjected && work.isNotEmpty()) {
+        if (!expanded) for (member in work) {
+            member.group?.key?.let { yield(it) }
+            yield(timelineEventKey(turn.id, member.id))
+        }
+    } else for (member in subagentEvents) {
+        yield(timelineEventKey(turn.id, member.id))
     }
-    return subagentEvents.any { timelineEventKey(turn.id, it.id) == anchor }
 }
+
+internal fun ConversationRow.containsHistoryAnchor(anchor: String): Boolean = historyAnchorKeys().any { it == anchor }
 
 @Composable
 internal fun TimelineSubagentRow(row: ConversationRow, current: Boolean, running: Set<String>, controller: HistoryTimelineUiActions) {

@@ -20,13 +20,13 @@ internal sealed class TrayContext : ApplicationContext
         this.supervisor = supervisor;
         window = new StatusWindow(settings, settingsFile, supervisor, launcher, startup, appIcon, ExitAsync);
         var menu = new ContextMenuStrip();
-        menu.Items.Add(UiText.Text("Open Bridge", "Открыть Bridge"), null, (_, _) => Show());
-        if (window.HasVersionPanel) menu.Items.Add(UiText.Text("Connection and updates", "Подключение и обновления"), null, (_, _) =>
+        menu.Items.Add(UiText.Get("OpenBridge"), null, (_, _) => Show());
+        if (window.HasVersionPanel) menu.Items.Add(UiText.Get("ConnectionAndUpdates"), null, (_, _) =>
         {
             window.ShowConnection();
             Show();
         });
-        codexStart = new ToolStripMenuItem(UiText.Text("Start ChatGPT Desktop", "Запустить ChatGPT Desktop"), null, async (_, _) => await window.StartCodexAsync());
+        codexStart = new ToolStripMenuItem(UiText.Get("StartDesktop"), null, async (_, _) => await window.StartCodexAsync());
         menu.Items.Add(codexStart);
         ToolStripMenuItem? codexSwitch = null;
         if (window.HasSharedModeRestart)
@@ -35,9 +35,9 @@ internal sealed class TrayContext : ApplicationContext
             menu.Items.Add(codexSwitch);
         }
         menu.Items.Add(UiText.RestartBridge, null, async (_, _) => await window.RestartAsync());
-        menu.Items.Add(UiText.Text("Copy local address", "Скопировать локальный адрес"), null, (_, _) => window.CopyLocalAddress());
+        menu.Items.Add(UiText.Get("CopyLocalAddress"), null, (_, _) => window.CopyLocalAddress());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(UiText.Text("Quit", "Выйти"), null, async (_, _) => await ExitAsync());
+        menu.Items.Add(UiText.Get("Quit"), null, async (_, _) => await ExitAsync());
         icon = new NotifyIcon { Icon = appIcon, Visible = true, Text = "Codex Mobile Bridge" + (settings.Preview ? " · Preview" : ""), ContextMenuStrip = menu };
         icon.DoubleClick += (_, _) => Show();
         icon.BalloonTipClicked += (_, _) =>

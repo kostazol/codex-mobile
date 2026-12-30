@@ -28,20 +28,24 @@ internal data class ConversationRow(val key: String, val turn: Turn, val event: 
 
 /** Two disclosure levels preserve source order and the original per-event keys. */
 internal fun conversationRows(state: ScreenState, expandedWork: Set<String> = emptySet()): List<ConversationRow> {
-    val turns = historySlice(state).turns
-    val work = groupHistoryWork(turnRows(state, turns, expandedWork), expandedWork)
-    val visible = questionReplyRows(state, groupTimelineSubagents(work))
+    return historyProjection(state, expandedWork).rows
+}
+
+internal fun projectConversationRows(state: ScreenState, expandedWork: Set<String>, source: HistorySourceIndex, slice: HistorySlice): List<ConversationRow> {
+    val turns = slice.turns
+    val work = groupHistoryWork(turnRows(state, turns, expandedWork, source), expandedWork)
+    val visible = questionReplyRows(state, groupTimelineSubagents(work), source)
     return historySettingsRows(turns, visible, state.speedChanges)
 }
 
-private fun turnRows(state: ScreenState, turns: List<Turn>, expandedWork: Set<String>): List<ConversationRow> = buildList {
+private fun turnRows(state: ScreenState, turns: List<Turn>, expandedWork: Set<String>, source: HistorySourceIndex): List<ConversationRow> = buildList {
     val mixedSnapshot = state.displaysSavedUngroupedHistory()
     val savedActivity = state.savedHistoryActivity().takeIf { mixedSnapshot }
     for (turn in turns) {
         if (mixedSnapshot) {
             val grouped = state.groupedHistoryPage(turn)
             if (grouped != null) {
-                addAll(lazyHistoryRows(turn, grouped, state, expandedWork, cachedSnapshot = true))
+                addAll(lazyHistoryRows(turn, grouped, state, expandedWork, cachedSnapshot = true, source = source))
             } else {
                 val activity = savedActivity?.takeIf { it.turnId == turn.id }
                 val savedTurn = turn.copy(activity = (turn.activity + activity?.items.orEmpty()).associateBy { it.id }.values.toList(),
@@ -51,7 +55,7 @@ private fun turnRows(state: ScreenState, turns: List<Turn>, expandedWork: Set<St
             continue
         }
         val page = state.timelines[turn.id]?.page
-        if (page?.grouped == true) { addAll(lazyHistoryRows(turn, page, state, expandedWork)); continue }
+        if (page?.grouped == true) { addAll(lazyHistoryRows(turn, page, state, expandedWork, source = source)); continue }
         if (page == null || page.events.isEmpty()) {
             // A whole-turn summary can hide missing events between its user and
             // final reply. Preview only the source tail; event loading prepends

@@ -89,8 +89,9 @@ helper uses a fresh home or rebuilds the environment. Verify a new launcher
 against the raw User PATH before and after its first command.
 [.NET environment variables](https://learn.microsoft.com/dotnet/core/tools/dotnet-environment-variables#dotnet_add_global_tools_to_path)
 
-Hosted GitHub Actions uses `bootstrap --ci` to compute the exact impact plan
-and provision the base tools once, including the .NET SDK for security audit.
+Hosted GitHub Actions runs `ci-plan` before restoring the separate emulator
+cache. It runs `bootstrap --ci` once with that selection, including the .NET
+SDK for security audit. Scanner caches contain only the pinned tools.
 It provisions the owned emulator image only when the plan needs a client run.
 The workflow checks KVM before `doctor --ui`. Automated CI evidence does not
 contain production state or release signing material. The real FCM and
@@ -100,11 +101,11 @@ controlled benchmark checks remain local when selected.
 
 | Tool or dependency | Pinned source |
 | --- | --- |
-| Node, supported 22.18+ or 24 with managed 24 fallback | [Node bootstrap lock](../scripts/node-bootstrap.lock) |
+| Node 24.24.0 on development machines and CI | [Node bootstrap lock](../scripts/node-bootstrap.lock) |
 | OpenSpec, TypeScript, Wrangler and test dependencies | [package manifest](../package.json) and [npm lock](../package-lock.json) |
-| JDK 17/21, Android SDK, API 36, build tools, ADB and API 35 emulator packages | [Android toolchain lock](../scripts/toolchain.lock.json) |
-| Gradle 8.13 and its verified wrapper | [wrapper properties](../apps/android/gradle/wrapper/gradle-wrapper.properties) and [toolchain lock](../scripts/toolchain.lock.json) |
-| Offline QR pairing | Android uses JourneyApps 4.3.0 and ZXing Core 3.5.3 (Gradle verification metadata). Windows uses QRCoder 1.7.0 (NuGet package locks). macOS uses the system Core Image framework. |
+| JDK 17/21, Android compile SDK 37.1, target 36, build tools, ADB and API 35 emulator packages | [Android toolchain lock](../scripts/toolchain.lock.json) |
+| Gradle 9.8.1, AGP 9.4.1 and built-in Kotlin with Kotlin plugins 2.5.0 | [wrapper properties](../apps/android/gradle/wrapper/gradle-wrapper.properties), [toolchain lock](../scripts/toolchain.lock.json) and [Android build](../apps/android/build.gradle.kts) |
+| Offline QR pairing | Android uses JourneyApps 4.3.0 and ZXing Core 3.6.0 (Gradle verification metadata). Windows uses QRCoder 1.10.0 (NuGet package locks). macOS uses the system Core Image framework. |
 | Android and instrumentation dependencies | [Gradle verification metadata](../apps/android/gradle/verification-metadata.xml) |
 | .NET SDK 10.0.405 and runtime 10.0.16 | [SDK selection](../global.json), [SDK/archive and runtime lock](../scripts/desktop-tools.lock.json), [NuGet sources](../NuGet.Config) and project package locks |
 | Gitleaks, Opengrep and pinned security rules | [security tool lock](../scripts/security-tools.lock.json) and [exception policy](../security/exception-policy.json) |
@@ -127,8 +128,18 @@ commands.
 
 ## Development and verification commands
 
+Use the [agent checks](test-validation.md#agent-checks) to narrow an edit.
+The wrapper uses the pinned Node installation under `.tools/node` when the
+system version differs. TypeScript 7 checks the project and selected scripts
+with JSDoc. The separate `typescript-ast` pin provides the compiler API used
+to inspect TypeScript source without executing it.
+
 | Need | Command or reference |
 | --- | --- |
+| Locate the direct checks and consumers for a file | `dev context <module-or-path>` |
+| Check a small change during development | `dev check <module-or-path>` |
+| Check manifest structure and migration coverage | `dev contracts` |
+| Inspect pinned dependencies and available upgrades | `dev deps` locally or `dev deps --online` for registry queries |
 | Select checks for the current changes | `validation plan --summary` |
 | Preview reuse, rebuilds, rerun reasons and parallel stages without running tests | `validation explain --summary` or [full forecast](test-validation.md#preview-the-next-run) |
 | Standard run with one JSON result and local logs | `validation run --summary`, [output and recovery](test-validation.md#compact-agent-output) |

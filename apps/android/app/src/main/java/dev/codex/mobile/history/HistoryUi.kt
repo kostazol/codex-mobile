@@ -1,5 +1,8 @@
 package dev.codex.mobile
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+
 /** A disclosure needs load state, not the other events in its cached body. */
 internal data class HistoryGroupUiState(val hasPage: Boolean, val hasOlder: Boolean,
     val busy: Boolean, val olderBusy: Boolean, val failedOlder: Boolean, val error: String?)
@@ -12,19 +15,34 @@ internal data class HistoryRowUiState(val selectedId: String?, val theme: String
     val activity: ActivityUiState, val message: HistoryMessageUiState?, val messages: List<HistoryMessageUiState>,
     val runningSubagentEvents: Set<String>, val historyModelNames: Map<String, String> = emptyMap())
 
-internal fun ScreenState.historyRowUi(row: ConversationRow): HistoryRowUiState {
+/** Dynamic controls are separate from the source projection. A viewport-only state update
+ * cannot invalidate them; source, authority, questions, media and editor transitions can. */
+internal class HistoryRowPresentation(private val state: ScreenState, private val source: HistorySourceIndex) {
+    fun row(row: ConversationRow): HistoryRowUiState = state.historyRowUi(row, source)
+}
+
+@Composable internal fun rememberHistoryRowPresentation(state: ScreenState, source: HistorySourceIndex): HistoryRowPresentation =
+    remember(source, state.historyThreadOwner(), state.activityUi(), state.activity, state.activityCurrent,
+        state.composer?.models, state.questionAnswerReceipts, state.questions, state.questionsCurrent,
+        state.answering, state.pendingAnswer, state.answerUncertain, state.recordedDictation,
+        state.session?.capabilities?.messageBranching, state.isSubagent, state.branch?.busy,
+        state.sending, state.pendingSend, state.pendingStop, state.commandUncertain, state.continuingInterruptedTurn,
+        state.pendingQueueMutation, state.queueMutating, state.queueMutationUncertain, state.messageEdit) {
+        HistoryRowPresentation(state, source)
+    }
+
+internal fun ScreenState.historyRowUi(row: ConversationRow, source: HistorySourceIndex = HistorySourceIndex(this)): HistoryRowUiState {
     val window = timelines[row.turn.id]
     val events = row.subagentEvents.ifEmpty { listOfNotNull(row.event) }
     val eventCurrent = events.isNotEmpty() && events.all { event ->
-        (listOfNotNull(window) + historyGroups.values).any { it.current && it.latest?.events?.any { next -> next.id == event.id } == true }
+        source.isCurrent(row.turn.id, event.id)
     }
     val runningSubagentEvents = if (eventCurrent && row.turn.status == "inProgress") {
         val live = activity?.takeIf { activityCurrent && it.threadId == selectedId && it.turnId == row.turn.id }
-        val latest = window?.takeIf { it.current }?.latest?.events.orEmpty()
         events.mapNotNull { event ->
             val participant = event.participant ?: return@mapNotNull null
             if (participant.event != "started" && participant.event != "updated") return@mapNotNull null
-            val latestEvent = latest.lastOrNull { it.participant?.agent?.id == participant.agent.id }
+            val latestEvent = source.latestParticipant(row.turn.id, participant.agent.id)
             if (latestEvent != null && latestEvent.id != event.id) return@mapNotNull null
             val observed = live?.participants?.firstOrNull { it.agent.id == participant.agent.id }
             val running = if (observed != null) {
@@ -43,16 +61,15 @@ internal fun ScreenState.historyRowUi(row: ConversationRow): HistoryRowUiState {
         row.work.isEmpty() && row.remoteGroup?.kind != "actions" && row.event == null
     return HistoryRowUiState(selectedId, theme, window?.current, eventCurrent,
         row.remoteGroup?.let { historyGroups[it.id] }.groupUi(), row.remoteControl?.let { historyGroups[it.id] }.groupUi(),
-        activityUi(), row.event?.message?.let { historyMessageUi(row.turn.id, it) },
-        if (fallback) row.turn.messages.map { historyMessageUi(row.turn.id, it) } else emptyList(), runningSubagentEvents, modelNames)
+        activityUi(), row.event?.message?.let { historyMessageUi(row.turn.id, it, source) },
+        if (fallback) row.turn.messages.map { historyMessageUi(row.turn.id, it, source) } else emptyList(), runningSubagentEvents, modelNames)
 }
 
 internal data class HistoryTimelineRetry(val turnId: String, val error: String)
 internal data class HistoryPagingUiState(val canLoadEarlier: Boolean, val busy: Boolean, val error: String?,
     val beginning: Boolean, val newerTurnId: String?, val timelineRetry: HistoryTimelineRetry?)
 
-internal fun ScreenState.historyPagingUi(): HistoryPagingUiState {
-    val reading = historySlice(this)
+internal fun ScreenState.historyPagingUi(reading: HistorySlice = historySlice(this)): HistoryPagingUiState {
     val target = reading.earlier
     val readableTurns = reading.turns.map { it.id }.toSet()
     val retry = timelines.entries.firstOrNull { it.key != target?.turnId && it.key in readableTurns && it.value.error != null }
@@ -66,9 +83,10 @@ internal data class ConversationProblemsUiState(val selectedId: String?, val ser
     val readRecoveryPending: Boolean, val messages: List<String>, val requiresPcServerChanges: Boolean,
     val backgroundRetryOnly: Boolean, val earlierOnly: Boolean = false,
     val failedArea: ConversationReadArea? = null, val activityConfirmedAt: Long? = null)
-internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = historyPosition.expandedWork.toSet()): ConversationProblemsUiState {
+internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = historyPosition.expandedWork.toSet(),
+    projection: HistoryProjection? = null): ConversationProblemsUiState {
     val compatibility = currentDesktopCompatibilityIssues()
-    val failures = conversationReadFailures(this, expandedWork)
+    val failures = conversationReadFailures(this, expandedWork, projection)
     val messages = conversationProblemMessages(failures) + compatibility.map { it.message }
     val backgroundRetryOnly = selectedId != null && history?.threadId == selectedId && compatibility.isEmpty() &&
         failures.isNotEmpty() && failures.all { it.backgroundRetry }
@@ -80,6 +98,15 @@ internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = hist
             !activityCurrent && (activityError != null || historyError != null) && it in 1..253402300799999L
         })
 }
+
+@Composable internal fun rememberConversationProblemsUi(state: ScreenState, projection: HistoryProjection): ConversationProblemsUiState =
+    remember(projection, state.selectedId, state.serverSelectionGeneration, state.readRecoveryPending, state.backgroundReadErrors,
+        state.historyError, state.listError, state.activityError, state.composerError, state.composerErrorIsLoad,
+        state.pendingSend, state.pendingStop, state.commandUncertain, state.questionsError, state.queueError, state.olderError,
+        state.messageMedia, state.mediaPreview, state.activityDetailTarget, state.activityDetailError, state.freshness,
+        state.currentDesktopCompatibilityIssues(), state.activityCurrent, state.selectedActivitySync()?.confirmedAt) {
+        state.conversationProblemsUi(expandedWork = emptySet(), projection = projection)
+    }
 
 internal interface HistoryTimelineUiActions {
     val activity: ActivityUiActions

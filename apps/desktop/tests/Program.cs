@@ -98,6 +98,12 @@ internal static partial class Program
             await using var backend = await new ServerBackendFactory().StartAsync(HostSettings.Load(args[1]), CancellationToken.None);
             Console.WriteLine("CHILD " + backend.Id); await Task.Delay(Timeout.Infinite); return;
         }
+        if (args.FirstOrDefault() == "--runtime-only")
+        {
+            Check(args.Length == 2, "Runtime-only mode requires the isolated runtime path.");
+            await RunHostedRuntime(args[1]);
+            return;
+        }
         var tests = new (string Name, Func<Task> Run)[] {
             ("preview rejects production port and overlapping state", PreviewIsolation),
             ("production declares its exact target and rejects linked state before writes", ProductionIsolation),
@@ -141,16 +147,17 @@ internal static partial class Program
         };
         foreach (var test in tests) { await test.Run(); Console.WriteLine("PASS " + test.Name); }
         Console.WriteLine($"Desktop host: {tests.Length} behavioral checks passed.");
-        if (args.Length == 2 && args[0] == "--runtime")
+        if (args.Length == 2 && args[0] == "--runtime") await RunHostedRuntime(args[1]);
+    }
+    private static async Task RunHostedRuntime(string runtime)
+    {
+        foreach (var mode in new[] { "stop", "http", "parent-loss", "production" })
+        { await RealServer(runtime, mode); Console.WriteLine("PASS C# owned runtime " + mode + " preserves state and releases its lease"); }
+        await RealPortChange(runtime); Console.WriteLine("PASS C# owned runtime port-change preserves state and releases its lease");
+        if (OperatingSystem.IsWindows())
         {
-            foreach (var mode in new[] { "stop", "http", "parent-loss", "production" })
-            { await RealServer(args[1], mode); Console.WriteLine("PASS C# owned runtime " + mode + " preserves state and releases its lease"); }
-            await RealPortChange(args[1]); Console.WriteLine("PASS C# owned runtime port-change preserves state and releases its lease");
-            if (OperatingSystem.IsWindows())
-            {
-                await RuntimeDeviceManagement(args[1]);
-                Console.WriteLine("PASS local Windows Bridge lists and revokes real isolated devices while Codex is waiting");
-            }
+            await RuntimeDeviceManagement(runtime);
+            Console.WriteLine("PASS local Windows Bridge lists and revokes real isolated devices while Codex is waiting");
         }
     }
     private static async Task RealServer(string runtime, string mode)

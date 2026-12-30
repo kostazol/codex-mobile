@@ -10,6 +10,7 @@ import {distributionPaths} from '../scripts/distribution.mjs';
 import {requireCachedGradleDistribution} from '../scripts/impact-command.mjs';
 import {ensureFixtureAssets} from '../scripts/impact-fixtures.mjs';
 import {collectImpactStage,parseJvm,parseTrx} from '../scripts/impact-collect.mjs';
+import {requirePassingLint} from '../scripts/impact-xml.mjs';
 import {archiveProof,validateProof,readJson} from '../scripts/impact-proof.mjs';
 import {captureNativeOutputs,ownedNativeEvidenceDirectory} from '../scripts/impact-artifacts.mjs';
 import {beginDeliveryRequest,readDeliveryRequest,bindDeliveryCandidate,completeDeliveryTarget,deliveryTiming,recordServerDelivery,recordPublishedDelivery} from '../scripts/delivery-timeline.mjs';
@@ -148,3 +149,11 @@ test('server readiness binds the actual activation to an accepted immutable pack
 test('source publication for a server-only request does not falsely complete or fail the server target',()=>fixture(async root=>{
  const r=await beginDeliveryRequest(root,{targets:['server']});await bindDeliveryCandidate(root,{source:'accepted',sourceSha256:hash('source')});const result=await recordPublishedDelivery(root,r.id,'source',{passed:true,source:'accepted',finishedAt:new Date().toISOString(),deliveryCommandMs:20});assert.deepEqual(result.pendingTargets,['server']);assert.equal(result.readyAt,null);assert.equal(result.deliveryCommandMs,20);
 }));
+
+test('strict XML reports decode attributes once and distinguish lint issues from diagnostic examples',()=>{
+ const report=`<testsuite tests='1'><testcase classname='dev.codex.mobile.Example' name='a&#x1F30D;&amp;#65;' /></testsuite>`;
+ assert.equal(parseJvm(report)[0].test,'a🌍&#65;');
+ for(const invalid of [report.replace('&#x1F30D;','&unknown;'),report.replace('&#x1F30D;','&#0;'),report.replace("tests='1'","tests='1' tests='1'"),`<!DOCTYPE testsuite [<!ENTITY forged 'ok'>]>${report}`])assert.throws(()=>parseJvm(invalid));
+ assert.doesNotThrow(()=>requirePassingLint(`<issues><issue severity='Warning'><message><![CDATA[<issue severity="Fatal"/>]]></message></issue></issues>`));
+ for(const xml of [`<issues><issue severity='Error'/></issues>`,`<issues><issue severity='&#70;atal'/></issues>`,`<!DOCTYPE issues><issues/>`,`<issues/><issues/>`,`<issues><issue/></issues>`,`<issues><wrapped><issue severity="Fatal"/></wrapped></issues>`])assert.throws(()=>requirePassingLint(xml));
+});

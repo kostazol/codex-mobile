@@ -12,7 +12,7 @@ export async function nativeArtifactTools(env) {
   const policyBytes = await readFile(path.join(root, 'contracts/performance-policy.json')), wholePolicy = JSON.parse(policyBytes), policy = wholePolicy.artifactInspection;
   requireThat(policy && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(policy.agpVersion) && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(policy.kotlinVersion) && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(policy.compilerVersion) && policy.minimumApi === 28, 'Pinned native artifact policy is incomplete');
   const plugins = await readFile(path.join(root, 'apps/android/build.gradle.kts'), 'utf8');
-  requireThat(plugins.includes(`id("com.android.application") version "${policy.agpVersion}"`) && plugins.includes(`id("org.jetbrains.kotlin.android") version "${policy.kotlinVersion}"`), 'Native artifact tool versions differ from the build plugins');
+  requireThat(plugins.includes(`id("com.android.application") version "${policy.agpVersion}"`) && plugins.includes(`id("org.jetbrains.kotlin.plugin.compose") version "${policy.kotlinVersion}"`), 'Native artifact tool versions differ from the build plugins');
   const metadataPath = path.join(root, 'apps/android/gradle/verification-metadata.xml'), metadataXml = await readFile(metadataPath, 'utf8');
   const coordinates = [{ group: 'com.android.tools.build', name: 'gradle', version: policy.agpVersion }, { group: 'com.android.tools.build', name: 'builder', version: policy.agpVersion }, { group: 'org.jetbrains.kotlin', name: 'kotlin-stdlib', version: policy.kotlinVersion }];
   const jars = []; for (const coordinate of coordinates) jars.push(await verifiedGradleJar({ gradleHome: env.GRADLE_USER_HOME, metadataXml, ...coordinate }));

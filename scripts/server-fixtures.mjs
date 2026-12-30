@@ -56,12 +56,12 @@ const receiptFixtureFamilies = [
   { name: 'retry', classes: ['NativeTurnRetryTests', 'TurnRetryTests'], generate: async directory => (await import('./server-retry-fixtures.mjs')).writeLegacyRetryFixtures(directory) },
   { name: 'answer', classes: ['NativeQuestionAnswerTests'], generate: async directory => (await import('./server-answer-fixtures.mjs')).writeLegacyAnswerFixtures(directory) },
   { name: 'composer', classes: ['NativeComposerTests'], generate: async directory => (await import('./server-composer-fixtures.mjs')).writeLegacyComposerFixtures(directory) },
-  { name: 'composer-control', classes: ['NativeComposerControlTests'], generate: async directory => (await import('./server-composer-control-fixtures.mjs')).writeLegacyComposerControlFixtures(directory) },
+  { name: 'composer-control', classes: ['NativeComposerControlTests', 'ComposerControlHttpTests'], generate: async directory => (await import('./server-composer-control-fixtures.mjs')).writeLegacyComposerControlFixtures(directory) },
   { name: 'queue-claim', classes: ['QueueClaimTests'], generate: async directory => (await import('./server-queue-claim-fixtures.mjs')).writeLegacyQueueClaimFixtures(directory) },
   { name: 'native-queue', generate: async directory => (await import('./server-native-queue-fixtures.mjs')).writeLegacyNativeQueueFixtures(directory) },
   {
     name: 'queue-command',
-    classes: ['NativeQueueCommandTests', 'NativeChatHttpTests', 'PushObserverTests'],
+    classes: ['NativeQueueCommandTests', 'NativeChatHttpTests', 'PushObserverTests', 'StorageLifetimeTests'],
     generate: async directory => (await import('./server-queue-command-fixtures.mjs')).writeLegacyQueueCommandFixtures(directory),
   },
   { name: 'core-queue', generate: async directory => (await import('./server-core-queue-fixtures.mjs')).writeLegacyCoreQueueFixtures(directory) },
@@ -110,9 +110,21 @@ const reviewedClasses = new Set([
   'NativeDesktopCompatibilityTests', 'NativeDesktopQueueAdmissionTests', 'NativeItemPagingTests', 'NativeMessageHttpTests', 'NativePushReaderTests',
   'NativeQueueWriterTests', 'NativeRpcTests', 'NativeRpcUserInputTests', 'NativeSessionHandoffTests', 'NativeTitleGenerationTests',
   'PersistenceTests', 'ProjectlessCreationTests', 'PushConfirmationSettlementTests', 'PushDiagnosticsTests',
+  // These classes create their own HTTP, SQLite, Codex or Desktop test state.
+  'DesktopSavedSpeedTests', 'NativeComposerPredictionHttpTests', 'NativeSpeedWriterTests',
+  'ProjectCacheTests', 'PushClientConfigurationTests', 'SharedDesktopSpeedTests',
+  'SqliteProjectCacheTests', 'SqliteThreadCatalogTests', 'ThreadCatalogTests',
   'QueueClaimFairnessTests', 'RenameEffectSettlementTests', 'SharedNativeQuestionRouteTests', 'SourceLifecycleTests', 'VisualizationAttachmentTests',
   ...receiptFixtureFamilies.flatMap(family => family.classes ?? []),
 ]);
+
+// Receipt compatibility consumes the full journal corpus and produces reverse
+// fixtures; a named selection must still generate it in its original order.
+const fullCorpusClasses = new Set(['ReceiptCompatibilityTests']);
+
+export function unclassifiedLegacyFixtureClasses(classes) {
+  return [...new Set(classes.filter(name => name !== '*' && !reviewedClasses.has(name) && !fullCorpusClasses.has(name)))].sort();
+}
 
 export function selectedLegacyReceiptFixtureFamilies(classes) {
   if (!classes?.length || classes.some(name => !reviewedClasses.has(name))) return null;

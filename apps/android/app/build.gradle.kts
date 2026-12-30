@@ -15,7 +15,6 @@ import javax.inject.Inject
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -144,7 +143,7 @@ tasks.register("securityCoordinates") {
 }
 android {
     namespace = "dev.codex.mobile"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "36.0.0"
     defaultConfig {
         val channelOverride = providers.environmentVariable("CODEX_MOBILE_DELIVERY_CONFIG").orNull
@@ -159,8 +158,8 @@ android {
         applicationId = "dev.codex.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 160
-        versionName = "0.11.152"
+        versionCode = 161
+        versionName = "0.11.153"
         buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -233,23 +232,25 @@ android {
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
-    implementation("com.google.firebase:firebase-messaging:26.0.1")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // AndroidX Test bitmap capture requires SuspendToFutureAdapter (1.2.0).
     // Align the shared runtime: AGP consistently resolves tests against the app.
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
-    val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
-    implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
+    testImplementation("org.commonmark:commonmark:0.33.0")
+    testImplementation("org.commonmark:commonmark-ext-gfm-tables:0.33.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
@@ -257,7 +258,7 @@ dependencies {
     // Compose's older transitive Espresso calls a removed Test core method.
     // Keep the test framework aligned with core/runner 1.7.0.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -273,7 +274,7 @@ val instrumentationUsage = tasks.register<InstrumentationKeepTask>("inferInstrum
     receipt.set(layout.buildDirectory.file("intermediates/instrumentation-usage/rules.pro.json"))
     libraries.from(androidComponents.sdkComponents.bootClasspath)
     libraries.from(androidComponents.sdkComponents.sdkDirectory.map { sdk ->
-        fileTree(sdk.dir("platforms/android-${android.compileSdk}/optional")) { include("*.jar") }
+        fileTree(sdk.dir("platforms/android-37.1/optional")) { include("*.jar") }
     })
 }
 androidComponents.onVariants { variant ->

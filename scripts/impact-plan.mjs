@@ -78,6 +78,13 @@ function selectNodeChecks(entries,inventory,changed){
   // Changed and new test files are still run even when their owner declares a narrower list.
   const changedPaths=new Set(changed);
   for(const test of tests)if(changedPaths.has(test))selected.add(test);
+  // Hosted runtime checks use the real package only; always retain the
+  // accepted portable host suite in the Node selection.
+  if(selected.has('tests/csharp-hosted-runtime.test.mjs')){
+    const portable='tests/desktop-host.test.mjs';
+    if(!tests.includes(portable))throw Error('Missing portable Desktop host test: '+portable);
+    selected.add(portable);
+  }
   return [...selected].sort();
 }
 // Reviewed forward changes to the complete app build script. An unfamiliar
@@ -88,6 +95,7 @@ const reviewedAndroidTestGradleStates=[
   '23325323cb7068f9a50786f39674f303031cd3b8f883c9d46399fbcad64ac9bd', // Unused AndroidX Test Rules removed
 ];
 const reviewedVersionOnlyGradleStates=new Set([
+  '753f0b5c44f0c32027151ab3131b306c8e7efc53a11049faf80d1a3b78394f6d', // AGP built-in Kotlin, 37.1 compile SDK and Markdown test dependencies
   ...reviewedAndroidTestGradleStates,
   '98ace7dc6fb1d20f58b2c1f3d6a5f9589a9bed1fcc3fdd76c6674fac715d06c4', // Compose classpath and keep inference inputs at 3b7f1a4
   'e1eb7f043497842a9cd9ddfdc722aa8b0d7344ad084e6b0428c68c349846faa2', // Release channel and preview keep inputs validated at effc9b85

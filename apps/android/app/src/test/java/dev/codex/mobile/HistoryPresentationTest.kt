@@ -338,4 +338,33 @@ class HistoryPresentationTest {
         assertEquals(preview.single(), conversationRows(loaded).last())
         assertEquals(EarlierHistory("turn"), historySlice(before).earlier)
     }
+
+    @Test fun oneIndexedProjectionSharesRootSearchDisclosureAndExactVisibleAnchors() {
+        val group = HistoryGroup("a".repeat(64), "previous:turn:final", "work", 2)
+        val user = TimelineEvent("request", "message", message = Message("request", "user", "Visible Needle"), foldedBy = group.id)
+        val hidden = TimelineEvent("hidden", "message", message = Message("hidden", "assistant", "Inside work"))
+        val final = TimelineEvent("final", "message", message = Message("final", "assistant", "Done"))
+        val root = TimelinePage(1, "chat", "turn", listOf(TimelineEvent(group.id, "group", group = group), user, final), revision = "root", observedAt = 1, grouped = true)
+        val body = TimelinePage(1, "chat", "turn", listOf(user.copy(foldedBy = null), hidden), olderCursor = "older-body", revision = "body", observedAt = 1, grouped = true, groupId = group.id)
+        val state = state().copy(freshness = "Up to date", timelines = mapOf("turn" to TimelineWindow(root, root, current = true)),
+            historyGroups = mapOf(group.id to TimelineWindow(body, body, current = true)))
+        val source = HistorySourceIndex(state)
+        val closed = historyProjection(state, source = source)
+        val userKey = timelineEventKey("turn", user.id)
+        assertEquals(group, source.group("turn", group.id))
+        assertTrue(source.isCurrent("turn", hidden.id))
+        assertNull(closed.indexOf(timelineEventKey("turn", hidden.id)))
+        assertEquals(userKey, closed.nearestRootAnchor(requireNotNull(closed.indexOf(userKey))))
+        assertEquals(LatestPromptTarget("turn", user.id), visibleHistorySearch(state, closed, HistorySeek("needle"))?.target)
+        assertEquals(VisibleHistorySearch(null), visibleHistorySearch(state, closed, HistorySeek("Inside work")))
+        val open = historyProjection(state, setOf(group.key), source)
+        assertSame(closed.source, open.source)
+        assertEquals(1, open.rows.count { it.key == userKey })
+        assertNotNull(open.indexOf(timelineEventKey("turn", hidden.id)))
+        assertEquals(listOf(group.id), open.openGroups.map { it.remoteGroup!!.id })
+        assertEquals(requireNotNull(open.indexOf(userKey)), open.restoredIndex(userKey))
+        assertEquals(LatestPromptTarget("turn", user.id), visibleHistorySearch(state, open, HistorySeek("needle"))?.target)
+        val reading = state.copy(historyPosition = HistoryPosition(followLatest = false, anchorKey = "group-controls:${group.id}"))
+        assertEquals(HistoryReadAnchor(false, "turn"), reading.historyReadAnchor(source))
+    }
 }

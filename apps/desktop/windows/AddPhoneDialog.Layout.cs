@@ -6,24 +6,23 @@ internal sealed partial class AddPhoneDialog
     private readonly PhoneBadge symbol = new();
     private readonly Label heading = BridgeUi.Label("", 15, bold: true);
     private readonly Label hint = BridgeUi.Label("", 10);
-    private readonly Label addressLabel = BridgeUi.Label(T("Computer address", "Адрес компьютера"), 9.5f, bold: true);
+    private readonly Label addressLabel = BridgeUi.Label(UiText.Get("PairingComputerAddress"), 9.5f, bold: true);
     private readonly TextBox origin = new() { MaxLength = 2048, BorderStyle = BorderStyle.None, PlaceholderText = "https://mobile.example.com" };
     private readonly Panel addressBox = new();
-    private readonly Button generate = BridgeUi.Button(T("Create QR code", "Создать QR-код"), primary: true);
+    private readonly Button generate = BridgeUi.Button(UiText.Get("PairingCreateQr"), primary: true);
     private readonly PictureBox qr = new() { BackColor = Color.White, SizeMode = PictureBoxSizeMode.CenterImage,
-        AccessibleName = T("Pairing QR code", "QR-код подключения") };
+        AccessibleName = UiText.Get("PairingQrAccessibleName") };
     private readonly Label countdown = BridgeUi.Label("", 10, bold: true);
-    private readonly Button alternative = BridgeUi.Button(T("Connect without a camera", "Подключить без камеры"));
+    private readonly Button alternative = BridgeUi.Button(UiText.Get("PairingWithoutCamera"));
     private readonly Button copyLink = BridgeUi.Button("", primary: true, glyph: "\uE8C8");
-    private readonly Label manualLabel = BridgeUi.Label(T("Or choose Manually on your phone and enter the address above and this code.",
-        "Или выберите «Вручную» на телефоне и введите адрес выше и этот код."), 9.5f, bold: true);
+    private readonly Label manualLabel = BridgeUi.Label(UiText.Get("PairingManualInstructions"), 9.5f, bold: true);
     private readonly TextBox code = new() { ReadOnly = true, UseSystemPasswordChar = true, BorderStyle = BorderStyle.None,
         Font = new Font("Consolas", 10) };
-    private readonly BridgeUi.Switch showCode = new(T("Show code", "Показать код"));
+    private readonly BridgeUi.Switch showCode = new(UiText.Get("PairingShowCode"));
     private readonly Button copyCode = BridgeUi.Button("");
     private readonly Label status = BridgeUi.Label("", 9.5f);
-    private static string CopyLinkCaption => T("Copy pairing link", "Копировать ссылку");
-    private static string CopyCodeCaption => T("Copy code", "Копировать код");
+    private static string CopyLinkCaption => UiText.Get("PairingCopyLink");
+    private static string CopyCodeCaption => UiText.Get("PairingCopyCode");
 
     private sealed class PhoneBadge : Control
     {
@@ -45,7 +44,7 @@ internal sealed partial class AddPhoneDialog
     private void BuildWindow()
     {
         BridgeUi.ReadTheme();
-        Text = T("Add phone", "Добавить телефон");
+        Text = UiText.Get("AddPhone");
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = MaximizeBox = MinimizeBox = false;
@@ -103,21 +102,21 @@ internal sealed partial class AddPhoneDialog
     private void ShowPage(string? error = null, bool qrUnavailable = false)
     {
         var ready = invitation != null;
-        heading.Text = manual ? T("Connect without a camera", "Подключение без камеры")
-            : ready ? T("Scan the QR code", "Сканируйте QR-код") : T("Connect your phone", "Подключите телефон");
+        heading.Text = manual ? UiText.Get("PairingWithoutCameraHeading")
+            : ready ? UiText.Get("PairingScanHeading") : UiText.Get("PairingConnectHeading");
         hint.Text = manual
-            ? T("Send the link to your phone and paste it into Codex Mobile.", "Передайте ссылку на свой телефон и вставьте её в Codex Mobile.")
+            ? UiText.Get("PairingLinkInstructions")
             : ready
-                ? T("In Codex Mobile on your phone, tap Scan QR code and confirm the address.", "В Codex Mobile на телефоне нажмите «Сканировать QR-код» и подтвердите адрес.")
-                : T("Create a QR code, then scan it in Codex Mobile on your phone.", "Создайте QR-код и отсканируйте его в приложении Codex Mobile на телефоне.");
+                ? UiText.Get("PairingScanInstructions")
+                : UiText.Get("PairingCreateInstructions");
         generate.Visible = !ready;
-        generate.Text = generating ? T("Checking address…", "Проверяем адрес…") : T("Create QR code", "Создать QR-код");
+        generate.Text = generating ? UiText.Get("PairingCheckingAddress") : UiText.Get("PairingCreateQr");
         generate.Enabled = !generating && !string.IsNullOrWhiteSpace(origin.Text);
         AcceptButton = ready ? null : generate;
         qr.Visible = ready && !manual;
         countdown.Visible = ready;
         alternative.Visible = ready && !qrUnavailable;
-        alternative.Text = manual ? T("Show QR code", "Показать QR-код") : T("Connect without a camera", "Подключить без камеры");
+        alternative.Text = manual ? UiText.Get("PairingShowQr") : UiText.Get("PairingWithoutCamera");
         copyLink.Visible = manualLabel.Visible = code.Visible = showCode.Visible = copyCode.Visible = manual;
         copyLink.Text = CopyLinkCaption;
         copyCode.Text = CopyCodeCaption;
@@ -125,11 +124,11 @@ internal sealed partial class AddPhoneDialog
         status.Text = error ?? "";
         if (invitation?.LocalIngressOnly == true)
             status.Text += (status.Text.Length == 0 ? "" : Environment.NewLine) +
-                T("Only local HTTPS was verified. Check access from your phone.", "HTTPS проверен только на компьютере. Проверьте доступ с телефона.");
+                UiText.Get("PairingLocalOnly");
         if (!ready && error == null)
             status.Text = string.IsNullOrWhiteSpace(origin.Text)
-                ? T("Enter the HTTPS address set up for this computer. The phone must be able to reach it.", "Введите настроенный HTTPS-адрес этого компьютера. Он должен открываться с телефона.")
-                : T("The code works once for 5 minutes. Keep it private.", "Одноразовый код на 5 минут. Не делитесь им.");
+                ? UiText.Get("PairingEnterAddress")
+                : UiText.Get("PairingCodeLifetime");
         ResizePage();
     }
 
@@ -163,7 +162,7 @@ internal sealed partial class AddPhoneDialog
         try { if (DisplayQr(invitation.Link)) return; }
         catch (QRCoder.Exceptions.DataTooLongException) { /* Link and code still work. */ }
         manual = true;
-        ShowPage(T("The QR code is too large. Use the link or code.", "QR-код слишком большой. Используйте ссылку или код."), qrUnavailable: true);
+        ShowPage(UiText.Get("PairingQrTooLarge"), qrUnavailable: true);
     }
 
     private int ArrangePage(int width, int available)

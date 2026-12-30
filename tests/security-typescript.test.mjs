@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import ts from 'typescript';
+import ts from 'typescript-ast';
 
 test('conventional TypeScript type imports retain identical executable output and dynamic-code visibility', () => {
   const source = 'type Input = import("./model.js").Input;\n\nexport function apply(input: Input) {\n  return eval(input.text);\n}\n';

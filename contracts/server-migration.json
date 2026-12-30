@@ -1265,7 +1265,11 @@
         "jvm: dev.codex.mobile.ReadRetryBackoffTest / rateLimitingNeverBecomesAFastRetryAfterTheThirdFailure",
         "jvm: dev.codex.mobile.StateTest / automaticReadRecoveryClearsEveryObserverWithoutATapAndPreservesPendingCommands",
         "jvm: dev.codex.mobile.StateTest / composerRecoversWithItsOwnBackoffEvenAfterCatalogAndHistoryCannotRefresh",
-        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry"
+        "ui: dev.codex.mobile.ApplicationOwnershipScenarioTest / temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry",
+        "jvm: dev.codex.mobile.ReadTransportTest / liveWaitSettlesAfterBodyTruncationAndBoundsDecodedBytes",
+        "jvm: dev.codex.mobile.ReadTransportTest / cancellingLiveWaitAfterHeadersClosesTheBlockedBody",
+        "jvm: dev.codex.mobile.ReadTransportTest / liveStreamBoundsUnterminatedLinesAndMultiLineEventsInBytes",
+        "jvm: dev.codex.mobile.ReadTransportTest / retryAfterZeroCannotReplayAnAcknowledgementSensitivePost"
       ]
     },
     {
@@ -1516,7 +1520,9 @@
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / pagingProgressAndRetryAreOnlyAboveTheContiguousReadingWindow",
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / completedWorkDisclosureRestoresChronologyAndSingleCopyAction",
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / newUnloadedTailKeepsTheReadMessageAndOffersAnExplicitLatestAction",
-        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / reverseHistoryDisclosureGrowsDownwardWithoutMovingItsButton"
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / reverseHistoryDisclosureGrowsDownwardWithoutMovingItsButton",
+        "jvm: dev.codex.mobile.HistoryPresentationTest / oneIndexedProjectionSharesRootSearchDisclosureAndExactVisibleAnchors",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / aViewportMoveReusesTheIndexedHistoryAndRowPresentationUntilTheReadableIntervalChanges"
       ]
     },
     {
@@ -1568,7 +1574,11 @@
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / desktopMarkupInUserTextAndLiteralCodeDoesNotCreateActions",
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / unavailableDesktopMediaShowsNoPrivatePathOrOpenAction",
         "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectionHandleCopiesAcrossMarkdownBlocks",
-        "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectAllCopiesTheWholeLongResponseWithoutCodeControls"
+        "ui: dev.codex.mobile.HistorySelectionScenarioTest / selectAllCopiesTheWholeLongResponseWithoutCodeControls",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / escapedTablePipesRenderAsLiteralTextInTheirNativeCells",
+        "jvm: dev.codex.mobile.HistoryMarkdownTest / escapedTablePipesKeepCellBoundariesAndLiteralCode",
+        "jvm: dev.codex.mobile.HistoryMarkdownTest / commonMarkCandidateParsesSafeOrdinaryBlocksAndTablesButLeavesNativeActionsToTheExistingRenderer",
+        "jvm: dev.codex.mobile.HistoryMarkdownTest / comparesMarkdownParserCostOnTheSameLongResponseWithoutTimingThresholds"
       ]
     },
     {
@@ -1855,7 +1865,8 @@
         "jvm: dev.codex.mobile.ChatStatusPresentationTest / aCurrentIdleOrWaitingActivityReplacesAStaleRunningCatalogPhase",
         "jvm: dev.codex.mobile.ChatStatusPresentationTest / cachedOrAnotherChatsActivityCannotCreateCurrentActivityForThisRow",
         "ui: dev.codex.mobile.ChatStatusScenarioTest / longTitlesKeepTheirLiveStatusVisibleInRecentAndPriorityWithLargeText",
-        "ui: dev.codex.mobile.TimelineScenarioTest / adjacentFinishedSubagentsShareOneRowAndKeepIndividualDestinations"
+        "ui: dev.codex.mobile.TimelineScenarioTest / adjacentFinishedSubagentsShareOneRowAndKeepIndividualDestinations",
+        "jvm: dev.codex.mobile.StateTest / retiredLiveSubscriptionCannotRefreshTheSameChatAfterReselection"
       ]
     },
     {

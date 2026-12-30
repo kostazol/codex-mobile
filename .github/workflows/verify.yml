@@ -28,17 +28,48 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
-            .tools/downloads
-            .tools/jdk
-            .tools/android-sdk
             .tools/node
-            .tools/dotnet
-            .tools/nuget-cache
+            .tools/npm-cache
+          key: node-linux-x64-v1-${{ hashFiles('scripts/node-bootstrap.lock', 'package-lock.json') }}
+      - name: Plan checks before selecting SDK caches
+        id: plan
+        run: bash scripts/mobile.sh ci-plan
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tools/android-sdk
+            !.tools/android-sdk/emulator
+            !.tools/android-sdk/system-images
+            .tools/jdk
+          key: android-linux-x64-v2-${{ hashFiles('scripts/toolchain.lock.json') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: steps.plan.outputs.client == 'true'
+        with:
+          path: |
+            .tools/android-sdk/emulator
+            .tools/android-sdk/system-images
+          key: emulator-linux-x64-v1-${{ hashFiles('scripts/toolchain.lock.json') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
             .tools/gradle-cache/caches
             .tools/gradle-cache/wrapper
-          key: tools-linux-impact-${{ hashFiles('scripts/*lock*', 'package-lock.json', 'apps/android/**/*.gradle.kts', 'global.json', 'NuGet.Config', '**/packages.lock.json') }}
-      - name: Plan checks and bootstrap pinned tools once
-        id: plan
+          key: gradle-linux-x64-v1-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/**', 'apps/android/gradle.properties', 'scripts/toolchain.lock.json', 'contracts/performance-policy.json') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tools/dotnet
+            .tools/nuget-cache
+          key: dotnet-linux-x64-v1-${{ hashFiles('global.json', 'NuGet.Config', '**/packages.lock.json', 'scripts/desktop-tools.lock.json') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .tools/security/linux/gitleaks-*
+            .tools/security/linux/opengrep-*
+          key: security-linux-x64-v2-${{ hashFiles('scripts/security-tools.lock.json') }}
+      - name: Bootstrap pinned tools once
+        env:
+          NEEDS_EMULATOR: ${{ steps.plan.outputs.client }}
         run: bash scripts/mobile.sh bootstrap --ci
       - name: Verify toolchain and prepare emulator access when selected
         env:

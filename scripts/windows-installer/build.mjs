@@ -91,6 +91,8 @@ export async function buildWindowsInstaller({ version } = {}) {
         throw Error(`${name} did not publish as a framework-dependent Windows application.`);
       }
     }
+    const russian = await stat(path.join(payload, 'app/ru/CodexMobileBridge.resources.dll'));
+    if (!russian.isFile() || russian.size === 0) throw Error('Windows Bridge Russian resources were not published.');
     if (!/^1\r?\n?$/.test(await readFile(path.join(payload, 'app/add-phone.version'), 'utf8'))) {
       throw Error('The Windows Bridge did not publish the supported Add phone marker.');
     }

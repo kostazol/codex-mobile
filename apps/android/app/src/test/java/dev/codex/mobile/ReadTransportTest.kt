@@ -20,6 +20,117 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadTransportTest {
+    @Test fun liveWaitSettlesAfterBodyTruncationAndBoundsDecodedBytes() = runBlocking<Unit> {
+        val token = "synthetic-token"
+        val payload = """{"changed":true,"historyChanged":true}"""
+        val padded = payload.padEnd(64 * 1024)
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val fixture = executor.submit {
+            for ((index, body) in listOf(payload, padded + " ", padded).withIndex()) {
+                server.accept().use { socket ->
+                    val request = readRequest(socket)
+                    assertTrue(request.startsWith("GET /v1/events/wait?threadId=chat&timeoutMs=25000 "))
+                    assertTrue(request.contains("Authorization: Bearer $token", ignoreCase = true))
+                    respond(socket, extraLength = if (index == 0) 7 else 0, payload = body, close = true)
+                }
+            }
+        }
+        try {
+            val api = HttpApi("http://127.0.0.1:${server.localPort}")
+            suspend fun waitOnce() = withTimeout(3000) { api.waitForChanges(token, "chat", timeoutMs = 60_000) }
+            val truncated = runCatching { waitOnce() }.exceptionOrNull() as ApiFailure
+            assertEquals(0, truncated.status)
+            assertTrue(truncated.retryable)
+            val oversized = runCatching { waitOnce() }.exceptionOrNull() as ApiFailure
+            assertEquals(502, oversized.status)
+            assertFalse(oversized.retryable)
+            assertTrue(waitOnce().historyChanged)
+            fixture.get(5, TimeUnit.SECONDS)
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
+    @Test fun cancellingLiveWaitAfterHeadersClosesTheBlockedBody() = runBlocking<Unit> {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val sent = CompletableDeferred<Unit>()
+        val fixture = executor.submit<Int> {
+            server.accept().use { socket ->
+                assertTrue(readRequest(socket).startsWith("GET /v1/events/wait?timeoutMs=1000 "))
+                respond(socket, payload = "{", extraLength = 100)
+                sent.complete(Unit)
+                // Windows can reset the peer if cancellation wins before the last byte is consumed.
+                try { socket.getInputStream().read() } catch (_: java.net.SocketException) { -1 }
+            }
+        }
+        try {
+            val api = HttpApi("http://127.0.0.1:${server.localPort}")
+            val waiting = async { api.waitForChanges("synthetic-token", timeoutMs = 0) }
+            withTimeout(3000) { sent.await(); waiting.cancelAndJoin() }
+            assertTrue(waiting.isCancelled)
+            assertEquals(-1, fixture.get(3, TimeUnit.SECONDS).toInt())
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
+    @Test fun liveStreamBoundsUnterminatedLinesAndMultiLineEventsInBytes() = runBlocking<Unit> {
+        val frames = listOf(
+            "data: " + "ж".repeat(9000),
+            "event: changed\r\ndata: {\"changed\":true}\r\n" + "data: ${" ".repeat(1000)}\r\n".repeat(68) + "\r\n",
+            ": ${" ".repeat(1000)}\n".repeat(68) + "\n"
+        )
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val fixture = executor.submit {
+            frames.forEach { frame ->
+                server.accept().use { socket ->
+                    assertTrue(readRequest(socket).startsWith("GET /v1/events/stream "))
+                    socket.getOutputStream().apply {
+                        write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" +
+                            "Connection: close\r\n\r\n: connected\n\n" + frame).toByteArray())
+                        flush()
+                    }
+                }
+            }
+        }
+        try {
+            val api = HttpApi("http://127.0.0.1:${server.localPort}")
+            repeat(frames.size) {
+                val failure = runCatching {
+                    withTimeout(3000) { api.streamEvents("synthetic-token") { fail("Oversized event escaped") } }
+                }.exceptionOrNull() as ApiFailure
+                assertEquals(502, failure.status)
+                assertFalse(failure.retryable)
+            }
+            fixture.get(5, TimeUnit.SECONDS)
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
+    @Test fun retryAfterZeroCannotReplayAnAcknowledgementSensitivePost() = runBlocking<Unit> {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
+        val executor = Executors.newSingleThreadExecutor()
+        val fixture = executor.submit {
+            server.accept().use { socket ->
+                assertTrue(readRequest(socket).startsWith("POST /v1/threads/chat/messages "))
+                socket.getOutputStream().apply {
+                    write(("HTTP/1.1 503 Busy\r\nRetry-After: 0\r\nConnection: close\r\n" +
+                        "Content-Length: 2\r\n\r\n{}").toByteArray())
+                    flush()
+                }
+            }
+            server.soTimeout = 500
+            try { server.accept().close(); fail("A command was replayed") }
+            catch (_: SocketTimeoutException) { }
+        }
+        try {
+            val api = HttpApi("http://127.0.0.1:${server.localPort}")
+            val failure = runCatching {
+                api.send("synthetic-token", "chat", MessageRequest("same-operation", "Synthetic only"))
+            }.exceptionOrNull() as ApiFailure
+            assertEquals(503, failure.status)
+            fixture.get(5, TimeUnit.SECONDS)
+        } finally { server.close(); executor.shutdownNow() }
+    }
+
     @Test fun liveStreamDeliversOnTheOwnerAndCancellationClosesAnOpenResponse() = runBlocking<Unit> {
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 5000 }
         val executor = Executors.newSingleThreadExecutor()

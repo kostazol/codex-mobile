@@ -2208,6 +2208,26 @@
           "profile": "full",
           "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
           "test": "temporaryReadOutageRecoversTheMountedChatWithoutPressingRetry"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "liveWaitSettlesAfterBodyTruncationAndBoundsDecodedBytes"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "cancellingLiveWaitAfterHeadersClosesTheBlockedBody"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "liveStreamBoundsUnterminatedLinesAndMultiLineEventsInBytes"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ReadTransportTest",
+          "test": "retryAfterZeroCannotReplayAnAcknowledgementSensitivePost"
         }
       ]
     },
@@ -2983,6 +3003,16 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
           "test": "reverseHistoryDisclosureGrowsDownwardWithoutMovingItsButton"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryPresentationTest",
+          "test": "oneIndexedProjectionSharesRootSearchDisclosureAndExactVisibleAnchors"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "aViewportMoveReusesTheIndexedHistoryAndRowPresentationUntilTheReadableIntervalChanges"
         }
       ]
     },
@@ -3283,6 +3313,26 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
           "test": "unavailableDesktopMediaShowsNoPrivatePathOrOpenAction"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "escapedTablePipesRenderAsLiteralTextInTheirNativeCells"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryMarkdownTest",
+          "test": "escapedTablePipesKeepCellBoundariesAndLiteralCode"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryMarkdownTest",
+          "test": "commonMarkCandidateParsesSafeOrdinaryBlocksAndTablesButLeavesNativeActionsToTheExistingRenderer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryMarkdownTest",
+          "test": "comparesMarkdownParserCostOnTheSameLongResponseWithoutTimingThresholds"
         }
       ]
     },
@@ -4396,6 +4446,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.LiveWorkScenarioTest",
           "test": "inlineParticipantOpensSeparateSessionAndReturnsWithParentDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "retiredLiveSubscriptionCannotRefreshTheSameChatAfterReselection"
         }
       ]
     },

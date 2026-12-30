@@ -68,12 +68,16 @@ private fun TimelinePage.unavailableOutline(): Boolean = events.any { it.group?.
 
 /** Use the already rendered prompt only when no newer unread interval can hide one. */
 internal fun visibleLatestPrompt(state: ScreenState, rows: List<ConversationRow>): LatestPromptTarget? =
-    visibleHistorySearch(state, rows, HistorySeek())?.target
+    visibleHistorySearch(state, state.timelines, { key -> rows.any { it.key == key } }, HistorySeek())?.target
 
 internal data class VisibleHistorySearch(val target: LatestPromptTarget?)
 
 /** Null means the local window could not establish the result, including a negative result. */
-internal fun visibleHistorySearch(state: ScreenState, rows: List<ConversationRow>, request: HistorySeek): VisibleHistorySearch? {
+internal fun visibleHistorySearch(state: ScreenState, projection: HistoryProjection, request: HistorySeek): VisibleHistorySearch? =
+    visibleHistorySearch(state, projection.source.timelines, { projection.indexOf(it) != null }, request)
+
+private fun visibleHistorySearch(state: ScreenState, timelines: Map<String, TimelineWindow>, containsRow: (String) -> Boolean,
+    request: HistorySeek): VisibleHistorySearch? {
     if (request.direction == HistorySeekDirection.Newer && request.anchorKey == null) return VisibleHistorySearch(null)
     if (state.historyNewerAvailable) return null
     val history = state.history?.takeIf { it.threadId == state.selectedId } ?: return null
@@ -83,13 +87,13 @@ internal fun visibleHistorySearch(state: ScreenState, rows: List<ConversationRow
     if (!offline && (state.retainedHistory || state.freshness != "Up to date")) return null
     val search = HistorySeekCursor(request)
     for (turn in history.turns.asReversed()) {
-        val window = state.timelines[turn.id] ?: return null
+        val window = timelines[turn.id] ?: return null
         val page = window.page ?: return null
         if (window.newerAvailable || !offline && !window.current || page.unavailableOutline()) return null
         search.visit(page)
         if (search.finished) {
             val target = search.target
-            return VisibleHistorySearch(target).takeIf { target == null || rows.any { row -> row.key == target.key } }
+            return VisibleHistorySearch(target).takeIf { target == null || containsRow(target.key) }
         }
         if (page.olderCursor != null || page.truncated) return null
     }

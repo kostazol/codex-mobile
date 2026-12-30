@@ -1,12 +1,13 @@
 package dev.codex.mobile
 
 /** A group descriptor is an explicit collapsed span, not a missing event page. */
-internal fun lazyHistoryRows(turn: Turn, page: TimelinePage, state: ScreenState, expanded: Set<String>, cachedSnapshot: Boolean = false): List<ConversationRow> = buildList {
+internal fun lazyHistoryRows(turn: Turn, page: TimelinePage, state: ScreenState, expanded: Set<String>, cachedSnapshot: Boolean = false,
+    source: HistorySourceIndex = HistorySourceIndex(state)): List<ConversationRow> = buildList {
     val firstUser = page.events.firstOrNull { it.message?.role == "user" }?.id
     fun append(nodes: List<TimelineEvent>, nested: Boolean, path: Set<String>) {
         fun emit(event: TimelineEvent) {
             val shadow = event.foldedBy
-            if (shadow != null && state.historyGroups[shadow]?.page != null && knownHistoryGroup(state, turn.id, shadow)?.key in expanded) return
+            if (shadow != null && state.historyGroups[shadow]?.page != null && source.group(turn.id, shadow)?.key in expanded) return
             val group = event.group
             if (group != null) {
                 val open = group.key in expanded

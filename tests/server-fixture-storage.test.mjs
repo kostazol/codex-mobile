@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { applyLegacyFixtureCleanup, createLegacyFixtureBackup, createLegacyFixtureDirectory, planLegacyFixtureCleanup, planLegacyFixtureResume, removeSuccessfulLegacyReceiptFixtures, resumeLegacyFixtureCleanup } from '../scripts/server-fixture-storage.mjs';
-import { selectedLegacyReceiptFixtureFamilies } from '../scripts/server-fixtures.mjs';
+import { selectedLegacyReceiptFixtureFamilies, unclassifiedLegacyFixtureClasses } from '../scripts/server-fixtures.mjs';
 
 test('reviewed C# module selectors use their owned oracle families in full-generator order', async () => {
   const { modules } = JSON.parse(await readFile(new URL('../contracts/test-impact.json', import.meta.url), 'utf8'));
@@ -26,6 +26,15 @@ test('reviewed C# module selectors use their owned oracle families in full-gener
     assert.deepEqual(selectedLegacyReceiptFixtureFamilies(modules[module].csharp), families, module);
 });
 
+test('every explicit C# impact selector has a reviewed or intentionally full oracle classification', async () => {
+  const { modules } = JSON.parse(await readFile(new URL('../contracts/test-impact.json', import.meta.url), 'utf8'));
+  const classes = Object.values(modules).flatMap(module => module.csharp ?? []);
+  assert.deepEqual(unclassifiedLegacyFixtureClasses(classes), []);
+  assert.deepEqual(unclassifiedLegacyFixtureClasses(['*', 'ReceiptCompatibilityTests', 'UnreviewedTests']), ['UnreviewedTests']);
+  assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['ComposerControlHttpTests']), ['composer-control']);
+  assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['StorageLifetimeTests']), ['queue-command']);
+  assert.equal(selectedLegacyReceiptFixtureFamilies(['ReceiptCompatibilityTests', 'GoalTests']), null);
+});
 test('fixture selection keeps transitive readers and defaults to a full corpus for unknown classes', () => {
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['GoalTests']), ['goal']);
   assert.deepEqual(selectedLegacyReceiptFixtureFamilies(['DesktopProjectCreationTests']), ['lifecycle']);

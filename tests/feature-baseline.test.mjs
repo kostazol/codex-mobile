@@ -82,7 +82,7 @@ test('instrumentation success must identify the actual method; ignored or absent
 test('JVM receipt reader rejects ignored and failed tests rather than trusting suite totals', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'feature-receipts-'));
   try {
-    await writeFile(path.join(dir, 'TEST-synthetic.xml'), '<testsuite tests="3"><testcase classname="Queue" name="pass"/><testcase classname="Queue" name="skip"><skipped/></testcase><testcase classname="Queue" name="fail"><failure>bad</failure></testcase></testsuite>');
+    await writeFile(path.join(dir, 'TEST-synthetic.xml'), '<testsuite tests="3" skipped="1" failures="1"><testcase classname="Queue" name="pass"/><testcase classname="Queue" name="skip"><skipped/></testcase><testcase classname="Queue" name="fail"><failure>bad</failure></testcase></testsuite>');
     assert.deepEqual((await readJvmEvidence(dir)).map(item => item.status), ['passed', 'failed-or-skipped', 'failed-or-skipped']);
   } finally { await rm(dir, { recursive: true }); }
 });

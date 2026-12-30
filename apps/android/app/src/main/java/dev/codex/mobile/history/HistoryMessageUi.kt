@@ -3,8 +3,8 @@ package dev.codex.mobile
 internal data class HistoryQuestionUiState(val question: MessageQuestion, val selectedId: String?,
     val answer: String?, val pending: Boolean, val canOpen: Boolean, val canAnswer: Boolean)
 
-internal fun ScreenState.historyQuestionUi(turnId: String, question: MessageQuestion): HistoryQuestionUiState {
-    val answer = historyQuestionAnswer(this, turnId, question.id)
+internal fun ScreenState.historyQuestionUi(turnId: String, question: MessageQuestion, source: HistorySourceIndex? = null): HistoryQuestionUiState {
+    val answer = historyQuestionAnswer(this, turnId, question.id, source)
     val page = questions?.takeIf { it.threadId == selectedId }
     val pending = page?.questions?.any {
         it.id == question.id && it.turnId == turnId && it.answer == null
@@ -21,9 +21,9 @@ internal data class HistoryMessageUiState(val message: Message, val media: Messa
     val questions: List<HistoryQuestionUiState>, val canBranch: Boolean, val branchBusy: Boolean, val threadOwner: HistoryThreadOwner,
     val canEdit: Boolean = false)
 
-internal fun ScreenState.historyMessageUi(turnId: String, source: Message): HistoryMessageUiState {
+internal fun ScreenState.historyMessageUi(turnId: String, source: Message, index: HistorySourceIndex? = null): HistoryMessageUiState {
     val message = questionHistoryMessage(source)
-    return HistoryMessageUiState(message, messageMediaUi(), message.questions.map { historyQuestionUi(turnId, it) },
+    return HistoryMessageUiState(message, messageMediaUi(), message.questions.map { historyQuestionUi(turnId, it, index) },
         canBranchMessage(this, turnId, message), branch?.busy == true, historyThreadOwner(), canEditSentMessage(turnId, source))
 }
 

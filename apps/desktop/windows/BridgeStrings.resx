@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="AddPhone" xml:space="preserve"><value>Add phone</value></data>
+  <data name="AddPhoneButton" xml:space="preserve"><value>+  Add</value></data>
+  <data name="AddPhoneHint" xml:space="preserve"><value>Select Add to create a QR code.</value></data>
+  <data name="AddPhoneWhenReady" xml:space="preserve"><value>You can add a phone once Bridge is ready.</value></data>
+  <data name="AllowedUntilRevoked" xml:space="preserve"><value>Allowed until revoked</value></data>
+  <data name="AppServerUntested" xml:space="preserve"><value>App Server {0} has not been tested with this version of Bridge.</value></data>
+  <data name="ApplyPort" xml:space="preserve"><value>Apply port</value></data>
+  <data name="BridgeAlreadyRunning" xml:space="preserve"><value>This bridge is already running in the notification area.</value></data>
+  <data name="BridgeLogin" xml:space="preserve"><value>Start Bridge at Windows sign-in</value></data>
+  <data name="BridgeStartFailed" xml:space="preserve"><value>The bridge could not start. Check its private configuration and log folder. The other server was not changed.</value></data>
+  <data name="BridgeStopping" xml:space="preserve"><value>Bridge is stopping.</value></data>
+  <data name="BridgeUpdateAvailable" xml:space="preserve"><value>A Bridge update is available.</value></data>
+  <data name="BundledAppServer" xml:space="preserve"><value>App Server bundled baseline</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ChangePort" xml:space="preserve"><value>Change port</value></data>
+  <data name="ChangingPort" xml:space="preserve"><value>Changing port…</value></data>
+  <data name="CheckBridgeRefresh" xml:space="preserve"><value>Check Bridge and refresh the list.</value></data>
+  <data name="CheckForUpdates" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="CheckNow" xml:space="preserve"><value>Check now</value></data>
+  <data name="CheckingGitHub" xml:space="preserve"><value>Checking GitHub…</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="ClosingHint" xml:space="preserve"><value>Closing this window keeps Bridge running</value></data>
+  <data name="CollapseDetails" xml:space="preserve"><value>Collapse details</value></data>
+  <data name="CompatibilityChangesNeeded" xml:space="preserve"><value>This shared configuration needs Bridge changes.</value></data>
+  <data name="CompatibilityRefreshFailed" xml:space="preserve"><value>Could not refresh the compatibility catalog. The last available status is displayed.</value></data>
+  <data name="CompatibilityRequiresBridge" xml:space="preserve"><value>This shared configuration requires Bridge {0}.</value></data>
+  <data name="CompatibilityUnknown" xml:space="preserve"><value>Shared-mode compatibility is unverified for these versions.</value></data>
+  <data name="CompatibilityVerified" xml:space="preserve"><value>Shared-mode compatibility verified on {0:d}.</value></data>
+  <data name="Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="ConnectionAndUpdates" xml:space="preserve"><value>Connection and updates</value></data>
+  <data name="CopyAddressFailed" xml:space="preserve"><value>Copy failed.</value></data>
+  <data name="CopyDeviceId" xml:space="preserve"><value>Copy device ID</value></data>
+  <data name="CopyLocalAddress" xml:space="preserve"><value>Copy local address</value></data>
+  <data name="CopyPhoneAddress" xml:space="preserve"><value>Copy phone address</value></data>
+  <data name="DesktopLaunchFailed" xml:space="preserve"><value>Windows could not launch the registered ChatGPT Desktop app.</value></data>
+  <data name="DesktopLogin" xml:space="preserve"><value>Start ChatGPT Desktop in shared mode at sign-in</value></data>
+  <data name="DesktopModeUnverified" xml:space="preserve"><value>Desktop shared mode is unverified.</value></data>
+  <data name="DesktopNotRunning" xml:space="preserve"><value>Not running</value></data>
+  <data name="DesktopOrdinary" xml:space="preserve"><value>Codex Desktop {0} is running in ordinary mode. To use it from Mobile, finish Desktop work and choose Restart in shared mode.</value></data>
+  <data name="DesktopReopened" xml:space="preserve"><value>Codex Desktop {0} reopened outside shared mode. Finish work in Desktop, then choose Restart in shared mode in Bridge to restore Mobile sending.</value></data>
+  <data name="DesktopRunning" xml:space="preserve"><value>ChatGPT Desktop is running</value></data>
+  <data name="DesktopRunningUnverified" xml:space="preserve"><value>Desktop shared mode is unverified. The Start button is unavailable while Desktop is open in either mode.</value></data>
+  <data name="DesktopShared" xml:space="preserve"><value>Codex Desktop {0} opened in shared mode.</value></data>
+  <data name="DesktopStartupBlocked" xml:space="preserve"><value>Windows blocked shared Desktop startup</value></data>
+  <data name="DesktopStartupChangeFailed" xml:space="preserve"><value>Could not change shared Desktop startup. Check the Windows Startup folder and run Setup if the launcher is missing.</value></data>
+  <data name="DesktopStartupEnable" xml:space="preserve"><value>Turn on the shared Desktop entry in Windows Settings → Apps → Startup.</value></data>
+  <data name="DesktopStartupRequiresBridge" xml:space="preserve"><value>Keep Bridge startup enabled for automatic shared launch.</value></data>
+  <data name="DesktopStartupUnverified" xml:space="preserve"><value>Shared Desktop startup could not be verified</value></data>
+  <data name="DeviceId" xml:space="preserve"><value>Device ID</value></data>
+  <data name="DeviceIdCopied" xml:space="preserve"><value>ID copied</value></data>
+  <data name="DownloadPreferenceFailed" xml:space="preserve"><value>Bridge could not save the download preference.</value></data>
+  <data name="DownloadUpdates" xml:space="preserve"><value>Download updates in the background</value></data>
+  <data name="Downloading" xml:space="preserve"><value>Downloading…</value></data>
+  <data name="DownloadingSetup" xml:space="preserve"><value>Downloading Setup…</value></data>
+  <data name="HideToTray" xml:space="preserve"><value>Hide to tray</value></data>
+  <data name="InstalledAppServer" xml:space="preserve"><value>Installed App Server</value></data>
+  <data name="InstalledVersions" xml:space="preserve"><value>Installed versions</value></data>
+  <data name="LoadingPhones" xml:space="preserve"><value>Loading phones…</value></data>
+  <data name="LocalPort" xml:space="preserve"><value>Local port</value></data>
+  <data name="ModeUnverified" xml:space="preserve"><value>Mode unverified</value></data>
+  <data name="NoNewerUpdate" xml:space="preserve"><value>No verified newer update is available for this installation.</value></data>
+  <data name="NoPhones" xml:space="preserve"><value>No phones paired yet</value></data>
+  <data name="NoVerifiedUpdates" xml:space="preserve"><value>No verified updates available</value></data>
+  <data name="OnThisPc" xml:space="preserve"><value>On this PC</value></data>
+  <data name="OpenBridge" xml:space="preserve"><value>Open Bridge</value></data>
+  <data name="OpeningDesktop" xml:space="preserve"><value>Bridge is opening Desktop.</value></data>
+  <data name="OrdinaryMode" xml:space="preserve"><value>Ordinary mode</value></data>
+  <data name="PairedPhones" xml:space="preserve"><value>Paired phones</value></data>
+  <data name="PairingBridgeNotReady" xml:space="preserve"><value>Start Codex Mobile Bridge and wait for it to connect to Codex.</value></data>
+  <data name="PairingCheckingAddress" xml:space="preserve"><value>Checking address…</value></data>
+  <data name="PairingCodeCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="PairingCodeLifetime" xml:space="preserve"><value>The code works once for 5 minutes. Keep it private.</value></data>
+  <data name="PairingComputerAddress" xml:space="preserve"><value>Computer address</value></data>
+  <data name="PairingConnectHeading" xml:space="preserve"><value>Connect your phone</value></data>
+  <data name="PairingCopyCode" xml:space="preserve"><value>Copy code</value></data>
+  <data name="PairingCopyFailed" xml:space="preserve"><value>Windows could not copy. Try again.</value></data>
+  <data name="PairingCopyLink" xml:space="preserve"><value>Copy pairing link</value></data>
+  <data name="PairingCreateInstructions" xml:space="preserve"><value>Create a QR code, then scan it in Codex Mobile on your phone.</value></data>
+  <data name="PairingCreateQr" xml:space="preserve"><value>Create QR code</value></data>
+  <data name="PairingEnterAddress" xml:space="preserve"><value>Enter the HTTPS address set up for this computer. The phone must be able to reach it.</value></data>
+  <data name="PairingExpired" xml:space="preserve"><value>This code expired. Create a new QR code.</value></data>
+  <data name="PairingInvalidOrigin" xml:space="preserve"><value>Enter an HTTPS address such as https://mobile.example.com.</value></data>
+  <data name="PairingInvitationFailed" xml:space="preserve"><value>Could not create an invitation. Check Codex Mobile Bridge and try again.</value></data>
+  <data name="PairingLinkCopied" xml:space="preserve"><value>Link copied</value></data>
+  <data name="PairingLinkInstructions" xml:space="preserve"><value>Send the link to your phone and paste it into Codex Mobile.</value></data>
+  <data name="PairingLocalOnly" xml:space="preserve"><value>Only local HTTPS was verified. Check access from your phone.</value></data>
+  <data name="PairingLocalOwner" xml:space="preserve"><value>Check the status of Codex Mobile Bridge on this computer and try again.</value></data>
+  <data name="PairingManualInstructions" xml:space="preserve"><value>Or choose Manually on your phone and enter the address above and this code.</value></data>
+  <data name="PairingPublicInternalRoute" xml:space="preserve"><value>Block public access to /internal/ before connecting.</value></data>
+  <data name="PairingPublicRoutes" xml:space="preserve"><value>Check that the HTTPS address forwards /healthz and /v1/ to Codex Mobile.</value></data>
+  <data name="PairingPublicTls" xml:space="preserve"><value>Windows could not verify the HTTPS certificate for this address.</value></data>
+  <data name="PairingPublicUnavailable" xml:space="preserve"><value>Check the address and the network connection on this computer.</value></data>
+  <data name="PairingQrAccessibleName" xml:space="preserve"><value>Pairing QR code</value></data>
+  <data name="PairingQrTooLarge" xml:space="preserve"><value>The QR code is too large. Use the link or code.</value></data>
+  <data name="PairingScanHeading" xml:space="preserve"><value>Scan the QR code</value></data>
+  <data name="PairingScanInstructions" xml:space="preserve"><value>In Codex Mobile on your phone, tap Scan QR code and confirm the address.</value></data>
+  <data name="PairingShowCode" xml:space="preserve"><value>Show code</value></data>
+  <data name="PairingShowQr" xml:space="preserve"><value>Show QR code</value></data>
+  <data name="PairingTimeLeft" xml:space="preserve"><value>Time left {0}</value></data>
+  <data name="PairingWithoutCamera" xml:space="preserve"><value>Connect without a camera</value></data>
+  <data name="PairingWithoutCameraHeading" xml:space="preserve"><value>Connect without a camera</value></data>
+  <data name="PhaseConflict" xml:space="preserve"><value>Another bridge owns this port or state</value></data>
+  <data name="PhaseError" xml:space="preserve"><value>Bridge needs attention</value></data>
+  <data name="PhaseReady" xml:space="preserve"><value>Connected to ChatGPT Desktop</value></data>
+  <data name="PhaseRecovering" xml:space="preserve"><value>Recovering bridge…</value></data>
+  <data name="PhaseSharedReady" xml:space="preserve"><value>Bridge connected to App Server</value></data>
+  <data name="PhaseStarting" xml:space="preserve"><value>Starting bridge…</value></data>
+  <data name="PhaseStopped" xml:space="preserve"><value>Bridge is stopped</value></data>
+  <data name="PhaseWaitingForAppServer" xml:space="preserve"><value>Waiting for shared App Server</value></data>
+  <data name="PhaseWaitingForDesktop" xml:space="preserve"><value>Waiting for ChatGPT Desktop</value></data>
+  <data name="PhoneAddress" xml:space="preserve"><value>Phone address</value></data>
+  <data name="PhoneAlreadyAbsent" xml:space="preserve"><value>The phone is already absent from the active list.</value></data>
+  <data name="PhoneListUnavailable" xml:space="preserve"><value>Phone list unavailable</value></data>
+  <data name="PhoneRevoked" xml:space="preserve"><value>Phone access revoked.</value></data>
+  <data name="Phones" xml:space="preserve"><value>Phones</value></data>
+  <data name="PortBusy" xml:space="preserve"><value>This port is busy. Choose another port.</value></data>
+  <data name="PortHelp" xml:space="preserve"><value>Default 8787. After a change update proxy, router or firewall forwarding rules.</value></data>
+  <data name="PortSaveFailed" xml:space="preserve"><value>The port could not be saved and started. The previous port is selected. Check the Bridge status.</value></data>
+  <data name="PreparingUpdate" xml:space="preserve"><value>Preparing update…</value></data>
+  <data name="Quit" xml:space="preserve"><value>Quit</value></data>
+  <data name="ReconnectPhone" xml:space="preserve"><value>To connect this phone again, create a new link or code.</value></data>
+  <data name="RefreshPhones" xml:space="preserve"><value>Refresh phones</value></data>
+  <data name="RestartBridge" xml:space="preserve"><value>Restart Bridge</value></data>
+  <data name="RestartDesktop" xml:space="preserve"><value>Restart Desktop…</value></data>
+  <data name="RestartInSharedMode" xml:space="preserve"><value>Restart in shared mode…</value></data>
+  <data name="RestartingBridge" xml:space="preserve"><value>Restarting Bridge…</value></data>
+  <data name="RevokeAccess" xml:space="preserve"><value>Revoke access</value></data>
+  <data name="RevokePhonePrompt" xml:space="preserve"><value>Revoke access for “{0}”?</value></data>
+  <data name="RevokeRefreshRequired" xml:space="preserve"><value>Could not confirm the revoke. Refresh the list before trying again.</value></data>
+  <data name="RevokeUnconfirmed" xml:space="preserve"><value>Revoke not confirmed. The list has been refreshed.</value></data>
+  <data name="RevokingAccess" xml:space="preserve"><value>Revoking access…</value></data>
+  <data name="Running" xml:space="preserve"><value>Running</value></data>
+  <data name="RunningAppServer" xml:space="preserve"><value>Running App Server</value></data>
+  <data name="SetDuringPairing" xml:space="preserve"><value>Set during pairing</value></data>
+  <data name="SetupDownloadPaused" xml:space="preserve"><value>Setup download paused. Bridge will retry.</value></data>
+  <data name="SetupDownloaded" xml:space="preserve"><value>Setup is downloaded.</value></data>
+  <data name="SetupOpen" xml:space="preserve"><value>Setup is open…</value></data>
+  <data name="SharedLauncherFailed" xml:space="preserve"><value>The shared Desktop launcher could not start. Run Setup to repair the Bridge installation.</value></data>
+  <data name="SharedLauncherUnverified" xml:space="preserve"><value>Could not verify the shared Desktop launcher. Check Desktop and the installed Bridge version.</value></data>
+  <data name="SharedModeOn" xml:space="preserve"><value>Shared mode is on</value></data>
+  <data name="ShowDetails" xml:space="preserve"><value>Show details</value></data>
+  <data name="StartDesktop" xml:space="preserve"><value>Start ChatGPT Desktop</value></data>
+  <data name="StartShared" xml:space="preserve"><value>Start in shared mode</value></data>
+  <data name="StartupChangeFailed" xml:space="preserve"><value>Windows startup was not changed. Check the existing Bridge login entry.</value></data>
+  <data name="StartupUnavailablePreview" xml:space="preserve"><value>Startup unavailable in Preview</value></data>
+  <data name="StoppingBridge" xml:space="preserve"><value>Stopping bridge…</value></data>
+  <data name="Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="UnnamedPhone" xml:space="preserve"><value>Unnamed phone</value></data>
+  <data name="UpdateBridge" xml:space="preserve"><value>Update Bridge</value></data>
+  <data name="UpdateCheckFailed" xml:space="preserve"><value>Update check failed. Try again.</value></data>
+  <data name="UpdateSignIn" xml:space="preserve"><value>Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.</value></data>
+  <data name="UpdateVerificationFailed" xml:space="preserve"><value>Bridge could not verify the release or open Setup. Try again from this Windows account.</value></data>
+  <data name="Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="VersionDetails" xml:space="preserve"><value>Version details</value></data>
+  <data name="WindowsCopyFailed" xml:space="preserve"><value>Windows could not copy. Try again.</value></data>
+</root>

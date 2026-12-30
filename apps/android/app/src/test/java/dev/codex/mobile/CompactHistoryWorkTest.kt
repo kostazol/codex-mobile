@@ -41,6 +41,12 @@ class CompactHistoryWorkTest {
             assertTrue(header.containsHistoryAnchor(row.key))
             assertEquals(row, open.single { it.containsHistoryAnchor(row.key) })
         }
+        val closedProjection = historyProjection(live)
+        val openProjection = historyProjection(live, setOf(header.key), closedProjection.source)
+        for (row in open.drop(1)) {
+            assertEquals(closedProjection.indexOf(header.key), closedProjection.restoredIndex(row.key))
+            assertEquals(openProjection.indexOf(row.key), openProjection.restoredIndex(row.key))
+        }
         // The server replaces an evolving group id without changing its logical edge.
         val changed = listOf(group('d', "edit")) + source.drop(1) + agent("four", "Calendar")
         assertEquals(header.key, conversationRows(state(changed)).single().key)

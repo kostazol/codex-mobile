@@ -7,32 +7,20 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.OutputStream
-import java.util.UUID
 import kotlin.coroutines.ContinuationInterceptor
 
-private const val SUBAGENT_READ_ONLY = "This agent conversation is read-only. Continue or direct its work from the parent conversation on your PC."
-private const val LOCAL_STATE_SAVE_ERROR = "Could not save local state."
+internal const val LOCAL_STATE_SAVE_ERROR = "Could not save local state."
 private const val LOCAL_CLEAR_ERROR = "Could not clear local data. Retry signing out."
-private const val DESKTOP_COMPOSER_RECHECK_MS = 10_000L
 
 internal class ConversationNotificationActions(
     val historyViewed: (PushUiBinding, String, HistoryPage) -> Unit = { _, _, _ -> },
@@ -44,8 +32,8 @@ internal class ConversationNotificationActions(
 class MobileController internal constructor(private val scope: CoroutineScope, private val computationDispatcher: CoroutineDispatcher,
     private val captureFactory: () -> PcmCapture, private val now: () -> Long, private val sessionOwner: MobileSessionOwner,
     startRecordingService: suspend (() -> Unit) -> AutoCloseable? = { null },
-    private val dictationProviderStore: DictationProviderStore? = null,
-    private val dictationProviderClient: DictationProviderClient? = null,
+    dictationProviderStore: DictationProviderStore? = null,
+    dictationProviderClient: DictationProviderClient? = null,
     private val newChatFiles: NewChatFiles? = null,
     private val draftAttachmentPreviews: DraftAttachmentPreviews = DraftAttachmentPreviews(),
     private val conversationNotifications: ConversationNotificationActions = ConversationNotificationActions()) {
@@ -105,33 +93,17 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     private val sessions = sessionOwner.sessions
+    private var selectionGeneration = 0
+    private var accountGeneration = 0
+    private var serverSelectionGeneration = 0
     internal val newChatCoordinator = NewChatDraftCoordinator(sessions, persistence, scope, now, newChatFiles,
         ::scheduleSave, ::openCreatedServerChat, outgoingMessages::acceptFirst)
     internal val newChatDrafts get() = newChatCoordinator.state
-    private val dictationProviderGate = Mutex()
-    private var dictationProviderSettings: DictationProviderSettings? = null
-    private var dictationStatusJob: Job? = null
-    private val dictationRouting = DictationRouting(
-        inspect = { origin ->
-            try {
-                sessions.authorizedOnWithIdentity(origin) { token, identity ->
-                    if (!identity.capabilities.dictation) DictationServerStatus.Unavailable
-                    else try {
-                        if (dictationAvailable(token)) DictationServerStatus.Available else DictationServerStatus.Unavailable
-                    } catch (error: ApiFailure) {
-                        if (error.status == 404) DictationServerStatus.Legacy else throw error
-                    }
-                }
-            } catch (error: ApiFailure) {
-                if (error.code == "codex_account_missing") DictationServerStatus.Unavailable else throw error
-            }
-        },
-        server = ::serverDictation,
-        fallback = ::providerDictation
-    )
-    private val quickServerActivity = CrossServerActiveCatalog { origin ->
-        sessions.authorizedOn(origin) { token -> checkNotNull(chats(token).body) }
-    }
+    private val newChatPreferences = NewChatPreferences(sessions, persistence, now, ::scheduleSave)
+    private val dictationRoutes = DictationRouteCoordinator(sessions, scope, mutable, { saved },
+        { serverSelectionGeneration }, dictationProviderStore, dictationProviderClient)
+    private val serverBrowser = ServerBrowser(sessions, persistence, mutable, { serverSelectionGeneration },
+        ::canChangeServer, ::scheduleSave)
     private val desktopApplication = DesktopApplicationCoordinator(sessions, scope, ::clearPrivate)
     internal val desktopApplicationState = desktopApplication.state
     internal val desktopApplicationActions: DesktopApplicationUiActions = desktopApplication
@@ -191,7 +163,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         },
         acceptedSend = { id, completed ->
             notificationTarget()?.let { (binding, epoch) -> conversationNotifications.messageAccepted(binding, epoch, id, completed) }
-            rememberMobileSendDestination(id)
+            newChatPreferences.rememberMobileSendDestination(knownChat(id))
         }, sentAttachments = { id, attachments ->
             val owner = saved.previewOwner()
             scope.launch { attachments.forEach { draftAttachmentPreviews.discard(owner, id, it) } }
@@ -232,8 +204,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         send = ::send, mainError = ::composerError, revoked = ::clearPrivate,
         changed = { next -> mutable.value = mutable.value.copy(recordedDictation = next.recorded, dictating = next.mainActive, dictationPreview = next.mainPreview,
             questionDictatingId = next.questionId, questionDictationPreview = next.questionPreview, questionDictationError = next.questionError) },
-        startRecordingService = startRecordingService, resolveTranscription = ::resolveDictation,
-        prepareCapture = ::prepareDictationCapture)
+        startRecordingService = startRecordingService, resolveTranscription = dictationRoutes::resolveDictation,
+        prepareCapture = dictationRoutes::prepareDictationCapture)
     private val newChatVoice: DictationCoordinator = DictationCoordinator(sessions, scope, captureFactory,
         context = {
             val view = newChatDrafts.value
@@ -251,7 +223,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             val source = sessions.captureServer(target.origin)
             DictationTranscriber { id, wav ->
                 if (saved.newChatProfile(target.origin)?.let(target::matches) != true) throw ApiFailure(401, "The selected pairing changed.")
-                val provider = providerDictation()
+                val provider = dictationRoutes.providerDictation()
                 try { source.authorized { transcribe(it, id, wav) } }
                 catch (error: ApiFailure) {
                     if (provider == null || error.status !in setOf(404, 501) && error.code != "codex_account_missing") throw error
@@ -304,7 +276,6 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             }
             override fun stopped() { mutable.value = mutable.value.copy(historyBusy = false, olderBusy = false) }
         }, computationDispatcher = computationDispatcher)
-    private var selectionGeneration = 0
     private val predictions by lazy {
         ComposerPredictionCoordinator(
             sessions = sessions,
@@ -323,11 +294,12 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         )
     }
     private val openedCompletionPushes = linkedSetOf<Triple<UiConnection, String?, String>>()
-    private var accountGeneration = 0
-    private var serverSelectionGeneration = 0
     private var changingServer = false
     private var readRecoveryJob: Job? = null
-    private var branchJob: Job? = null
+    private val branches = BranchCoordinator(sessions, persistence, mutable, scope, now, { accountGeneration },
+        ::persist, ::scheduleSave, ::openBranch, ::loadComposer)
+    private val turnRetries = TurnRetryCoordinator(sessions, mutable, scope, { selectionGeneration }, { accountGeneration },
+        { visible }, ::canChangeServer) { observations.refresh() }
     private val messageEdits by lazy {
         MessageEditCoordinator(
             sessions = sessions,
@@ -347,19 +319,24 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             turnEvents = ::turnEvents,
         )
     }
-    private var listPageJob: Job? = null
-    private var selectedLookup: Job? = null
-    private var nextSelectedLookupAt = 0L
+    private val chatCatalog = ChatCatalogCoordinator(sessions, persistence, mutable, scope, now,
+        currentSelection = { selectionGeneration }, currentAccount = { accountGeneration }, isVisible = { visible },
+        quickServerActivity = serverBrowser.activity, browseConnection = serverBrowser::browseConnection,
+        loadComposer = ::loadComposer, scheduleSave = ::scheduleSave, persistReadSnapshot = ::persistReadSnapshot,
+        reportFailure = { error, background -> failure(error, history = false, background = background) })
     private var saveJob: Job? = null
-    private var composerJob: Job? = null
-    private var composerConnectJob: Job? = null
-    private var composerLoadError: String? = null
-    private var desktopHandoffError: String? = null
-    private var nextDesktopComposerReadAt = 0L
-    private val composerRetry = ReadRetryBackoff()
-    private val composerReadMutex = Mutex()
-    private val settingsJobs = mutableMapOf<String, Job>()
+    private val composerSettings = ComposerSettingsCoordinator(sessions, persistence, mutable, scope, now,
+        selected = { selectionGeneration }, account = { accountGeneration }, isVisible = { visible },
+        isCommandPending = commands::isPending, visibleAttachments = ::visibleAttachments,
+        invalidateOwnerReads = ::invalidateOwnerReads, refreshQueueOwner = queueState::refreshOwnership,
+        persist = ::persist, scheduleSave = ::scheduleSave, clearPrivate = ::clearPrivate)
     private val status = SessionStatusCoordinator(scope, sessions, mutable, { visible }, { accountGeneration to selectionGeneration })
+    private val liveReads = LiveReadCoordinator(sessions, { saved.session?.capabilities?.liveEvents == true },
+        { state.value }, { selectionGeneration }, { visible }, ::refreshLiveObservers)
+    private fun refreshLiveObservers() {
+        observations.onLiveUpdate()
+        questions.onLiveUpdate()
+    }
     private val readScheduler: ReadObservationScheduler = ReadObservationScheduler(scope,
         availability = { ObservationAvailability(state.value.ready, !changingServer && saved.session != null) },
         reads = object : ApplicationReads {
@@ -372,75 +349,13 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             override fun begin() {
                 loadComposer(); refreshProjects(); startActivityPolling(); questions.startPolling(); startQueuePolling(); startTimelinePolling()
             }
-            override suspend fun refreshSecondaryReads(): Long? {
-                // Initial, manual and periodic reads share the same composer job.
-                composerJob?.takeIf { !it.isCompleted }?.join()
-                if (!visible) return null
-                val checkedAt = now()
-                val reading = state.value
-                val phase = reading.activity?.takeIf { reading.activityCurrent && it.threadId == reading.selectedId }?.phase
-                    ?: reading.selectedChat?.phase
-                val idleDesktop = reading.composer?.queueOnly == true && phase == "idle"
-                val awaitingComposer = reading.composer == null && reading.selectedId != null && !reading.isSubagent &&
-                    saved.session?.capabilities?.composer == true
-                if (checkedAt >= nextDesktopComposerReadAt && composerRetry.canRead(checkedAt) && composerJob?.isCompleted != false) {
-                    if (composerLoadError != null || idleDesktop || awaitingComposer) loadComposer(resetRetry = false)
-                    else observeChatSettings()
-                    composerJob?.takeIf { !it.isCompleted }?.join()
-                }
-                val remaining = nextDesktopComposerReadAt - now()
-                return if (remaining > 0) remaining.coerceAtMost(DESKTOP_COMPOSER_RECHECK_MS) else DESKTOP_COMPOSER_RECHECK_MS
-            }
+            override suspend fun refreshSecondaryReads() = composerSettings.refreshSecondaryReads()
             override fun projectChats(reset: Boolean) { projectState.loadProjectChats(reset) }
-            override suspend fun catalog(reset: Boolean) { refreshList(reset) }
+            override suspend fun catalog(reset: Boolean) { chatCatalog.refreshList(reset) }
             override suspend fun history(reset: Boolean) { refreshHistory(reset) }
-            override suspend fun observeLiveEvents(onConnected: () -> Unit, onChanged: () -> Unit): Boolean {
-                if (saved.session?.capabilities?.liveEvents != true) return false
-                val current = state.value
-                val selected = current.selectedId
-                val selection = selectionGeneration
-                val catalogRev = current.catalog?.revision
-                val historyRev = current.history?.takeIf { it.threadId == selected }?.revision
-                val activityRev = current.activity?.takeIf { current.activityCurrent && it.threadId == selected }?.revision
-                return try {
-                    authorized { token ->
-                        streamEvents(token, selected, catalogRev, historyRev, activityRev, onConnected = onConnected) { event ->
-                            if (selection != selectionGeneration || !visible) return@streamEvents
-                            if (event.activityChanged || event.historyChanged) {
-                                observations.onLiveUpdate()
-                                questions.onLiveUpdate()
-                            }
-                            onChanged()
-                        }
-                    }
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: ApiFailure) {
-                    if (failure.status == 404 || failure.status == 501) false else true
-                } catch (_: Exception) {
-                    true
-                }
-            }
-            override suspend fun waitForNextCycle(): Boolean {
-                if (saved.session?.capabilities?.liveEvents != true) return false
-                val current = state.value
-                val selected = current.selectedId
-                val catalogRev = current.catalog?.revision
-                val historyRev = current.history?.takeIf { it.threadId == selected }?.revision
-                val activityRev = current.activity?.takeIf { current.activityCurrent && it.threadId == selected }?.revision
-                if (catalogRev == null && historyRev == null && activityRev == null) return false
-                return try {
-                    authorized { token ->
-                        waitForChanges(token, selected, catalogRev, historyRev, activityRev, timeoutMs = 15_000)
-                    }
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    false
-                }
-            }
+            override suspend fun observeLiveEvents(onConnected: () -> Unit, onChanged: () -> Unit) =
+                liveReads.observe(onConnected, onChanged)
+            override suspend fun waitForNextCycle() = liveReads.waitForNextCycle()
             override suspend fun failed(error: Exception) { failure(error, state.value.selectedId != null, background = true) }
         })
     private val visible: Boolean get() = readScheduler.visible
@@ -491,7 +406,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 session?.capabilities?.projects == true)
         },
         persistLatest = ::persist, scheduleSave = ::scheduleSave, revoked = ::clearPrivate,
-        rememberChat = ::rememberSelectedChat, catalogChanged = { mutable.value = mutable.value.copy(catalog = it) },
+        rememberChat = chatCatalog::rememberSelectedChat, catalogChanged = { mutable.value = mutable.value.copy(catalog = it) },
         openChat = { select(it) }, createdChat = { mutable.value = mutable.value.copy(createdChatId = it) },
         changed = { next -> mutable.value = mutable.value.copy(projects = next.projects, projectsBusy = next.projectsBusy,
             projectsError = next.projectsError, projectQuery = next.projectQuery, selectedProjectId = next.selectedProjectId,
@@ -518,7 +433,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     private fun restorePrivateState() { scope.launch {
-        restoreDictationProvider()
+        dictationRoutes.restoreDictationProvider()
         try {
             sessionOwner.restore()
             restoreServerScreen()
@@ -538,7 +453,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         mutable.value = ScreenState(ready = true, session = saved.session, serverUrl = saved.serverUrl, catalog = saved.catalog,
             savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration,
             pinnedProjects = saved.pinnedProjects,
-            dictationProvider = dictationProviderSettings.toUiState(),
+            dictationProvider = dictationRoutes.provider,
             pairError = pairError, serverSwitchError = switchError,
             branch = saved.pendingBranch?.let { BranchState(it, uncertain = true) },
             selectedId = selected, history = history, retainedHistory = history != null,
@@ -673,8 +588,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 navigationWindows.clear()
                 changeSelection(chat.id, chat, null, emptyList())
             } else {
-                selectedLookup?.cancel()
-                updateSelectedMetadata(chat)
+                chatCatalog.cancelLookup()
+                chatCatalog.updateSelectedMetadata(chat)
             }
             chatOpened()
         }
@@ -758,9 +673,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     internal suspend fun observeQuickServerActivity(connections: List<FeedConnection>,
-        updated: (FeedConnection, FeedRead) -> Unit) = quickServerActivity.observe(connections) { connection, page ->
-        if (browseConnection(connection.origin) == connection) updated(connection, page)
-    }
+        updated: (FeedConnection, FeedRead) -> Unit) = serverBrowser.observeQuickServerActivity(connections, updated)
 
     internal fun confirmNewChatCatalogRows(rows: Set<Pair<String, String>>) {
         rows.groupBy({ it.first }, { it.second }).forEach { (origin, ids) ->
@@ -768,201 +681,33 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         }
     }
 
-    internal suspend fun observeComputerReachability(
-        origins: List<String>,
-        updated: (String, ComputerReachability) -> Unit
-    ) = coroutineScope {
-        val generation = serverSelectionGeneration
-        val probes = Semaphore(3)
-        for (origin in origins.distinct()) launch {
-            val result = probes.withPermit {
-                try { sessions.computerReachability(origin) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { ComputerReachability.Unverified }
-            }
-            if (generation == serverSelectionGeneration) updated(origin, result)
-        }
-    }
+    internal suspend fun observeComputerReachability(origins: List<String>, updated: (String, ComputerReachability) -> Unit) =
+        serverBrowser.observeComputerReachability(origins, updated)
 
-    internal fun refreshDictationServers() {
-        if (!state.value.privateStateRestored || dictationStatusJob?.isActive == true) return
-        dictationStatusJob = scope.launch(start = CoroutineStart.LAZY) {
-            mutable.update { it.copy(dictationCapabilitiesBusy = true) }
-            try { observeDictationServers() }
-            finally {
-                if (dictationStatusJob == currentCoroutineContext()[Job])
-                    mutable.update { it.copy(dictationCapabilitiesBusy = false) }
-            }
-        }
-        dictationStatusJob?.start()
-    }
+    internal fun refreshDictationServers() = dictationRoutes.refreshDictationServers()
+    internal suspend fun saveDictationProvider(endpoint: String, model: String, newApiKey: String?) =
+        dictationRoutes.saveDictationProvider(endpoint, model, newApiKey)
+    internal suspend fun clearDictationProvider() = dictationRoutes.clearDictationProvider()
 
-    private suspend fun observeDictationServers(stopAtPreferred: Boolean = false): Map<String, DictationServerStatus> {
-        val generation = serverSelectionGeneration
-        val origins = saved.serverOrigins()
-        val results = dictationRouting.observe(origins.sortedBy { it != saved.serverUrl }, stopAtPreferred)
-        if (generation == serverSelectionGeneration) mutable.update { current ->
-            current.copy(dictationServerStatuses = if (results.size == origins.size) results else current.dictationServerStatuses + results)
-        }
-        return results
-    }
-
-    private suspend fun resolveDictation(): DictationTranscriber {
-        val owner = sessions.captureOwner()
-        val statuses = observeDictationServers(stopAtPreferred = true)
-        owner()
-        return dictationRouting.select(statuses)
-    }
-
-    private suspend fun prepareDictationCapture() {
-        val statuses = state.value.dictationServerStatuses
-        val availabilityKnown = statuses.isNotEmpty() && statuses.values.all { it == DictationServerStatus.Unavailable }
-        if (dictationProviderSettings == null && (saved.session?.capabilities?.dictation != true || availabilityKnown))
-            resolveDictation()
-    }
-
-    private fun serverDictation(origin: String): DictationTranscriber {
-        val activeOrigin = saved.serverUrl
-        val source = sessions.captureServer(origin)
-        return DictationTranscriber { id, wav ->
-            try {
-                source.authorized { transcribe(it, id, wav) }
-            } catch (error: ApiFailure) {
-                if (error.status != 401 || origin == activeOrigin) throw error
-                throw DictationRouteFailure(DictationProblemKind.DictationServerConnection,
-                    "The selected dictation server requires pairing.", retryable = false)
-            } catch (_: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                throw DictationRouteFailure(DictationProblemKind.DictationServerConnection,
-                    "The selected dictation server changed.", retryable = false)
-            }
-        }
-    }
-
-    private fun providerDictation(): DictationTranscriber? {
-        val settings = dictationProviderSettings ?: return null
-        val client = dictationProviderClient ?: return null
-        return DictationTranscriber { id, wav ->
-            if (dictationProviderSettings != settings)
-                throw DictationRouteFailure(DictationProblemKind.ProviderChanged, "The dictation provider changed.", retryable = false)
-            client.transcribe(settings, id, wav)
-        }
-    }
-
-    private fun DictationProviderSettings?.toUiState() =
-        this?.let { DictationProviderUiState(it.endpoint, it.model, it.apiKey != null) } ?: DictationProviderUiState()
-
-    private suspend fun restoreDictationProvider() = dictationProviderGate.withLock {
-        try { dictationProviderSettings = dictationProviderStore?.load() }
-        catch (error: CancellationException) { throw error }
-        catch (_: Exception) { dictationProviderSettings = null }
-    }
-
-    internal suspend fun saveDictationProvider(endpoint: String, model: String, newApiKey: String?): Boolean =
-        updateDictationProvider {
-            val validated = validateDictationProviderSettings(endpoint, model, newApiKey)
-            val priorKey = dictationProviderSettings?.takeIf { it.endpoint == validated.endpoint }?.apiKey
-            validated.copy(apiKey = validated.apiKey ?: priorKey)
-        }
-
-    internal suspend fun clearDictationProvider(): Boolean = updateDictationProvider { null }
-
-    private suspend fun updateDictationProvider(change: () -> DictationProviderSettings?): Boolean {
-        val store = dictationProviderStore ?: return false
-        return dictationProviderGate.withLock {
-            try {
-                val next = change()
-                withContext(NonCancellable) {
-                    store.save(next)
-                    dictationProviderSettings = next
-                    mutable.update { it.copy(dictationProvider = next.toUiState()) }
-                }
-                true
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-
-    internal suspend fun quickServerChats(origin: String, project: String?, cursor: String?): ChatPage =
-        sessions.authorizedOn(origin) { token ->
-            val result = if (project == null) chats(token, cursor)
-            else projectChats(token, project.takeUnless { it == PROJECTLESS_FILTER }, project == PROJECTLESS_FILTER, cursor, null)
-            checkNotNull(result.body)
-        }
-
-    internal suspend fun quickServerSearch(origin: String, project: String?, query: String, cursor: String?): ChatPage =
-        sessions.authorizedOn(origin) { token ->
-            searchChats(token, query, project.takeUnless { it == PROJECTLESS_FILTER }, project == PROJECTLESS_FILTER, cursor)
-        }
-
-    internal suspend fun quickServerLookup(connection: FeedConnection, ids: List<String>): ChatPage? {
-        if (browseConnection(connection.origin) != connection) return null
-        val result = sessions.authorizedOn(connection.origin) { token -> (this as? ChatLookupApi)?.lookupChats(token, ids) }
-        return result.takeIf { browseConnection(connection.origin) == connection }
-    }
-
-    private suspend fun <T> onScheduler(origin: String, work: suspend MobileApi.(String) -> T): T =
-        sessions.authorizedOnWithIdentity(origin) { token, identity ->
-            if (!identity.capabilities.scheduledTasks) scheduledTasksUnavailable()
-            work(token)
-        }
-
-    internal suspend fun scheduledTasks(origin: String): ScheduledTaskList =
-        onScheduler(origin) { scheduledTasks(it) }
-
-    internal suspend fun scheduledTask(origin: String, id: String, cursor: String? = null): ScheduledTaskDetailPage =
-        onScheduler(origin) { scheduledTask(it, id, cursor) }
-
-    internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest): CreateThreadResult =
-        onScheduler(origin) { changeScheduledTask(it, request) }
-
-    internal suspend fun quickServerProjects(origin: String, cursor: String?, query: String? = null): ProjectPage =
-        sessions.authorizedOn(origin) { token -> checkNotNull(projects(token, cursor, query = query).body) }
-
-    internal fun browseConnection(origin: String): FeedConnection? {
-        val profile = saved.takeIf { it.serverUrl == origin }
-            ?: saved.inactiveServers.find { it.serverUrl == origin }
-        return profile?.session?.let { FeedConnection(origin, it.serverId, it.deviceId, it.accountEpoch) }
-    }
-
-    internal fun browsePins(connection: FeedConnection): List<Project> =
-        saved.takeIf { it.serverUrl == connection.origin }?.pinnedProjects
-            ?: saved.inactiveServers.find { it.serverUrl == connection.origin }?.pinnedProjects.orEmpty()
-
-    internal fun setBrowsePin(connection: FeedConnection, project: Project, pinned: Boolean): List<Project> {
-        val pins = browsePins(connection)
-        if (!canChangeServer() || browseConnection(connection.origin) != connection) return pins
-        val updated = if (pinned) {
-            if (!project.canPin() || pins.size >= MAX_PINNED_PROJECTS || pins.any { it.id == project.id }) return pins
-            listOf(project) + pins
-        } else pins.filterNot { it.id == project.id }
-        return savePins(connection, updated)
-    }
-
-    internal fun refreshPinNames(connection: FeedConnection, projects: List<Project>): List<Project> {
-        val known = projects.filter(Project::canPin).associateBy(Project::id)
-        val updated = browsePins(connection).map { known[it.id] ?: it }
-        return savePins(connection, updated)
-    }
-
-    private fun savePins(connection: FeedConnection, updated: List<Project>): List<Project> {
-        if (browseConnection(connection.origin) != connection) return emptyList()
-        val pins = browsePins(connection)
-        if (!canChangeServer() || pins == updated) return pins
-        if (saved.serverUrl == connection.origin) {
-            saved = saved.copy(pinnedProjects = updated)
-            mutable.update { it.copy(pinnedProjects = updated) }
-        } else {
-            saved = saved.copy(inactiveServers = saved.inactiveServers.map {
-                if (it.serverUrl == connection.origin) it.copy(pinnedProjects = updated) else it
-            })
-        }
-        scheduleSave()
-        return updated
-    }
+    internal suspend fun quickServerChats(origin: String, project: String?, cursor: String?) =
+        serverBrowser.quickServerChats(origin, project, cursor)
+    internal suspend fun quickServerSearch(origin: String, project: String?, query: String, cursor: String?) =
+        serverBrowser.quickServerSearch(origin, project, query, cursor)
+    internal suspend fun quickServerLookup(connection: FeedConnection, ids: List<String>) =
+        serverBrowser.quickServerLookup(connection, ids)
+    internal suspend fun scheduledTasks(origin: String) = serverBrowser.scheduledTasks(origin)
+    internal suspend fun scheduledTask(origin: String, id: String, cursor: String? = null) =
+        serverBrowser.scheduledTask(origin, id, cursor)
+    internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest) =
+        serverBrowser.changeScheduledTask(origin, request)
+    internal suspend fun quickServerProjects(origin: String, cursor: String?, query: String? = null) =
+        serverBrowser.quickServerProjects(origin, cursor, query)
+    internal fun browseConnection(origin: String) = serverBrowser.browseConnection(origin)
+    internal fun browsePins(connection: FeedConnection) = serverBrowser.browsePins(connection)
+    internal fun setBrowsePin(connection: FeedConnection, project: Project, pinned: Boolean) =
+        serverBrowser.setBrowsePin(connection, project, pinned)
+    internal fun refreshPinNames(connection: FeedConnection, projects: List<Project>) =
+        serverBrowser.refreshPinNames(connection, projects)
 
     private fun canChangeServer(): Boolean {
         val cleanup = sessionOwner.logoutCleanup.value
@@ -983,7 +728,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (threadId != null && state.value.selectedId != threadId) {
             changeSelection(threadId, chat ?: knownChat(threadId), null, emptyList(), validateIdentity = true)
         } else {
-            if (chat != null && chat.id == threadId) updateSelectedMetadata(chat)
+            if (chat != null && chat.id == threadId) chatCatalog.updateSelectedMetadata(chat)
             if (visible) foreground()
         }
         if (threadId != null) {
@@ -1008,20 +753,21 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         predictions.clear()
         mutable.update { it.copy(pendingPushPrediction = null) }
         desktopApplication.clear(currentJob)
-        dictationStatusJob?.cancel()
+        dictationRoutes.clear()
         readScheduler.stop(currentJob)
         if (readRecoveryJob != currentJob) readRecoveryJob?.cancel()
         downloadSelection++
         clearMessageMedia(currentJob)
         voice.clear(currentJob)
         rootHistory.stop(currentJob); timeline.clear(currentJob); observations.clear(currentJob); agents.clear(currentJob); commands.clear(currentJob); queueState.clear(currentJob); accountGeneration++; selectionGeneration++; status.clear(currentJob); navigationWindows.clear()
-        listOfNotNull(branchJob, listPageJob, selectedLookup, saveJob, composerJob, composerConnectJob).filter { it != currentJob }.forEach { it.cancel() }
+        branches.clear(currentJob)
+        chatCatalog.stop(currentJob)
+        if (saveJob != currentJob) saveJob?.cancel()
+        composerSettings.clear(currentJob)
         messageEdits.clear(currentJob)
-        composerLoadError = null; desktopHandoffError = null; nextDesktopComposerReadAt = 0; composerRetry.reset()
         projectState.clear(currentJob)
         chatNames.clear(currentJob)
         questions.clear(currentJob)
-        settingsJobs.values.toList().filter { it != currentJob }.forEach { it.cancel() }; settingsJobs.clear()
         goals.clear(currentJob)
         uploads.clear(currentJob)
         voice.resetLegacy()
@@ -1043,7 +789,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         val epoch = accountGeneration
         sessionOwner.logoutCleanup.update { it.copy(localPending = true, localBusy = true) }
         mutable.value = ScreenState(ready = true, keepAwake = saved.keepAwake, theme = saved.theme, pairError = message,
-            dictationProvider = dictationProviderSettings.toUiState(),
+            dictationProvider = dictationRoutes.provider,
             savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration)
         showLogoutCleanup()
         try {
@@ -1098,12 +844,30 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     fun background() {
         readScheduler.background()
-        selectedLookup?.cancel()
         mutable.update { it.copy(pendingPushPrediction = null) }
         commands.stopReceiptRead()
         voice.background()
         newChatVoice.background()
-        readRecoveryJob?.cancel(); mutable.value = mutable.value.copy(readRecoveryPending = false); goals.background(); clearMessageMedia(); stopTimelines(); closeSubagents(); observations.clearDetails(); observations.stop(); questions.stopObservation(); queueState.stopObservation(); rootHistory.stop(); listPageJob?.cancel(); composerJob?.cancel(); projectState.stopObservation(); selectionGeneration++; status.clear(); mutable.value = mutable.value.copy(historyBusy = false, listBusy = false, catalogCurrent = false, olderBusy = false, composerBusy = false, activityBusy = false, activityCurrent = false, queueBusy = false, queueCurrent = false, freshness = "Saved snapshot"); scheduleSave()
+        readRecoveryJob?.cancel()
+        mutable.value = mutable.value.copy(readRecoveryPending = false)
+        goals.background()
+        clearMessageMedia()
+        stopTimelines()
+        closeSubagents()
+        observations.clearDetails()
+        observations.stop()
+        questions.stopObservation()
+        queueState.stopObservation()
+        rootHistory.stop()
+        chatCatalog.stop()
+        composerSettings.stopRead()
+        projectState.stopObservation()
+        selectionGeneration++
+        status.clear()
+        mutable.value = mutable.value.copy(historyBusy = false, listBusy = false, catalogCurrent = false, olderBusy = false,
+            composerBusy = false, activityBusy = false, activityCurrent = false, queueBusy = false, queueCurrent = false,
+            freshness = "Saved snapshot")
+        scheduleSave()
     }
     fun retry() { foreground() }
     /** One read-only recovery pass. A committed message receipt can settle its exact pending send. */
@@ -1137,7 +901,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 val observationReads = async { observations.awaitReads() }
                 val queueReads = async { queueState.awaitRead() }
                 val questionReads = async { questions.awaitRead() }
-                (requested + observationReads + queueReads + questionReads + listOfNotNull(composerJob)).distinct().joinAll()
+                (requested + observationReads + queueReads + questionReads + listOfNotNull(composerSettings.currentRead)).distinct().joinAll()
                 val mediaTargets = failures.mapNotNull { it.media }
                 if (mediaTargets.isNotEmpty()) state.first { current -> current.selectedId != id || mediaTargets.none { current.messageMedia[it]?.busy == true } }
             } finally {
@@ -1163,62 +927,16 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal fun startNewChatDraft(origin: String? = null, projectFilter: String? = null,
         sourceChat: Chat? = null, projectName: String? = null) {
         if (!canChangeServer()) return
-        val remembered = saved.lastMobileDestinations.values.sortedByDescending { it.sentAt }.firstNotNullOfOrNull {
-            saved.lastMobileDestination(it.destination.origin)
-        }
-        val targetOrigin = origin ?: remembered?.origin ?: saved.serverUrl.takeIf { saved.session != null }
-            ?: saved.serverOrigins().singleOrNull() ?: return
-        val pairing = saved.newChatDestination(targetOrigin) ?: return
-        val destination = when {
-            sourceChat != null -> draftDestinationForChat(pairing, sourceChat, useSource = true)
-            projectFilter != null -> pairing.withProject(projectFilter, projectName ?:
-                saved.newChatProfile(targetOrigin)?.projects?.projects?.find { it.id == projectFilter }?.name)
-            else -> saved.lastMobileDestination(targetOrigin) ?: if (origin == null && targetOrigin == saved.serverUrl)
-                state.value.selectedChat?.let { draftDestinationForChat(pairing, it) } ?: pairing else pairing
-        }
+        val destination = newChatPreferences.destination(origin, projectFilter, sourceChat, projectName,
+            state.value.selectedChat) ?: return
         cancelRecordedDictation()
         newChatCoordinator.start(destination)
     }
 
-    private fun draftDestinationForChat(pairing: NewChatDestination, chat: Chat, useSource: Boolean = false): NewChatDestination {
-        val filter = chat.projectId ?: PROJECTLESS_FILTER.takeIf { chat.project == null && chat.projectMembershipKnown }
-        return pairing.withProject(filter, chat.project, chat.id.takeIf { filter != null && useSource })
-    }
-
-    private fun rememberMobileSendDestination(threadId: String) {
-        val pairing = saved.newChatDestination(saved.serverUrl) ?: return
-        val target = knownChat(threadId)?.let { draftDestinationForChat(pairing, it) } ?: pairing
-        saved = saved.recordMobileDestination(LastMobileDestination(target, now()))
-        scheduleSave()
-    }
-
-    internal fun newChatDefault(origin: String): NewChatModelChoice? = saved.newChatDefaultChoice(origin)
-
-    internal suspend fun newChatDefaultOptions(origin: String): NewChatDefaultOptions {
-        val target = saved.newChatDestination(origin)
-            ?: throw ApiFailure(503, "Choose a paired PC.")
-        val source = sessions.captureServer(origin)
-        val models = source.authorized { token ->
-            newComposer(token).models.filter(ComposerModel::supportsDraftEffort).distinctBy(ComposerModel::id)
-        }
-        if (saved.newChatProfile(origin)?.let(target::matches) != true)
-            throw ApiFailure(409, "The selected PC pairing changed.")
-        return NewChatDefaultOptions(target, models)
-    }
-
-    internal fun setNewChatDefault(options: NewChatDefaultOptions, choice: NewChatModelChoice?): Boolean {
-        val target = options.target
-        val profile = saved.newChatProfile(target.origin)?.takeIf(target::matches) ?: return false
-        if (choice != null && !ComposerOptions(models = options.models).supportsDraftChoice(choice)) return false
-        val updated = choice?.let { NewChatDefault(target, it) }
-        if (profile.newChatDefault == updated) return true
-        saved = if (saved.serverUrl == target.origin && saved.session != null) saved.copy(newChatDefault = updated)
-        else saved.copy(inactiveServers = saved.inactiveServers.map {
-            if (target.matches(it)) it.copy(newChatDefault = updated) else it
-        })
-        scheduleSave()
-        return true
-    }
+    internal fun newChatDefault(origin: String) = newChatPreferences.newChatDefault(origin)
+    internal suspend fun newChatDefaultOptions(origin: String) = newChatPreferences.newChatDefaultOptions(origin)
+    internal fun setNewChatDefault(options: NewChatDefaultOptions, choice: NewChatModelChoice?) =
+        newChatPreferences.setNewChatDefault(options, choice)
 
     internal fun resumeNewChatDraft(id: String) {
         if (!canChangeServer()) return
@@ -1293,31 +1011,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         scheduleSave()
     }
 
-    fun branchFromMessage(turnId: String, message: Message) {
-        val snapshot = state.value; val id = snapshot.selectedId ?: return
-        if (!canBranchMessage(snapshot, turnId, message) || branchJob?.isActive == true) return
-        val pending = saved.pendingBranch ?: run {
-            // Freeze what the user sees at the tap. The fork request itself never changes settings.
-            val options = snapshot.composer
-            val choice = completeDraftChoice(snapshot.selectedModel, snapshot.selectedEffort)
-                ?.takeIf { options == null || !options.queueOnly && options.supportsDraftChoice(it) }
-            PendingBranch(id, BranchRequest(UUID.randomUUID().toString(), turnId, message.id), choice)
-        }
-        if (pending.sourceId != id || pending.request.turnId != turnId || pending.request.messageId != message.id) {
-            mutable.value = mutable.value.copy(branch = BranchState(pending, uncertain = true)); return
-        }
-        saved = saved.copy(pendingBranch = pending); runBranch(pending)
-    }
-    fun retryBranch() { saved.pendingBranch?.let { if (branchJob?.isActive != true) runBranch(it) } }
-    fun dismissBranch(forget: Boolean = false) {
-        if (branchJob?.isActive == true) return
-        if (forget) { saved = saved.copy(pendingBranch = null); scheduleSave() }
-        mutable.value = mutable.value.copy(branch = null)
-    }
-    fun openCreatedBranch() {
-        val branch = state.value.branch ?: return
-        branch.created?.let { openBranch(branch.pending.sourceId, it) }
-    }
+    fun branchFromMessage(turnId: String, message: Message) = branches.branchFromMessage(turnId, message)
+    fun retryBranch() = branches.retryBranch()
+    fun dismissBranch(forget: Boolean = false) = branches.dismissBranch(forget)
+    fun openCreatedBranch() = branches.openCreatedBranch()
     private fun openBranch(sourceId: String, chat: Chat) {
         val parent = state.value.selectedChat?.takeIf { it.id == sourceId }
         if (parent != null) {
@@ -1328,41 +1025,6 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             changeSelection(chat.id, chat, null, parents)
         } else select(chat.id)
         mutable.value = mutable.value.copy(branch = null, createdChatId = chat.id)
-    }
-    private fun runBranch(pending: PendingBranch) {
-        if (branchJob?.isActive == true) return
-        val generation = accountGeneration; val origin = state.value.selectedId
-        mutable.value = mutable.value.copy(branch = BranchState(pending, busy = true))
-        branchJob = scope.launch {
-            try {
-                persist()
-                val result = authorized { this.branch(it, pending.sourceId, pending.request) }
-                if (generation != accountGeneration || saved.session == null) return@launch
-                require(result.operationId == pending.request.operationId && result.action == "branch")
-                if (result.status != "accepted") { mutable.value = mutable.value.copy(branch = BranchState(pending, uncertain = true)); return@launch }
-                val chat = requireNotNull(result.thread)
-                require(chat.id != pending.sourceId)
-                val catalog = (saved.catalog ?: ChatPage(1, emptyList(), emptyList(), revision = "branch", observedAt = now(), activityCoverage = "observed")).let { it.copy(recent = listOf(chat) + it.recent.filterNot { row -> row.id == chat.id }) }
-                saved = saved.copy(pendingBranch = null, catalog = catalog)
-                    .rememberCreatedChatChoice(chat.id, pending.choice)
-                mutable.value = mutable.value.copy(catalog = catalog)
-                when (state.value.selectedId) {
-                    chat.id -> {
-                        mutable.value = mutable.value.copy(branch = null)
-                        loadComposer()
-                    }
-                    origin -> openBranch(pending.sourceId, chat)
-                    else -> mutable.value = mutable.value.copy(branch = BranchState(pending, created = chat))
-                }
-                persist()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (generation != accountGeneration || saved.session == null) return@launch
-                val uncertain = error !is ApiFailure || error.status == 0 || error.status >= 500 || error.code == "source_changed"
-                if (!uncertain) { saved = saved.copy(pendingBranch = null); scheduleSave() }
-                mutable.value = mutable.value.copy(branch = BranchState(pending, error = error.message, uncertain = uncertain))
-            }
-        }
     }
     fun retryChatCreation() = projectState.retryChatCreation()
     fun dismissChatCreation(forget: Boolean = false) = projectState.dismissChatCreation(forget)
@@ -1410,63 +1072,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         return path
     }
 
-    fun retryTurn(turnId: String) {
-        val current = state.value
-        val progress = current.activityProgressUi()
-        if (progress.failure?.turnId != turnId || !progress.failure.canRetry ||
-            progress.retry?.let { it.busy || it.locked } == true || current.continuingInterruptedTurn) return
-        submitTurnRetry(current, turnId, continuingInterrupted = false)
-    }
-
-    internal fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String): Boolean {
-        val current = state.value
-        val continuation = current.composerUi().continueAction ?: return false
-        if (!visible || !canChangeServer() || continuation.owner != owner || continuation.turnId != turnId || !continuation.enabled) return false
-        submitTurnRetry(current, turnId, continuingInterrupted = true)
-        return true
-    }
-
-    private fun submitTurnRetry(current: ScreenState, turnId: String, continuingInterrupted: Boolean) {
-        val id = current.selectedId ?: return
-        val epoch = accountGeneration
-        val generation = selectionGeneration
-        val attempt = TurnRetryState(id, turnId, busy = true, continuingInterrupted = continuingInterrupted)
-        mutable.value = current.copy(turnRetry = attempt)
-        scope.launch {
-            fun stillSelected() = epoch == accountGeneration && generation == selectionGeneration && state.value.selectedId == id
-            fun ownsAttempt() = epoch == accountGeneration && state.value.turnRetry === attempt
-            try {
-                if (!stillSelected()) {
-                    if (ownsAttempt()) mutable.value = mutable.value.copy(turnRetry = null)
-                    return@launch
-                }
-                val result = authorized {
-                    if (continuingInterrupted) {
-                        if (!visible || !canChangeServer() || !stillSelected() || state.value.composerUi().continueAction?.turnId != turnId) {
-                            throw CancellationException("Continuation target changed.")
-                        }
-                        this.continueInterruptedTurn(it, id, turnId)
-                    } else this.retryTurn(it, id, turnId)
-                }
-                require(result.action == "retry_turn" && result.status in setOf("accepted", "uncertain"))
-                if (ownsAttempt()) mutable.value = mutable.value.copy(turnRetry =
-                    attempt.copy(busy = false, locked = true, uncertain = result.status == "uncertain"))
-            } catch (error: Exception) {
-                if (error is CancellationException) {
-                    if (continuingInterrupted && ownsAttempt()) mutable.value = mutable.value.copy(turnRetry = null)
-                    throw error
-                }
-                if (ownsAttempt()) {
-                    val latest = state.value
-                    val issue = if (continuingInterrupted && stillSelected()) desktopCompatibilityIssue(error) else null
-                    mutable.value = latest.copy(turnRetry = attempt.copy(busy = false, failed = issue == null),
-                        composerCompatibilityIssue = issue ?: latest.composerCompatibilityIssue)
-                }
-            } finally {
-                if (stillSelected()) observations.refresh()
-            }
-        }
-    }
+    fun retryTurn(turnId: String) = turnRetries.retryTurn(turnId)
+    internal fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String) =
+        turnRetries.continueInterruptedTurn(owner, turnId)
     fun openGoal() = goals.openGoal()
     fun closeGoal() = goals.closeGoal()
     fun beginGoalComposer(edit: Boolean = false) {
@@ -1539,76 +1147,6 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         // Replace the transport and revalidate identity. A network change is not a new selection.
         if (visible) foreground(preserveHistory = true)
     }
-    private fun rememberSelectedChat(page: ChatPage) {
-        if (page.refreshing) return
-        val summary = (page.priority + page.recent).find { it.id == state.value.selectedId } ?: return
-        selectedLookup?.cancel()
-        saved = saved.copy(selectedChatSummary = summary)
-        mutable.value = mutable.value.copy(selectedChatSummary = summary)
-    }
-    private fun updateSelectedMetadata(row: Chat?) {
-        val previous = state.value.selectedChat
-        val next = if (row != null) previous?.withCatalogMetadata(row) ?: row
-            else previous?.copy(projectId = null, project = null, projectMembershipKnown = false)
-        if (next != previous) {
-            saved = saved.copy(selectedChatSummary = next)
-            mutable.update { it.copy(selectedChatSummary = next) }
-            scheduleSave()
-        }
-    }
-    private fun refreshOlderSelection(first: ChatPage, reset: Boolean) {
-        val id = state.value.selectedId ?: return
-        if (state.value.isSubagent || !first.refreshing && (first.priority.any { it.id == id } || first.recent.any { it.id == id })) return
-        if (!reset && (selectedLookup?.isActive == true || now() < nextSelectedLookupAt)) return
-        val owner = selectionGeneration
-        nextSelectedLookupAt = now() + 10_000
-        selectedLookup?.cancel()
-        selectedLookup = scope.launch {
-            try {
-                val page = withTimeoutOrNull(8_000) {
-                    authorized { token -> (this as? ChatLookupApi)?.lookupChats(token, listOf(id)) }
-                } ?: return@launch
-                currentCoroutineContext().ensureActive()
-                if (!page.refreshing && visible && owner == selectionGeneration && state.value.selectedId == id)
-                    updateSelectedMetadata(page.recent.singleOrNull { it.id == id })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // This optional read must not undo the authenticated catalog or the open history.
-            }
-        }
-    }
-    private suspend fun refreshList(reset: Boolean, force: Boolean = false) {
-        val epoch = accountGeneration; val current = saved.catalog
-        val request = quickServerActivity.beginRead()
-        mutable.value = mutable.value.copy(listBusy = true)
-        try {
-            val response = authorized { this.chats(it, revision = if (force) null else current?.revision) }
-            currentCoroutineContext().ensureActive()
-            if (epoch != accountGeneration) return
-            if (!response.notModified) {
-                val next = response.body!!; saved = saved.copy(catalog = next)
-                val visiblePage = state.value.catalog
-                val displayed = if (reset || visiblePage == null ||
-                    next.catalogState != null && next.nextCursor != current?.nextCursor) next
-                    else visiblePage.refreshHead(next, visiblePage.recent.size > 10)
-                val previousPhase = mutable.value.selectedChat?.phase
-                mutable.value = mutable.value.copy(catalog = displayed)
-                rememberSelectedChat(next)
-                browseConnection(saved.serverUrl)?.let { quickServerActivity.publish(it, request, next) }
-                if (previousPhase != null && previousPhase != mutable.value.selectedChat?.phase) loadComposer()
-            } else if (reset) {
-                mutable.value = mutable.value.copy(catalog = current)
-                if (current != null && !current.refreshing)
-                    (current.priority + current.recent).find { it.id == state.value.selectedId }?.let(::updateSelectedMetadata)
-            }
-            saved.catalog?.let { refreshOlderSelection(it, reset) }
-            val retryLocalSave = state.value.historyError == LOCAL_STATE_SAVE_ERROR || state.value.listError == LOCAL_STATE_SAVE_ERROR
-            mutable.value = mutable.value.copy(listBusy = false, catalogCurrent = saved.catalog?.refreshing == false, listError = null,
-                backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Catalog, null))
-            if (!response.notModified || retryLocalSave) persistReadSnapshot()
-        } catch (error: Exception) { failure(error, false, background = true); throw error }
-    }
     fun select(id: String?) {
         if (id != null) newChatCoordinator.boundDraft(saved.serverUrl, id)?.let { reopenNewChatDraft(it); return }
         if (!dismissVisibleNewChat()) return
@@ -1623,14 +1161,14 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
 
     private fun changeSelection(id: String?, summary: Chat?, subagent: SubagentSummary?, parents: List<ParentChat>,
         restoredHistory: HistoryPage? = null, validateIdentity: Boolean = false) {
-        selectedLookup?.cancel()
+        chatCatalog.cancelLookup()
         downloadSelection++
         chatNames.selectionChanged()
         cancelRecordedDictation()
         stopTimelines()
         agents.clear()
         observations.clearDetails(); observations.stop(); clearMessageMedia()
-        selectionGeneration++; status.clear(); queueState.stopObservation(); readScheduler.stop(); rootHistory.stop(); composerJob?.cancel()
+        selectionGeneration++; status.clear(); queueState.stopObservation(); readScheduler.stop(); rootHistory.stop(); composerSettings.stopRead()
         saved = saved.copy(selectedId = id, selectedChatSummary = summary, selectedSubagent = subagent, parentChats = parents)
         val history = restoredHistory ?: saved.snapshots[id]?.page
         val retainedTimelines = navigationWindows.takeTimelines(id) ?: restoredTimelines(id)
@@ -1669,28 +1207,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal fun revealLatestHistory() { if (visible && state.value.historyNewerAvailable) rootHistory.requestLatest(reset = true) }
     private suspend fun refreshHistory(reset: Boolean) = rootHistory.refresh(reset)
     fun older() = rootHistory.earlier()
-    fun moreChats() {
-        if (listPageJob?.isActive == true || state.value.listBusy) return
-        val current = state.value.catalog ?: return; val cursor = current.nextCursor ?: return
-        val epoch = accountGeneration
-        listPageJob = scope.launch {
-            mutable.value = mutable.value.copy(listBusy = true)
-            try {
-                val next = try {
-                    authorized { this.chats(it, cursor) }.body!!
-                } catch (expired: ApiFailure) {
-                    if (!expired.isCatalogExpired()) throw expired
-                    if (epoch == accountGeneration && state.value.catalog === current) refreshList(reset = true, force = true)
-                    return@launch
-                }
-                if (epoch != accountGeneration || state.value.catalog !== current) return@launch
-                val priorityIds = next.priority.map { it.id }.toSet()
-                mutable.value = mutable.value.copy(catalog = next.copy(recent = (current.recent + next.recent).distinctBy { it.id }.filter { it.id !in priorityIds },
-                    revision = current.revision), catalogCurrent = state.value.catalogCurrent && !next.refreshing, listBusy = false, listError = null,
-                    backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Catalog, null))
-            } catch (error: Exception) { if (epoch == accountGeneration) failure(error, false) }
-        }
-    }
+    fun moreChats() = chatCatalog.moreChats()
     internal suspend fun observeComposerPredictions(owner: HistoryThreadOwner) = predictions.observe(owner)
     internal fun requestComposerPrediction(target: ComposerPredictionTarget) = predictions.request(target)
     internal fun dismissComposerPrediction(target: ComposerPredictionTarget) = predictions.dismiss(target)
@@ -1727,10 +1244,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         scheduleSave()
     }
 
-    fun composerError(message: String?) {
-        desktopHandoffError = null
-        mutable.value = mutable.value.copy(composerError = message, composerErrorIsLoad = false, composerHandoffWaiting = false)
-    }
+    fun composerError(message: String?) = composerSettings.composerError(message)
     fun dictating(active: Boolean) = voice.dictating(active)
     fun dictationPreview(value: String) = voice.preview(value)
     fun startMainDictation() = voice.startMain()
@@ -1748,175 +1262,24 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         goals.select(id)
         closeActivityDetail()
         voice.resetLegacy(clearError = true)
-        composerLoadError = null
-        desktopHandoffError = null
-        nextDesktopComposerReadAt = 0
         questions.select(id)
         queueState.select()
         mutable.value = mutable.value.copy(questionDictatingId = null, questionDictationPreview = "", questionDictationError = null)
-        val selection = saved.composerSelections[id] ?: ComposerSelection()
-        mutable.value = mutable.value.copy(composer = null, composerBusy = false, composerErrorIsLoad = false, composerHandoffWaiting = false,
-            speedChanges = saved.snapshots[id]?.speedChanges.orEmpty(), speedObservationFailed = false,
-            composerError = commands.recoveryMessage(id), composerCompatibilityIssue = null,
-            selectedModel = selection.model, selectedEffort = selection.effort, selectedMode = selection.mode, selectedPluginIds = selection.pluginIds, selectedPermission = selection.permission,
-            attachments = visibleAttachments(id), settingsBusy = settingsJobs[id]?.isActive == true, dictating = false, dictationPreview = "")
+        composerSettings.showDraft(id, commands.recoveryMessage(id))
         commands.select(); uploads.select()
     }
-    fun refreshComposer() = loadComposer(background = false)
+    private fun loadComposer() { composerSettings.load() }
+    fun refreshComposer() = composerSettings.refreshComposer()
     internal fun questionConversationVisible(threadId: String, visible: Boolean) = questions.conversationVisible(threadId, visible)
     /** Explicit editing/settings interaction, separate from background observation. */
-    fun connectComposer() = loadComposer(ComposerConnect.Settings)
-    internal fun connectDesktopHandoff() {
-        val current = state.value
-        if (current.session?.capabilities?.sessionConnect != true || !current.composer.offersDesktopHandoff || current.isSubagent || current.queueEdit != null ||
-            current.goalEditor != null || current.recordedDictation != null || current.sending ||
-            current.pendingSend || current.pendingStop || current.commandUncertain || current.queueMutating || current.pendingQueueMutation) return
-        loadComposer(ComposerConnect.DesktopHandoff)
-    }
+    fun connectComposer() = composerSettings.connectComposer()
+    internal fun connectDesktopHandoff() = composerSettings.connectDesktopHandoff()
     private fun invalidateOwnerReads() {
         goals.invalidateOwnership()
         questions.stopObservation()
         questions.startPolling()
     }
 
-    private fun invalidateOnComposerModeChange(options: ComposerOptions) {
-        val previous = state.value.composer ?: return
-        if (previous.queueOnly != options.queueOnly) invalidateOwnerReads()
-    }
-
-    private enum class ComposerConnect { Settings, DesktopHandoff }
-
-    /** Read options for the current foreground owner without connecting or writing settings. */
-    private fun observeChatSettings() {
-        val current = state.value
-        if (!visible || current.composer?.queueOnly != false || current.isSubagent || current.composerBusy ||
-            current.settingsBusy || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain ||
-            composerJob?.isCompleted == false || composerLoadError != null || !composerRetry.canRead(now())) return
-        loadComposer(resetRetry = false, observation = true)
-    }
-
-    private fun rememberSpeedChange(id: String, options: ComposerOptions) {
-        val current = state.value
-        val change = current.speedTransition(id, options) ?: return
-        val changes = (current.speedChanges + change).takeLast(32)
-        mutable.value = current.copy(speedChanges = changes)
-        val snapshot = saved.snapshots[id] ?: return
-        saved = saved.copy(snapshots = saved.snapshots + (id to snapshot.copy(speedChanges = changes)))
-        scheduleSave()
-    }
-
-    private fun loadComposer(connection: ComposerConnect? = null, resetRetry: Boolean = true,
-                             background: Boolean = connection == null, observation: Boolean = false) {
-        val id = state.value.selectedId ?: return
-        if (settingsJobs[id]?.isActive == true || composerConnectJob?.isActive == true) return
-        if (resetRetry) { composerRetry.reset(); nextDesktopComposerReadAt = 0 }
-        composerJob?.cancel()
-        if (state.value.isSubagent) { mutable.value = mutable.value.copy(composer = ComposerOptions(unavailableReason = SUBAGENT_READ_ONLY), composerBusy = false); return }
-        if (saved.session?.capabilities?.composer != true) { mutable.value = mutable.value.copy(composer = null, composerBusy = false); return }
-        val generation = selectionGeneration; val epoch = accountGeneration
-        val reconnect = connection != null && saved.session?.capabilities?.sessionConnect == true
-        val requestedHandoff = reconnect && connection == ComposerConnect.DesktopHandoff
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            // A cancelled read can still finish transport cleanup. Serialize the
-            // next owner before dispatching its composer request.
-            composerReadMutex.lock()
-            var acquiringWriter = requestedHandoff
-            try {
-                currentCoroutineContext().ensureActive()
-                if (generation != selectionGeneration || epoch != accountGeneration || state.value.selectedId != id) return@launch
-                if (!observation) mutable.value = mutable.value.copy(composerBusy = true)
-                if (acquiringWriter) authorized { connectDesktopHandoff(it, id) }
-                else if (reconnect) authorized { connectSession(it, id) }
-                acquiringWriter = false
-                currentCoroutineContext().ensureActive()
-                if (generation != selectionGeneration || epoch != accountGeneration || state.value.selectedId != id) return@launch
-                if (reconnect) invalidateOwnerReads()
-                val options = authorized { this.composer(it, id) }
-                currentCoroutineContext().ensureActive()
-                if (generation != selectionGeneration || epoch != accountGeneration || state.value.selectedId != id) return@launch
-                val previous = state.value.composer
-                nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
-                if (observation && previous == options) {
-                    composerRetry.reset()
-                    if (state.value.speedObservationFailed) mutable.value = state.value.copy(speedObservationFailed = false)
-                    return@launch
-                }
-                val modeChanged = previous != null && previous.queueOnly != options.queueOnly
-                if (!reconnect && !modeChanged) rememberSpeedChange(id, options)
-                if (!reconnect) invalidateOnComposerModeChange(options)
-                val old = saved.composerSelections[id]
-                val mode = old?.mode?.takeIf { value -> options.modes.any { it.id == value } } ?: options.selectedMode
-                val plugins = old?.pluginIds.orEmpty().filter { value -> !options.pluginsAvailable || options.plugins.any { it.id == value } }.distinct().take(MAX_COMPOSER_PLUGINS)
-                // An owner observation can change on the next read. Only deliberate choices belong in storage.
-                val stored = old ?: ComposerSelection()
-                val local = stored.copy(mode = if (options.queueOnly) stored.mode else mode, pluginIds = plugins)
-                val selected = when {
-                    state.value.queueEdit != null -> currentSelection()
-                    options.queueOnly || local.model != null -> local
-                    else -> {
-                        val model = options.models.find { it.id == options.selectedModel }
-                        val effort = options.selectedEffort?.takeIf { it in model?.efforts.orEmpty() } ?: model?.defaultEffort
-                        local.copy(model = options.selectedModel, effort = effort)
-                    }
-                }
-                if (state.value.queueEdit == null && stored != local)
-                    saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
-                val error = if (requestedHandoff && options.queueOnly) {
-                    (options.unavailableReason ?: "Desktop still owns this chat. Refresh its settings before trying again.")
-                        .also { desktopHandoffError = it }
-                } else state.value.composerError.takeUnless { it == composerLoadError || !options.queueOnly && it == desktopHandoffError }
-                if (!options.queueOnly) desktopHandoffError = null
-                val handoffErrorVisible = error != null && error == desktopHandoffError
-                val handoffWaiting = handoffErrorVisible && (state.value.composerHandoffWaiting || requestedHandoff && options.queueOnly)
-                mutable.value = mutable.value.copy(composer = options, composerBusy = false, speedObservationFailed = false,
-                    composerErrorIsLoad = handoffErrorVisible, composerHandoffWaiting = handoffWaiting,
-                    composerError = error, composerCompatibilityIssue = null, selectedModel = selected.model, selectedEffort = selected.effort, selectedMode = selected.mode,
-                    backgroundReadErrors = state.value.backgroundReadErrorsWith(ConversationReadArea.Composer, null),
-                    selectedPluginIds = selected.pluginIds, selectedPermission = selected.permission, attachments = visibleAttachments(id))
-                if (modeChanged || reconnect && !options.queueOnly) queueState.refreshOwnership()
-                composerLoadError = null
-                composerRetry.reset()
-                if (old != selected && (!observation || local != stored)) persist()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                currentCoroutineContext().ensureActive()
-                if (epoch != accountGeneration || generation != selectionGeneration) return@launch
-                if (error is ApiFailure && error.status == 401) clearPrivate(error.message)
-                else if (observation && error.isTransientReadFailure() && desktopCompatibilityIssue(error) == null) {
-                    // A passive status refresh cannot block typing or replace a command error.
-                    deferComposerRetry(error)
-                    mutable.value = state.value.copy(speedObservationFailed = true)
-                }
-                else {
-                    val message = error.message ?: "Composer options could not be loaded."
-                    if (acquiringWriter) {
-                        desktopHandoffError = message
-                        composerLoadError = null
-                        nextDesktopComposerReadAt = now() + DESKTOP_COMPOSER_RECHECK_MS
-                    } else {
-                        deferComposerRetry(error)
-                        composerLoadError = message
-                    }
-                    val current = state.value
-                    val options = if (requestedHandoff) current.composer?.copy(canAttemptDesktopHandoff = false) else current.composer
-                    val commandPending = commands.isPending(id)
-                    val handoffWaiting = if (commandPending) current.composerHandoffWaiting else acquiringWriter && (error as? ApiFailure)?.code == "desktop_handoff_waiting"
-                    mutable.value = current.copy(composer = options, composerBusy = false, composerErrorIsLoad = !commandPending,
-                        composerError = if (commandPending) current.composerError else message, composerHandoffWaiting = handoffWaiting,
-                        backgroundReadErrors = current.backgroundReadErrorsWith(ConversationReadArea.Composer,
-                            message.takeIf { background && !commandPending && error.isTransientReadFailure() }),
-                        composerCompatibilityIssue = desktopCompatibilityIssue(error) ?: current.composerCompatibilityIssue)
-                }
-            } finally { composerReadMutex.unlock() }
-        }
-        composerJob = job
-        composerConnectJob = job.takeIf { reconnect }
-        job.start()
-    }
-    private fun deferComposerRetry(error: Exception) {
-        val failedAt = now()
-        nextDesktopComposerReadAt = composerRetry.failed(error, failedAt)?.let { failedAt + it } ?: Long.MAX_VALUE
-    }
     fun refreshQuestions() = questions.refreshQuestions()
     fun openHistoryQuestion(questionId: String, turnId: String) = questions.openHistoryQuestion(questionId, turnId)
     fun closeQuestion() = questions.closeQuestion()
@@ -1930,92 +1293,15 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     fun answerQuestion(questionId: String, answer: String) = questions.answerQuestion(questionId, answer)
     fun retryAnswer() = questions.retryAnswer()
     fun confirmAnswerReviewed() = questions.confirmAnswerReviewed()
-    private fun selection(value: ComposerSelection, chooseModel: Boolean = false) {
-        val id = state.value.selectedId ?: return; if (state.value.settingsBusy || state.value.isSubagent || state.value.queueEdit != null || commands.isPending(id)) return
-        val old = saved.composerSelections[id]
-        val local = if (chooseModel) value else value.copy(model = old?.model, effort = old?.effort)
-        saved = saved.copy(composerSelections = saved.composerSelections + (id to local))
-        mutable.value = mutable.value.copy(selectedModel = value.model, selectedEffort = value.effort, selectedMode = value.mode, selectedPluginIds = value.pluginIds, selectedPermission = value.permission, composerError = null, composerErrorIsLoad = false)
-        scheduleSave()
-    }
-    private fun currentSelection() = ComposerSelection(state.value.selectedModel, state.value.selectedEffort, state.value.selectedMode, state.value.selectedPluginIds, state.value.selectedPermission)
-    fun permission(value: String?) {
-        if (state.value.recordedDictation != null || state.value.composer?.queueOnly == true) return
-        val observed = state.value.composer?.permissions
-        if (value != null && (observed?.known != true || !observed.canSelect || value !in PERMISSION_PRESETS || value !in observed.available)) return
-        selection(currentSelection().copy(permission = value?.takeUnless { it == observed?.current }))
-    }
-    fun model(id: String) {
-        val current = state.value
-        if (id == current.selectedModel) return
-        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == id } ?: return
-        selection(currentSelection().copy(model = id, effort = model.effortForModelChange(current.selectedEffort)), chooseModel = true)
-    }
-    fun effort(value: String) {
-        val current = state.value
-        val model = current.composer?.takeUnless { it.queueOnly }?.models?.find { it.id == current.selectedModel } ?: return
-        if (value in model.efforts) selection(currentSelection().copy(effort = value), chooseModel = true)
-    }
-    fun changeSpeed(tier: String?) {
-        val current = state.value
-        val id = current.selectedId ?: return
-        val options = current.composer?.takeUnless { it.queueOnly } ?: return
-        val model = options.models.find { it.id == current.selectedModel } ?: return
-        val expected = options.speedExpectation(model, current.selectedEffort) ?: return
-        if (current.isSubagent || current.queueEdit != null || current.recordedDictation != null || current.sending || current.pendingSend || current.pendingStop || current.commandUncertain || current.settingsBusy || settingsJobs[id]?.isActive == true) return
-        if (tier != null && model.serviceTiers.orEmpty().none { it.id == tier }) return
-        val normalizedTier = expected.tier.takeUnless { it == "default" }
-        if (expected.known && tier == normalizedTier && model.id == expected.model && current.selectedEffort == expected.effort) return
-        val request = ComposerSpeedChange(UUID.randomUUID().toString(), model.id, current.selectedEffort, tier, expected)
-        val generation = selectionGeneration; val epoch = accountGeneration
-        composerJob?.cancel()
-        mutable.value = current.copy(settingsBusy = true, composerBusy = false, composerError = null, composerErrorIsLoad = false,
-            backgroundReadErrors = current.backgroundReadErrorsWith(ConversationReadArea.Composer, null))
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val receipt = authorized { this.changeSpeed(it, id, request) }
-                if (epoch != accountGeneration || generation != selectionGeneration || state.value.selectedId != id) return@launch
-                require(receipt.operationId == request.operationId && receipt.action == "settings" && receipt.status == "accepted") { "The setting change could not be confirmed." }
-                val refreshed = authorized { this.composer(it, id) }
-                if (epoch != accountGeneration || generation != selectionGeneration || state.value.selectedId != id) return@launch
-                // The new owner can be verified even when it cannot confirm the old speed change.
-                invalidateOnComposerModeChange(refreshed)
-                if (refreshed.queueOnly) mutable.value = mutable.value.copy(composer = refreshed)
-                require(refreshed.speed?.known == true && refreshed.speed.selectedTier.takeUnless { it == "default" } == tier && refreshed.selectedModel == request.model && refreshed.selectedEffort == request.effort) { "The source setting changed again. Refresh before choosing a speed." }
-                rememberSpeedChange(id, refreshed)
-                mutable.value = mutable.value.copy(composer = refreshed, composerError = null, composerErrorIsLoad = false, speedObservationFailed = false)
-                composerLoadError = null
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (epoch != accountGeneration || generation != selectionGeneration || state.value.selectedId != id) return@launch
-                if (error is ApiFailure && error.status == 401) { clearPrivate(error.message); return@launch }
-                // Never replay a setting write after an ambiguous acknowledgement.
-                // A new read is required before another explicit choice is allowed.
-                composerLoadError = error.message ?: "The setting change could not be confirmed. Refresh settings."
-                mutable.value = mutable.value.copy(composer = state.value.composer?.copy(speed = ComposerSpeed()), composerError = composerLoadError, composerErrorIsLoad = true)
-            } finally {
-                if (epoch == accountGeneration) {
-                    settingsJobs.remove(id)
-                    if (state.value.selectedId == id) {
-                        mutable.value = mutable.value.copy(settingsBusy = false)
-                        if (generation != selectionGeneration) loadComposer()
-                    }
-                }
-            }
-        }
-        settingsJobs[id] = job
-        job.start()
-    }
+    fun permission(value: String?) = composerSettings.permission(value)
+    fun model(id: String) = composerSettings.model(id)
+    fun effort(value: String) = composerSettings.effort(value)
+    fun changeSpeed(tier: String?) = composerSettings.changeSpeed(tier)
     fun closeSessionStatus() = status.close()
-    fun openSessionStatus() { status.open(); observeChatSettings() }
-    fun refreshSessionStatus() { status.refresh(); if (now() >= nextDesktopComposerReadAt) observeChatSettings() }
-    fun mode(id: String) { if (state.value.composer?.takeUnless { it.queueOnly }?.modes?.any { it.id == id } == true) selection(currentSelection().copy(mode = id)) }
-    fun togglePlugin(id: String) {
-        val current = currentSelection()
-        if (id !in current.pluginIds && (state.value.composer?.pluginsAvailable != true || state.value.composer?.plugins?.none { it.id == id } != false)) return
-        if (id !in current.pluginIds && current.pluginIds.size >= MAX_COMPOSER_PLUGINS) { composerError("Select up to eight plugins per message. Remove one before adding another."); return }
-        selection(current.copy(pluginIds = if (id in current.pluginIds) current.pluginIds - id else current.pluginIds + id))
-    }
+    fun openSessionStatus() { status.open(); composerSettings.observeChatSettings() }
+    fun refreshSessionStatus() { status.refresh(); composerSettings.observeIfDue() }
+    fun mode(id: String) = composerSettings.mode(id)
+    fun togglePlugin(id: String) = composerSettings.togglePlugin(id)
     fun attach(source: AttachmentSource) = uploads.attach(source)
     internal suspend fun previewDraftAttachment(threadId: String, attachmentId: String) = uploads.preview(threadId, attachmentId)
     fun retryAttachment(localId: String) = uploads.retry(localId)

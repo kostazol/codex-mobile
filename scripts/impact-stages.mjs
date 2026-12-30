@@ -30,10 +30,12 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
  push('specs','specs');
  const csharpClasses=plan.broadServer?['*']:plan.checks.csharp;
  const foundation='tests/server-migration.test.mjs';
+ const portable='tests/desktop-host.test.mjs';
+ const selectedNode=plan.checks.node.includes('tests/csharp-hosted-runtime.test.mjs')&&!plan.checks.node.includes(portable)?[...plan.checks.node,portable].sort():plan.checks.node;
  const startupSuites=['tests/desktop-cli.test.mjs','tests/desktop-supervision.test.mjs','tests/service-lifecycle.test.mjs'];
- const startupFiles=process.platform==='win32'?plan.checks.node.filter(file=>startupSuites.includes(file)):[];
+ const startupFiles=process.platform==='win32'?selectedNode.filter(file=>startupSuites.includes(file)):[];
  if(startupFiles.length)push('node-windows-startup','node',{files:startupFiles});
- const groups=nodeGroups(plan.checks.node.filter(file=>!startupFiles.includes(file)));
+ const groups=nodeGroups(selectedNode.filter(file=>!startupFiles.includes(file)));
  const nodeFiles=groups.get('node')??[];
  const addGroup=id=>{if(groups.has(id))push(id,'node',{files:groups.get(id)});};
  addGroup('node-security');
@@ -60,7 +62,7 @@ export async function impactStages(root,plan,{ci=false,upgradeFrom,baselineTests
   if(plan.checks.csharp.length)push('server','server',{classes:csharpClasses});
   if(pairServer)push('jvm-lint','jvm',{classes:jvmClasses});
  }
- if(plan.checks.desktop)push('desktop','desktop');
+ if(plan.checks.desktop&&!selectedNode.includes(portable))push('desktop','desktop');
  if(plan.targets.client) {
   if(hasJvm&&!pairFoundation&&!pairServer)push('jvm-lint','jvm',{classes:jvmClasses});
   addGroup('node-scanners');

@@ -3,11 +3,11 @@ package dev.codex.mobile
 internal data class DisplayedQuestionAnswer(val questionId: String, val question: String, val answer: String)
 
 /** Only cards in the actual display plan can replace a separate reply bubble. */
-internal fun displayedQuestionAnswers(state: ScreenState, messages: List<Pair<String, Message>>): Set<DisplayedQuestionAnswer> {
+internal fun displayedQuestionAnswers(state: ScreenState, messages: List<Pair<String, Message>>, source: HistorySourceIndex? = null): Set<DisplayedQuestionAnswer> {
     if (state.selectedId == null || state.history?.threadId != state.selectedId) return emptySet()
     return messages.flatMap { (turnId, message) ->
         if (message.role != "assistant") emptyList() else message.questions.mapNotNull { question ->
-            if (question.truncated) null else historyQuestionAnswer(state, turnId, question.id)?.let { answer ->
+            if (question.truncated) null else historyQuestionAnswer(state, turnId, question.id, source)?.let { answer ->
                 DisplayedQuestionAnswer(question.id, question.question, answer)
             }
         }
@@ -28,13 +28,13 @@ internal fun questionReplyDisplay(source: Message, displayed: Set<DisplayedQuest
 }
 
 /** Resolve after disclosure, so a reply stays readable when its source card is closed or absent. */
-internal fun questionReplyRows(state: ScreenState, rows: List<ConversationRow>): List<ConversationRow> {
+internal fun questionReplyRows(state: ScreenState, rows: List<ConversationRow>, source: HistorySourceIndex? = null): List<ConversationRow> {
     val displayed = displayedQuestionAnswers(state, buildList {
         for (row in rows) {
             if (row.savedUngrouped) row.turn.messages.forEach { add(row.turn.id to it) }
             else row.event?.message?.let { add(row.turn.id to it) }
         }
-    })
+    }, source)
     if (displayed.isEmpty() && rows.none { it.savedUngrouped }) return rows
     val removedEnds = mutableSetOf<String>()
     val result = rows.mapNotNull { row ->
