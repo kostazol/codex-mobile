@@ -192,8 +192,8 @@ class DispatchOwnershipScenarioTest {
             compose.waitUntil(5000) { compose.onAllNodesWithTag("history-message-live-user").fetchSemanticsNodes().isNotEmpty() }
             assertFalse(releaseHistory.isCompleted)
             compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
-            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-image-image-a").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithTag("message-image-image-b").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-image-image-a", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("message-image-image-b", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("message-attachment-image-a").performTouchInput { click(center) }
             compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
             compose.onNodeWithTag("message-media-close").performClick()
