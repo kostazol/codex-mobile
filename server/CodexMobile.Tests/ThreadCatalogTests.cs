@@ -197,6 +197,87 @@ public sealed class ThreadCatalogTests
         await Changed("thread/deleted", id, null, null);
     }
 
+    [Theory(Timeout = 15000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActiveHeadRechecksATurnThatStartedBeforeItsCatalogRowWasVisible(bool failedProbe)
+    {
+        using var root = new TestDirectory();
+        var ct = TestContext.Current.CancellationToken;
+        var signals = Channel.CreateUnbounded<bool>();
+        await using var peer = Create(root.Root, () => signals.Writer.TryWrite(true), shared: true);
+        var epoch = await peer.Source.IdentityAsync(ct);
+        await peer.Catalog.SynchronizeCatalogAsync(epoch, ct);
+        async Task InvalidateHeadAsync()
+        {
+            // Unrelated activity clears the page cache after the worker finishes
+            // the preceding batch, without asking it for any metadata.
+            while (signals.Reader.TryRead(out _)) { }
+            peer.Native.Stream.Feed("""{"method":"thread/status/changed","params":{"threadId":"target"}}""");
+            await signals.Reader.ReadAsync(ct);
+        }
+
+        peer.HoldMetadata = true;
+        peer.Native.Stream.Feed("""{"method":"turn/started","params":{"threadId":"late"}}""");
+        var early = await peer.Held.Reader.ReadAsync(ct);
+        peer.Native.Stream.Reply(early, new { data = Array.Empty<object>(), nextCursor = (string?)null });
+        await InvalidateHeadAsync();
+        peer.Loaded = ["late", "unlisted", "child", "archived", "temporary", "idle"];
+        peer.Native.ThreadForId = id => JsonSerializer.SerializeToElement(new
+        {
+            id, name = id, updatedAt = 300,
+            source = id == "child" ? (object)new { subAgent = new { } } : "appServer",
+            archived = id == "archived", ephemeral = id == "temporary",
+            status = new
+            {
+                type = id is "target" or "second" or "idle" ? "idle" : "active",
+                activeFlags = id == "unlisted" ? new[] { "waitingOnApproval" } : Array.Empty<string>()
+            }
+        });
+
+        var first = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Empty(first.Priority);
+        var probe = await peer.Held.Reader.ReadAsync(ct);
+        var input = probe.GetProperty("params");
+        Assert.Equal(new[] { "late", "unlisted" }, input.GetProperty("includedThreadIds").EnumerateArray()
+            .Select(value => value.GetString()!).Order(StringComparer.Ordinal));
+        Assert.Equal(peer.Native.Context.Capture(epoch).LimitCatalogToCurrentAccount, input.GetProperty("currentAccountOnly").GetBoolean());
+        Assert.False(input.GetProperty("archived").GetBoolean());
+        Assert.True(input.GetProperty("useStateDbOnly").GetBoolean());
+        peer.Native.Stream.Reply(probe, new { data = Array.Empty<object>(), nextCursor = failedProbe ? "" : null });
+        await InvalidateHeadAsync();
+        var attempts = peer.Calls("thread/list");
+        var unchanged = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        Assert.Empty(unchanged.Priority);
+        Assert.Equal("current", unchanged.CatalogState);
+        await InvalidateHeadAsync();
+        Assert.Equal(attempts, peer.Calls("thread/list"));
+
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(3);
+        var late = Thread("late", time: 300);
+        peer.Threads = [late, .. peer.Threads];
+        Assert.Empty((await peer.Source.ThreadsAsync(epoch, null, new(), ct)).Priority);
+        var retry = await peer.Held.Reader.ReadAsync(ct);
+        peer.HoldMetadata = false;
+        peer.Native.Stream.Reply(retry, new { data = new[] { late }, nextCursor = (string?)null });
+        await signals.Reader.ReadAsync(ct);
+        var recovered = await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        var active = Assert.Single(recovered.Priority);
+        Assert.Equal(("late", "running", "p1"), (active.Id, active.Phase, active.ProjectId));
+        Assert.Equal(new[] { "target", "second" }, recovered.Recent.Select(row => row.Id));
+        Assert.NotEqual(first.Revision, recovered.Revision);
+        Assert.Equal(attempts + 1, peer.Calls("thread/list"));
+
+        // A persistent unlisted session backs off without delaying a fresh ID.
+        peer.Native.Clock.Now += TimeSpan.FromSeconds(3);
+        peer.HoldMetadata = true;
+        peer.Loaded = [.. peer.Loaded, "another"];
+        await peer.Source.ThreadsAsync(epoch, null, new(), ct);
+        var next = await peer.Held.Reader.ReadAsync(ct);
+        Assert.Equal("another", Assert.Single(next.GetProperty("params").GetProperty("includedThreadIds").EnumerateArray()).GetString());
+        peer.Native.Stream.Reply(next, new { data = Array.Empty<object>(), nextCursor = (string?)null });
+    }
+
     [Fact(Timeout = 15000)]
     public async Task FailedScanKeepsTheLastCompleteGenerationAndDoesNotDeleteRows()
     {

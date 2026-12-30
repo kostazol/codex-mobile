@@ -7,7 +7,7 @@ namespace CodexMobile.Infrastructure.Codex.Catalog;
 
 public sealed partial class NativeCatalog
 {
-    private sealed record Change(NativeReadScope Scope, string? Thread, string? DeletedProject, string Method);
+    private sealed record Change(NativeReadScope Scope, string? Thread, string? DeletedProject, string Method, string[]? Missing = null);
     private readonly Channel<Change> changes = Channel.CreateBounded<Change>(new BoundedChannelOptions(128)
         { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly Task refreshWorker;
@@ -15,6 +15,8 @@ public sealed partial class NativeCatalog
     private readonly Dictionary<string, long> visible = new(StringComparer.Ordinal);
     private NativeReadScope? activeScope;
     private long? demandAt;
+    private (long Version, long At)? lastDiscovery;
+    private readonly Dictionary<string, (long At, int Attempts)> discoveryAttempts = new(StringComparer.Ordinal);
     private int overflow;
     private bool HasDemand()
     {
@@ -43,6 +45,32 @@ public sealed partial class NativeCatalog
             if (visible.Count > 100)
                 foreach (var id in visible.OrderBy(pair => pair.Value).Take(visible.Count - 100).Select(pair => pair.Key).ToArray())
                     visible.Remove(id);
+        }
+    }
+
+    // A turn can start before its first state DB row is visible. A loaded
+    // session only nominates an ID for the ordinary account-scoped list read.
+    private void RequestMissingActive(NativeReadScope scope, CatalogView view, JsonElement[] observed)
+    {
+        var missing = observed.Where(row => SearchVisible(row) && SessionThreadObservations.Phase(row) is "running" or "waiting")
+            .Select(ThreadId).Where(id => !view.ById.ContainsKey(id)).ToArray();
+        if (missing.Length == 0) return;
+        lock (gate)
+        {
+            if (closed || scope.Version != sourceVersion || !ReferenceEquals(index, view) ||
+                lastDiscovery is { } last && last.Version == scope.Version && clock.GetElapsedTime(last.At) < TimeSpan.FromSeconds(2)) return;
+            // Some active sessions never belong to this account's catalog.
+            // Retry quickly during creation, then back off per ID. Native
+            // events always bypass this budget, as do ordinary catalog scans.
+            if (lastDiscovery?.Version != scope.Version) discoveryAttempts.Clear();
+            var due = missing.Where(id => !discoveryAttempts.TryGetValue(id, out var prior) ||
+                clock.GetElapsedTime(prior.At) >= TimeSpan.FromSeconds(prior.Attempts switch { 1 => 2, 2 => 5, _ => 30 })).ToArray();
+            if (due.Length == 0 || !changes.Writer.TryWrite(new(scope, null, null, "discovery", due))) return;
+            var now = clock.GetTimestamp();
+            lastDiscovery = (scope.Version, now);
+            // Retain at most the last loaded batch (32 IDs), never chat data.
+            foreach (var id in discoveryAttempts.Keys.Except(missing).ToArray()) discoveryAttempts.Remove(id);
+            foreach (var id in due) discoveryAttempts[id] = (now, discoveryAttempts.GetValueOrDefault(id).Attempts + 1);
         }
     }
 
@@ -153,6 +181,7 @@ public sealed partial class NativeCatalog
                 var updated = new HashSet<string>(StringComparer.Ordinal);
                 var retired = new HashSet<string>(StringComparer.Ordinal);
                 bool full = false, membership = false, activity = false;
+                string[]? missing = null;
                 var invalidations = 0;
                 if (signaled)
                 {
@@ -162,6 +191,7 @@ public sealed partial class NativeCatalog
                         if (change.Scope.Version != scope?.Version) continue;
                         if (change.Method == "sync") { full = true; continue; }
                         if (change.Method is "thread/queue/changed" or "thread/status/changed") { activity = true; continue; }
+                        if (change.Missing is { } candidates) { missing = candidates; continue; }
                         if (change.Thread is { } changed) updated.Add(changed);
                         if (change.Method is "metadata" or "thread/started" or "thread/name/updated" or "turn/started" or "turn/completed")
                             continue;
@@ -199,7 +229,7 @@ public sealed partial class NativeCatalog
                         settings?.Changed();
                     }
                     projects.Maintain();
-                    if (Enabled && (full || lost || updated.Count != 0 || ScanDue()))
+                    if (Enabled && (full || lost || updated.Count != 0 || missing is not null || ScanDue()))
                     {
                         // Failed synchronization already requires a full scan. During its
                         // cooldown, coalesce ordinary per-thread hints into that scan.
@@ -208,7 +238,8 @@ public sealed partial class NativeCatalog
                         {
                             lock (gate) if (failedScan.HasValue && !ScanDue()) continue;
                         }
-                        await SynchronizeAsync(scope, full || lost || updated.Count == 0 ? null : updated, ct, invalidations).ConfigureAwait(false);
+                        var scan = full || lost || updated.Count == 0 && missing is null;
+                        await SynchronizeAsync(scope, scan ? null : updated, ct, invalidations, missing).ConfigureAwait(false);
                         // The synchronization already reconciled every requested ID.
                         continue;
                     }

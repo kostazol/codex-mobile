@@ -639,4 +639,75 @@ class HistoryReferenceScenarioTest {
             capture("history-reader-tail-after.png")
         } finally { fixture.close() }
     }
+
+    @Test fun lastPromptNavigationShowsTheExactFollowUpAndKeepsTheLatestActionSeparate() {
+        val fixture = ComposerReferenceFixture()
+        val thread = "reference-chat"
+        val turn = Turn("turn", "inProgress", messages = emptyList())
+        val progress = (1..18).map { index -> TimelineEvent("progress-$index", "message", message = Message("progress-$index", "assistant", "Published step $index.\n\n".repeat(3))) }
+        val first = TimelineEvent("first-request", "message", message = Message("first-request", "user", "Initial request"))
+        val last = TimelineEvent("last-request", "message", message = Message("last-request", "user", "The exact follow-up"))
+        val page = TimelinePage(1, thread, turn.id, listOf(first, last) + progress, revision = "current", observedAt = 1, grouped = true)
+        val state = ScreenState(serverUrl = "https://reference.invalid", selectedId = thread, session = fixture.api.session,
+            history = HistoryPage(1, thread, listOf(turn), revision = "current", observedAt = 1), freshness = "Up to date",
+            timelines = mapOf(turn.id to TimelineWindow(page, page, current = true)))
+        try {
+            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
+            compose.onNodeWithTag("timeline-event-progress-18").assertIsDisplayed()
+            compose.onNodeWithTag("scroll-to-last-prompt").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-last-request").assertIsDisplayed() }.isSuccess }
+            compose.onNodeWithText("The exact follow-up").assertIsDisplayed()
+            compose.onNodeWithTag("scroll-to-latest").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-progress-18").assertIsDisplayed() }.isSuccess }
+            assertTrue(fixture.api.sent.isEmpty())
+        } finally { fixture.close() }
+    }
+
+    @Test fun lastPromptNavigationLoadsEarlierRootWithoutSendingAndRetainsDraft() {
+        val thread = "reference-chat"
+        val turnId = "long-turn"
+        val base = ComposerReferenceApi()
+        val session = base.session.copy(capabilities = base.session.capabilities.copy(timeline = true))
+        val progress = (1..18).map { index -> TimelineEvent("long-progress-$index", "message", message = Message("long-progress-$index", "assistant", "Published step $index.\n\n".repeat(3))) }
+        val latest = TimelinePage(1, thread, turnId, progress, olderCursor = "previous", revision = "current", observedAt = 1, grouped = true)
+        val user = TimelineEvent("located-request", "message", message = Message("located-request", "user", "Request from the earlier page"))
+        val earlier = TimelinePage(1, thread, turnId, listOf(user), revision = "older", observedAt = 1, grouped = true)
+        val cursors = mutableListOf<String?>()
+        val api = object : MobileApi by base {
+            override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, thread,
+                listOf(Turn(turnId, "completed", messages = emptyList(), outline = latest)), revision = "current-history", observedAt = 1))
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                cursors += cursor
+                return Reply(if (cursor == "previous") earlier else latest)
+            }
+        }
+        val store = object : PrivateStore {
+            var value = SavedState(serverUrl = "https://reference.invalid", session = session, selectedId = thread,
+                drafts = mapOf(thread to "Keep this draft"))
+            override suspend fun load() = value
+            override suspend fun save(value: SavedState) { this.value = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ api }, store, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.runOnIdle { controller.foreground() }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, controller, 64.dp) } }
+            }
+            compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
+            compose.onNodeWithTag("timeline-event-located-request").assertDoesNotExist()
+            compose.onNodeWithTag("scroll-to-last-prompt").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-located-request").assertIsDisplayed() }.isSuccess }
+            compose.onNodeWithText("Request from the earlier page").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf("previous"), cursors)
+                assertFalse(controller.state.value.historyPosition.followLatest)
+                assertEquals("Keep this draft", controller.state.value.draft)
+                assertTrue(base.sent.isEmpty())
+            }
+        } finally { controller.background(); scope.cancel() }
+    }
 }

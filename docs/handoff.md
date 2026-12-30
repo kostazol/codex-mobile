@@ -1,5 +1,24 @@
 # Local operation
 
+## Delivery recovery, chat history and observation
+
+The local 0.11.151 candidate (Android versionCode 159) keeps independent
+validation evidence, resumes interrupted draft uploads and adds a bounded
+last-request action. It preserves older reading windows, isolates composer
+refresh and reconciles uncertain queue edits. The Bridge rechecks late
+catalog entries, rotates active question discovery and keeps unchanged
+history validators stable. Focused JVM, HTTP, catalog, Push and synthetic
+delivery checks passed during development.
+
+Use the final validation receipt for admission and the signed APK digest.
+Check the source-bound readback and quiet acceptance under
+`.local/reliable-151/` for the installed version and shared Desktop.
+Physical phone behavior and macOS runtime remain unverified. Keep the
+0.11.150 rollback package and admission evidence. On a later owner request
+for all three artifacts, start with
+`node scripts/mobile.mjs deliver begin --targets apk,bridge,macos` and
+check the retained tag before preparation. This work does not publish a release.
+
 ## Reuse verified builds on a later publication request
 
 Delivery tooling now checks proposed versions, retains admitted local

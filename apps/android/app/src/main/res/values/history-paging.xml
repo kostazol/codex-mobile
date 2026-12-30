@@ -7,4 +7,13 @@
     <string name="history_retry_earlier">Retry loading</string>
     <string name="history_beginning">Beginning of conversation</string>
     <string name="history_newer_available">New messages available · load latest</string>
+    <string name="history_prompt_jump">Go to the last user request</string>
+    <string name="history_prompt_loading">Finding the last request…</string>
+    <string name="history_prompt_none">No user request was found.</string>
+    <string name="history_prompt_unavailable">The last request could not be displayed. Try again.</string>
+    <string name="history_prompt_cancel">Cancel finding the last request</string>
+    <string name="history_prompt_limit">The search reached its page limit. Your reading position is available.</string>
+    <string name="history_prompt_timeout">The search timed out. Try again when the connection is available.</string>
+    <string name="history_prompt_changed">The latest conversation history changed. Try searching again.</string>
+    <string name="history_prompt_incomplete">The PC could not provide the complete search history. Try again.</string>
 </resources>

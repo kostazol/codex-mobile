@@ -13,6 +13,13 @@ internal fun ScreenState.displaysSavedUngroupedHistory(): Boolean =
 internal fun ScreenState.savedHistoryActivity(): ActivityPage? =
     activity?.takeIf { it.threadId == selectedId && !activityCurrent }
 
+private fun ScreenState.anchorBelongsTo(turnId: String): Boolean {
+    val anchor = historyPosition.anchorKey ?: return false
+    return anchor == "summary:$turnId" || anchor.startsWith("event:$turnId:") || anchor.startsWith("previous:$turnId:") ||
+        anchor.startsWith("work:$turnId:") || anchor == "turn-settings:$turnId" || anchor.startsWith("speed-change:$turnId:") ||
+        anchor.startsWith("group-controls:") && knownHistoryGroup(this, turnId, anchor.removePrefix("group-controls:")) != null
+}
+
 /** A readable source interval never crosses missing pages in either direction. */
 internal fun historySlice(state: ScreenState): HistorySlice {
     val turns = state.history?.turns.orEmpty().toMutableList()
@@ -24,17 +31,14 @@ internal fun historySlice(state: ScreenState): HistorySlice {
         val earlier = state.history?.nextCursor?.let { EarlierHistory(refreshLatest = true) }
         return HistorySlice(turns, earlier)
     }
-    if (unlistedLive && state.historyPosition.followLatest) {
+    if (unlistedLive && (state.historyPosition.followLatest || state.anchorBelongsTo(live!!))) {
         val page = state.timelines.getValue(live!!).page!!
         return HistorySlice(listOf(Turn(live, "inProgress", messages = emptyList())), page.olderCursor?.let { EarlierHistory(live, it) } ?: EarlierHistory(refreshLatest = true))
     }
-    val anchor = state.historyPosition.anchorKey
-    val anchored = if (state.historyPosition.followLatest || anchor == null) -1 else turns.indexOfLast { turn ->
-        anchor == "summary:${turn.id}" || anchor.startsWith("event:${turn.id}:") || anchor.startsWith("previous:${turn.id}:") ||
-            anchor.startsWith("work:${turn.id}:") || anchor == "turn-settings:${turn.id}" || anchor.startsWith("speed-change:${turn.id}:")
-    }
+    val anchored = if (state.historyPosition.followLatest) -1 else turns.indexOfLast { state.anchorBelongsTo(it.id) }
     var end = if (anchored >= 0) anchored else turns.lastIndex
     if (anchored >= 0) while (end < turns.lastIndex) {
+        if (state.timelines[turns[end].id]?.newerAvailable == true) break
         val next = state.timelines[turns[end + 1].id]?.page ?: break
         if (next.olderCursor != null) break
         end++
@@ -42,7 +46,10 @@ internal fun historySlice(state: ScreenState): HistorySlice {
     val readable = turns.take(end + 1)
     for (index in readable.indices.reversed()) {
         val turn = readable[index]
-        val page = state.timelines[turn.id]?.page
+        val window = state.timelines[turn.id]
+        if (index != readable.lastIndex && window?.newerAvailable == true)
+            return HistorySlice(readable.drop(index + 1), EarlierHistory(turn.id))
+        val page = window?.page
         if (page == null) return HistorySlice(readable.drop(if (index == readable.lastIndex) index else index + 1), EarlierHistory(turn.id))
         if (page.olderCursor != null) return HistorySlice(readable.drop(index), EarlierHistory(turn.id, page.olderCursor))
     }

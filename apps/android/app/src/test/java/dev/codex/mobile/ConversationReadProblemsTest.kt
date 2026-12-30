@@ -8,6 +8,9 @@ class ConversationReadProblemsTest {
         val history = HistoryPage(1, "chat", emptyList(), nextCursor = "older", revision = "h", observedAt = 1)
         val state = ScreenState(selectedId = "chat", history = history, olderError = "Earlier page failed")
         assertEquals(listOf(ConversationReadArea.Older), conversationReadFailures(state).map { it.area })
+        assertTrue(state.conversationProblemsUi().earlierOnly)
+        assertFalse(state.copy(activityError = "Offline").conversationProblemsUi().earlierOnly)
+        assertFalse(state.copy(history = history.copy(nextCursor = null)).conversationProblemsUi().earlierOnly)
         assertTrue(conversationReadFailures(state.copy(history = history.copy(nextCursor = null))).isEmpty())
     }
     @Test fun oneVisibleCauseRetainsAllReadTargetsAndPartialRecoveryKeepsOnlyCurrentFailures() {

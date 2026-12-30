@@ -1641,6 +1641,21 @@
         {
           "layer": "jvm",
           "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "groupedHistoryRefreshDoesNotReplaceDisjointReadWindowOrClearItsLatestMarker"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "lastPromptSearchReadsTheNearestRootPagesBeforeOlderTurnsAndDoesNotOpenGroups"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "lastPromptNavigationLoadsEarlierRootWithoutSendingAndRetainsDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
           "test": "cancelledLatestCannotPublishAfterSameThreadReplacement"
         },
         {
@@ -2184,6 +2199,11 @@
           "test": "automaticReadRecoveryClearsEveryObserverWithoutATapAndPreservesPendingCommands"
         },
         {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.StateTest",
+          "test": "composerRecoversWithItsOwnBackoffEvenAfterCatalogAndHistoryCannotRefresh"
+        },
+        {
           "layer": "ui",
           "profile": "full",
           "suite": "dev.codex.mobile.ApplicationOwnershipScenarioTest",
@@ -2473,6 +2493,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SharedQueueStateTest",
           "test": "verifiedDeliveryReceiptClearsOnlyMatchingUncertainOperationWithoutReplayAndSurvivesRelaunch"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SharedQueueStateTest",
+          "test": "aLostEditResponseSettlesOnlyTheExactEditorAfterDesktopReplacesTheItemId"
         },
         {
           "layer": "node",

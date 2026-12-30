@@ -246,6 +246,43 @@ class SharedQueueStateTest {
             runCurrent(); restored.foreground(); runCurrent(); assertFalse(restored.state.value.pendingQueueMutation); restored.background()
         }
     }
+    @Test fun aLostEditResponseSettlesOnlyTheExactEditorAfterDesktopReplacesTheItemId() = runTest {
+        for (outcome in listOf("accepted", "queued", "delivered", "recoverable")) {
+            val store = SharedQueueStore()
+            val api = SharedQueueApi()
+            val controller = MobileController({ api }, store, backgroundScope) { 1000 }
+            runCurrent(); controller.foreground(); runCurrent()
+            api.beforeMutation = { throw java.io.IOException("Response lost") }
+            controller.beginQueueEdit("desktop-item"); controller.queueEditText("Updated text")
+            controller.saveQueueEdit(); runCurrent()
+            val operation = api.mutations.single()
+            assertTrue(controller.state.value.queueMutationUncertain)
+            api.page = api.page.copy(items = api.page.items.map {
+                if (it.id == operation.itemId) it.copy(id = operation.operationId,
+                    message = it.message.copy(operationId = operation.operationId, text = "Updated text")) else it
+            }, revision = "replaced", reconciledOperations = listOf(QueueResolution("other", "accepted")))
+            controller.refreshQueue(); runCurrent()
+            assertEquals("Updated text", controller.state.value.queueEdit?.text)
+            assertTrue(controller.state.value.pendingQueueMutation)
+            api.page = api.page.copy(revision = "verified", reconciledOperations = listOf(QueueResolution(operation.operationId, outcome)))
+            controller.refreshQueue(); runCurrent()
+            assertFalse(controller.state.value.pendingQueueMutation)
+            assertFalse(controller.state.value.queueMutationUncertain)
+            if (outcome == "recoverable") {
+                assertEquals("Updated text", controller.state.value.queueEdit?.text)
+                assertEquals(QUEUE_EDIT_RECOVERABLE, controller.state.value.queueMutationError)
+                assertFalse(controller.state.value.queueEditCanSave)
+            } else {
+                assertNull(controller.state.value.queueEdit)
+                assertNull(controller.state.value.queueMutationError)
+            }
+            assertEquals("Unrelated draft", controller.state.value.draft)
+            assertTrue(store.value.pendingQueueMutations.isEmpty())
+            assertEquals(listOf(operation), api.mutations); assertEquals(0, api.sends)
+            controller.background(); runCurrent()
+        }
+    }
+
     @Test fun unknownSendNowOutcomeRequiresReviewBeforeRemovalWithoutSendingAgain() = runTest {
         val store = SharedQueueStore()
         val api = SharedQueueApi().apply { page = page.copy(legacyItems = emptyList()) }

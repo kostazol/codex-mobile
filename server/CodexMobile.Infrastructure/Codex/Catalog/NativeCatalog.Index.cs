@@ -77,13 +77,15 @@ public sealed partial class NativeCatalog
         return SynchronizeAsync(scope, null, ct);
     }
 
-    private async Task SynchronizeAsync(NativeReadScope scope, HashSet<string>? ids, CancellationToken ct, int invalidations = 0)
+    private async Task SynchronizeAsync(NativeReadScope scope, HashSet<string>? ids, CancellationToken ct, int invalidations = 0,
+        string[]? missing = null)
     {
         if (!Enabled) return;
         scope = scope.AsBackground();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         limit.CancelAfter(TimeSpan.FromSeconds(35));
         await synchronizer.WaitAsync(limit.Token).ConfigureAwait(false);
+        var discoveryOnly = false;
         try
         {
             var barrier = Interlocked.Read(ref catalogBarrier);
@@ -97,12 +99,24 @@ public sealed partial class NativeCatalog
                 // A later rename must never resurrect an earlier archived chat.
                 if (previous is null || previous.Restored || ids?.Count > 100 || failedScan.HasValue ||
                     previous.Barrier + invalidations != barrier || ScanDue()) ids = null;
+                if (ids is not null && missing is not null)
+                {
+                    // Coalesce only the latest loaded snapshot into spare delta
+                    // capacity. Never turn a list of optional IDs into a full scan.
+                    discoveryOnly = ids.Count == 0;
+                    ids.UnionWith(missing.Where(id => !previous!.ById.ContainsKey(id)).Take(100 - ids.Count));
+                    if (ids.Count == 0) return;
+                    if (discoveryOnly) limit.CancelAfter(DiscoveryBudget);
+                }
                 scanning = ids is null;
             }
             var full = ids is null;
             if (previous is null && full)
                 await RestoreHeadAsync(scope, barrier, projectFence, limit.Token).ConfigureAwait(false);
             var raw = await ReadCatalogRowsAsync(scope, ids, limit.Token).ConfigureAwait(false);
+            // Unlisted sessions can stay loaded. An empty optional probe
+            // must not rebuild the index or invalidate the current page.
+            if (discoveryOnly && raw.Count == 0) return;
             var records = raw.Values.Select(item => item.Metadata).ToArray();
             var summaries = raw.Values.Select(item => item.Row).ToArray();
             var seeds = records.Select(r => r.Id).Concat(previous?.Rows.Select(r => r.Row.Id) ?? [])
@@ -167,7 +181,10 @@ public sealed partial class NativeCatalog
         }
         catch
         {
-            lock (gate) if (scope.Version == sourceVersion) { failedScan = clock.GetTimestamp(); cache.Clear(); }
+            // A failed optional lookup has not lost an invalidation. The next
+            // head can retry it without retiring an otherwise current catalog.
+            if (!discoveryOnly)
+                lock (gate) if (scope.Version == sourceVersion) { failedScan = clock.GetTimestamp(); cache.Clear(); }
             throw;
         }
         finally

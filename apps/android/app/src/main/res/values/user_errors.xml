@@ -19,6 +19,7 @@
     <string name="failure_refresh_queue">Refresh the Mobile queue before changing it.</string>
     <string name="failure_queue_edit_changed">This message changed on the computer. Copy your edits, cancel editing, then reopen the message.</string>
     <string name="failure_queue_edit_gone">This message left the queue. Copy your edits before you cancel editing.</string>
+    <string name="failure_queue_edit_recoverable">The edit was not confirmed. Check the saved message before making another change.</string>
     <string name="failure_queue_edit_locked">This message can no longer be edited. Copy your edits before you cancel editing.</string>
     <string name="queue_edit_saving">Saving changes to the queued message…</string>
     <string name="queue_edit_retry">The queue was updated. Your changes were not saved. Tap the checkmark to try again.</string>

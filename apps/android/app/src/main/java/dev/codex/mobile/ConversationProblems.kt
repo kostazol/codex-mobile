@@ -29,6 +29,7 @@ private const val BACKGROUND_READ_GRACE_MS = 7_000L
     val hasProblems = state.messages.isNotEmpty()
     var presented by remember(state.selectedId, state.serverSelectionGeneration, hasProblems) { mutableStateOf(false) }
     var retained by remember(state.selectedId, state.serverSelectionGeneration) { mutableStateOf(emptyList<String>()) }
+    var earlierOnly by remember(state.selectedId, state.serverSelectionGeneration) { mutableStateOf(false) }
     var details by rememberSaveable(state.selectedId, state.serverSelectionGeneration) { mutableStateOf(false) }
     LaunchedEffect(state.selectedId, state.serverSelectionGeneration, hasProblems) {
         // Changes to the set or wording of failures do not extend an existing wait.
@@ -41,6 +42,7 @@ private const val BACKGROUND_READ_GRACE_MS = 7_000L
     SideEffect {
         if (messages.isNotEmpty()) {
             retained = messages
+            earlierOnly = state.earlierOnly
             presented = true
         } else if (!state.readRecoveryPending) {
             details = false
@@ -57,7 +59,11 @@ private const val BACKGROUND_READ_GRACE_MS = 7_000L
                 if (state.requiresPcServerChanges) Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.desktop_compatibility_title), Modifier.testTag("desktop-compatibility-title"), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.desktop_compatibility_body), Modifier.testTag("desktop-compatibility-body"), style = MaterialTheme.typography.bodySmall)
-                } else Text(stringResource(R.string.conversation_update_failed), Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    val earlier = if (messages.isEmpty()) earlierOnly else state.earlierOnly
+                    Text(stringResource(if (earlier) R.string.failure_history else R.string.conversation_update_failed),
+                        Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
                 if (shown.size > 1) Text(shown.size.toString(), Modifier.testTag("conversation-problem-count"), style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = retry, enabled = !state.readRecoveryPending, contentPadding = PaddingValues(horizontal = 10.dp),

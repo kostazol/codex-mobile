@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
     ConversationTimelineRow(row, state.historyRowUi(row), controller.historyTimelineUiActions, onAnchorGroup, onToggleWork)
 
 @Composable internal fun HistoryEarlier(state: ScreenState, controller: MobileController, onLoadEarlier: () -> Unit = { controller.loadEarlierHistory() }) =
-    HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions, onLoadEarlier)
+    HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions, onLoadEarlier = onLoadEarlier)
 
 @Composable internal fun ConversationProblems(state: ScreenState, controller: MobileController, expandedWork: Set<String> = state.historyPosition.expandedWork.toSet()) =
     ConversationProblems(state.conversationProblemsUi(expandedWork), controller::retryConversationProblems)

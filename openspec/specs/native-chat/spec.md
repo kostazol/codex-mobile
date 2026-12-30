@@ -283,6 +283,24 @@ authenticated, read-only, deduplicated and owned by the selected chat.
 - **THEN** the window containing the reading anchor remains visible. The
   explicit latest action is available and the viewport does not jump.
 
+#### Scenario: An updated root does not contain the visible anchor
+- **WHEN** polling replaces a turn outline with a disjoint window or regroups
+  the visible event inside a closed body
+- **THEN** Android SHALL preserve the reader's window and expose a separate
+  latest action. An older window cannot acknowledge the newer tail as read.
+
+#### Scenario: Locate the most recent user request
+- **WHEN** the reader selects the last request action
+- **THEN** Android SHALL locate the newest standalone user message by turn and
+  event ID, including follow-ups, skipping pure question replies. It SHALL read
+  only bounded root and history pages, support cancellation, and leave the
+  current draft and all sends untouched. A failed search keeps the old window.
+
+#### Scenario: Only an earlier page failed
+- **WHEN** all current read failures belong to earlier pages
+- **THEN** the recovery surface identifies the earlier messages and retries
+  those pages without restarting the successful foreground observers.
+
 ### Requirement: Complete conversation message text
 Agent and user message text SHALL remain complete in summary, ordered and grouped
 history reads. Final agent answers SHALL NOT be shortened to a preview. Page
@@ -450,6 +468,16 @@ available independently of the server.
 - **THEN** the version name and build number match Android package metadata.
   Opening Settings or changing theme preserves pairing, the selected chat and
   drafts.
+
+### Requirement: Reconcile uncertain edits against the saved operation
+Android SHALL match an uncertain edit to the current source, thread and exact
+operation receipt before retiring its pending state.
+
+#### Scenario: Desktop has replaced the edited queue item
+- **WHEN** an accepted, queued or delivered edit receipt is saved durably
+- **THEN** only an editor still matching the saved request closes. A
+  recoverable outcome keeps the edited text. No write is replayed and the
+  independent draft remains intact.
 
 ### Requirement: Optional Bridge-provided Android Push configuration
 

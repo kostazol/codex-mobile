@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -65,9 +66,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private val appUpdater by viewModels<AppUpdateViewModel>()
@@ -569,7 +575,9 @@ class MainActivity : ComponentActivity() {
     }
     val history = state.history
     val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
-    val newerHidden = !savedUngrouped && newestTurn != null && historySlice(state).turns.lastOrNull()?.id != newestTurn
+    val visibleTurns = historySlice(state).turns
+    val newerHidden = state.historyNewerAvailable || !savedUngrouped && ((newestTurn != null && visibleTurns.lastOrNull()?.id != newestTurn) ||
+        visibleTurns.any { state.timelines[it.id]?.newerAvailable == true })
     val composer = state.composerUi(predictionsVisible).let { ui ->
         val request = state.pendingCommand?.message
         ui.copy(queueUi = ui.queueUi.copy(outgoing = queueOutgoing),
@@ -583,6 +591,18 @@ class MainActivity : ComponentActivity() {
         initialFirstVisibleItemScrollOffset = if (restoredIndex != null || savedUngrouped) state.historyPosition.offset else 0,
     )
     var followLatest by remember(chatId) { mutableStateOf(state.historyPosition.followLatest) }
+    var seekingPrompt by remember(chatId) { mutableStateOf(false) }
+    var promptError by remember(chatId) { mutableStateOf<String?>(null) }
+    var noPrompt by remember(chatId) { mutableStateOf(false) }
+    var promptAttempt by remember(chatId) { mutableIntStateOf(0) }
+    var promptJob by remember(chatId) { mutableStateOf<Job?>(null) }
+    var latestJump by remember(chatId) { mutableStateOf<Job?>(null) }
+    var latestJumpActive by remember(chatId) { mutableStateOf(false) }
+    fun cancelPrompt() {
+        promptAttempt++
+        promptJob?.cancel(); promptJob = null; seekingPrompt = false
+        promptError = null; noPrompt = false
+    }
     fun saveReadingPosition(follow: Boolean, expanded: List<String>? = null) {
         if (chatId == null || !currentServer()) return
         val index = (list.firstVisibleItemIndex - latestOutgoingCount).coerceAtLeast(0)
@@ -598,9 +618,16 @@ class MainActivity : ComponentActivity() {
     val currentDragging by rememberUpdatedState(dragging)
     var pagingDragRequested by remember(chatId) { mutableStateOf(false) }
     var pagingHasDrag by remember(chatId) { mutableStateOf(false) }
-    LaunchedEffect(dragging) { if (dragging) { pagingDragRequested = false; pagingHasDrag = true } }
+    LaunchedEffect(dragging) {
+        if (dragging) {
+            cancelPrompt()
+            latestJump?.cancel()
+            pagingDragRequested = false; pagingHasDrag = true
+        }
+    }
+    LaunchedEffect(conversationVisible) { if (!conversationVisible) cancelPrompt() }
     fun loadFromGesture() {
-        if (!pagingDragRequested && currentServer()) { pagingDragRequested = true; readingMode(false); controller.loadEarlierHistory(explicit = false) }
+        if (!pagingDragRequested && currentServer() && !seekingPrompt && !latestJumpActive) { pagingDragRequested = true; readingMode(false); controller.loadEarlierHistory(explicit = false) }
     }
     val earlierGesture = remember(list, controller) { object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -617,14 +644,69 @@ class MainActivity : ComponentActivity() {
     val density = LocalDensity.current
     var disclosureTopSpace by remember(chatId) { mutableIntStateOf(0) }
     var disclosureAnchor by remember(chatId) { mutableStateOf<Pair<String, Int>?>(null) }
-    fun revealLatest() {
+    fun revealLatest(animate: Boolean = true) {
+        cancelPrompt()
+        latestJump?.cancel()
         readingMode(true)
+        controller.revealLatestHistory()
         disclosureAnchor = null
         disclosureTopSpace = 0
-        state.timelines.filterValues { it.newerAvailable }.keys.forEach(controller::reloadTimeline)
-        scope.launch { list.animateScrollToItem(0) }
+        val target = newestTurn?.takeIf { state.timelines[it]?.let { window -> window.newerAvailable || window.page == null } != false }
+            ?: visibleTurns.lastOrNull { state.timelines[it.id]?.newerAvailable == true }?.id
+        target?.let(controller::reloadTimeline)
+        latestJumpActive = true
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try { if (animate) list.animateScrollToItem(0) else list.scrollToItem(0) }
+            finally {
+                if (latestJump == kotlin.coroutines.coroutineContext[Job]) {
+                    latestJump = null; latestJumpActive = false
+                }
+            }
+        }
+        latestJump = job; job.start()
+    }
+    val localContext = LocalContext.current
+    fun seekPrompt() {
+        if (chatId == null || !currentServer() || seekingPrompt) return
+        latestJump?.cancel()
+        val attempt = ++promptAttempt
+        seekingPrompt = true; promptError = null; noPrompt = false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val target = visibleLatestPrompt(state, rows) ?: controller.seekLatestPrompt(state.historyThreadOwner())
+                if (promptAttempt != attempt || !currentServer()) return@launch
+                if (target == null) { noPrompt = true; return@launch }
+                followLatest = false
+                disclosureAnchor = null; disclosureTopSpace = 0
+                controller.rememberHistoryPosition(chatId, 0, 0, false, target.key)
+                val index = withTimeoutOrNull(5000) {
+                    snapshotFlow { latestRows.indexOfFirst { it.key == target.key } }.first { it >= 0 }
+                } ?: throw IllegalStateException(localContext.getString(R.string.history_prompt_unavailable))
+                list.scrollToItem(index + latestOutgoingCount)
+                val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target.key }
+                if (item != null) {
+                    val layout = list.layoutInfo
+                    val room = (layout.viewportEndOffset - layout.viewportStartOffset - layout.beforeContentPadding - layout.afterContentPadding - item.size).coerceAtLeast(0)
+                    if (room > 0) list.scrollToItem(item.index, -room)
+                }
+                saveReadingPosition(false)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (promptAttempt == attempt) promptError = when ((failure as? ApiFailure)?.code) {
+                    "latest_prompt_limit", "latest_prompt_window_full" -> localContext.getString(R.string.history_prompt_limit)
+                    "latest_prompt_timeout" -> localContext.getString(R.string.history_prompt_timeout)
+                    "latest_prompt_changed", "group_changed" -> localContext.getString(R.string.history_prompt_changed)
+                    "latest_prompt_incomplete", "latest_prompt_invalid_cursor" -> localContext.getString(R.string.history_prompt_incomplete)
+                    else -> failure.message ?: localContext.getString(R.string.history_prompt_unavailable)
+                }
+            } finally {
+                if (promptAttempt == attempt) { seekingPrompt = false; promptJob = null }
+            }
+        }
+        promptJob = job; job.start()
     }
     fun anchorDisclosure(key: String) {
+        cancelPrompt()
         val layout = list.layoutInfo
         // A short, bottom-aligned conversation has unused space above it. Keep
         // that space as scrollable padding when a disclosure starts growing;
@@ -654,8 +736,10 @@ class MainActivity : ComponentActivity() {
     }
     LaunchedEffect(list, chatId) {
         var wasScrolling = false
-        snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
-            .distinctUntilChanged().collect { (scrolling, index, offset) ->
+        snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) to (seekingPrompt || latestJumpActive) }
+            .distinctUntilChanged().collect { (position, navigating) ->
+                if (navigating) { wasScrolling = false; return@collect }
+                val (scrolling, index, offset) = position
                 // Stable item keys may move the index when a new turn arrives. Only an
                 // actual scroll changes whether the reader wants to follow the tail.
                 if (scrolling || wasScrolling) followLatest = index == 0 && offset == 0
@@ -665,7 +749,7 @@ class MainActivity : ComponentActivity() {
             }
     }
     LaunchedEffect(state.selectedId, history?.turns?.lastOrNull(), state.activity?.revision, rows.firstOrNull(), visibleOutgoing.firstOrNull()?.operationId) {
-        if (followLatest && !list.isScrollInProgress) list.scrollToItem(0)
+        if (followLatest && !seekingPrompt && !latestJumpActive && !list.isScrollInProgress) list.scrollToItem(0)
     }
     LaunchedEffect(list, state.selectedId) {
         snapshotFlow { currentDragging && !pagingDragRequested && !list.canScrollForward }
@@ -716,8 +800,10 @@ class MainActivity : ComponentActivity() {
                     saveReadingPosition(followLatest, expandedWork)
                 } } }
                 if (history != null) item(key = "history-earlier-boundary") {
-                    HistoryEarlier(state.historyPagingUi(), controller.historyPagingUiActions) {
-                        if (currentServer()) { readingMode(false); controller.loadEarlierHistory() }
+                    HistoryEarlier(state.historyPagingUi(), object : HistoryPagingUiActions by controller.historyPagingUiActions {
+                        override fun reloadTimeline(turnId: String) = revealLatest()
+                    }) {
+                        if (currentServer()) { cancelPrompt(); readingMode(false); controller.loadEarlierHistory() }
                     }
                 }
             }
@@ -725,7 +811,27 @@ class MainActivity : ComponentActivity() {
                 FloatingReadLoading(stringResource(R.string.history_initial_loading), Modifier.testTag("history-initial-loading"))
             }
             if (awayFromLatest || newerHidden) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
-                IconButton(onClick = ::revealLatest, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
+                IconButton(onClick = { revealLatest() }, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
+            }
+            if (history != null && history.turns.isNotEmpty()) Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp), horizontalAlignment = Alignment.End) {
+                if (promptError != null || noPrompt) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 4.dp).testTag("last-prompt-status")) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(promptError?.let { userErrorText(it) } ?: stringResource(R.string.history_prompt_none), style = MaterialTheme.typography.bodySmall)
+                        if (promptError != null) TextButton(onClick = ::seekPrompt, modifier = Modifier.testTag("last-prompt-retry")) { Text(stringResource(R.string.ui_retry)) }
+                    }
+                }
+                if (seekingPrompt) Text(stringResource(R.string.history_prompt_loading), style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.testTag("last-prompt-loading").background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(8.dp))
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp) {
+                    IconButton(onClick = { if (seekingPrompt) cancelPrompt() else seekPrompt() }, modifier = Modifier.testTag("scroll-to-last-prompt")) {
+                        if (seekingPrompt) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 1.5.dp)
+                            ChatIcon(ChatGlyph.Close, stringResource(R.string.history_prompt_cancel), Modifier.size(13.dp))
+                        }
+                        else ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.history_prompt_jump), Modifier.rotate(180f))
+                    }
+                }
             }
         }
         Box(Modifier.heightIn(max = footerHeight)) {
@@ -754,11 +860,8 @@ class MainActivity : ComponentActivity() {
                 else ChatComposer(
                     composer, composerActions,
                     showPrediction = showPrediction,
-                    onPredictionRequest = ::revealLatest,
-                    onSend = {
-                        readingMode(true)
-                        scope.launch { list.scrollToItem(0) }
-                    },
+                    onPredictionRequest = { revealLatest() },
+                    onSend = { revealLatest(animate = false) },
                 )
             }
         }

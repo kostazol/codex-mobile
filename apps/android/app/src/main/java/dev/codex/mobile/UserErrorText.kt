@@ -49,6 +49,7 @@ internal fun failureResource(message: String): Int? = when (message) {
     "Refresh the Mobile queue before editing it.", "Refresh the Mobile queue before retrying this saved change." -> R.string.failure_refresh_queue
     QUEUE_EDIT_CHANGED -> R.string.failure_queue_edit_changed
     QUEUE_EDIT_GONE -> R.string.failure_queue_edit_gone
+    QUEUE_EDIT_RECOVERABLE -> R.string.failure_queue_edit_recoverable
     QUEUE_EDIT_LOCKED -> R.string.failure_queue_edit_locked
     "Confirming this queue change. Your independent draft is safe." -> R.string.queue_edit_saving
     "The Codex queue is unavailable. The saved change is still pending." -> R.string.failure_saved_queue

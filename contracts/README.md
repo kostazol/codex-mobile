@@ -531,6 +531,12 @@ not set `truncated`. The PC keeps native cursors private and reuses the same
 bounded cache for earlier windows. An expired or invalidated window returns
 `409 group_changed`. Reload the outline before continuing.
 
+The history revision and ETag exclude the outline observation timestamp.
+New content, settings and continuation changes still invalidate the validator.
+The Android last-request action follows the same root continuations before
+older turns and skips question-only answers. It limits a search to 48 reads
+and 30 seconds, including one restart for a stale cursor.
+
 Android history cache generation 11 requests a fresh body before reusing an
 older projection's revision. Pairing, drafts and server credentials survive.
 
@@ -1962,6 +1968,11 @@ Clients must use the result action, not infer queued delivery from their request
 An in-flight HTTP command is Sending; only a returned queue row is waiting.
 
 QueuePage.reconciledOperations optionally contains at most twenty exact operationId/outcome receipts (accepted, queued, delivered, recoverable). They are scoped to the authorized device, thread and current source; no raw input is exposed. Consumers may clear only a matching uncertain pending mutation, without replay. Absence requires complete stable queue/history verification; see ADR 038. Native image/file text edits retain all attachment parts. PC-only /internal/queue/reconcile and /internal/queue/restore require loopback, x-pc-admin and an active paired device. Each request field requires a JSON string and duplicate keys return 400. Restore requires the exact saved claim and fresh revision.
+
+After persisting an exact edit receipt, Android closes the matching editor
+for an accepted, queued or delivered change even if Desktop has replaced the
+item ID. A recoverable outcome keeps the edited text available for review.
+Neither path resubmits the operation or consumes the independent chat draft.
 
 ## Unattended BFF hosting
 

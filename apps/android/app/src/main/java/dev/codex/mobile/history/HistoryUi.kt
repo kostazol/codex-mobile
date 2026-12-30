@@ -59,12 +59,12 @@ internal fun ScreenState.historyPagingUi(): HistoryPagingUiState {
         ?.let { HistoryTimelineRetry(it.key, it.value.error!!) }
     return HistoryPagingUiState(target != null, earlierHistoryBusy(this, target), earlierHistoryError(this, target),
         history?.turns?.isNotEmpty() == true,
-        timelines.entries.firstOrNull { it.value.newerAvailable }?.key, retry)
+        reading.turns.lastOrNull { timelines[it.id]?.newerAvailable == true }?.id, retry)
 }
 
 internal data class ConversationProblemsUiState(val selectedId: String?, val serverSelectionGeneration: Int,
     val readRecoveryPending: Boolean, val messages: List<String>, val requiresPcServerChanges: Boolean,
-    val backgroundRetryOnly: Boolean)
+    val backgroundRetryOnly: Boolean, val earlierOnly: Boolean = false)
 internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = historyPosition.expandedWork.toSet()): ConversationProblemsUiState {
     val compatibility = currentDesktopCompatibilityIssues()
     val failures = conversationReadFailures(this, expandedWork)
@@ -72,7 +72,8 @@ internal fun ScreenState.conversationProblemsUi(expandedWork: Set<String> = hist
     val backgroundRetryOnly = selectedId != null && history?.threadId == selectedId && compatibility.isEmpty() &&
         failures.isNotEmpty() && failures.all { it.backgroundRetry }
     return ConversationProblemsUiState(selectedId, serverSelectionGeneration, readRecoveryPending,
-        messages.map { it.trim().replace(Regex("\\s+"), " ") }.distinct(), compatibility.isNotEmpty(), backgroundRetryOnly)
+        messages.map { it.trim().replace(Regex("\\s+"), " ") }.distinct(), compatibility.isNotEmpty(), backgroundRetryOnly,
+        earlierOnly = onlyEarlierReadsFailed(failures))
 }
 
 internal interface HistoryTimelineUiActions {

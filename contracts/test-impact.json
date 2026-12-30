@@ -137,6 +137,8 @@
     "history": {
       "owns": [
         "apps/android/**/History*.kt",
+        "apps/android/**/LatestPrompt.kt",
+        "apps/android/**/res/**/history-paging.xml",
         "apps/android/**/ChatMarkdown.kt",
         "apps/android/**/ChatMessage.kt",
         "apps/android/**/OutgoingMessage*.kt",
@@ -164,6 +166,8 @@
       ],
       "jvm": [
         "HistoryPresentationTest",
+        "HistoryCoordinatorTest",
+        "ConversationReadProblemsTest",
         "OutgoingMessageTest",
         "CompactHistoryWorkTest",
         "HistoryMarkdownTest",

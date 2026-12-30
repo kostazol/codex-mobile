@@ -5,6 +5,7 @@ data class ScreenState(
     internal val chatRename: ChatRenameState? = null,
     internal val messageEdit: MessageEditState? = null,
     internal val historyResetGeneration: Int = 0,
+    internal val historyNewerAvailable: Boolean = false,
     val readRecoveryPending: Boolean = false,
     internal val backgroundReadErrors: Map<ConversationReadArea, String> = emptyMap(),
     val branch: BranchState? = null,

@@ -102,6 +102,7 @@ public sealed partial class PushObserverTests
         internal Func<Task>? Connecting;
         internal Action? RefreshRead;
         internal ThreadSummary? AdditionalThread;
+        internal ThreadSummary[]? ObservedThreads;
         internal int Verifications;
         private JsonObject? current;
         public event Action<PushObservation>? Changed;
@@ -111,8 +112,8 @@ public sealed partial class PushObserverTests
         public void Refresh() => RefreshRead?.Invoke();
         public Task<bool> VerifyIdleAsync(string threadId, string eventId, CancellationToken cancellationToken = default)
             => Task.FromResult(Verification?.Invoke(++Verifications) ?? true);
-        public ThreadSummary[] Observed() => source.FailQuestions ? [source.Thread with { Id = "unavailable", Phase = "waiting" }]
-            : AdditionalThread is { } additional ? [additional, source.Thread] : [source.Thread];
+        public ThreadSummary[] Observed() => ObservedThreads ?? (source.FailQuestions ? [source.Thread with { Id = "unavailable", Phase = "waiting" }]
+            : AdditionalThread is { } additional ? [additional, source.Thread] : [source.Thread]);
         internal void Emit(JsonObject state)
         {
             var previous = current; current = state;
@@ -322,6 +323,73 @@ public sealed partial class PushObserverTests
         }
         await observer.DisposeAsync();
         Assert.Equal(new[] { old, PushProtocol.Digest("dismiss:" + old) }, relay.Sent);
+    }
+
+    [Theory(Timeout = 15000)]
+    [InlineData(9, false)]
+    [InlineData(24, false)]
+    [InlineData(24, true)]
+    public async Task ActiveQuestionDiscoveryRotatesWithoutDismissingAnOlderPendingAlert(int count, bool reorder)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new TestClock(); var source = new Source(clock); var relay = new InputRelay();
+        await using var bridge = new PushBridge(new MemoryDocuments(), "https://synthetic-relay.invalid", () => "server", _ => true, relay, clock);
+        await bridge.InitializeAsync(ct);
+        var registered = await bridge.RegisterAsync("phone", new string('a', 100), PushProtocol.Encode(new byte[32]), ct: ct);
+        await bridge.ConfirmAsync("phone", registered.BindingId, new string('a', 43), ct: ct);
+        var rows = Enumerable.Range(0, count).Select(i => source.Thread with { Id = $"active-{i}", UpdatedAt = count - i }).ToArray();
+        rows[^1] = rows[^1] with { Phase = "waiting" };
+        var monitor = new Monitor(source) { ObservedThreads = rows };
+        var form = NativeQuestion(rows[^1].Id);
+        var eventId = PushProtocol.Digest("older pending input");
+        source.NativeQuestionEventId = _ => eventId;
+        source.FreshPushQuestionRead = () => Task.FromResult(form with { ObservedAt = clock.Now.ToUnixTimeMilliseconds() });
+        var reads = new List<string>();
+        source.QuestionReadForThread = id =>
+        {
+            reads.Add(id);
+            return Task.FromResult(id == form.ThreadId ? form :
+                new QuestionPage(1, id, [], false, true, null, "empty", clock.Now.ToUnixTimeMilliseconds()));
+        };
+        await using var observer = new PushObserver(source, bridge, () => monitor, clock);
+        var rounds = (count + 7) / 8;
+        for (var round = 0; round < rounds * 2; round++)
+        {
+            await observer.TickAsync();
+            Assert.Equal(8 * (round + 1), reads.Count);
+            Assert.Equal(8, reads.TakeLast(8).Distinct().Count());
+            if (round == 0) Assert.Empty(relay.Sent);
+            if (round == rounds - 1) Assert.Equal(count, reads.Distinct().Count());
+            // A re-sort must not move an unobserved request behind the next batch.
+            if (reorder && round == 0) monitor.ObservedThreads = rows.Reverse().ToArray();
+            clock.Now += TimeSpan.FromSeconds(5);
+        }
+        Assert.Equal(new[] { eventId }, relay.Sent);
+        form = form with { Questions = [] };
+        await observer.TickAsync();
+        Assert.Equal(new[] { eventId, PushProtocol.Digest("dismiss:" + eventId) }, relay.Sent);
+        Assert.Equal(0, source.Writes);
+    }
+
+    [Fact]
+    public async Task QuestionDiscoveryResetsItsOrderAfterSourceChange()
+    {
+        var clock = new TestClock(); var source = new Source(clock); var box = new Outbox();
+        var rows = Enumerable.Range(0, 9).Select(i => source.Thread with { Id = $"active-{i}" }).ToArray();
+        var reads = new List<string>();
+        source.QuestionReadForThread = id =>
+        {
+            reads.Add(id);
+            return Task.FromResult(new QuestionPage(1, id, [], false, true, null, "empty", 1));
+        };
+        await using var observer = new PushObserver(source, box, () => new Monitor(source) { ObservedThreads = rows }, clock);
+        await observer.TickAsync();
+        Assert.Equal(rows.Take(8).Select(row => row.Id), reads);
+        reads.Clear();
+        source.Epoch = "replacement";
+        await observer.TickAsync();
+        Assert.Equal(rows.Take(8).Select(row => row.Id), reads);
+        Assert.Empty(box.Events);
     }
 
     [Theory]

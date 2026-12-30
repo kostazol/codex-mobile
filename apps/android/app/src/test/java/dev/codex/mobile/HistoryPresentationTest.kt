@@ -305,6 +305,16 @@ class HistoryPresentationTest {
         val reading = state.copy(historyPosition = HistoryPosition(followLatest = false, anchorKey = "event:turn:final"))
         assertEquals(listOf("turn"), historySlice(reading).turns.map { it.id })
     }
+    @Test fun readingInsideUnlistedLiveTurnRetainsItsOwnAnchorWithoutInventingPredecessors() {
+        val previous = state()
+        val live = TimelinePage(1, "chat", "live", listOf(TimelineEvent("request", "message", message = Message("request", "user", "Current request"))),
+            revision = "l", observedAt = 1, olderCursor = "previous-events")
+        val reading = previous.copy(activity = ActivityPage(1, "chat", "live", "running", emptyList(), revision = "a", observedAt = 1),
+            timelines = previous.timelines + ("live" to TimelineWindow(page = live)), historyPosition = HistoryPosition(followLatest = false, anchorKey = "event:live:request"))
+        assertEquals(listOf("live"), historySlice(reading).turns.map { it.id })
+        assertEquals(EarlierHistory("live", "previous-events"), historySlice(reading).earlier)
+        assertEquals(listOf("request"), conversationRows(reading).mapNotNull { it.event?.id })
+    }
     @Test fun aNewUnloadedTailDoesNotReplaceTheWindowContainingTheReader() {
         val old = state()
         val arrived = old.copy(history = old.history!!.copy(turns = old.history.turns + Turn("new", "inProgress", messages = emptyList())),

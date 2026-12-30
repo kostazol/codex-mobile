@@ -20,6 +20,9 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
     private IPushSubscriptions? following;
     private string? epoch = initialEpoch;
     private bool closed;
+    private const int DiscoveryLimit = 24;
+    private const int QuestionBatchSize = 8;
+    private string[] questionOrder = [];
     private int questionReconcileOffset;
     private Task? active, dispatching, disposal;
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
@@ -106,7 +109,8 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
         IPushSubscriptions? old;
         lock (gate)
         {
-            old = following; following = null; questions.Clear(); settledExactQuestions.Clear(); questionReconcileOffset = 0;
+            old = following; following = null; questions.Clear(); settledExactQuestions.Clear();
+            questionOrder = []; questionReconcileOffset = 0;
             foreach (var id in completions.Keys.ToArray()) ForgetCompletion(id, reason);
         }
         if (old is not null) await old.DisposeAsync().ConfigureAwait(false);
@@ -175,11 +179,11 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
             failureReason = PushDiagnosticReason.IdentityFailure;
             if (!await SourceCurrent(current).ConfigureAwait(false)) return;
             failureReason = PushDiagnosticReason.SubscriptionFailure;
-            foreach (var thread in page.Priority.Concat(page.Recent).Take(24)) monitor.Track(thread, current);
+            foreach (var thread in page.Priority.Concat(page.Recent).Take(DiscoveryLimit)) monitor.Track(thread, current);
             failureReason = PushDiagnosticReason.RefreshFailure;
             monitor.Refresh();
             failureReason = PushDiagnosticReason.SubscriptionFailure;
-            foreach (var thread in monitor.Observed().Where(row => row.Phase is "running" or "waiting").Take(8))
+            foreach (var thread in NextQuestionBatch(monitor))
             {
                 if (source is not IQuestionSource pending) break;
                 failureReason = PushDiagnosticReason.QuestionReadFailure;
@@ -227,6 +231,23 @@ public sealed class PushObserver(ICodexSource source, IPushOutbox bridge, Func<I
             await ReconcileQuestionNotices(current).ConfigureAwait(false);
         }
         catch { if (Open) { diagnostics?.Record(PushDiagnosticStage.Observation, failureReason); failure?.Invoke(); } }
+    }
+    // Poll owns this order. Keep pending IDs ahead of new arrivals even when
+    // recent activity reorders the catalog. Only the current snapshot supplies rows.
+    private ThreadSummary[] NextQuestionBatch(IPushSubscriptions monitor)
+    {
+        var active = monitor.Observed().Where(row => row.Phase is "running" or "waiting")
+            .DistinctBy(row => row.Id).Take(DiscoveryLimit).ToArray();
+        if (active.Length <= QuestionBatchSize)
+        {
+            questionOrder = [];
+            return active;
+        }
+        var current = active.ToDictionary(row => row.Id, StringComparer.Ordinal);
+        var order = questionOrder.Where(current.ContainsKey).Concat(active.Select(row => row.Id)).Distinct(StringComparer.Ordinal).ToArray();
+        var batch = order[..QuestionBatchSize];
+        questionOrder = [.. order[QuestionBatchSize..], .. batch];
+        return batch.Select(id => current[id]).ToArray();
     }
     private async Task ReconcileQuestionNotices(string expected)
     {

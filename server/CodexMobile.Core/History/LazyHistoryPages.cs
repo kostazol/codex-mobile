@@ -86,7 +86,12 @@ public sealed partial class LazyHistoryIndex
                 result = result with { Turns = turns };
                 if (Bytes(result) > HistoryReadLimits.ResponseBytes) throw LazyGroupProjection.Unavailable();
             }
-            return result with { Revision = Revision(new { id, turns, nextCursor = page.NextCursor }), ObservedAt = clock.GetUtcNow().ToUnixTimeMilliseconds() };
+            // Rebuilding an unchanged outline advances its observation time only.
+            // Keep the original timestamps on the wire, outside the content validator.
+            var content = turns.Select(turn => turn.Outline is { } outline
+                ? turn with { Outline = outline with { ObservedAt = 0 } }
+                : turn).ToArray();
+            return result with { Revision = Revision(new { id, turns = content, nextCursor = page.NextCursor }), ObservedAt = clock.GetUtcNow().ToUnixTimeMilliseconds() };
         });
     }
     private TimelinePage UnavailableOutline(Scope scope, string id, HistoryTurn turn)

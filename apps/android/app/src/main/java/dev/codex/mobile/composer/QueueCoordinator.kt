@@ -35,6 +35,7 @@ internal fun QueueItem.isRecoverableSavedRow(): Boolean = state == "queued" || (
 
 internal const val QUEUE_EDIT_CHANGED = "This message changed on the computer. Copy your edits, cancel editing, then reopen the message."
 internal const val QUEUE_EDIT_GONE = "This message left the queue. Copy your edits before you cancel editing."
+internal const val QUEUE_EDIT_RECOVERABLE = "The edit was not confirmed. Check the saved message before making another change."
 internal const val QUEUE_EDIT_LOCKED = "This message can no longer be edited. Copy your edits before you cancel editing."
 
 private fun QueueItem.matchesOriginal(original: QueueItem): Boolean =
@@ -152,9 +153,11 @@ internal class QueueCoordinator(
                 if (!currentOwner()) return@launch
                 val next = response.body ?: current ?: throw ApiFailure(502, "The PC returned no Mobile queue.")
                 validateQueuePage(next, id); requestOwner.retry.reset()
-                val matchedMutation = storage.pendingQueueMutation(id)?.takeIf { pending ->
-                    pending.uncertain && next.reconciledOperations.any { it.operationId == pending.request.operationId }
+                val uncertain = storage.pendingQueueMutation(id)?.takeIf { it.uncertain }
+                val receipt = uncertain?.let { pending ->
+                    next.reconciledOperations.singleOrNull { it.operationId == pending.request.operationId }
                 }
+                val matchedMutation = uncertain?.takeIf { receipt != null }
                 if (matchedMutation != null) {
                     try {
                         storage.commitReconciledQueueMutation(id, matchedMutation) {
@@ -172,7 +175,16 @@ internal class QueueCoordinator(
                 if (!currentOwner()) return@launch
                 val refreshed = view.copy(page = next, edit = view.editAfterRefresh(next), current = true,
                     error = null, compatibilityIssue = null, backgroundRetry = false)
-                view = if (matchedMutation == null) refreshed else refreshed.copy(pending = false, uncertain = false, mutationError = null)
+                view = if (matchedMutation == null) refreshed else {
+                    // Desktop may already have replaced the item ID. Settle the
+                    // editor against the saved request only after the durable commit.
+                    val matchingEdit = view.edit?.matchesRequest(id, matchedMutation.request) == true
+                    val confirmed = receipt?.outcome in setOf("accepted", "queued", "delivered")
+                    refreshed.copy(pending = false, uncertain = false,
+                        edit = if (matchingEdit && confirmed) null else refreshed.edit,
+                        mutationError = if (matchingEdit && !confirmed) QUEUE_EDIT_RECOVERABLE else null,
+                        mutationCompatibilityIssue = null)
+                }
                 snapshotChanged()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure

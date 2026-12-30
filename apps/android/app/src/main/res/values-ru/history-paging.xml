@@ -7,4 +7,13 @@
     <string name="history_retry_earlier">Повторить загрузку</string>
     <string name="history_beginning">Начало переписки</string>
     <string name="history_newer_available">Есть новые сообщения · загрузить последние</string>
+    <string name="history_prompt_jump">К последнему запросу пользователя</string>
+    <string name="history_prompt_loading">Поиск последнего запроса…</string>
+    <string name="history_prompt_none">Запрос пользователя не найден.</string>
+    <string name="history_prompt_unavailable">Не удалось показать последний запрос. Повторите попытку.</string>
+    <string name="history_prompt_cancel">Отменить поиск последнего запроса</string>
+    <string name="history_prompt_limit">Достигнут предел страниц поиска. Позиция чтения сохранена.</string>
+    <string name="history_prompt_timeout">Время поиска истекло. Повторите попытку при доступном соединении.</string>
+    <string name="history_prompt_changed">Последняя часть переписки изменилась. Повторите поиск.</string>
+    <string name="history_prompt_incomplete">ПК не предоставил все страницы для поиска. Повторите попытку.</string>
 </resources>

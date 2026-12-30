@@ -37,13 +37,25 @@ internal fun validateTimeline(page: TimelinePage, threadId: String, turnId: Stri
 internal fun mergeTimelineLatest(current: TimelinePage?, latest: TimelinePage): TimelinePage? {
     if (current == null || current.events.isEmpty()) return latest
     val oldIds = current.events.map { it.id }.toSet()
+    val oldGroups = current.events.mapNotNull { it.group?.key }.toSet()
     if (latest.events.isEmpty()) return if (latest.olderCursor == null) latest else null
-    val firstOverlap = latest.events.firstOrNull { it.id in oldIds } ?: return null
-    val prefix = current.events.takeWhile { it.id != firstOverlap.id }
+    val firstOverlap = latest.events.firstOrNull { it.id in oldIds || it.group?.key?.let(oldGroups::contains) == true } ?: return null
+    val prefix = current.events.takeWhile { it.id != firstOverlap.id && (firstOverlap.group == null || it.group?.key != firstOverlap.group.key) }
     val latestIds = latest.events.map { it.id }.toSet()
     val latestGroups = latest.events.mapNotNull { it.group?.key }.toSet()
     return latest.copy(events = prefix.filter { it.id !in latestIds && (it.group == null || it.group.key !in latestGroups) } + latest.events,
         olderCursor = current.olderCursor, truncated = current.truncated || latest.truncated)
+}
+
+/** A new root tail may be disjoint from a currently readable window. */
+internal fun TimelineWindow.admitLatest(page: TimelinePage, followLatest: Boolean, reset: Boolean = false): TimelineWindow {
+    val displayed = when {
+        reset -> page
+        latest?.revision == page.revision && !newerAvailable -> this.page ?: page
+        else -> mergeTimelineLatest(this.page, page) ?: page.takeIf { followLatest }
+    }
+    return if (displayed == null) copy(latest = page, busy = false, current = false, newerAvailable = true, error = null, backgroundRetry = false)
+    else TimelineWindow(displayed, page, current = true)
 }
 
 internal fun mergeTimelineEarlier(current: TimelinePage, older: TimelinePage): TimelinePage {

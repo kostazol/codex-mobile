@@ -90,6 +90,46 @@ internal class TimelineCoordinator(
     private fun knownGroup(turnId: String, id: String): HistoryGroup? =
         turnEvents(context().threadId, view.timelines, view.historyGroups, turnId).firstOrNull { it.group?.id == id }?.group
 
+    private fun containsReadingAnchor(windows: TimelineState, turnId: String, position: HistoryPosition): Boolean {
+        val anchor = position.anchorKey ?: return false
+        val expanded = position.expandedWork.toSet()
+        fun contains(events: List<TimelineEvent>, visited: Set<String>): Boolean = events.any { event ->
+            val group = event.group
+            anchor == timelineEventKey(turnId, event.id) || anchor == group?.key ||
+                anchor == "work:$turnId:${event.id}" || anchor == "previous:$turnId:${event.id}" ||
+                group != null && group.key in expanded && group.id !in visited && visited.size < 4 &&
+                (anchor == "group-controls:${group.id}" || contains(windows.historyGroups[group.id]?.page?.events.orEmpty(), visited + group.id))
+        }
+        return contains(windows.timelines[turnId]?.page?.events.orEmpty(), emptySet())
+    }
+
+    private fun admitLatestRoot(windows: TimelineState, turnId: String, page: TimelinePage, position: HistoryPosition,
+                                reset: Boolean = false, keepBusy: Boolean = false): TimelineState {
+        val previous = windows.timelines[turnId] ?: TimelineWindow()
+        val admitted = previous.admitLatest(page, position.followLatest, reset)
+        val groups = when {
+            admitted.newerAvailable -> windows.historyGroups.mapValues { (_, body) ->
+                if (body.page?.turnId == turnId) body.copy(current = false) else body
+            }
+            admitted.page?.grouped == true && (previous.latest?.revision != page.revision || previous.newerAvailable || reset) ->
+                retainHistoryGroups(windows.historyGroups, admitted.page, previous.page)
+            else -> windows.historyGroups.mapValues { (id, body) ->
+                if (body.page?.turnId == turnId) body.copy(current = body.page.groupId == id) else body
+            }
+        }
+        val next = if (keepBusy) admitted.copy(busy = previous.busy, olderBusy = previous.olderBusy) else admitted
+        val candidate = windows.copy(timelines = windows.timelines + (turnId to next), historyGroups = groups)
+        if (reset || position.followLatest || admitted.newerAvailable || !containsReadingAnchor(windows, turnId, position) ||
+            containsReadingAnchor(candidate, turnId, position)) return candidate
+        // A completed outline may regroup formerly visible actions even when a
+        // user message overlaps. A closed replacement must not hide the reader.
+        val retained = previous.copy(latest = page, current = false, newerAvailable = true,
+            busy = keepBusy && previous.busy, olderBusy = keepBusy && previous.olderBusy, error = null, backgroundRetry = false)
+        return windows.copy(timelines = windows.timelines + (turnId to retained), historyGroups = windows.historyGroups.mapValues { (_, body) ->
+            if (body.page?.turnId == turnId) body.copy(current = false) else body
+        })
+    }
+
     fun startPolling() {
         val requestOwner = owner
         requestOwner.retries.clear()
@@ -104,7 +144,6 @@ internal class TimelineCoordinator(
             }
         }
     }
-    private fun reloadTimeline(turnId: String) = loadTimeline(turnId, older = false, reset = true, explicit = true)
     fun restoredTimelines(id: String?, history: HistoryPage?): Map<String, TimelineWindow> {
         val snapshot = storage.latestTimeline(id)
         val old = snapshot?.let { value -> mapOf(value.page.turnId to TimelineWindow(value.page, value.page.takeIf { value.projectionVersion == TIMELINE_PROJECTION_VERSION })) }.orEmpty()
@@ -172,22 +211,22 @@ internal class TimelineCoordinator(
                     fresh
                 }
                 if (!stillSelected()) return@launch
+                val recoveredPage = recovered
                 view = computeStable(::stillSelected) { windows, reading ->
                     validateTimeline(page, id, turnId)
                     val current = windows.timelines[turnId] ?: window
-                    val merged = recovered ?: when { older -> mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this turn's events."), page); reset -> page; else -> mergeTimelineLatest(current.page, page) ?: page.takeIf { reading.position.followLatest } }
-                    val groups = if (merged?.grouped == true && (!older || recovered != null) && current.latest?.revision != page.revision)
-                        retainHistoryGroups(windows.historyGroups, merged, current.page) else windows.historyGroups
-                    val next = if (merged == null) {
-                        current.copy(latest = page, busy = false, current = false, newerAvailable = true, error = null, backgroundRetry = false)
+                    val next = if (!older) admitLatestRoot(windows, turnId, page, reading.position, reset)
+                    else if (recoveredPage != null) {
+                        val groups = if (recoveredPage.grouped) retainHistoryGroups(windows.historyGroups, recoveredPage, current.page) else windows.historyGroups
+                        windows.copy(timelines = windows.timelines + (turnId to TimelineWindow(recoveredPage, page, current = true)), historyGroups = groups)
                     } else {
-                        val all = windows.timelines.mapValues { (key, value) -> if (key == turnId) merged else value.page }.values.filterNotNull()
-                        val size = all.sumOf { bytes(it) } + groups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
-                        if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
-                        if (older && recovered == null) current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false, backgroundRetry = false)
-                        else TimelineWindow(merged, page, current = true)
+                        val merged = mergeTimelineEarlier(current.page ?: throw ApiFailure(409, "Reload this turn's events."), page)
+                        windows.copy(timelines = windows.timelines + (turnId to current.copy(page = merged, busy = false, olderBusy = false, error = null, failedOlder = false, backgroundRetry = false)))
                     }
-                    windows.copy(timelines = windows.timelines + (turnId to next), historyGroups = groups)
+                    val all = next.timelines.values.mapNotNull { it.page }
+                    val size = all.sumOf { bytes(it) } + next.historyGroups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
+                    if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
+                    next
                 }
                 retry.reset()
                 val reading = context()
@@ -254,7 +293,7 @@ internal class TimelineCoordinator(
                 if (error is ApiFailure && error.status == 401) revoked(error.message)
                 else {
                     update((view.historyGroups[group.id] ?: window).copy(error = error.message ?: "This history group could not be loaded.", failedOlder = older))
-                    if (error is ApiFailure && error.status in setOf(404, 409)) reloadTimeline(turnId)
+                    if (error is ApiFailure && error.status in setOf(404, 409)) loadTimeline(turnId, older = false, reset = false, explicit = true)
                 }
             } finally {
                 if (selected()) update((view.historyGroups[group.id] ?: window).copy(busy = false, olderBusy = false))
@@ -267,23 +306,16 @@ internal class TimelineCoordinator(
     suspend fun installHistoryOutlines(page: HistoryPage) {
         if (page.turns.none { it.outline != null }) return
         val requestOwner = owner
-        view = computeStable({ current(requestOwner, page.threadId) }) { windows, _ ->
-            var timelines = windows.timelines
-            var groups = windows.historyGroups
+        view = computeStable({ current(requestOwner, page.threadId) }) { windows, reading ->
+            var admitted = windows
             for (turn in page.turns) {
                 val outline = turn.outline ?: continue
                 validateTimeline(outline, page.threadId, turn.id); require(outline.grouped && outline.groupId == null)
-                val old = timelines[turn.id]
-                val unchanged = old?.latest?.revision == outline.revision
-                val displayed = if (unchanged) old?.page ?: outline else mergeTimelineLatest(old?.page, outline) ?: outline
-                if (!unchanged) {
-                    groups = retainHistoryGroups(groups, displayed, old?.page)
-                } else groups = groups.mapValues { (key, value) -> if (value.page?.turnId == turn.id) value.copy(current = value.page.groupId == key) else value }
-                timelines = timelines + (turn.id to TimelineWindow(displayed, outline, current = true))
+                admitted = admitLatestRoot(admitted, turn.id, outline, reading.position, keepBusy = true)
             }
-            val size = bytes(page) + (timelines.values + groups.values).sumOf { it.page?.let { body -> bytes(body) } ?: 0 }
+            val size = bytes(page) + (admitted.timelines.values + admitted.historyGroups.values).sumOf { it.page?.let { body -> bytes(body) } ?: 0 }
             if (size > TIMELINE_WINDOW_BYTES) throw ApiFailure(413, "This reading window is full. Reopen the conversation to return to recent work.")
-            windows.copy(timelines = timelines, historyGroups = groups)
+            admitted
         }
     }
 }

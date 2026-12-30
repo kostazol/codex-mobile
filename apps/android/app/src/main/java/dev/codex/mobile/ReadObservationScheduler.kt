@@ -23,7 +23,8 @@ internal interface ApplicationReads {
     fun prepare()
     suspend fun validateIdentity()
     fun begin()
-    fun refreshSecondaryReads() {}
+    /** Independent foreground reads return the delay until their next eligible observation. */
+    suspend fun refreshSecondaryReads(): Long? = null
     fun projectChats(reset: Boolean)
     suspend fun catalog(reset: Boolean)
     suspend fun history(reset: Boolean)
@@ -40,7 +41,10 @@ internal class ReadObservationScheduler(
     private val availability: () -> ObservationAvailability,
     private val reads: ApplicationReads
 ) {
-    private class Run(val firstRead: CompletableDeferred<Unit>?) { lateinit var job: Job }
+    private class Run(val firstRead: CompletableDeferred<Unit>?) {
+        lateinit var job: Job
+        var secondary: Job? = null
+    }
     private var run: Run? = null
     var visible = false
         private set
@@ -68,8 +72,10 @@ internal class ReadObservationScheduler(
                             reads.validateIdentity()
                             ensureCurrent(owner)
                         }
-                        if (!initialized) { reads.begin(); initialized = true }
-                        reads.refreshSecondaryReads()
+                        if (!initialized) {
+                            reads.begin(); initialized = true
+                            startSecondary(owner)
+                        }
                         reads.projectChats(reset = first)
                         coroutineScope {
                             val catalog = async { readFailure { reads.catalog(reset = first) } }
@@ -131,12 +137,35 @@ internal class ReadObservationScheduler(
                 streamJob?.cancel()
                 wake.close()
                 firstRead?.complete(Unit)
-                if (run === owner) run = null
             }
         }
         // Also settles a scope cancelled before LAZY dispatch, when finally cannot run.
-        owner.job.invokeOnCompletion { firstRead?.complete(Unit) }
+        owner.job.invokeOnCompletion {
+            firstRead?.complete(Unit)
+            clearCompleted(owner)
+        }
         owner.job.start()
+    }
+
+    private fun startSecondary(owner: Run) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val retry = ReadRetryBackoff()
+            while (current(owner)) {
+                val wait = try { reads.refreshSecondaryReads()?.also { retry.reset() } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) { retry.failed(error) }
+                    ?: break
+                if (!current(owner)) break
+                delay(wait.coerceAtLeast(1L))
+            }
+        }
+        owner.secondary = job
+        job.invokeOnCompletion { clearCompleted(owner) }
+        job.start()
+    }
+
+    private fun clearCompleted(owner: Run) {
+        if (run === owner && owner.job.isCompleted && owner.secondary?.isCompleted != false) run = null
     }
 
     fun background() { visible = false; stop() }
@@ -148,6 +177,9 @@ internal class ReadObservationScheduler(
         // Revocation may originate in a catalog/history child. Retire its loop
         // without cancelling the ancestor of that child's durable cleanup.
         if (except == null || !previous.job.contains(except)) previous.job.cancel()
+        previous.secondary?.let { secondary ->
+            if (except == null || !secondary.contains(except)) secondary.cancel()
+        }
     }
 
     private fun current(owner: Run) = run === owner && visible && availability().connected

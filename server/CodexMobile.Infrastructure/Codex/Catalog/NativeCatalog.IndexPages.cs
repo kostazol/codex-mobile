@@ -50,8 +50,10 @@ public sealed partial class NativeCatalog
         Dictionary<string, string>? loadedPhases = null;
         if (selected is null)
         {
-            var loaded = (await LoadedAsync(scope).ConfigureAwait(false))
-                .Where(item => !Child(item) && view.ById.ContainsKey(ThreadId(item))).ToArray();
+            var observed = await LoadedAsync(scope).ConfigureAwait(false);
+            var loaded = observed.Where(item => !Child(item) && view.ById.ContainsKey(ThreadId(item))).ToArray();
+            if (cursor is null && !view.Refreshing && loaded.Length < observed.Length)
+                RequestMissingActive(scope, view, observed);
             priority = await LivePriorityAsync(scope, view, loaded).ConfigureAwait(false);
             // An idle loaded chat can also be recent. Its exact read is valid
             // for this page only. Desktop activity has its own refresh path.

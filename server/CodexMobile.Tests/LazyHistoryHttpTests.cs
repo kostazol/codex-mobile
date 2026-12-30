@@ -101,6 +101,43 @@ public sealed class LazyHistoryHttpTests
         Assert.Equal(originalReads, peer.EventCalls);
     }
 
+    [Theory(Timeout = 30000)]
+    [InlineData("interrupted")]
+    [InlineData("failed")]
+    [InlineData("inProgress")]
+    public async Task ReobservingAnUnchangedOutlinePreservesTheHistoryETag(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var peer = new LazyHistoryPeer();
+        peer.History = (id, _, _) => Task.FromResult(LazyHistoryPeer.Page(id, [LazyHistoryPeer.Turn(status: status)]));
+        await using var server = new ServerFixture { OverrideSource = peer, ConfigureServices = services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(peer.Clock);
+        } };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        const string route = "/v1/threads/chat/turns?view=desktop";
+        using var first = await client.GetAsync(route, ct);
+        first.EnsureSuccessStatusCode();
+        var reads = peer.EventCalls;
+        peer.Clock.Elapsed += 3000;
+        using var poll = new HttpRequestMessage(HttpMethod.Get, route);
+        poll.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        using var unchanged = await client.SendAsync(poll, ct);
+        Assert.True(peer.EventCalls > reads);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+
+        peer.Clock.Elapsed += 3000;
+        peer.Events = (id, turn, _, _) => Task.FromResult(LazyHistoryPeer.EventPage(id, turn,
+            [new("user", "message") { Message = new("user", "user", "Changed", false) }]));
+        using var refresh = new HttpRequestMessage(HttpMethod.Get, route);
+        refresh.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        using var changed = await client.SendAsync(refresh, ct);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.NotEqual(first.Headers.ETag, changed.Headers.ETag);
+    }
+
     private static async Task<T> Read<T>(HttpClient client, string path, CancellationToken ct)
     { using var response = await client.GetAsync(path, ct); response.EnsureSuccessStatusCode(); return (await response.Content.ReadFromJsonAsync<T>(ApiJson.Wire, ct))!; }
     [Theory(Timeout = 30000)]

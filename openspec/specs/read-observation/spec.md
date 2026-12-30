@@ -110,6 +110,25 @@ readers SHALL retain their independent ownership and existing display policy.
   background/navigation cancels obsolete reads and waits, without replaying any
   command, answering/skipping a question or fetching a closed body.
 
+#### Scenario: The main conversation observation stops or waits for events
+- **WHEN** the foreground owner is authenticated and catalog or history reads
+  fail or the event stream is quiet
+- **THEN** Android SHALL keep observing eligible composer settings independently,
+  at ten seconds after success and with its own failure backoff. A retired
+  owner cannot publish settings or start overlapping requests.
+
+#### Scenario: A live turn precedes the catalog row
+- **WHEN** a loaded active chat is missing from the catalog head
+- **THEN** the Bridge SHALL recheck eligible missing IDs in bounded background
+  batches using the ordinary account-scoped catalog. Empty results and failed
+  probes preserve the current index. Only confirmed membership admits a row.
+
+#### Scenario: More than eight chats may need an answer
+- **WHEN** the observed active set contains up to 24 chats
+- **THEN** the Bridge SHALL rotate question discovery in batches of at most
+  eight. Reordering cannot starve the remaining chats. Retirement of an alert
+  requires its own evidence. Changing the source resets discovery.
+
 #### Scenario: A pooled connection closes after receiving a request
 - **WHEN** a reused HTTP connection loses its acknowledgement
 - **THEN** GET may reconnect within the existing request deadline, while POST

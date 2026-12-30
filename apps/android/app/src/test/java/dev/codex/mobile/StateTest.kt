@@ -490,6 +490,105 @@ class StateTest {
         controller.refreshComposer(); runCurrent()
         assertEquals(1, connects)
     }
+    @Test fun foregroundComposerKeepsTenSecondReadsWhileQuietSseSuppressesCatalogPolling() = runTest {
+        val capabilities = composerCapabilities.copy(sessionConnect = true, liveEvents = true)
+        val api = object : ComposerApi() {
+            var catalogReads = 0
+            var streamStarts = 0
+            var connects = 0
+            override suspend fun identity(token: String) = Identity(1, "test-server", "account-a", capabilities)
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                catalogReads++
+                return super.chats(token, cursor, revision)
+            }
+            override suspend fun streamEvents(token: String, threadId: String?, catalogRevision: String?, historyRevision: String?,
+                activityRevision: String?, onConnected: () -> Unit, onEvent: suspend (LiveWaitResult) -> Unit) {
+                streamStarts++; onConnected(); CompletableDeferred<Unit>().await()
+            }
+            override suspend fun connectSession(token: String, id: String) { connects++ }
+        }
+        val controller = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")),
+            backgroundScope) { testScheduler.currentTime + 1_000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        assertEquals(1, api.streamStarts)
+        assertEquals(1, api.composerReads)
+        val catalogReads = api.catalogReads
+        controller.model("model-b"); controller.draft("Keep my draft")
+        advanceTimeBy(9_999); runCurrent(); assertEquals(1, api.composerReads)
+        advanceTimeBy(1); runCurrent(); assertEquals(2, api.composerReads)
+        advanceTimeBy(10_000); runCurrent(); assertEquals(3, api.composerReads)
+        assertEquals(catalogReads, api.catalogReads)
+        assertEquals("model-b", controller.state.value.selectedModel)
+        assertEquals("Keep my draft", controller.state.value.draft)
+        assertEquals(0, api.connects); assertTrue(api.sent.isEmpty())
+        controller.background(); advanceTimeBy(30_000); runCurrent(); assertEquals(3, api.composerReads)
+    }
+    @Test fun composerRecoversWithItsOwnBackoffEvenAfterCatalogAndHistoryCannotRefresh() = runTest {
+        val api = object : ComposerApi() {
+            var catalogReads = 0
+            override suspend fun chats(token: String, cursor: String?, revision: String?): Reply<ChatPage> {
+                catalogReads++; throw ApiFailure(403, "Catalog unavailable")
+            }
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                reads++; throw ApiFailure(503, "History unavailable", true)
+            }
+            override suspend fun composer(token: String, id: String): ComposerOptions {
+                val options = super.composer(token, id)
+                if (composerReads <= 2) throw ApiFailure(503, "Composer unavailable", true)
+                return options
+            }
+        }
+        val controller = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01",
+            drafts = mapOf("chat-01" to "Keep the draft"))), backgroundScope) { testScheduler.currentTime + 1_000 }
+        runCurrent(); controller.foreground(); runCurrent()
+        assertEquals(1, api.composerReads)
+        assertNotNull(controller.state.value.composerError)
+        val catalogReads = api.catalogReads
+        advanceTimeBy(999); runCurrent(); assertEquals(1, api.composerReads)
+        advanceTimeBy(1); runCurrent(); assertEquals(2, api.composerReads)
+        advanceTimeBy(1_999); runCurrent(); assertEquals(2, api.composerReads)
+        advanceTimeBy(1); runCurrent(); assertEquals(3, api.composerReads)
+        assertNull(controller.state.value.composerError)
+        assertTrue(controller.state.value.composer?.canSend == true)
+        assertEquals("Keep the draft", controller.state.value.draft)
+        advanceTimeBy(9_999); runCurrent(); assertEquals(3, api.composerReads)
+        advanceTimeBy(1); runCurrent(); assertEquals(4, api.composerReads)
+        assertEquals(catalogReads, api.catalogReads)
+        assertTrue(api.sent.isEmpty()); controller.background()
+    }
+    @Test fun retiredComposerReadCannotOverlapTheNextOwnerEvenThroughRepeatedRefreshes() = runTest {
+        val started = mutableListOf<String>()
+        val held = CompletableDeferred<Unit>()
+        var inFlight = 0; var maxInFlight = 0
+        val api = object : ComposerApi() {
+            override suspend fun composer(token: String, id: String): ComposerOptions {
+                started += id; inFlight++; maxInFlight = maxOf(maxInFlight, inFlight)
+                try {
+                    val options = super.composer(token, id)
+                    if (started.size == 2) withContext(NonCancellable) { held.await() }
+                    return if (id == "chat-02") options.copy(selectedModel = "model-b", selectedEffort = "low") else options
+                } finally { inFlight-- }
+            }
+        }
+        val controller = MobileController({ api }, MemoryStore(SavedState(serverUrl = "https://example.com", session = session(), selectedId = "chat-01")),
+            backgroundScope) { testScheduler.currentTime + 1_000 }
+        try {
+            runCurrent(); controller.foreground(); runCurrent()
+            advanceTimeBy(10_000); runCurrent()
+            assertEquals(listOf("chat-01", "chat-01"), started)
+            controller.select("chat-02"); runCurrent()
+            controller.refreshComposer(); controller.refreshComposer(); runCurrent()
+            advanceTimeBy(20_000); runCurrent()
+            assertEquals(listOf("chat-01", "chat-01"), started)
+            held.complete(Unit); runCurrent()
+            assertEquals(listOf("chat-01", "chat-01", "chat-02"), started)
+            assertEquals(1, maxInFlight)
+            assertEquals("chat-02", controller.state.value.selectedId)
+            assertEquals("model-b", controller.state.value.selectedModel)
+            controller.background(); advanceTimeBy(30_000); runCurrent()
+            assertEquals(3, started.size); assertTrue(api.sent.isEmpty())
+        } finally { held.complete(Unit); controller.background(); runCurrent() }
+    }
     @Test fun upgradeReloadsGoalDiscardedByOldDecoderDespiteMatchingServerRevision() = runTest {
         val full = ActivityPage(1, "chat-01", phase = "idle", items = emptyList(), revision = "unchanged-source", observedAt = 1000,
             goalKnown = true, goal = ThreadGoal("Finish the synthetic task", status = "blocked"))

@@ -38,5 +38,11 @@ internal fun conversationReadFailures(state: ScreenState, expandedWork: Set<Stri
     if (isEmpty() && state.freshness.startsWith("Offline")) error(ConversationReadArea.History, state.freshness)
 }
 
+internal fun ScreenState.onlyEarlierReadsFailed(failures: List<ConversationReadFailure>): Boolean =
+    failures.isNotEmpty() && failures.all {
+        it.area == ConversationReadArea.Older ||
+            (it.area == ConversationReadArea.Timeline && it.turnId != null && timelines[it.turnId]?.failedOlder == true)
+    } && currentDesktopCompatibilityIssues().isEmpty()
+
 internal fun conversationProblemMessages(failures: List<ConversationReadFailure>): List<String> =
     failures.map { it.message.trim().replace(Regex("\\s+"), " ") }.distinct()
