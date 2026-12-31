@@ -4,8 +4,8 @@
 
 My messages reads the next bounded page as the reader approaches the end of
 the list. It also fills a short list automatically, keeps loaded messages
-selectable, and pauses on a failed read until Retry. Use the signed 0.11.168 APK
-and its retained admission for later delivery.
+selectable, and pauses on a failed read until Retry. The signed 0.11.168 APK is
+published on the stable channel.
 
 ## My messages coverage and retry in Android 0.11.167
 
