@@ -1,5 +1,18 @@
 # Local operation
 
+## Static public Bridge updates in 0.11.163
+
+The public Bridge reads its release manifest from the repository's
+`bridge-updates` branch and downloads the verified Setup by tag. With no
+manifest on that branch, the installed client can read the existing manifest
+from GitHub's latest release download URL. The private channel retains its
+GitHub release API workflow.
+
+The normal public Bridge publication advances the branch only after the
+release is visible and the assets match the prepared package. It reads back
+the static manifest before completing delivery. Use the retained 0.11.163
+Windows Setup and its admission when the owner requests publication.
+
 ## Active provider usage in 0.11.162
 
 Chat status keeps the native OpenAI quota read and uses the verified

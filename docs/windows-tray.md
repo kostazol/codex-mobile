@@ -67,6 +67,11 @@ and revoke grants while Bridge waits for the App Server if local access works.
 parallel. **Updates** shows the two results separately, including any
 download or Setup error. Manual and background checks leave the restart
 controls available and never open a notification or an alert dialog.
+The public channel reads a static manifest from the repository's
+`bridge-updates` branch and downloads Setup by its exact release tag.
+Until the branch has a manifest, Bridge can read the manifest from
+GitHub's latest release download URL. Private channels use the
+authenticated GitHub release workflow.
 **Download updates in the background** is on by default. Bridge remembers your
 choice, verifies the downloaded Setup and opens it for confirmation when you
 choose **Update Bridge**.

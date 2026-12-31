@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName, freezeBridgeSetup, verifyFrozenBridgeSetup
+  bridgeAppServerCompatibility, bridgeReleaseManifest, bridgeSetupBuildReceipt, bridgeSetupName,
+  freezeBridgeSetup, publishBridgeUpdateIndex, verifyFrozenBridgeSetup
 } from '../scripts/delivery-bridge.mjs';
+import { compareVersion } from '../scripts/delivery-bridge-compatibility.mjs';
 import { macServerBuildReceipt, macServerName, writeMacServerReceipt } from '../scripts/delivery-macos.mjs';
 import { deliveryCommand, prepareDelivery, publishDelivery, retainDelivery } from '../scripts/delivery.mjs';
 import { preflightRelease, readCandidate, retainedTags } from '../scripts/delivery-candidate.mjs';
@@ -21,6 +23,7 @@ const source = 'a'.repeat(40);
 const sourceSha256 = 'c'.repeat(64);
 const tag = 'v0.11.99-preview.1';
 const repository = 'owner/preview';
+const updateRef = 'refs/heads/bridge-updates';
 const executableBytes = Buffer.from('synthetic Bridge executable');
 const notesText = '# Русский\n\n## Изменения\n- В Bridge восстановлено уведомление о завершении работы.\n\n# English\n\n## Changes\n- Restored Bridge completion notifications.\n';
 
@@ -258,6 +261,106 @@ function syntheticRelease({ corrupt = false, corruptAsset = bridgeSetupName, vis
     replaceBody: value => { body = value; }, replaceIdentity: () => { releaseId = 'replacement-release-id'; }, stopCorrupting: () => { corrupt = false; } };
 }
 
+function syntheticUpdatePublication(remote) {
+  return async (root, plan, { checkRequest }) => {
+    assert.equal(remote.draft(), false, 'A draft cannot be used for Bridge updates');
+    await checkRequest();
+    const manifest = plan.bridge.assets.find(asset => asset.name === bridgeReleaseManifest);
+    assert.deepEqual(await readFile(path.join(root, manifest.file)), remote.assets.get(bridgeReleaseManifest));
+    return { ref: updateRef, source: '7'.repeat(40), tag: plan.tag, sha256: manifest.sha256 };
+  };
+}
+
+function syntheticUpdateBranch() {
+  let head = null, text, parent = null, pending = null, visible = true;
+  const commits = new Map(), pushes = [], requests = [];
+  const git = (_, args, { input } = {}) => {
+    switch (args[0]) {
+      case 'ls-remote':
+        assert.deepEqual(args, ['ls-remote', '--refs', 'origin', updateRef]);
+        return head ? head + '\t' + updateRef + '\n' : '';
+      case 'fetch':
+        assert.deepEqual(args, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', updateRef]);
+        assert.ok(head);
+        return '';
+      case 'ls-tree':
+        assert.deepEqual(args, ['ls-tree', '-z', head]);
+        return '100644 blob ' + 'b'.repeat(40) + '\t' + bridgeReleaseManifest + '\0';
+      case 'cat-file':
+        assert.deepEqual(args, ['cat-file', '-s', head + ':' + bridgeReleaseManifest]);
+        return String(Buffer.byteLength(commits.get(head)));
+      case 'show':
+        assert.deepEqual(args, ['show', head + ':' + bridgeReleaseManifest]);
+        return commits.get(head);
+      case 'hash-object':
+        assert.deepEqual(args, ['hash-object', '-w', '--stdin', '--no-filters']);
+        text = input;
+        return 'b'.repeat(40);
+      case 'mktree':
+        assert.deepEqual(args, ['mktree', '-z']);
+        assert.equal(input, '100644 blob ' + 'b'.repeat(40) + '\t' + bridgeReleaseManifest + '\0');
+        return 'c'.repeat(40);
+      case 'commit-tree':
+        assert.deepEqual(args.slice(0, head ? 4 : 2), ['commit-tree', 'c'.repeat(40), ...(head ? ['-p', head] : [])]);
+        pending = hash(text + (head ?? '')).slice(0, 40);
+        parent = head;
+        commits.set(pending, text);
+        return pending;
+      case 'push':
+        assert.deepEqual(args, ['push', 'origin', pending + ':' + updateRef]);
+        assert.equal(parent, head);
+        head = pending;
+        pushes.push(head);
+        return '';
+      default: assert.fail(args.join(' '));
+    }
+  };
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.equal(url, `https://raw.githubusercontent.com/${repository}/bridge-updates/${bridgeReleaseManifest}?commit=${head}`);
+    requests.push(url);
+    return visible ? new Response(commits.get(head)) : new Response(null, { status: 404 });
+  };
+  return { git, fetcher, pushes, requests, show: () => commits.get(head), visible: value => { visible = value; } };
+}
+
+test('public Bridge index publishes exact manifest bytes, resumes an incomplete readback and never rolls back the version', async t => {
+  const { root, directory, receiptPath, receipt } = await setupFixture(t);
+  const channel = { schema: 1, repository, private: false };
+  async function releasePlan(releaseTag, producer = source) {
+    await writeFile(receiptPath, stable({ ...receipt, version: releaseTag.slice(1), source: producer,
+      updateChannel: channel, ownerPushConfigured: false, sourcePathsNormalized: true }));
+    const plan = { ...channel, source: producer, sourceSha256, tag: releaseTag };
+    return { ...plan, bridge: await freezeBridgeSetup(root, directory, receiptPath, plan) };
+  }
+  const preview = await releasePlan(tag);
+  const stableRelease = await releasePlan('v0.11.99');
+  const conflicting = await releasePlan(stableRelease.tag, '6'.repeat(40));
+  const index = syntheticUpdateBranch();
+  const options = { repositoryGit: index.git, compareVersion, checkRequest: async () => {},
+    fetcher: index.fetcher, wait: async () => {} };
+
+  index.visible(false);
+  await assert.rejects(publishBridgeUpdateIndex(root, preview, options), /not visible/);
+  assert.equal(index.pushes.length, 1, 'The release and index branch can survive a readback failure');
+  assert.equal(index.requests.length, 6);
+  index.visible(true);
+  const first = await publishBridgeUpdateIndex(root, preview, options);
+  assert.equal(first.source, index.pushes[0]);
+  assert.equal(first.tag, preview.tag);
+  const frozen = preview.bridge.assets.find(asset => asset.name === bridgeReleaseManifest);
+  assert.equal(index.show(), await readFile(path.join(root, frozen.file), 'utf8'));
+  assert.equal(first.sha256, frozen.sha256);
+  assert.equal(index.pushes.length, 1, 'An exact retry must not push another commit');
+
+  const newer = await publishBridgeUpdateIndex(root, stableRelease, options);
+  assert.equal(index.pushes.length, 2);
+  assert.equal(newer.tag, stableRelease.tag);
+  assert.deepEqual(await publishBridgeUpdateIndex(root, preview, options), newer);
+  await assert.rejects(publishBridgeUpdateIndex(root, conflicting, options), /different bytes for this version/);
+  assert.equal(index.pushes.length, 2, 'An older or conflicting release must not replace the live update');
+});
+
 test('joint publication checks every draft asset and keeps installed-server readiness independent', async t => {
   const { root, plan, validate } = await publicationFixture(t, { bridgeRequested: true });
   const remote = syntheticRelease();
@@ -363,7 +466,8 @@ test('joint delivery defaults to a stable latest release and promotes the unchan
   const plan = await prepareDelivery(root, input, preparation);
   assert.equal(plan.tag, releaseTag);
   const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC' });
-  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
+    updateBridgeIndex: syntheticUpdatePublication(remote) };
   await assert.rejects(() => publishDelivery(root, { ...plan, tag: 'v0.11.100' }, options), /differs from APK versionName/);
   await writeFile(baseline, JSON.stringify({ ...publishedPreview, apkSha256: hash('other APK') }));
   await assert.rejects(() => publishDelivery(root, plan, options), /greater versionCode/);
@@ -419,7 +523,8 @@ async function macPublicationFixture(t, targets) {
   const preparation = { admit: async () => admission, validate, repositoryGit: git.invoke };
   const request = targets.length ? await beginDeliveryRequest(root, { targets }) : null;
   const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC' });
-  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke };
+  const options = { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
+    updateBridgeIndex: syntheticUpdatePublication(remote) };
   return { root, name, releaseTag, request, input, preparation, options, remote, git, receiptPath };
 }
 
@@ -995,7 +1100,8 @@ test('public Bridge publication requires a prepared compatibility companion and 
   assert.equal(prepared.publicSource, catalogPublicSource);
   assert.equal(prepared.compatibilitySha256, hash(stable(companion)));
 
-  let securityRefreshes = 0, securityReady = false;
+  let securityRefreshes = 0, securityReady = false, indexReadback = false;
+  const updateIndex = syntheticUpdatePublication(remote);
   const options = {
     ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
     verifyCompatibility: async (targetRoot, actualPlan) => {
@@ -1013,6 +1119,11 @@ test('public Bridge publication requires a prepared compatibility companion and 
       assert.deepEqual(actualPlan.bridgeCompatibility, companion);
       assert.equal(git.main(), catalogPublicSource, 'The companion should already be present on main');
       if (!catalogReadback) throw Error('Synthetic public catalog unavailable');
+    },
+    updateBridgeIndex: async (...args) => {
+      const readback = await updateIndex(...args);
+      if (!indexReadback) throw Error('Synthetic update index unavailable');
+      return readback;
     }
   };
   await assert.rejects(() => publishDelivery(root, { ...plan, bridgeCompatibility: undefined }, options), /compatibility|catalog/i);
@@ -1034,6 +1145,11 @@ test('public Bridge publication requires a prepared compatibility companion and 
   assert.ok(git.calls.some(args => args[0] === 'tag' && args[1] === '-a' && args[2] === releaseTag && args[3] === source));
 
   catalogReadback = true;
+  await assert.rejects(() => publishDelivery(root, plan, options), /update index unavailable/);
+  assert.equal(remote.draft(), false);
+  assert.equal((await readDeliveryRequest(root, request.id)).completions.bridge, undefined,
+    'A published release still needs a visible static channel');
+  indexReadback = true;
   const completed = await publishDelivery(root, plan, options);
   assert.equal(completed.source, source, 'The release artifact source must stay bound to the tag');
   assert.equal(completed.publicSource, catalogPublicSource, 'The published main commit should include the catalog');
@@ -1047,6 +1163,8 @@ test('public Bridge publication requires a prepared compatibility companion and 
   assert.ok(validation.includes(securityReport), 'The admitted release must use a current security report for the catalog commit');
   assert.equal(remote.calls.filter(call => call === 'create').length, 1);
   assert.equal(remote.calls.filter(call => call === 'edit').length, 1);
+  assert.equal(completed.bridgeUpdateIndex.tag, releaseTag);
+  assert.equal(completed.bridgeUpdateIndex.sha256, hash(remote.assets.get(bridgeReleaseManifest)));
   assert.deepEqual(completed.timing.pendingTargets, []);
   assert.equal((await readDeliveryRequest(root, request.id)).completions.bridge.bridgeSha256, plan.bridge.sha256);
 });
@@ -1106,7 +1224,8 @@ test('public publication requires the exact configured GitHub identity and visib
   }
   assert.deepEqual(git.pushes, []);
   const remote = syntheticRelease({ visibility: 'PUBLIC' });
-  const published = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke });
+  const published = await publishDelivery(root, plan, { ownerAuthorized: true, validate, remote: remote.invoke, repositoryGit: git.invoke,
+    updateBridgeIndex: syntheticUpdatePublication(remote) });
   assert.equal(published.state, 'published');
   assert.equal(remote.assets.size, 5);
 });

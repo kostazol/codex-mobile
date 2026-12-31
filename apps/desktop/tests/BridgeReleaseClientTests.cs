@@ -83,11 +83,11 @@ internal static partial class Program
             return Task.FromResult<string?>(syntheticCredential);
         }
         using var client = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, new(repository, true));
-        var candidate = await client.FindLatestAsync();
-        Check(candidate is { AssetId: 2 } && candidate.Version == expectedTag[1..] && candidate.SourceCommit == source &&
+        var candidate = await client.FindLatestAsync() ?? throw new InvalidOperationException("The private release was missing.");
+        Check(candidate.AssetId == 2 && candidate.Version == expectedTag[1..] && candidate.SourceCommit == source &&
             candidate.Sha256 == setupHash && candidate.Length == publishedSetup.Length,
             "The exact published Windows candidate was not selected.");
-        Check(BridgeReleaseClient.TryCompareVersions("0.11.104-preview.10", candidate!.Version, out var compared) && compared > 0 &&
+        Check(BridgeReleaseClient.TryCompareVersions("0.11.104-preview.10", candidate.Version, out var compared) && compared > 0 &&
             BridgeReleaseClient.TryCompareVersions("0.11.104", candidate.Version, out compared) && compared > 0 &&
             !BridgeReleaseClient.TryCompareVersions("custom-build", candidate.Version, out _),
             "Bridge releases did not compare numerically.");
@@ -96,6 +96,10 @@ internal static partial class Program
         var destination = Path.Combine(folder, BridgeReleaseClient.SetupFileName);
         try
         {
+            var beforeStaticCandidate = sends;
+            await Fails(() => client.DownloadAsync(candidate with { AssetId = 0 }, destination), BridgeReleaseError.InvalidRelease);
+            Check(sends == beforeStaticCandidate, "A legacy download accepted a static release candidate.");
+
             downloadMode = "off-host";
             await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.InvalidDownload);
             Check(redirects == 0 && Directory.GetFileSystemEntries(folder).Length == 0, "An off-host redirect was followed or staged.");
@@ -112,27 +116,20 @@ internal static partial class Program
             await Fails(() => client.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
             remoteHash = setupHash;
 
-            using var publicOnly = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, new(repository, false));
-            var beforePublicCheck = sends;
             var beforePublicCredentials = credentialReads;
-            await Fails(() => publicOnly.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
-            Check(sends == beforePublicCheck + 1 && credentialReads == beforePublicCredentials,
-                "A public-only update channel attempted a private credential or release lookup.");
-
             isPrivate = false;
-            Check(await client.FindLatestAsync() == candidate && await publicOnly.FindLatestAsync() == candidate,
-                "Public visibility did not expose the verified same-repository setup.");
+            Check(await client.FindLatestAsync() == candidate, "Public visibility did not expose the verified same-repository setup.");
             File.Delete(destination);
             await client.DownloadAsync(candidate, destination);
             Check(credentialReads == beforePublicCredentials && (await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(publishedSetup),
                 "A same-repository transition used an old credential or failed to verify the public download.");
 
             advertiseAppServer = true;
-            var paired = await publicOnly.FindLatestAsync();
+            var paired = await client.FindLatestAsync();
             Check(paired?.AppServer == new AppServerCompatibility("0.173.0", new string('c', 64)) && candidate.AppServer is null,
                 "Exact App Server compatibility was not read alongside the existing Bridge manifest.");
             corruptAppServer = true;
-            await Fails(() => publicOnly.FindLatestAsync(), BridgeReleaseError.InvalidDownload);
+            await Fails(() => client.FindLatestAsync(), BridgeReleaseError.InvalidDownload);
 
             using var unconfigured = new BridgeReleaseClient(new ReleaseResponse(Reply), Credential, null);
             var beforeUnconfigured = sends;
@@ -145,7 +142,7 @@ internal static partial class Program
                 BridgeReleaseClient.ParseChannel(badChannel.RootElement) is null, "The installed channel record did not enforce an exact slug.");
 
             var cacheFolder = Path.Combine(folder, "verified");
-            var cache = new BridgeUpdateCache(cacheFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, false)));
+            var cache = new BridgeUpdateCache(cacheFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, true)));
             var beforePrefetch = redirects;
             var prepared = await Task.WhenAll(cache.GetOrDownloadAsync(candidate), cache.GetOrDownloadAsync(candidate));
             Check(prepared[0] == prepared[1] && redirects == beforePrefetch + 1,
@@ -164,7 +161,7 @@ internal static partial class Program
                 "A corrupted cached Setup was returned or could not be repaired.");
 
             var canceledFolder = Path.Combine(folder, "canceled");
-            var canceledCache = new BridgeUpdateCache(canceledFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, false)));
+            var canceledCache = new BridgeUpdateCache(canceledFolder, () => new(new ReleaseResponse(Reply), Credential, new(repository, true)));
             using var interrupted = new CancellationTokenSource();
             cancelSetupTransfer = interrupted;
             try
@@ -185,6 +182,9 @@ internal static partial class Program
         await StableReleasePromotionProtocol();
         await ReleaseCheckDeadlineProtocol();
         await ReleaseTransportFailureProtocol(candidate);
+        await PublicStaticReleaseProtocol();
+        await PublicStaticBootstrapProtocol();
+        await PublicStaticDeadlineProtocol();
     }
 
     private static async Task StableReleasePromotionProtocol()
@@ -226,7 +226,7 @@ internal static partial class Program
                 repositoryPath + "/releases/assets/22" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(setup) },
                 _ => throw new InvalidOperationException("The updater did not select the stable release assets.")
             };
-        }), _ => throw new InvalidOperationException("Public updates must not request credentials."), new(repository, false));
+        }), NoReleaseCredential, new(repository, true));
 
         var stable = await client.FindLatestAsync();
         Check(stable is { Tag: stableTag, Version: "0.11.122", AssetId: 22 } &&
@@ -261,7 +261,7 @@ internal static partial class Program
             clock.Advance(TimeSpan.FromSeconds(31));
             return request.RequestUri!.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal)
                 ? Json(Array.Empty<object>()) : Json(new { full_name = repository, @private = false });
-        }), NoReleaseCredential, new(repository, false), clock))
+        }), NoReleaseCredential, new(repository, true), clock))
             Check(await client.FindLatestAsync() is null && requests == 2,
                 "A release check could not complete within the extended deadline.");
 
@@ -273,7 +273,7 @@ internal static partial class Program
             clock.Advance(TimeSpan.FromSeconds(requests == 1 ? 89 : 1));
             return request.RequestUri!.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal)
                 ? Json(Array.Empty<object>()) : Json(new { full_name = repository, @private = false });
-        }), NoReleaseCredential, new(repository, false), clock))
+        }), NoReleaseCredential, new(repository, true), clock))
             await Fails(() => client.FindLatestAsync(), BridgeReleaseError.Timeout);
         Check(requests == 2, "The full release lookup did not retain a single 90-second deadline.");
 
@@ -282,7 +282,7 @@ internal static partial class Program
         {
             caller.Cancel();
             return Json(new { full_name = repository, @private = false });
-        }), NoReleaseCredential, new(repository, false), new UpdateCheckClock(requireSingleDeadline: true));
+        }), NoReleaseCredential, new(repository, true), new UpdateCheckClock(requireSingleDeadline: true));
         try
         {
             await canceled.FindLatestAsync(caller.Token);
@@ -332,7 +332,7 @@ internal static partial class Program
         })
         {
             using var client = new BridgeReleaseClient(new ReleaseResponse(request => Reply(request, response)),
-                NoReleaseCredential, new(repository, false));
+                NoReleaseCredential, new(repository, true));
             await Fails(() => client.FindLatestAsync(), expected);
 
             var folder = Directory.CreateTempSubdirectory("codex-bridge-transport-fixture-").FullName;
@@ -354,17 +354,219 @@ internal static partial class Program
                 Check(request.RequestUri!.AbsolutePath == setupPath, "The download requested an unexpected asset.");
                 clock.Advance(TimeSpan.FromMinutes(4));
                 return Limited(HttpStatusCode.OK);
-            })), NoReleaseCredential, new(repository, false), clock);
+            })), NoReleaseCredential, new(repository, true), clock);
             await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.Timeout);
             Check(Directory.GetFileSystemEntries(deadlineFolder).Length == 0, "A timed out transfer left an executable or partial update behind.");
 
             using var expired = new BridgeReleaseClient(new ReleaseResponse(request => Reply(request, () =>
                 request.RequestUri!.Host == "api.github.com" ? Redirect("https://release-assets.githubusercontent.com/?signed=expired") :
-                    Limited(HttpStatusCode.Forbidden))), NoReleaseCredential, new(repository, false));
+                    Limited(HttpStatusCode.Forbidden))), NoReleaseCredential, new(repository, true));
             await Fails(() => expired.DownloadAsync(candidate, destination), BridgeReleaseError.Unavailable);
             Check(Directory.GetFileSystemEntries(deadlineFolder).Length == 0, "A denied signed URL left a partial update behind.");
         }
         finally { Directory.Delete(deadlineFolder); }
+    }
+
+    private const string StaticReleaseRepository = "sample-owner/bridge-preview";
+    private const string StaticReleaseTag = "v0.11.163";
+    private const string StaticReleaseIndex = "https://raw.githubusercontent.com/" + StaticReleaseRepository + "/bridge-updates/bridge-release.json";
+    private const string StaticReleaseBase = "https://github.com/" + StaticReleaseRepository + "/releases/";
+    private const string StaticReleaseBootstrap = StaticReleaseBase + "latest/download/bridge-release.json";
+    private const string StaticReleaseTaggedManifest = StaticReleaseBase + "download/" + StaticReleaseTag + "/bridge-release.json";
+    private const string StaticReleaseSetup = StaticReleaseBase + "download/" + StaticReleaseTag + "/" + BridgeReleaseClient.SetupFileName;
+    private static readonly string StaticReleaseSource = new('d', 40);
+
+    private static byte[] StaticReleaseManifest(string tag, byte[] setup) => JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        schema = 1,
+        kind = "codex-mobile-bridge-release",
+        platform = "win-x64",
+        version = tag[1..],
+        tag,
+        source = StaticReleaseSource,
+        asset = new { name = BridgeReleaseClient.SetupFileName, sha256 = Convert.ToHexStringLower(SHA256.HashData(setup)), sizeBytes = setup.Length }
+    });
+
+    private static BridgeReleaseClient StaticReleaseClient(Func<string, HttpResponseMessage> respond, TimeProvider? clock = null) =>
+        new(new ReleaseResponse(request =>
+        {
+            Check(request.Method == HttpMethod.Get && request.RequestUri!.Host != "api.github.com" &&
+                request.Headers.Authorization is null && !request.Headers.Contains("X-GitHub-Api-Version"),
+                "A public static update used GitHub REST or sent private credentials.");
+            return respond(request.RequestUri!.AbsoluteUri);
+        }), NoReleaseCredential, new(StaticReleaseRepository, false), clock);
+
+    private static HttpResponseMessage StaticReleaseBytes(byte[] bytes) =>
+        new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+
+    private static async Task PublicStaticReleaseProtocol()
+    {
+        const string cdnSetup = "https://release-assets.githubusercontent.com/setup?signed=synthetic";
+        var setup = "Synthetic static-channel Setup"u8.ToArray();
+        var manifest = StaticReleaseManifest(StaticReleaseTag, setup);
+        var requested = new List<string>();
+        var setupRedirect = cdnSetup;
+        var delivered = setup;
+        using var client = StaticReleaseClient(url =>
+        {
+            requested.Add(url);
+            return url switch
+            {
+                StaticReleaseIndex => StaticReleaseBytes(manifest),
+                StaticReleaseSetup => Redirect(setupRedirect),
+                cdnSetup => new(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new MemoryStream(delivered)) { Headers = { ContentLength = null } }
+                },
+                _ => throw new InvalidOperationException("The public static updater requested an unexpected URL.")
+            };
+        });
+
+        var candidate = await client.FindLatestAsync() ?? throw new InvalidOperationException("The public static release was missing.");
+        Check(candidate is { Tag: StaticReleaseTag, Version: "0.11.163", AssetId: 0, AppServer: null } &&
+            candidate.FileName == BridgeReleaseClient.SetupFileName && candidate.SourceCommit == StaticReleaseSource &&
+            candidate.Sha256 == Convert.ToHexStringLower(SHA256.HashData(setup)) && candidate.Length == setup.Length &&
+            requested.SequenceEqual(new[] { StaticReleaseIndex }), "Static discovery did not return the exact verified release manifest.");
+
+        var folder = Directory.CreateTempSubdirectory("codex-bridge-static-release-fixture-").FullName;
+        var destination = Path.Combine(folder, BridgeReleaseClient.SetupFileName);
+        try
+        {
+            await Fails(() => client.DownloadAsync(candidate with { AssetId = 2 }, destination), BridgeReleaseError.InvalidRelease);
+            Check(requested.Count == 1, "A public download accepted a legacy API asset ID.");
+
+            setupRedirect = "https://release-assets.githubusercontent.com.evil.invalid/setup";
+            await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.InvalidDownload);
+            Check(requested[^1] == StaticReleaseSetup && Directory.GetFileSystemEntries(folder).Length == 0,
+                "An untrusted static Setup redirect was followed or staged.");
+            setupRedirect = cdnSetup;
+
+            foreach (var invalidSetup in new[] { setup[..^1], new byte[setup.Length + 1], new byte[setup.Length] })
+            {
+                delivered = invalidSetup;
+                await Fails(() => client.DownloadAsync(candidate, destination), BridgeReleaseError.InvalidDownload);
+                Check(Directory.GetFileSystemEntries(folder).Length == 0, "Unverified static Setup bytes survived staging.");
+            }
+
+            delivered = setup;
+            requested.Clear();
+            await client.DownloadAsync(candidate, destination);
+            Check(requested.SequenceEqual(new[] { StaticReleaseSetup, cdnSetup }) &&
+                (await File.ReadAllBytesAsync(destination)).AsSpan().SequenceEqual(setup),
+                "The static Setup was not verified from the configured repository and manifest tag.");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static async Task PublicStaticBootstrapProtocol()
+    {
+        const string cdnManifest = "https://objects.githubusercontent.com/manifest?signed=synthetic";
+        var setup = "Synthetic bootstrap Setup"u8.ToArray();
+        var manifest = StaticReleaseManifest(StaticReleaseTag, setup);
+        var requested = new List<string>();
+        using (var client = StaticReleaseClient(url =>
+        {
+            requested.Add(url);
+            return url switch
+            {
+                StaticReleaseIndex => new(HttpStatusCode.NotFound),
+                StaticReleaseBootstrap => Redirect(StaticReleaseTaggedManifest),
+                StaticReleaseTaggedManifest => Redirect(cdnManifest),
+                cdnManifest => StaticReleaseBytes(manifest),
+                _ => throw new InvalidOperationException("The public bootstrap requested an unexpected URL.")
+            };
+        }))
+        {
+            Check(await client.FindLatestAsync() is { Tag: StaticReleaseTag, AssetId: 0 } &&
+                requested.SequenceEqual(new[] { StaticReleaseIndex, StaticReleaseBootstrap, StaticReleaseTaggedManifest, cdnManifest }),
+                "A missing static index did not fall back through the exact GitHub release paths.");
+            manifest = StaticReleaseManifest("v0.11.164", setup);
+            await Fails(() => client.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
+        }
+
+        const string previewTag = "v0.11.164-preview.2";
+        using (var preview = StaticReleaseClient(url => url == StaticReleaseIndex
+            ? StaticReleaseBytes(StaticReleaseManifest(previewTag, setup))
+            : throw new InvalidOperationException("A static preview triggered a bootstrap request.")))
+            Check(await preview.FindLatestAsync() is { Tag: previewTag, AssetId: 0 }, "The static index refused a valid preview release.");
+
+        foreach (var location in new[]
+        {
+            "http://github.com/" + StaticReleaseRepository + "/releases/download/" + StaticReleaseTag + "/bridge-release.json",
+            "https://github.com/sample-owner/other-bridge/releases/download/" + StaticReleaseTag + "/bridge-release.json",
+            StaticReleaseBase + "download/not-a-bridge-tag/bridge-release.json",
+            StaticReleaseBase + "download/" + StaticReleaseTag + "/other.json"
+        })
+        {
+            using var invalid = StaticReleaseClient(url => url switch
+            {
+                StaticReleaseIndex => new(HttpStatusCode.NotFound),
+                StaticReleaseBootstrap => Redirect(location),
+                _ => throw new InvalidOperationException("A public bootstrap followed an invalid redirect.")
+            });
+            await Fails(() => invalid.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
+        }
+
+        requested.Clear();
+        using (var missing = StaticReleaseClient(url =>
+        {
+            requested.Add(url);
+            return new(HttpStatusCode.NotFound);
+        }))
+        {
+            Check(await missing.FindLatestAsync() is null && requested.SequenceEqual(new[] { StaticReleaseIndex, StaticReleaseBootstrap }),
+                "An absent public release did not end after a single anonymous bootstrap attempt.");
+        }
+
+        using var throttled = StaticReleaseClient(url => url == StaticReleaseIndex ? new(HttpStatusCode.TooManyRequests)
+            : throw new InvalidOperationException("A rate-limited static request triggered a fallback."));
+        await Fails(() => throttled.FindLatestAsync(), BridgeReleaseError.RateLimited);
+
+        var json = Encoding.UTF8.GetString(manifest);
+        var duplicateField = Encoding.UTF8.GetBytes(json.Replace("\"schema\":1", "\"schema\":1,\"schema\":1", StringComparison.Ordinal));
+        var oversized = Encoding.UTF8.GetBytes(json.PadRight(65537));
+        foreach (var invalidManifest in new[] { duplicateField, oversized })
+        {
+            using var malformed = StaticReleaseClient(url => url == StaticReleaseIndex ? StaticReleaseBytes(invalidManifest)
+                : throw new InvalidOperationException("An invalid static index triggered a fallback."));
+            await Fails(() => malformed.FindLatestAsync(), BridgeReleaseError.InvalidRelease);
+        }
+    }
+
+    private static async Task PublicStaticDeadlineProtocol()
+    {
+        var clock = new UpdateCheckClock(requireSingleDeadline: true);
+        using (var client = StaticReleaseClient(url =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(url == StaticReleaseIndex ? 89 : 1));
+            return url switch
+            {
+                StaticReleaseIndex => new(HttpStatusCode.NotFound),
+                StaticReleaseBootstrap => Redirect(StaticReleaseTaggedManifest),
+                _ => throw new InvalidOperationException("A timed-out bootstrap followed another redirect.")
+            };
+        }, clock))
+            await Fails(() => client.FindLatestAsync(), BridgeReleaseError.Timeout);
+
+        using var caller = new CancellationTokenSource();
+        using var canceled = StaticReleaseClient(url => url switch
+        {
+            StaticReleaseIndex => new(HttpStatusCode.NotFound),
+            StaticReleaseBootstrap => CancelAtBootstrap(),
+            _ => throw new InvalidOperationException("A canceled bootstrap followed another redirect.")
+        });
+        try
+        {
+            await canceled.FindLatestAsync(caller.Token);
+            throw new InvalidOperationException("Canceled public release discovery reported a successful result.");
+        }
+        catch (OperationCanceledException) when (caller.IsCancellationRequested) { }
+
+        HttpResponseMessage CancelAtBootstrap()
+        {
+            caller.Cancel();
+            return Redirect(StaticReleaseTaggedManifest);
+        }
     }
 
     private static Task<string?> NoReleaseCredential(CancellationToken _) =>

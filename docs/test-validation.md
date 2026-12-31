@@ -324,6 +324,13 @@ continues to identify the exact admitted Setup build source. Retry the same
 prepared publication if the companion security or public catalog readback
 fails. The next impact plan starts at the published companion tip.
 
+After a public Windows Bridge release is visible with its verified assets,
+the same publication command copies its exact `bridge-release.json` into
+the public repository's `bridge-updates` branch. It verifies the raw manifest
+before marking Bridge delivery complete. This branch is separate from the
+source baseline. Other artifact releases leave the Bridge manifest alone.
+If the pointer update is interrupted, retry the same prepared publication.
+
 ### Retain a verified release
 
 Before a new build, compare the proposed version with the published versions

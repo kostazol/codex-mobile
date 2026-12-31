@@ -11,11 +11,11 @@ import {featureSourceDigest} from './feature-inventory.mjs';
 import {distributionPaths,inspectDistributionApk} from './distribution.mjs';
 import {ensureCompatibilitySecurityReceipt,requireCurrentSecurityReceipt} from './security.mjs';
 import {assertReleasePath} from './release-paths.mjs';
-import {defaultBridgeReleaseTag,freezeBridgeSetup,isBridgeReleaseTag,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
+import {defaultBridgeReleaseTag,freezeBridgeSetup,isBridgeReleaseTag,publishBridgeUpdateIndex,verifyFrozenBridgeSetup} from './delivery-bridge.mjs';
 import {defaultMacReleaseTag,freezeMacServer,verifyFrozenMacServer} from './delivery-macos.mjs';
 import {readDeliveryConfig} from './delivery-config.mjs';
 import {checkReleaseNotes,freezeReleaseNotes,readFrozenReleaseNotes} from './delivery-notes.mjs';
-import {requiresBridgeCatalog,qualifyBridgeCompatibility,prepareBridgeCompatibilityCompanion,verifyBridgeCompatibilityCompanion,verifyPublicBridgeCatalog} from './delivery-bridge-compatibility.mjs';
+import {compareVersion,requiresBridgeCatalog,qualifyBridgeCompatibility,prepareBridgeCompatibilityCompanion,verifyBridgeCompatibilityCompanion,verifyPublicBridgeCatalog} from './delivery-bridge-compatibility.mjs';
 import {admittedBuild,preflightRelease,qualificationFiles,readCandidate,retainedTags,saveCandidate,verifyReleaseAncestry,
  requireRetainTargets} from './delivery-candidate.mjs';
 const ensure=(ok,message)=>{if(!ok)throw Error(message);};
@@ -248,7 +248,7 @@ async function verifyRemoteAssetBytes(root,directory,plan,remote,assets){
 }
 export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=github,validate=validateDeliveryCandidate,repositoryGit=git,
  verifyCompatibility=verifyBridgeCompatibilityCompanion,refreshCompatibilitySecurity=ensureCompatibilitySecurityReceipt,
- readbackCompatibility=verifyPublicBridgeCatalog}={}) {
+ readbackCompatibility=verifyPublicBridgeCatalog,updateBridgeIndex=publishBridgeUpdateIndex}={}) {
  ensure(ownerAuthorized===true,'Owner publication authorization is required');
  const uploadStarted=Date.now();
  const request=await readDeliveryRequest(root);
@@ -490,12 +490,15 @@ export async function publishDelivery(root,plan,{ownerAuthorized=false,remote=gi
   }
  }else {await checkRequest();repositoryGit(root,['push','origin',plan.source+':refs/heads/main']);}
  ensure(repositoryGit(root,['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===publicSource,'Published source readback differs');
+ const bridgeUpdateIndex=release&&plan.bridge&&plan.private===false
+  ?await updateBridgeIndex(root,plan,{repositoryGit,compareVersion,checkRequest}):null;
  const publicAssets=items=>items.map(({name,sha256,sizeBytes})=>({name,sha256,sizeBytes}));
  const result={requestId:plan.requestId??null,deliveryCommandMs:Date.now()-uploadStarted,schema:1,kind:'delivery-readback',passed:true,state:'published',
   source:plan.source,tag:plan.tag,...(release?{isPrerelease:release.isPrerelease}:{}),
   ...(plan.publicationBase?{publicSource}:{}),
   ...(catalogRequired?{publicSource,bridgeCompatibilitySha256:plan.bridgeCompatibility.catalogSha256,
    compatibilitySecurity}:{}),
+  ...(bridgeUpdateIndex?{bridgeUpdateIndex}:{}),
   apkSha256:distribution?.sha256??previous.apkSha256,versionCode:distribution?.versionCode??previous.versionCode,
   ...(plan.bridge?{bridgeSha256:plan.bridge.sha256,bridgeAssets:publicAssets(plan.bridge.assets)}:{}),
   ...(plan.macos?{macosSha256:plan.macos.sha256,macosAssets:publicAssets(macAssets)}:{}),
