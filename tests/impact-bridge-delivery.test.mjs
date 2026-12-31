@@ -660,7 +660,7 @@ test('an interrupted joint draft resumes only missing assets after verifying eve
   const { root, releaseTag, input, preparation, options, git } = await macPublicationFixture(t, ['apk', 'bridge', 'macos']);
   const plan = await prepareDelivery(root, input, preparation);
   const remote = syntheticRelease({ releaseTag, visibility: 'PUBLIC', partialCreateCount: 3, partialUploadCount: 2 });
-  const publication = { ...options, remote: remote.invoke };
+  const publication = { ...options, remote: remote.invoke, updateBridgeIndex: syntheticUpdatePublication(remote) };
   const names = [plan.asset.name, plan.asset.name + '.sha256', ...plan.bridge.assets.map(asset => asset.name), ...plan.macos.assets.map(asset => asset.name)];
   await assert.rejects(publishDelivery(root, plan, publication), /interrupted release create/);
   assert.deepEqual([...remote.assets.keys()], names.slice(0, 3));
