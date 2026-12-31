@@ -77,7 +77,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         if (settingsPage == SettingsPage.NotificationComputer &&
             notificationProfiles.none { it.profileId == inspectedNotificationProfile }) backInSettings()
     }
-    var overflow by remember(state.serverSelectionGeneration, state.selectedId) { mutableStateOf(false) }
+    val menuOpen = remember(state.serverSelectionGeneration, state.selectedId) { mutableStateOf(false) }
+    var overflow by menuOpen
     val keyboard = LocalSoftwareKeyboardController.current
     var scheduledTasks by remember { mutableStateOf<ScheduledTasksRoute?>(null) }
     val showTasks: (String, String?) -> Unit = { origin, id ->
@@ -170,7 +171,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         return
     }
     if (state.session == null) { PairScreen(state, controller); AppUpdateNotice(); return }
-    val questionThread = state.selectedId?.takeIf { !state.isSubagent && !settings && !overview && !newDraft && scheduledTasks == null }
+    val conversationVisible = !settings && !overview && !newDraft && scheduledTasks == null
+    var historyTool by remember(state.historyThreadOwner(), state.historyResetGeneration) { mutableStateOf<HistoryTool?>(null) }
+    val questionThread = state.selectedId?.takeIf { !state.isSubagent && conversationVisible && historyTool != HistoryTool.MyMessages }
     val predictionOwner = questionThread?.let { state.historyThreadOwner() }
     LaunchedEffect(controller, predictionOwner) {
         if (predictionOwner != null) controller.observeComposerPredictions(predictionOwner)
@@ -225,22 +228,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         }
                     }
                 }
-                Box {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                        IconButton(onClick = { overflow = true; controller.refreshSessionStatus() }, modifier = Modifier.size(48.dp).testTag("header-overflow")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_chat_options)) }
-                    }
-                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        ChatOptionsMenuItems(state.chatMenuUi(),
-                            onStatus = { overflow = false; keyboard?.hide(); controller.openSessionStatus() },
-                            onNewChat = { overflow = false; controller.createChatInCurrentProject() },
-                            onRename = { overflow = false; controller.openChatRename() },
-                            onSubagents = { overflow = false; keyboard?.hide(); controller.openSubagents() },
-                            onRefresh = { overflow = false; controller.retry() },
-                            onCopied = { overflow = false },
-                            readWorkingDirectory = controller::readSelectedWorkingDirectory,
-                            isMenuOpen = { overflow })
-                    }
-                }
+                ChatOverflowMenu(state, controller, menuOpen) { historyTool = it }
             }
         }) { padding ->
             val insets = PaddingValues(bottom = padding.calculateBottomPadding())
@@ -248,7 +236,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 key(state.serverUrl, state.session.serverId, state.session.deviceId, state.session.accountEpoch, serverGeneration, state.selectedId) {
                     key(state.historyResetGeneration) {
                         HistoryScreen(state, controller, padding.calculateTopPadding(), predictionsVisible = predictionOwner != null,
-                            conversationVisible = questionThread != null)
+                            conversationVisible = conversationVisible, historyTool = historyTool, closeHistoryTool = { historyTool = null })
                     }
                 }
             }
@@ -291,7 +279,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         }
     }
     if (!settings && (!overview || feed.projects == null && !feed.chats.searching) &&
-        !switcher && !newDraft && !recordingActive && !overflow &&
+        !switcher && !newDraft && !recordingActive && !overflow && historyTool == null &&
         scheduledTasks == null && !state.sessionStatusVisible && !state.subagentsVisible) {
         AppUpdateNotice()
     }
@@ -321,4 +309,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         MessageEditDialog(it, controller, controller.canSaveMessageEdit(it.contextId))
     }
     MessageAttachmentPreview(state.messageMediaUi(includePreview = true), controller.messageMediaUiActions)
+}
+
+@Composable internal fun ChatOverflowMenu(state: ScreenState, controller: MobileController,
+    menuOpen: MutableState<Boolean>, onHistory: (HistoryTool) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    var overflow by menuOpen
+    Box {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            IconButton(onClick = { overflow = true; controller.refreshSessionStatus() }, modifier = Modifier.size(48.dp).testTag("header-overflow")) { ChatIcon(ChatGlyph.More, stringResource(R.string.ui_chat_options)) }
+        }
+        DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+            ChatOptionsMenuItems(state.chatMenuUi(),
+                onStatus = { overflow = false; keyboard?.hide(); controller.openSessionStatus() },
+                onNewChat = { overflow = false; controller.createChatInCurrentProject() },
+                onRename = { overflow = false; controller.openChatRename() },
+                onSubagents = { overflow = false; keyboard?.hide(); controller.openSubagents() },
+                onRefresh = { overflow = false; controller.retry() },
+                onCopied = { overflow = false },
+                readWorkingDirectory = controller::readSelectedWorkingDirectory,
+                onHistory = { overflow = false; keyboard?.hide(); onHistory(it) },
+                isMenuOpen = { overflow })
+        }
+    }
 }

@@ -299,6 +299,77 @@ class ComposerPredictionScenarioTest {
         compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
     }
 
+    @Test fun manualSuggestionSupportsChangingModelAndEffortWithTheKeyboardOpen() = withConversation(alreadyCompleted = true) {
+        openManualPrediction()
+        waitForTag("composer-prediction")
+        compose.waitUntil(5000) { controller.state.value.composerUi().predictionCanSend }
+        val offer = requireNotNull(controller.state.value.composerUi().prediction)
+        val field = editor().assertIsEnabled().assertTextEquals(suggestion)
+        field.performTouchInput { click() }
+        compose.waitUntil(5000) { compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }
+        field.assertIsFocused()
+        val picker = hasAnyAncestor(hasTestTag("model-picker"))
+        val high = compose.activity.getString(R.string.composer_effort_high)
+        compose.onNode(picker and hasText(high), useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("effort-high").assertIsEnabled().assertIsDisplayed()
+        compose.onNodeWithTag("model-menu").assertIsEnabled().assertIsDisplayed()
+        assertTrue("The suggestion settings menu retains the open keyboard",
+            compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
+        compose.onNodeWithTag("effort-high").performClick()
+        compose.runOnIdle {
+            assertSame(offer, controller.state.value.composerUi().prediction)
+            assertTrue(store.value.drafts["reference-chat"].orEmpty().isEmpty())
+        }
+
+        compose.onNode(picker and hasText("Reference model 40"), useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("model-menu").assertIsEnabled().performClick()
+        compose.onNodeWithTag("model-reference-model-2").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(5000) {
+            store.value.drafts["reference-chat"] == suggestion &&
+                store.value.composerSelections["reference-chat"]?.let { it.model == "reference-model-2" && it.effort == "medium" && it.pendingModelChoice == true } == true
+        }
+        compose.runOnIdle { assertNull(controller.state.value.composerUi().prediction) }
+        field.assertIsFocused().assertTextEquals(suggestion)
+        compose.onNodeWithTag("model-picker").assertTextContains("Reference model 2")
+        val medium = compose.activity.getString(R.string.composer_effort_medium)
+        compose.onNode(picker and hasText(medium), useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("effort-xhigh").assertIsEnabled().assertIsDisplayed().performClick()
+        compose.waitUntil(5000) { store.value.composerSelections["reference-chat"]?.effort == "xhigh" }
+        field.assertIsFocused().assertTextEquals(suggestion)
+        assertTrue("The accepted draft retains the open keyboard",
+            compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
+        compose.runOnIdle { assertTrue(reference.sent.isEmpty()) }
+
+        compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+        compose.waitUntil(5000) { reference.sent.size == 1 }
+        compose.runOnIdle {
+            val sent = reference.sent.single()
+            assertEquals(suggestion, sent.text)
+            assertEquals("reference-model-2", sent.model)
+            assertEquals("xhigh", sent.effort)
+            assertEquals("queue", sent.delivery)
+            assertNull(sent.predictionTurnId)
+        }
+    }
+
+    @Test fun unknownPreviousPairCanUseTheCurrentCatalogWithoutEditingTheSuggestion() = withConversation {
+        compose.runOnIdle { predictionSettings = null }
+        finishTurn()
+        waitForTag("composer-prediction")
+        compose.waitUntil(5000) { controller.state.value.composer?.models?.isNotEmpty() == true && controller.state.value.selectedModel != null }
+        compose.onNodeWithTag("send-message").assertIsNotEnabled()
+        compose.onNodeWithTag("model-picker").assertIsDisplayed().assertTextContains("Reference model 1").performClick()
+        compose.onNodeWithTag("effort-xhigh").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(5000) { store.value.drafts["reference-chat"] == suggestion &&
+            store.value.composerSelections["reference-chat"]?.let { it.model == "reference-model-1" && it.effort == "xhigh" } == true }
+        editor().assertTextEquals(suggestion)
+        compose.onNodeWithTag("send-message").assertIsEnabled()
+        compose.runOnIdle {
+            assertNull(controller.state.value.composerUi().prediction)
+            assertTrue(reference.sent.isEmpty())
+        }
+    }
+
     @Test fun oversizedPasteCanBeCopiedOrCorrectedBeforeSending() = withConversation {
         val pasted = "a".repeat(15_999) + "\uD83C\uDF0D"
         editor().performTextReplacement("Last saved text")

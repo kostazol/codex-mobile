@@ -18,7 +18,32 @@ internal data class OutgoingMessage(val operationId: String, val text: String, v
 }
 
 private fun ConversationRow.userMessages(): List<Message> =
-    (if (savedUngrouped) turn.messages else listOfNotNull(event?.message)).filter { it.role == "user" }
+    (if (savedUngrouped) turn.messages else listOfNotNull(event?.message)).filter { it.isStandalonePrompt() }
+
+private val uploadIdPattern = Regex("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
+
+/** Local-image history can display the managed upload's allocated basename. */
+private fun managedUploadName(id: String?, original: String): String? {
+    if (id == null || !uploadIdPattern.matches(id) || original.isBlank()) return null
+    val safeName = original.filterNot { it.code < 32 || it.code == 127 }.take(MAX_ATTACHMENT_NAME_LENGTH)
+        .ifEmpty { "attachment" }.map { if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_' }.joinToString("")
+    return "$id-$safeName".take(MAX_ATTACHMENT_NAME_LENGTH)
+}
+
+private fun OutgoingMessage.matchesAttachments(message: Message): Boolean {
+    if (message.attachmentsTruncated || message.attachments.size != files.size || files.any(String::isBlank)) return false
+    val remaining = message.attachments.map { it.name }.toMutableList()
+    // Match exact managed uploads before comparing original labels. History can reorder images and files.
+    val labels = files.filterIndexed { index, name ->
+        val managedName = managedUploadName(attachmentIds.getOrNull(index), name)
+        val managedIndex = remaining.indexOfFirst { it.equals(managedName, ignoreCase = true) }
+        if (managedIndex < 0) true else {
+            remaining.removeAt(managedIndex)
+            false
+        }
+    }
+    return labels.all { remaining.remove(it) }
+}
 
 /** Local presentation only. The command journal remains the delivery authority. */
 internal class OutgoingMessages {
@@ -57,7 +82,7 @@ internal class OutgoingMessages {
         val request = draft.message ?: return
         val target = draft.destination
         val owner = OutgoingOwner(UiConnection(target.origin, target.serverId, target.accountEpoch), target.deviceId, thread.id)
-        val labels = draft.files.map { draft.uploads[it.id]?.name ?: it.name }
+        val labels = request.attachmentIds.map { id -> draft.uploads.values.find { it.id == id }?.name.orEmpty() }
         replace(owner, listOf(OutgoingMessage(request.operationId, request.text, labels, OutgoingStatus.Accepted,
             attachmentIds = request.attachmentIds)))
     }
@@ -75,33 +100,6 @@ internal class OutgoingMessages {
     private fun replace(owner: OutgoingOwner, messages: List<OutgoingMessage>) {
         mutable.value = if (messages.isEmpty()) mutable.value - owner else mutable.value + (owner to messages.takeLast(20))
     }
-}
-
-private val uploadIdPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-private fun storedAttachmentName(id: String, label: String): String = buildString {
-    append(id)
-    append('-')
-    for (char in label) {
-        if (length == 160) break
-        append(if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "._-") char else '_')
-    }
-}
-
-private fun OutgoingMessage.matchesAttachments(message: Message): Boolean {
-    if (message.attachmentsTruncated || message.attachments.size != files.size) return false
-    val remaining = message.attachments.map { it.name }.toMutableList()
-    // Bridge may project the managed upload's basename instead of its original label.
-    // Claim those exact upload names before matching labels, regardless of history order.
-    val labels = files.mapIndexedNotNull { index, name ->
-        val uploadId = attachmentIds.getOrNull(index)?.takeIf(uploadIdPattern::matches)
-        val storedName = uploadId?.let { storedAttachmentName(it, name) }
-        val storedIndex = remaining.indexOfFirst { it.equals(storedName, ignoreCase = true) }
-        if (storedIndex >= 0) {
-            remaining.removeAt(storedIndex)
-            null
-        } else name.takeIf { it.isNotEmpty() }
-    }
-    return labels.all { remaining.remove(it) }
 }
 
 /** Only match a user message that is actually represented in the visible timeline. */
@@ -123,4 +121,13 @@ internal fun outgoingMatches(messages: List<OutgoingMessage>, rows: List<Convers
             consumed.add(matching.id)
         }
     }
+}
+
+/** A new live root can be displayed before its turn is in the metadata window.
+ * Hide the duplicate immediately, but retain the accepted fallback until both
+ * the turn metadata and its visible canonical message have arrived. */
+internal fun outgoingRetirementMatches(matches: Map<String, String?>, rows: List<ConversationRow>, history: HistoryPage?): Map<String, String?> {
+    val listed = history?.turns.orEmpty().map { it.id }.toSet()
+    val userIds = rows.filter { it.turn.id in listed }.flatMap { it.userMessages() }.map { it.id }.toSet()
+    return matches.filterValues { it == null || it in userIds }
 }

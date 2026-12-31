@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
@@ -194,11 +195,12 @@ private enum class DeliveryChoice { Review, Retry }
     val continuation = state.continueAction
     val predictionTarget = state.predictionTarget
     val composing = focused && imeVisible
+    fun rememberAcceptedPrediction(value: TextFieldValue) {
+        draftValue = value
+        predictionDraft = value.text.isNotEmpty()
+    }
     fun editPrediction(offer: ComposerPredictionOffer, value: TextFieldValue) {
-        if (controller.acceptPrediction(offer, value.text)) {
-            draftValue = value
-            predictionDraft = value.text.isNotEmpty()
-        }
+        if (controller.acceptPrediction(offer, value.text)) rememberAcceptedPrediction(value)
     }
     LaunchedEffect(state.draft) {
         if (state.draft.isEmpty()) predictionDraft = false
@@ -354,9 +356,11 @@ private enum class DeliveryChoice { Review, Retry }
                 if (draftProblem != null) DraftLimitNotice(editorText, draftProblem)
                 if (recording?.phase == "error") RecordedDictationControls(recording, controller.dictationUiActions, goal = goalEditor != null)
                 ComposerControlLayout(expanded = expanded, leading = {
-                    Row {
-                        IconButton(onClick = { openSheet("context") }, enabled = editable, modifier = Modifier.testTag("composer-add")) { ComposerIcon(ChatGlyph.Plus, stringResource(R.string.ui_add_files_plugins)) }
-                        if (expanded && (!queueOnly || queueEdit != null)) ComposerPermissionControl(state.settings, controller, editable)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { openSheet("context") }, enabled = editable, modifier = Modifier.size(48.dp).testTag("composer-add")) { ComposerIcon(ChatGlyph.Plus, stringResource(R.string.ui_add_files_plugins)) }
+                        if (expanded && (!queueOnly || queueEdit != null)) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            ComposerPermissionControl(state.settings, controller, editable)
+                        }
                     }
                     }, editor = {
                     val selectionColors = LocalTextSelectionColors.current
@@ -428,8 +432,8 @@ private enum class DeliveryChoice { Review, Retry }
                     }
                     }
                     }, trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = dictation.start, enabled = dictationEnabled, modifier = Modifier.testTag("voice-input")) { ComposerIcon(ChatGlyph.Mic, if (queueEdit != null) stringResource(R.string.ui_dictate_edit) else if (goalEditor != null) stringResource(R.string.goal_dictate) else stringResource(R.string.ui_dictate_message)) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = dictation.start, enabled = dictationEnabled, modifier = Modifier.size(48.dp).testTag("voice-input")) { ComposerIcon(ChatGlyph.Mic, if (queueEdit != null) stringResource(R.string.ui_dictate_edit) else if (goalEditor != null) stringResource(R.string.goal_dictate) else stringResource(R.string.ui_dictate_message)) }
                         if (continuation != null) ComposerPrimaryAction(onClick = {
                             keyboard?.hide()
                             if (controller.continueInterruptedTurn(continuation.owner, continuation.turnId)) onSend()
@@ -475,19 +479,20 @@ private enum class DeliveryChoice { Review, Retry }
                     }
                 }, settings = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (goalEditor != null) GoalModeControl(state.goal, controller.goalActions)
-                    if (prediction != null) {
-                        val settings = prediction.settings
-                        if (settings != null) {
-                            val label = options?.models?.firstOrNull { it.id == settings.model }?.label ?: settings.model
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("composer-prediction-settings").semantics(mergeDescendants = true) {}) {
-                                Text(label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(composerEffortLabel(settings.effort), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    if (prediction != null || !queueOnly || queueEdit != null) {
+                        val displayed = prediction?.displaySettings(state.settings.selectedModel, state.settings.selectedEffort)
+                        val settings = displayed?.let { state.settings.copy(selectedModel = it.model, selectedEffort = it.effort) } ?: state.settings
+                        val modifier = Modifier.weight(1f).then(if (prediction != null) Modifier.testTag("composer-prediction-settings") else Modifier)
+                        Box(modifier) {
+                            ComposerModelControl(settings, controller, editable, allowSpeed = prediction == null,
+                                onModel = { id ->
+                                    if (prediction == null) controller.model(id)
+                                    else if (controller.choosePredictionModel(prediction, id)) rememberAcceptedPrediction(editorValue)
+                                }, onEffort = { value ->
+                                    if (prediction == null) controller.effort(value)
+                                    else if (controller.choosePredictionEffort(prediction, value)) rememberAcceptedPrediction(editorValue)
+                                })
                         }
-                    } else if (!queueOnly || queueEdit != null) {
-                        Box(Modifier.weight(1f)) { ComposerModelControl(state.settings, controller, editable) }
                     }
                 } }, replacement = if (replacingEditor) ({ RecordedDictationControls(recording!!, controller.dictationUiActions, goal = goalEditor != null) }) else null)
                 if (prediction != null) state.predictionSendBlock?.let { ComposerPredictionSendReason(it) }
@@ -653,7 +658,10 @@ private enum class DeliveryChoice { Review, Retry }
 }
 
 /** Shows the current model and effort and opens their shared settings menu. */
-@Composable private fun ComposerModelControl(state: ComposerSettingsUiState, controller: ComposerSettingsUiActions, editable: Boolean) {
+@Composable private fun ComposerModelControl(
+    state: ComposerSettingsUiState, controller: ComposerSettingsUiActions, editable: Boolean,
+    onModel: (String) -> Unit = controller::model, onEffort: (String) -> Unit = controller::effort, allowSpeed: Boolean = true,
+) {
     val uiResources = LocalResources.current
     var menu by rememberSaveable(state.selectedId, state.queueEdit?.contextId) { mutableStateOf<String?>(null) }
     val options = state.composer
@@ -674,7 +682,7 @@ private enum class DeliveryChoice { Review, Retry }
     val knownSpeed = currentNormal || currentFast || currentUltra || (observed && currentTier == "flex")
     val showSpeed = options?.speed != null && (fast != null || ultra != null || currentFast || currentUltra ||
         observed && observedTier in setOf("priority", "fast", "ultrafast"))
-    val speedEditable = editable && model != null && (fast != null || ultra != null) &&
+    val speedEditable = allowSpeed && editable && model != null && (fast != null || ultra != null) &&
         (knownSpeed || !observed) && options?.speedExpectation(model, effortId) != null
     val selectedSpeedLabel = stringResource(when {
         !observed && speedEditable -> R.string.composer_speed_unconfirmed
@@ -699,7 +707,7 @@ private enum class DeliveryChoice { Review, Retry }
     LaunchedEffect(menu) { scroll.scrollTo(0) }
     BackHandler(menu != null) { menu = null }
     Box(Modifier.fillMaxWidth()) {
-        Row(
+        Column(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .clickable(role = Role.Button) {
                     menu = if (state.newDraft && model == null && models.isNotEmpty()) "models" else "settings"
@@ -708,17 +716,14 @@ private enum class DeliveryChoice { Review, Retry }
                 .testTag("model-picker").semantics(mergeDescendants = true) {
                     contentDescription = uiResources.getString(R.string.ui_model_settings_label, label)
                 }
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (effortCaption != null) Text(effortCaption, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            ChatIcon(ChatGlyph.ChevronDown, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (effortCaption != null) Text(effortCaption, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (menu != null) ComposerSettingsPopup(onDismiss = { menu = null }, scroll = scroll) {
             if (queued != null) Text(stringResource(R.string.ui_queue_edit_note),
@@ -727,7 +732,7 @@ private enum class DeliveryChoice { Review, Retry }
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             if (queued != null) {
                 Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            } else if (menu == "speed") {
+            } else if (menu == "speed" && allowSpeed) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("speed-menu-back"))
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_speed_normal), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                     onClick = { controller.changeSpeed(null); menu = null }, enabled = speedEditable,
@@ -741,7 +746,7 @@ private enum class DeliveryChoice { Review, Retry }
                 DropdownMenuItem(text = { Text(stringResource(R.string.composer_model)) }, leadingIcon = { ChatIcon(ChatGlyph.Back) }, onClick = { menu = "settings" }, modifier = Modifier.testTag("model-menu-back"))
                 models.forEach { option ->
                     DropdownMenuItem(text = { Text(option.label) }, onClick = {
-                        controller.model(option.id)
+                        onModel(option.id)
                         menu = if (state.newDraft) "settings" else null
                     }, enabled = editable,
                         trailingIcon = if (option.id == state.selectedModel) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
@@ -751,7 +756,7 @@ private enum class DeliveryChoice { Review, Retry }
                 if (model?.efforts?.isNotEmpty() == true) {
                     Text(stringResource(R.string.composer_intelligence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
                     model.efforts.filter { !state.newDraft || it.isNotBlank() }.forEach { effort ->
-                        DropdownMenuItem(text = { Text(composerEffortLabel(effort), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { controller.effort(effort); menu = null }, enabled = editable,
+                        DropdownMenuItem(text = { Text(composerEffortLabel(effort), style = MaterialTheme.typography.bodyLarge) }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { onEffort(effort); menu = null }, enabled = editable,
                             trailingIcon = if (effort == state.selectedEffort) ({ ChatIcon(ChatGlyph.Check, stringResource(R.string.ui_selected)) }) else null,
                             modifier = Modifier.testTag("effort-$effort"))
                     }
@@ -760,7 +765,7 @@ private enum class DeliveryChoice { Review, Retry }
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp).testTag("effort-unavailable"))
                 DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_model), style = MaterialTheme.typography.bodyLarge); Text(modelLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), onClick = { menu = "models" }, enabled = models.isNotEmpty(),
                     trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("model-menu"))
-                if (showSpeed) {
+                if (allowSpeed && showSpeed) {
                     DropdownMenuItem(text = { Column { Text(stringResource(R.string.composer_speed), style = MaterialTheme.typography.bodyLarge); Text(speedLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                         onClick = { menu = "speed" }, enabled = speedEditable, trailingIcon = { ChatIcon(ChatGlyph.ChevronRight) }, modifier = Modifier.testTag("speed-menu"))
                     if (!knownSpeed) DropdownMenuItem(text = { Text(stringResource(R.string.composer_settings_refresh)) }, onClick = controller::connectComposer, enabled = !state.composerBusy && !state.settingsBusy, modifier = Modifier.testTag("speed-refresh"))

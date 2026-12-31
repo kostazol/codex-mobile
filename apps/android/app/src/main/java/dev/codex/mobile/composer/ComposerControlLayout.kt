@@ -20,8 +20,11 @@ import androidx.compose.ui.unit.dp
         Box { replacement?.invoke() }
     }) { children, constraints ->
         val width = constraints.maxWidth
-        val side = (if (expanded) 96.dp else 48.dp).roundToPx()
-        val actions = 96.dp.roundToPx()
+        // Round each touch target independently so the two expanded side groups
+        // reserve exactly the same number of pixels at every display density.
+        val actionWidth = 48.dp.roundToPx()
+        val actions = 2 * actionWidth
+        val side = if (expanded) actions else actionWidth
         val left = children[0].measure(Constraints.fixedWidth(side))
         val right = children[2].measure(Constraints.fixedWidth(actions))
         val input = children[1].measure(Constraints.fixedWidth(if (expanded) width else (width - side - actions).coerceAtLeast(1)))

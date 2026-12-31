@@ -108,7 +108,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal val desktopApplicationState = desktopApplication.state
     internal val desktopApplicationActions: DesktopApplicationUiActions = desktopApplication
     private val timeline = TimelineCoordinator(sessions, persistence, scope, now,
-        context = { TimelineContext(state.value.selectedId, state.value.history, state.value.activity, state.value.historyPosition, saved.session?.capabilities, visible) },
+        context = {
+            val reading = state.value
+            TimelineContext(reading.selectedId, reading.history, reading.activity, reading.historyPosition, saved.session?.capabilities,
+                visible, reading.activityCurrent, reading.selectedActivitySync()?.confirmedAt)
+        },
         persistLatest = ::persistReadSnapshot, revoked = ::clearPrivate,
         changed = { next -> mutable.value = mutable.value.copy(timelines = next.timelines, historyGroups = next.historyGroups) },
         computationDispatcher = computationDispatcher)
@@ -261,11 +265,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
                 mutable.value = current.copy(historyBusy = false, historyNewerAvailable = true, historyError = null,
                     backgroundReadErrors = current.backgroundReadErrorsWith(ConversationReadArea.History, null))
             }
-            override fun promptLocated(page: HistoryPage, target: LatestPromptTarget) {
+            override fun promptLocated(page: HistoryPage, target: LatestPromptTarget, newerAvailable: Boolean) {
                 val reading = state.value
                 val position = persistence.rememberReadingPosition(page.threadId, 0, 0, false, target.key, null)
                     ?: reading.historyPosition
-                mutable.value = reading.copy(history = page, retainedHistory = false, historyNewerAvailable = false, historyBusy = false, olderBusy = false,
+                mutable.value = reading.copy(history = page, retainedHistory = false, historyNewerAvailable = newerAvailable, historyBusy = false, olderBusy = false,
                     historyError = null, olderError = null, historyPosition = position, freshness = "Up to date",
                     backgroundReadErrors = reading.backgroundReadErrorsWith(ConversationReadArea.History, null))
                 followChatSettings()
@@ -1210,6 +1214,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         scheduleSave()
     }
     internal suspend fun seekLatestPrompt(owner: HistoryThreadOwner): LatestPromptTarget? = seekHistoryTarget(owner, HistorySeek())
+    internal suspend fun myMessages(owner: HistoryThreadOwner, cursor: MyMessagesCursor): MyMessagesPage {
+        if (!visible || state.value.historyThreadOwner() != owner) throw CancellationException("History owner changed.")
+        return rootHistory.myMessages(cursor)
+    }
     internal suspend fun seekHistoryTarget(owner: HistoryThreadOwner, request: HistorySeek): LatestPromptTarget? {
         if (!visible || state.value.historyThreadOwner() != owner) throw CancellationException("History owner changed.")
         return rootHistory.seekHistoryTarget(request)
@@ -1224,6 +1232,10 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     internal fun dismissComposerPrediction(prediction: ComposerPredictionOffer) = predictions.dismiss(prediction)
     internal fun acceptComposerPrediction(prediction: ComposerPredictionOffer, text: String): Boolean = predictions.accept(prediction, text)
     internal fun sendComposerPrediction(prediction: ComposerPredictionOffer): Boolean = predictions.send(prediction)
+    internal fun chooseComposerPredictionModel(prediction: ComposerPredictionOffer, id: String): Boolean =
+        composerSettings.choosePredictionModel(prediction, id) { predictions.accept(prediction, prediction.text) }
+    internal fun chooseComposerPredictionEffort(prediction: ComposerPredictionOffer, effort: String): Boolean =
+        composerSettings.choosePredictionEffort(prediction, effort) { predictions.accept(prediction, prediction.text) }
 
     fun draft(value: String) {
         val current = state.value; val id = current.selectedId ?: return

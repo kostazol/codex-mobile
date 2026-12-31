@@ -233,6 +233,131 @@ class HistoryCoordinatorTest {
         } finally { h.stop() }
     }
 
+    @Test fun myMessagesUsesRootIdentitySkipsQuestionRepliesAndKeepsAttachmentOnlyRequests() {
+        val group = HistoryGroup("a".repeat(64), "previous:turn:answer", "work", 1)
+        val prompts = listOf(
+            Message("first", "user", "Repeated"),
+            Message("reply", "user", "Yes", questionReplies = listOf(QuestionReply("form", "Continue?", "Yes"))),
+            Message("file", "user", "", attachments = listOf(MessageAttachment("file", "file", "Report.md", "file"))),
+            Message("follow-up", "user", "Repeated"), Message("answer", "assistant", "Repeated"))
+        val outline = root("turn", prompts, "current").let { source ->
+            source.copy(events = listOf(TimelineEvent(group.id, "group", group = group)) + source.events.map {
+                if (it.id == "follow-up") it.copy(foldedBy = group.id) else it
+            })
+        }
+        val hidden = root("turn", listOf(Message("nested", "user", "Nested")), "group").copy(groupId = group.id)
+        val turn = Turn("turn", "completed", messages = listOf(Message("summary", "user", "Summary")), outline = outline)
+        val state = ScreenState(selectedId = "old", history = page(listOf(turn), "current"), freshness = "Up to date",
+            timelines = mapOf("turn" to TimelineWindow(outline, outline, current = true)),
+            historyGroups = mapOf(group.id to TimelineWindow(hidden, hidden, current = true)))
+        val projection = historyProjection(state)
+        val list = requireNotNull(state.visibleMyMessages(projection))
+        assertEquals(listOf("follow-up", "file", "first"), list.entries.map { it.target.eventId })
+        assertEquals(listOf("Repeated", "Report.md", "Repeated"), list.entries.map { it.preview })
+        list.entries.forEach { entry ->
+            val request = HistorySeek(selection = list.selection(entry))
+            assertEquals(entry.target, visibleHistorySearch(state, projection, request)?.target)
+        }
+        assertNull(state.copy(historyNewerAvailable = true).visibleMyMessages(projection))
+        val partial = outline.copy(truncated = true)
+        assertNull(state.copy(timelines = mapOf("turn" to TimelineWindow(partial, partial, current = true))).visibleMyMessages(projection))
+        val previous = state.copy(history = page(listOf(turn), "partial", "older"))
+        assertNull(previous.visibleMyMessages(projection))
+        val offline = requireNotNull(previous.copy(freshness = "Offline snapshot").visibleMyMessages(projection))
+        assertEquals(list.entries, offline.entries)
+        assertNull(offline.earlier)
+        assertTrue(offline.incomplete)
+    }
+
+    @Test fun myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory() = runTest {
+        val reads = mutableListOf<String>()
+        val api = object : OwnedHistoryApi() {
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                reads += "history:$cursor"
+                val index = cursor?.removePrefix("before-")?.toInt() ?: 0
+                val outline = root("turn-$index", listOf(Message("request", "user", "Same text")), "r$index",
+                    if (index == 0) "root" else null)
+                return Reply(page(listOf(Turn(outline.turnId, "completed", messages = emptyList(), outline = outline)),
+                    "page-$index", if (index < 60) "before-${index + 1}" else null))
+            }
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                reads += "$turnId:$cursor"
+                return Reply(root(turnId, listOf(Message("earlier", "user", "Same text")), "first"))
+            }
+            override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?) =
+                throw AssertionError("A request list must not open work groups")
+        }
+        val h = ReadingHarness(api, backgroundScope)
+        try {
+            h.reader.refresh(false)
+            val original = h.page
+            val originalTimeline = h.timeline.state.value
+            reads.clear()
+            val latest = h.reader.myMessages(MyMessagesCursor())
+            assertEquals("request", latest.entries.single().target.eventId)
+            assertEquals(listOf("history:null"), reads)
+            var result = h.reader.myMessages(requireNotNull(latest.earlier))
+            assertEquals("earlier", result.entries.single().target.eventId)
+            assertEquals(listOf("history:null", "turn-0:root"), reads)
+            repeat(60) { index ->
+                result = h.reader.myMessages(requireNotNull(result.earlier))
+                assertEquals("turn-${index + 1}", result.entries.single().target.turnId)
+                assertEquals(index + 3, reads.size)
+            }
+            assertNull(result.earlier)
+            assertSame(original, h.page)
+            assertSame(originalTimeline, h.timeline.state.value)
+            val chosen = result.entries.single()
+            reads.clear()
+            assertEquals(chosen.target, h.reader.seekHistoryTarget(HistorySeek(selection = result.selection(chosen))))
+            assertEquals(listOf("history:null", "history:before-60"), reads)
+            assertEquals("turn-60", h.page?.turns?.single()?.id)
+            assertEquals("turn-0", h.storage.pages["old"]?.page?.turns?.single()?.id)
+            assertTrue(h.hasNewerMetadata)
+            h.position = HistoryPosition(followLatest = false, anchorKey = chosen.target.key)
+            h.reader.refresh(false)
+            assertEquals("turn-60", h.page?.turns?.single()?.id)
+            assertTrue(h.hasNewerMetadata)
+            h.reader.refresh(true)
+            assertEquals("turn-0", h.page?.turns?.single()?.id)
+            assertFalse(h.hasNewerMetadata)
+        } finally { h.stop() }
+    }
+
+    @Test fun myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var target = "original"
+        var slow = false
+        val api = object : OwnedHistoryApi() {
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                if (slow) withContext(NonCancellable) { release.await() }
+                val source = root("turn", listOf(Message(target, "user", "Same text")), target)
+                return Reply(page(listOf(Turn("turn", "completed", messages = emptyList(), outline = source)), target))
+            }
+        }
+        val h = ReadingHarness(api, backgroundScope)
+        try {
+            h.reader.refresh(false)
+            val original = h.page
+            val list = h.reader.myMessages(MyMessagesCursor())
+            target = "replacement"
+            val request = HistorySeek(selection = list.selection(list.entries.single()))
+            val failure = runCatching { h.reader.seekHistoryTarget(request) }.exceptionOrNull() as ApiFailure
+            assertEquals("latest_prompt_changed", failure.code)
+            assertSame(original, h.page)
+            slow = true
+            val pending = backgroundScope.async { h.reader.myMessages(MyMessagesCursor()) }
+            runCurrent()
+            h.stop()
+            h.selected = "new"
+            release.complete(Unit)
+            runCurrent()
+            assertTrue(pending.isCancelled)
+            assertSame(original, h.page)
+            assertEquals(1, h.loaded)
+        } finally { release.complete(Unit); h.stop() }
+    }
+
     @Test fun staleLastPromptCursorRestartsOnlyFromTheLatestHistory() = runTest {
         val reads = mutableListOf<String>()
         var latestReads = 0

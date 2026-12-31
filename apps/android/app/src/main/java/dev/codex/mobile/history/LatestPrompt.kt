@@ -13,9 +13,9 @@ internal data class LatestPromptTarget(val turnId: String, val eventId: String) 
 }
 
 internal data class LatestPromptWindow(val target: LatestPromptTarget, val latestHistory: HistoryPage,
-    val history: HistoryPage, val timelines: Map<String, TimelineWindow>)
+    val history: HistoryPage, val timelines: Map<String, TimelineWindow>, val newerAvailable: Boolean = false)
 
-private fun Message.isStandalonePrompt(): Boolean {
+internal fun Message.isStandalonePrompt(): Boolean {
     if (role != "user") return false
     val message = questionHistoryMessage(this)
     return message.questionReplies.isEmpty() || message.attachments.isNotEmpty() ||
@@ -26,7 +26,7 @@ internal enum class HistorySeekDirection { Older, Newer }
 
 /** A null query selects standalone user requests. A null anchor starts at the newest edge. */
 internal data class HistorySeek(val query: String? = null, val direction: HistorySeekDirection = HistorySeekDirection.Older,
-    val anchorKey: String? = null) {
+    val anchorKey: String? = null, val selection: MyMessageSelection? = null) {
     init { require(query == null || query.isNotBlank()) }
     fun matches(message: Message): Boolean = if (query == null) message.isStandalonePrompt()
         else (message.role == "assistant" || message.isStandalonePrompt()) && message.text.contains(query, ignoreCase = true)
@@ -64,7 +64,7 @@ private class HistorySeekCursor(private val request: HistorySeek) {
     }
 }
 
-private fun TimelinePage.unavailableOutline(): Boolean = events.any { it.group?.let { group -> group.partial && group.count == null } == true }
+internal fun TimelinePage.unavailableOutline(): Boolean = events.any { it.group?.let { group -> group.partial && group.count == null } == true }
 
 /** Use the already rendered prompt only when no newer unread interval can hide one. */
 internal fun visibleLatestPrompt(state: ScreenState, rows: List<ConversationRow>): LatestPromptTarget? =
@@ -74,7 +74,12 @@ internal data class VisibleHistorySearch(val target: LatestPromptTarget?)
 
 /** Null means the local window could not establish the result, including a negative result. */
 internal fun visibleHistorySearch(state: ScreenState, projection: HistoryProjection, request: HistorySeek): VisibleHistorySearch? =
-    visibleHistorySearch(state, projection.source.timelines, { projection.indexOf(it) != null }, request)
+    if (request.selection != null) {
+        val target = request.selection.entry.target
+        val row = projection.indexOf(target.key)?.let { projection.newestFirst[it] }
+        VisibleHistorySearch(target).takeIf { row?.event?.message?.isStandalonePrompt() == true &&
+            projection.source.isRootAnchor(target.turnId, target.key) }
+    } else visibleHistorySearch(state, projection.source.timelines, { projection.indexOf(it) != null }, request)
 
 private fun visibleHistorySearch(state: ScreenState, timelines: Map<String, TimelineWindow>, containsRow: (String) -> Boolean,
     request: HistorySeek): VisibleHistorySearch? {
@@ -98,6 +103,70 @@ private fun visibleHistorySearch(state: ScreenState, timelines: Map<String, Time
         if (page.olderCursor != null || page.truncated) return null
     }
     return VisibleHistorySearch(null).takeIf { search.hasAnchor && history.nextCursor == null }
+}
+
+/** Both search and the request list use the same authenticated, root-only
+ * reads and validate ownership before and after each network operation. */
+internal class PromptPageReader(private val sessions: AuthorizedSession, private val computation: ReadingComputation,
+    private val threadId: String, private val verify: () -> Unit, private val beforeRead: () -> Unit = verify) {
+    suspend fun history(cursor: String?): HistoryPage {
+        beforeRead()
+        val page = sessions.authorized { this.history(it, threadId, cursor) }.body ?: throw ApiFailure(502, "Server returned no history snapshot.", code = "latest_prompt_incomplete")
+        verify()
+        computation.calculate {
+            require(page.schemaVersion == 1 && page.threadId == threadId)
+            page.turns.flatMap { it.messages }.forEach(::validateMessageAttachments)
+            page.turns.flatMap { it.activity }.forEach(::validateActivityImage)
+            page.turns.forEach { turn -> turn.outline?.let { validateTimeline(it, threadId, turn.id); require(it.grouped && it.groupId == null) } }
+        }
+        return page
+    }
+    suspend fun timeline(turnId: String, cursor: String?): TimelinePage {
+        beforeRead()
+        val page = sessions.authorized { this.timeline(it, threadId, turnId, cursor) }.body ?: throw ApiFailure(502, "The PC returned no event page.", code = "latest_prompt_incomplete")
+        verify()
+        computation.calculate { validateTimeline(page, threadId, turnId); require(page.groupId == null) }
+        return page
+    }
+
+    suspend fun myMessages(cursor: MyMessagesCursor): MyMessagesPage {
+        val history = cursor.history ?: history(cursor.historyCursor)
+        require(history.threadId == threadId)
+        val root = if (cursor.history != null) timeline(history.turns[cursor.turnIndex].id, cursor.rootCursor) else null
+        return computation.calculate { myMessagesPage(history, cursor, root) }.also { verify() }
+    }
+
+    /** Reopen just the chosen interval, even when it is many history pages
+     * away. Never splice a detached window onto the current tail. */
+    suspend fun locate(latest: HistoryPage, selection: MyMessageSelection): LatestPromptWindow {
+        val entry = selection.entry
+        val target = entry.target
+        fun changed(): Nothing = throw ApiFailure(409, "The selected message changed.", code = "latest_prompt_changed")
+        val history = entry.historyCursor?.let { history(it) } ?: latest
+        val turn = history.turns.firstOrNull { it.id == target.turnId } ?: changed()
+        val root = turn.outline?.takeUnless { it.unavailableOutline() } ?: timeline(turn.id, null)
+        if (root.unavailableOutline()) changed()
+        val address = entry.rootCursor
+        val window = if (address == null || root.events.any { it.id == target.eventId }) {
+            TimelineWindow(root, root, current = true)
+        } else {
+            // The refreshed root proves if the just-read continuation is
+            // still adjacent. A deeper destination keeps its own latest edge.
+            val adjacent = root.olderCursor == address
+            val earlier = selection.cachedRoot?.takeIf { adjacent && it.threadId == threadId && it.turnId == turn.id }
+                ?: timeline(turn.id, address)
+            if (earlier.unavailableOutline() || earlier.grouped != root.grouped) changed()
+            if (adjacent) TimelineWindow(mergeTimelineEarlier(root, earlier), root, current = true)
+            else TimelineWindow(earlier, root, newerAvailable = true)
+        }
+        val destination = window.page?.events?.firstOrNull { it.id == target.eventId }
+        if (destination?.message?.isStandalonePrompt() != true) changed()
+        val windows = history.turns.mapNotNull { item ->
+            item.outline?.takeUnless { it.unavailableOutline() }?.let { item.id to TimelineWindow(it, it, current = true) }
+        }.toMap() + (turn.id to window)
+        verify()
+        return LatestPromptWindow(target, latest, history, windows, newerAvailable = entry.historyCursor != null)
+    }
 }
 
 /** An explicit search walks the latest root and its continuation before looking at older turns.
@@ -127,29 +196,12 @@ internal class LatestPromptFinder(private val sessions: AuthorizedSession, priva
     }
 
     private suspend fun scan(threadId: String, activeTurn: () -> String?, verify: () -> Unit, beforeRead: () -> Unit, request: HistorySeek): LatestPromptWindow? {
-        suspend fun history(cursor: String?): HistoryPage {
-            beforeRead()
-            val page = sessions.authorized { this.history(it, threadId, cursor) }.body ?: throw ApiFailure(502, "Server returned no history snapshot.", code = "latest_prompt_incomplete")
-            verify()
-            computation.calculate {
-                require(page.schemaVersion == 1 && page.threadId == threadId)
-                page.turns.flatMap { it.messages }.forEach(::validateMessageAttachments)
-                page.turns.flatMap { it.activity }.forEach(::validateActivityImage)
-                page.turns.forEach { turn -> turn.outline?.let { validateTimeline(it, threadId, turn.id); require(it.grouped && it.groupId == null) } }
-            }
-            return page
-        }
-        suspend fun timeline(turnId: String, cursor: String?): TimelinePage {
-            beforeRead()
-            val page = sessions.authorized { this.timeline(it, threadId, turnId, cursor) }.body ?: throw ApiFailure(502, "The PC returned no event page.", code = "latest_prompt_incomplete")
-            verify()
-            computation.calculate { validateTimeline(page, threadId, turnId); require(page.groupId == null) }
-            return page
-        }
+        val pages = PromptPageReader(sessions, computation, threadId, verify, beforeRead)
         fun knowsActive(page: HistoryPage) = activeTurn()?.let { id -> page.turns.any { it.id == id } } != false
-        var latest = history(null)
-        if (!knowsActive(latest)) latest = history(null)
+        var latest = pages.history(null)
+        if (!knowsActive(latest)) latest = pages.history(null)
         if (!knowsActive(latest)) throw ApiFailure(409, "The latest turn is not available yet. Try again.", code = "latest_prompt_changed")
+        request.selection?.let { return pages.locate(latest, it) }
         var combined = latest
         var metadata = latest
         val windows = linkedMapOf<String, TimelineWindow>()
@@ -165,7 +217,7 @@ internal class LatestPromptFinder(private val sessions: AuthorizedSession, priva
         while (true) {
             for (turn in metadata.turns.asReversed()) {
                 if (!seenTurns.add(turn.id)) continue
-                val root = turn.outline?.takeUnless { it.unavailableOutline() } ?: timeline(turn.id, null)
+                val root = turn.outline?.takeUnless { it.unavailableOutline() } ?: pages.timeline(turn.id, null)
                 if (root.unavailableOutline()) throw ApiFailure(503, "The history for this turn is unavailable. Try again.", code = "latest_prompt_incomplete")
                 var displayed = root
                 val cursors = mutableSetOf<String>()
@@ -186,7 +238,7 @@ internal class LatestPromptFinder(private val sessions: AuthorizedSession, priva
                     }
                     val cursor = displayed.olderCursor ?: break
                     if (!cursors.add(cursor)) throw ApiFailure(502, "The PC returned a repeated history window.", code = "latest_prompt_invalid_cursor")
-                    val older = timeline(turn.id, cursor)
+                    val older = pages.timeline(turn.id, cursor)
                     if (older.unavailableOutline() || older.grouped != root.grouped) throw ApiFailure(409, "The history window changed. Try again.", code = "group_changed")
                     displayed = computation.calculate { mergeTimelineEarlier(displayed, older) }
                 }
@@ -194,7 +246,7 @@ internal class LatestPromptFinder(private val sessions: AuthorizedSession, priva
             }
             val cursor = metadata.nextCursor ?: run { search.end(); return null }
             if (!seenHistory.add(cursor)) throw ApiFailure(502, "The PC returned a repeated history page.", code = "latest_prompt_invalid_cursor")
-            metadata = history(cursor)
+            metadata = pages.history(cursor)
             combined = computation.calculate { mergeOlder(combined, metadata) }
             admit()
         }

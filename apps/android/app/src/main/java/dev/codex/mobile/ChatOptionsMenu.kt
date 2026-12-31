@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
     onRename: () -> Unit = {},
     onCopied: () -> Unit = {},
     readWorkingDirectory: suspend (String) -> String? = { null },
+    onHistory: (HistoryTool) -> Unit = {},
     isMenuOpen: () -> Boolean = { true },
 ) {
     val threadId = state.selectedId
@@ -34,6 +35,10 @@ import androidx.compose.ui.unit.dp
     }
     if (threadId != null) {
         SessionStatusMenuItem(state.status, onStatus)
+        ChatOptionsMenuItem(stringResource(R.string.history_search_input), "history-search-open", { onHistory(HistoryTool.Search) },
+            icon = { ChatIcon(ChatGlyph.Search) })
+        ChatOptionsMenuItem(stringResource(R.string.history_my_messages), "history-my-messages-open", { onHistory(HistoryTool.MyMessages) },
+            icon = { ChatIcon(ChatGlyph.Queue) })
         ChatOptionsMenuItem(stringResource(R.string.chat_rename), "menu-rename-chat", onRename,
             enabled = state.canRenameThreads && state.selectedChat != null,
             icon = { ChatIcon(ChatGlyph.Edit, modifier = Modifier.testTag("menu-rename-chat-icon")) })

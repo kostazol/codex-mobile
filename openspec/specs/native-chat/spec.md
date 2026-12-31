@@ -289,12 +289,19 @@ authenticated, read-only, deduplicated and owned by the selected chat.
 - **THEN** Android SHALL preserve the reader's window and expose a separate
   latest action. An older window cannot acknowledge the newer tail as read.
 
-#### Scenario: Locate the most recent user request
-- **WHEN** the reader selects the last request action
-- **THEN** Android SHALL locate the newest standalone user message by turn and
-  event ID, including follow-ups, skipping pure question replies. It SHALL read
-  only bounded root and history pages, support cancellation, and leave the
-  current draft and all sends untouched. A failed search keeps the old window.
+#### Scenario: Navigate from the chat menu
+
+- **WHEN** the reader opens the chat menu
+- **THEN** it offers **Find in chat** and **My messages**. The floating latest
+  action remains available while reading earlier messages.
+- **AND** **My messages** lists standalone user messages, including
+  follow-ups and attachment-only messages, in newest-first order. Pure
+  question replies and assistant content are omitted. Earlier messages are
+  accessible through bounded root and history pages without expanding groups.
+- **AND** selecting a message returns to the conversation at its exact turn
+  and event identity. Closing without selecting preserves the reading anchor.
+  Searching and listing messages never changes the draft or sends a message.
+  Incomplete reads report their failure and retain already available results.
 
 #### Scenario: Only an earlier page failed
 - **WHEN** all current read failures belong to earlier pages

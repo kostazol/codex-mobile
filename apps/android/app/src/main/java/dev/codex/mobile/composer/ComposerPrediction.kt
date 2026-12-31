@@ -22,6 +22,10 @@ class ComposerPredictionOffer internal constructor(
     val settings: ComposerPredictionSettings? = null,
 )
 
+internal fun ComposerPredictionOffer.displaySettings(model: String?, effort: String?): SavedDesktopComposerSettings =
+    settings?.let { SavedDesktopComposerSettings(it.model, it.effort) }
+        ?: SavedDesktopComposerSettings(model, effort)
+
 sealed class ComposerPredictionPanelState {
     internal abstract val target: ComposerPredictionTarget
 

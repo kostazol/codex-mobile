@@ -122,6 +122,95 @@ class DispatchOwnershipScenarioTest {
     @Test fun oldSendCompletionCannotUnlockOrReplayTheNewHostsPendingRequest() = runBlocking { exercise(false) }
     @Test fun oldQueuedEditCompletionCannotUnlockOrReplayTheNewHostsPendingEdit() = runBlocking { exercise(true) }
 
+    @Test fun acceptedImagesBecomeClickableBeforeDelayedHistoryMetadata() = runBlocking {
+        val reference = ComposerReferenceApi()
+        val session = reference.session.copy(capabilities = reference.session.capabilities.copy(timeline = true, attachments = true, historicalAttachments = true))
+        val id = "reference-chat"
+        val turnId = "new-live-turn"
+        val first = Attachment("4fc2c29e-2840-4b9b-a233-bf650d36eb4f", "First photo.jpg", "image/jpeg", 4, Long.MAX_VALUE)
+        val second = Attachment("c4b8e3cb-0ee7-4ee9-9291-85d5e970e8e1", "Second.jpg", "image/jpeg", 4, Long.MAX_VALUE)
+        val message = Message("live-user", "user", "Please inspect both pictures", attachments = listOf(
+            MessageAttachment("image-a", "live-user", "${first.id}-First_photo.jpg", "image", "image/jpeg", canOpen = true),
+            MessageAttachment("image-b", "live-user", "${second.id}-Second.jpg", "image", "image/jpeg", canOpen = true)))
+        val root = TimelinePage(1, id, turnId, listOf(TimelineEvent(message.id, "message", message = message)), revision = "live-root", observedAt = 1, grouped = true)
+        val turn = Turn(turnId, "inProgress", messages = listOf(message), outline = root)
+        val requests = CopyOnWriteArrayList<MessageRequest>()
+        val entered = CompletableDeferred<Unit>(); val releaseAck = CompletableDeferred<Unit>()
+        val historyEntered = CompletableDeferred<Unit>(); val releaseHistory = CompletableDeferred<Unit>()
+        val rootEntered = CompletableDeferred<Unit>(); val releaseRoot = CompletableDeferred<Unit>()
+        var accepted = false
+        var active = false
+        val bitmap = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        val jpeg = java.io.ByteArrayOutputStream().use { output ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output); output.toByteArray()
+        }
+        bitmap.recycle()
+        val peer = object : MobileApi by reference {
+            override suspend fun identity(token: String) = reference.identity(token).copy(capabilities = session.capabilities)
+            override suspend fun send(token: String, id: String, body: MessageRequest): CommandResult {
+                requests += body; entered.complete(Unit); releaseAck.await(); accepted = true; active = true
+                return CommandResult(body.operationId, "accepted", "send")
+            }
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                if (!accepted) return Reply(HistoryPage(1, id, emptyList(), revision = "before", observedAt = 1))
+                historyEntered.complete(Unit); releaseHistory.await()
+                return Reply(HistoryPage(1, id, listOf(turn), revision = "after", observedAt = 2))
+            }
+            override suspend fun activity(token: String, id: String, revision: String?) = Reply(ActivityPage(1, id,
+                turnId.takeIf { active }, if (active) "running" else "idle", emptyList(), revision = "activity-$active", observedAt = 1))
+            override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
+                assertEquals(root.turnId, turnId); rootEntered.complete(Unit); releaseRoot.await(); return Reply(root)
+            }
+            override suspend fun messageMedia(token: String, id: String, turnId: String, attachment: MessageAttachment, requireActive: () -> Unit): MessageMediaState {
+                requireActive(); assertEquals(root.turnId, turnId); assertTrue(attachment in message.attachments)
+                return MessageMediaState(body = MessageMediaBody(jpeg, "image/jpeg"))
+            }
+        }
+        val store = object : PrivateStore {
+            var value = SavedState(serverUrl = "https://reference.invalid", session = session, selectedId = id,
+                drafts = mapOf(id to message.text), attachments = mapOf(id to listOf(first, second)))
+            override suspend fun load() = value
+            override suspend fun save(value: SavedState) { this.value = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ peer }, store, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { MobileScreen(state, controller) } }
+            compose.openRetainedChat()
+            compose.waitUntil(5000) { controller.state.value.let { it.history != null && it.composer?.canSend == true && it.activityCurrent && it.queueCurrent } }
+            compose.onNodeWithTag("send-message").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { entered.isCompleted }
+            compose.onNodeWithTag("message-sending").assertIsDisplayed()
+            assertEquals(listOf(first.id, second.id), requests.single().attachmentIds)
+            releaseAck.complete(Unit)
+            compose.waitUntil(12_000) { historyEntered.isCompleted && rootEntered.isCompleted && !controller.state.value.pendingSend }
+            compose.onNodeWithTag("outgoing-message").assertIsDisplayed()
+            compose.onNodeWithTag("outgoing-message-status").assertTextEquals(compose.activity.getString(R.string.message_sent_syncing))
+            compose.onNodeWithTag("history-message-live-user").assertDoesNotExist()
+            releaseRoot.complete(Unit)
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("history-message-live-user").fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(releaseHistory.isCompleted)
+            compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("message-image-image-a", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("message-image-image-b", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("message-attachment-image-a").performTouchInput { click(center) }
+            compose.onNodeWithTag("message-media-preview").assertIsDisplayed()
+            compose.onNodeWithTag("message-media-close").performClick()
+            compose.runOnIdle { active = false; controller.refreshActivity() }
+            compose.waitUntil(5000) { controller.state.value.activityCurrent && controller.state.value.activity?.phase == "idle" }
+            compose.onNodeWithTag("outgoing-message").assertIsDisplayed()
+            releaseHistory.complete(Unit)
+            compose.waitUntil(5000) { controller.state.value.history?.turns?.any { it.id == turnId } == true && controller.outgoingMessages.state.value.isEmpty() }
+            compose.onNodeWithTag("history-message-live-user").assertIsDisplayed()
+            compose.onNodeWithTag("outgoing-message").assertDoesNotExist()
+            assertEquals(1, requests.size)
+        } finally {
+            releaseAck.complete(Unit); releaseRoot.complete(Unit); releaseHistory.complete(Unit)
+            compose.runOnIdle { controller.background() }; scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
     @Test fun activeSubmissionAppearsInEmptyQueueUntilTheExactServerRowArrives() = runBlocking {
         val peer = Peer("outgoing-queue", false).apply { queueRows = emptyList(); sendAction = "queue" }
         val disk = store("outgoing-queue", peer)

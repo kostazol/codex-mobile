@@ -1560,6 +1560,21 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.DispatchCoordinatorTest",
           "test": "lostLocalCommitAfterAcceptanceRetainsChoiceUntilExactReceiptWithoutReplay"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OutgoingMessageTest",
+          "test": "allocatedImageNamesMatchOnlyTheExactSubmittedUploads"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.OutgoingMessageTest",
+          "test": "earlyCanonicalRootSuppressesTheDuplicateUntilMetadataCanRetireIt"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.DispatchOwnershipScenarioTest",
+          "test": "acceptedImagesBecomeClickableBeforeDelayedHistoryMetadata"
         }
       ]
     },
@@ -1722,6 +1737,16 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ReadingOwnershipScenarioTest",
           "test": "oldMediaCannotReplaceTheNewChatsPreviewOrIndependentDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "freshUnlistedActivityTurnPollsItsOwnRootBeforeHistoryMetadata"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.TimelineCoordinatorTest",
+          "test": "lateEarlyRootCannotReplaceAnInstalledMetadataOutline"
         }
       ]
     },
@@ -2583,7 +2608,7 @@
     },
     {
       "id": "composer.predicted-next-message",
-      "behavior": "After a reply completes, the suggestion for that exact turn appears in the existing message field at the latest scroll position. Scrolling away shows a one-line preview in the composer. Tapping the preview or returning to the end restores the same offer. An explicit request shows progress in the activity row above the composer. The cross in the field dismisses the suggestion or clears the draft derived from it. Changing the suggested text saves the edited value as the local draft. The composer shows the verified previous turn's model and effort and uses them to send the unchanged suggestion with its existing arrow. A disabled direct send arrow shows its reason and focusing the field allows normal drafting. Add to chat requests a suggestion for an already completed chat. Opening a completion notification can request the suggestion for its exact latest reply. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
+      "behavior": "After a reply completes, the suggestion for that exact turn appears in the existing message field at the latest scroll position. Scrolling away shows a one-line preview in the composer. Tapping the preview or returning to the end restores the same offer. An explicit request shows progress in the activity row above the composer. The cross in the field dismisses the suggestion or clears the draft derived from it. Changing the suggested text saves the edited value as the local draft. The composer shows the verified previous turn's model and effort and uses them to send the unchanged suggestion with its existing arrow. A disabled direct send arrow shows its reason and focusing the field allows normal drafting. Selecting another supported model or effort preserves the suggestion text as an ordinary draft with the deliberate choice. Add to chat requests a suggestion for an already completed chat. Opening a completion notification can request the suggestion for its exact latest reply. Busy, retired, unavailable, or mismatched state keeps the normal composer usable.",
       "checks": [
         {
           "layer": "jvm",
@@ -2659,12 +2684,32 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
           "test": "openingCompletedChatOffersManualPredictionOnly"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "choosingPredictionEffortUsesTheDisplayedModelAndPersistsAnOrdinaryDraft"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.ComposerPredictionStateTest",
+          "test": "choosingPredictionModelUsesItsPriorEffortOrTheCurrentPairWhenUnknown"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
+          "test": "manualSuggestionSupportsChangingModelAndEffortWithTheKeyboardOpen"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerPredictionScenarioTest",
+          "test": "unknownPreviousPairCanUseTheCurrentCatalogWithoutEditingTheSuggestion"
         }
       ]
     },
     {
       "id": "composer.model-effort",
-      "behavior": "The expanded composer in a new or existing chat shows the model above the selected reasoning effort in one settings control. Changing models retains compatible effort or selects the nearest supported lower level before any higher level. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
+      "behavior": "The expanded composer in a new or existing chat centers the model above the selected reasoning effort in one settings control between the side actions. Changing models retains compatible effort or selects the nearest supported lower level before any higher level. Model and effort remain discoverable and travel with a queued request. Selected Desktop chats recover their actual settings after cold/full observer caches and stream gaps, without inventing a mode or replaying a message.",
       "checks": [
         {
           "layer": "jvm",
@@ -2765,6 +2810,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.StateTest",
           "test": "clearingAnOldDraftCannotRearmItsModelWhenTypingAgain"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerReferenceScenarioTest",
+          "test": "expandedModelAndEffortStayCenteredBetweenActionsWithLongLabelAndLargeText"
         }
       ]
     },
@@ -5642,7 +5692,7 @@
     },
     {
       "id": "history.search",
-      "behavior": "Find message text and move between standalone requests in both directions within one chat. Preserve the draft, skip closed groups and signal incomplete reads separately from an exhausted search.",
+      "behavior": "The chat menu offers text search and a newest-first index of the user's standalone messages. Browse earlier pages and select an exact message to return to its position in chat. Preserve the draft and the reading anchor when closing the index, skip closed groups and distinguish incomplete reads from exhaustion.",
       "checks": [
         {
           "layer": "jvm",
@@ -5658,6 +5708,21 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
           "test": "historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "myMessagesUsesRootIdentitySkipsQuestionRepliesAndKeepsAttachmentOnlyRequests"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader"
         }
       ]
     },

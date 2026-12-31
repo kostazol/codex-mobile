@@ -14,7 +14,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlin.coroutines.ContinuationInterceptor
 
 internal data class TimelineContext(val threadId: String?, val history: HistoryPage?, val activity: ActivityPage?,
-    val position: HistoryPosition, val capabilities: Capabilities?, val visible: Boolean)
+    val position: HistoryPosition, val capabilities: Capabilities?, val visible: Boolean,
+    val activityCurrent: Boolean = false, val activityConfirmedAt: Long? = null)
 internal data class TimelineState(val timelines: Map<String, TimelineWindow> = emptyMap(), val historyGroups: Map<String, TimelineWindow> = emptyMap())
 
 internal interface TimelineStorage {
@@ -139,7 +140,13 @@ internal class TimelineCoordinator(
                 val reading = context()
                 val turnId = reading.activity?.takeIf { it.threadId == reading.threadId }?.turnId ?: reading.history?.turns?.lastOrNull()?.id ?: view.timelines.values.lastOrNull()?.page?.turnId
                 val status = reading.history?.turns?.find { it.id == turnId }?.status
-                if (turnId != null && status != null && status != "completed") loadTimeline(turnId, older = false, reset = false, explicit = false)
+                // A just-started turn can be confirmed by the independent activity
+                // observer before the heavier history metadata window arrives.
+                val unlistedLive = status == null && reading.activityCurrent && reading.activity?.let {
+                    it.threadId == reading.threadId && it.turnId == turnId && it.phase in setOf("running", "waiting")
+                } == true && reading.activityConfirmedAt?.let { now() - it in 0L..15_000L } == true
+                if (turnId != null && (status != null && status != "completed" || unlistedLive))
+                    loadTimeline(turnId, older = false, reset = false, explicit = false)
                 delay(5000)
             }
         }
@@ -212,9 +219,13 @@ internal class TimelineCoordinator(
                 }
                 if (!stillSelected()) return@launch
                 val recoveredPage = recovered
-                view = computeStable(::stillSelected) { windows, reading ->
-                    validateTimeline(page, id, turnId)
+                val admitted = computeStable(::stillSelected) { windows, reading ->
                     val current = windows.timelines[turnId] ?: window
+                    // A metadata outline may arrive while the independent root read is pending.
+                    // Keep the installed root if that read conflicts with the newly known revision.
+                    if (!older && current.latest?.revision != window.latest?.revision &&
+                        current.latest?.revision != page.revision) return@computeStable null
+                    validateTimeline(page, id, turnId)
                     val next = if (!older) admitLatestRoot(windows, turnId, page, reading.position, reset)
                     else if (recoveredPage != null) {
                         val groups = if (recoveredPage.grouped) retainHistoryGroups(windows.historyGroups, recoveredPage, current.page) else windows.historyGroups
@@ -227,7 +238,8 @@ internal class TimelineCoordinator(
                     val size = all.sumOf { bytes(it) } + next.historyGroups.values.sumOf { it.page?.let { body -> bytes(body) } ?: 0 } + (reading.history?.let { bytes(it) } ?: 0)
                     if (size > TIMELINE_WINDOW_BYTES || all.sumOf { it.events.size } > 2000) throw ApiFailure(413, "This reading window is full. Reload latest events or reopen the conversation.")
                     next
-                }
+                } ?: return@launch
+                view = admitted
                 retry.reset()
                 val reading = context()
                 val latestTurn = reading.history?.turns?.lastOrNull()?.id ?: if (reading.history == null) storage.latestTimeline(id)?.page?.turnId else null

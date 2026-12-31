@@ -82,6 +82,24 @@ accountless provider. Validate the new package with
 `node scripts/mobile.mjs validation run --summary` and use the preserved-pairing
 readback on the installed profile after the guarded Windows Setup update.
 
+## Android chat navigation and composer 0.11.157
+
+The chat menu owns text search and the user's message index. The latest
+scroll action remains visible while reading older history. Selection uses
+the exact message identity while retaining the mounted composer and draft.
+The model control is centered between the action groups and remains usable
+with a generated suggestion. Explicitly changing the suggestion settings
+adopts its text as a draft. The unchanged suggestion retains its verified
+turn settings. The settings popup tracks the safe rectangle in window
+coordinates after changes to the window size and system bars. An active turn
+can load its root before history metadata arrives. A late conflicting root
+response preserves the metadata outline already installed by the reader.
+The accepted preview shows a short sent status. Once the active turn is
+available, the timeline renders the confirmed user message and opens its
+attachments even while the history read is delayed.
+The npm development graph resolves Miniflare to the project's patched
+ws 8.23.4. Remove the override when Miniflare pins a patched version.
+
 ## Windows Bridge 0.11.156
 
 Bridge checks releases and compatibility in parallel with separate 90 and

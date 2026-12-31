@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -689,6 +690,33 @@ class HistoryReferenceScenarioTest {
         } finally { fixture.close() }
     }
 
+    @Composable private fun HistoryWithMenu(state: ScreenState, controller: MobileController) {
+        val overflow = remember { mutableStateOf(false) }
+        var tool by remember(state.historyThreadOwner()) { mutableStateOf<HistoryTool?>(null) }
+        ChatTheme("dark") {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box {
+                    HistoryScreen(state, controller, 64.dp, historyTool = tool, closeHistoryTool = { tool = null })
+                    Box(Modifier.align(Alignment.TopEnd)) { ChatOverflowMenu(state, controller, overflow) { tool = it } }
+                }
+            }
+        }
+    }
+
+    private fun openHistoryTool(tag: String) {
+        compose.onNodeWithTag("scroll-to-last-prompt").assertDoesNotExist()
+        compose.onNodeWithTag("history-search-open").assertDoesNotExist()
+        compose.onNodeWithTag("header-overflow").assertIsEnabled().performClick()
+        compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
+    private fun chooseMessage(turnId: String, eventId: String) {
+        val tag = "history-my-message-event:$turnId:$eventId"
+        compose.waitUntil(5000) { compose.onNode(hasTestTag(tag) and isEnabled()).isDisplayed() }
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("history-my-messages").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun lastPromptNavigationShowsTheExactFollowUpAndKeepsTheLatestActionSeparate() {
         val fixture = ComposerReferenceFixture()
         val thread = "reference-chat"
@@ -696,16 +724,36 @@ class HistoryReferenceScenarioTest {
         val progress = (1..18).map { index -> TimelineEvent("progress-$index", "message", message = Message("progress-$index", "assistant", "Published step $index.\n\n".repeat(3))) }
         val first = TimelineEvent("first-request", "message", message = Message("first-request", "user", "Initial request"))
         val last = TimelineEvent("last-request", "message", message = Message("last-request", "user", "The exact follow-up"))
-        val page = TimelinePage(1, thread, turn.id, listOf(first, last) + progress, revision = "current", observedAt = 1, grouped = true)
+        val file = TimelineEvent("file-request", "message", message = Message("file-request", "user", "", attachments =
+            listOf(MessageAttachment("report", "file-request", "Report.md", "file", "text/plain", false, "Offline file"))))
+        val page = TimelinePage(1, thread, turn.id, listOf(first, file, last) + progress, revision = "current", observedAt = 1, grouped = true)
         val state = ScreenState(serverUrl = "https://reference.invalid", selectedId = thread, session = fixture.api.session,
             history = HistoryPage(1, thread, listOf(turn), revision = "current", observedAt = 1), freshness = "Up to date",
             timelines = mapOf(turn.id to TimelineWindow(page, page, current = true)))
         try {
-            compose.setFixtureContent { ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, fixture.controller, 64.dp) } } }
+            compose.waitUntil(5000) {
+                val current = fixture.controller.state.value
+                current.ready && current.historyThreadOwner() == state.historyThreadOwner() &&
+                    current.historyResetGeneration == state.historyResetGeneration
+            }
+            compose.setFixtureContent { HistoryWithMenu(state, fixture.controller) }
             compose.onNodeWithTag("timeline-event-progress-18").assertIsDisplayed()
-            compose.onNodeWithTag("scroll-to-last-prompt").assertIsEnabled().performClick()
+            openHistoryTool("history-my-messages-open")
+            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-message-event:turn:first-request").isDisplayed() }
+            compose.onNodeWithTag("history-my-message-event:turn:file-request").assertTextContains("Report.md")
+            compose.onNodeWithTag("history-my-message-event:turn:progress-18").assertDoesNotExist()
+            chooseMessage(turn.id, last.id)
             compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-last-request").assertIsDisplayed() }.isSuccess }
             compose.onNodeWithText("The exact follow-up").assertIsDisplayed()
+            val before = compose.onNodeWithTag("timeline-event-last-request").fetchSemanticsNode().boundsInRoot
+            openHistoryTool("history-my-messages-open")
+            compose.onNodeWithTag("history-my-messages-close").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("history-my-messages").fetchSemanticsNodes().isEmpty() }
+            val after = compose.onNodeWithTag("timeline-event-last-request").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals("Closing the list must preserve the reading anchor", before.top, after.top, 2f)
+            openHistoryTool("history-my-messages-open")
+            chooseMessage(turn.id, file.id)
+            compose.onNodeWithTag("timeline-event-file-request").assertIsDisplayed()
             compose.onNodeWithTag("scroll-to-latest").assertIsEnabled().performClick()
             compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-progress-18").assertIsDisplayed() }.isSuccess }
             assertTrue(fixture.api.sent.isEmpty())
@@ -744,11 +792,16 @@ class HistoryReferenceScenarioTest {
             compose.runOnIdle { controller.foreground() }
             compose.setFixtureContent {
                 val state by controller.state.collectAsState()
-                ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, controller, 64.dp) } }
+                HistoryWithMenu(state, controller)
             }
             compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
             compose.onNodeWithTag("timeline-event-located-request").assertDoesNotExist()
-            compose.onNodeWithTag("scroll-to-last-prompt").assertIsEnabled().performClick()
+            openHistoryTool("history-my-messages-open")
+            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-messages-earlier").isDisplayed() }
+            compose.onNodeWithTag("history-my-messages-earlier").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-message-event:long-turn:located-request").isDisplayed() }
+            compose.runOnIdle { assertEquals(latest, controller.state.value.timelines[turnId]?.page) }
+            chooseMessage(turnId, user.id)
             compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-located-request").assertIsDisplayed() }.isSuccess }
             compose.onNodeWithText("Request from the earlier page").assertIsDisplayed()
             compose.runOnIdle {
@@ -817,10 +870,10 @@ class HistoryReferenceScenarioTest {
             compose.runOnIdle { controller.foreground() }
             compose.setFixtureContent {
                 val state by controller.state.collectAsState()
-                ChatTheme("dark") { Surface(Modifier.fillMaxSize().safeDrawingPadding()) { HistoryScreen(state, controller, 64.dp) } }
+                HistoryWithMenu(state, controller)
             }
             compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
-            compose.onNodeWithTag("history-search-open").performClick()
+            openHistoryTool("history-search-open")
             compose.onNodeWithTag("history-search-query").performTextInput("nEeDlE")
             compose.onNodeWithTag("history-search-find").assertIsEnabled().performClick()
             waitForMessage("new-answer", matching = true)
@@ -830,7 +883,7 @@ class HistoryReferenceScenarioTest {
             compose.onNodeWithTag("history-search-match").assertIsDisplayed()
             compose.onNodeWithTag("history-search-newer").assertIsEnabled().performClick()
             waitForMessage("new-answer", matching = true)
-            compose.onNodeWithTag("scroll-to-last-prompt").performClick()
+            compose.onNodeWithTag("history-request-older").assertIsEnabled().performClick()
             waitForMessage("new-request")
             compose.onNodeWithTag("history-request-older").performClick()
             waitForMessage("old-request")

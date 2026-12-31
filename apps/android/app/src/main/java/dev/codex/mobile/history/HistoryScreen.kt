@@ -1,7 +1,6 @@
 package dev.codex.mobile
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -27,7 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp,
-    predictionsVisible: Boolean = true, conversationVisible: Boolean = true) {
+    predictionsVisible: Boolean = true, conversationVisible: Boolean = true,
+    historyTool: HistoryTool? = null, closeHistoryTool: () -> Unit = {}) {
     val chatId = state.selectedId
     var expandedWork by rememberSaveable(chatId) { mutableStateOf(state.historyPosition.expandedWork) }
     val projection = rememberHistoryProjection(state, expandedWork.toSet())
@@ -44,11 +43,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val outgoing = outgoingOwner?.let { outgoingByOwner[it] }.orEmpty()
     val queue = state.queue?.takeIf { it.threadId == chatId }
     val matches = remember(outgoing, projection, queue) { outgoingMatches(outgoing, projection.rows, queue) }
+    val retirement = remember(matches, projection, state.history) {
+        outgoingRetirementMatches(matches, projection.rows, state.history?.takeIf { it.threadId == chatId })
+    }
     val unmatchedOutgoing = outgoing.filterNot { it.operationId in matches }
     val visibleOutgoing = unmatchedOutgoing.filterNot { it.inQueue }.asReversed()
     val queueOutgoing = unmatchedOutgoing.filter { it.inQueue }
-    LaunchedEffect(outgoingOwner, outgoing, matches) {
-        if (outgoingOwner != null) controller.outgoingMessages.retire(outgoingOwner, matches)
+    LaunchedEffect(outgoingOwner, outgoing, retirement) {
+        if (outgoingOwner != null) controller.outgoingMessages.retire(outgoingOwner, retirement)
     }
     val history = state.history
     val newestTurn = state.activity?.takeIf { it.threadId == chatId }?.turnId ?: history?.turns?.lastOrNull()?.id
@@ -63,7 +65,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
     val composerActions = controller.composerUiActions
     val navigation = rememberHistoryNavigation(state, controller, projection, visibleOutgoing.size,
-        visibleOutgoing.firstOrNull()?.operationId, newestTurn, newerHidden, savedUngrouped, conversationVisible)
+        visibleOutgoing.firstOrNull()?.operationId, newestTurn, newerHidden, savedUngrouped, conversationVisible,
+        historyTool, closeHistoryTool)
+    if (historyTool == HistoryTool.MyMessages && conversationVisible) {
+        MyMessagesDialog(state, projection, controller, navigation)
+    }
     val density = LocalDensity.current
     val showPrediction = navigation.followLatest && navigation.atLatest && !newerHidden && unmatchedOutgoing.isEmpty()
     val historyDescription = listOf(semanticCount(R.plurals.semantic_turns, history?.turns?.size ?: 0), historyFreshnessDescription(state.freshness)).joinToString("; ")
@@ -100,40 +106,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             if (navigation.awayFromLatest || newerHidden) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
                 IconButton(onClick = { navigation.revealLatest(true) }, modifier = Modifier.testTag("scroll-to-latest")) { ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.ui_scroll_latest)) }
             }
-            if (history != null && !navigation.findOpen) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)) {
-                IconButton(onClick = navigation.openFind, modifier = Modifier.testTag("history-search-open")) {
-                    ChatIcon(ChatGlyph.Search, stringResource(R.string.history_search_open))
-                }
-            }
-            if (history != null && history.turns.isNotEmpty()) Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp), horizontalAlignment = Alignment.End) {
-                if (!navigation.panelSeek && (navigation.error != null || navigation.noResult)) Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 4.dp).testTag("last-prompt-status")) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text(navigation.error?.let { userErrorText(it) } ?: stringResource(R.string.history_prompt_none), style = MaterialTheme.typography.bodySmall)
-                        if (navigation.error != null) TextButton(onClick = navigation.seekPrompt, modifier = Modifier.testTag("last-prompt-retry")) { Text(stringResource(R.string.ui_retry)) }
-                    }
-                }
-                if (navigation.seeking && !navigation.panelSeek) Text(stringResource(R.string.history_prompt_loading), style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.testTag("last-prompt-loading").background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)).padding(8.dp))
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 4.dp) {
-                    IconButton(enabled = !navigation.seeking || !navigation.panelSeek, onClick = navigation.toggleLastPrompt, modifier = Modifier.testTag("scroll-to-last-prompt")) {
-                        if (navigation.seeking && !navigation.panelSeek) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 1.5.dp)
-                            ChatIcon(ChatGlyph.Close, stringResource(R.string.history_prompt_cancel), Modifier.size(13.dp))
-                        }
-                        else ChatIcon(ChatGlyph.ChevronDown, stringResource(R.string.history_prompt_jump), Modifier.rotate(180f))
-                    }
-                }
-            }
         }
         if (navigation.findOpen) HistoryFindPanel(navigation.query, onQuery = navigation.updateQuery,
-            hasMatch = navigation.searchTarget != null, busy = navigation.seeking && navigation.panelSeek, available = !navigation.seeking,
-            error = navigation.error.takeIf { navigation.panelSeek }, noResult = navigation.noResult && navigation.panelSeek, lastSeek = navigation.lastSeek,
+            hasMatch = navigation.searchTarget != null, busy = navigation.seeking, available = !navigation.seeking,
+            error = navigation.error, noResult = navigation.noResult, lastSeek = navigation.lastSeek,
             onFind = { navigation.seekText(HistorySeekDirection.Older, true) }, onOlderMatch = { navigation.seekText(HistorySeekDirection.Older, false) },
             onNewerMatch = { navigation.seekText(HistorySeekDirection.Newer, false) }, onOlderRequest = { navigation.seekOwn(HistorySeekDirection.Older) },
             onNewerRequest = { navigation.seekOwn(HistorySeekDirection.Newer) }, onRetry = navigation.retry, onCancel = navigation.cancel,
-            onClose = navigation.closeFind)
+            onClose = navigation.closeTool)
         Box(Modifier.heightIn(max = footerHeight)) {
             Column {
                 // Measure the editor first. Supporting controls share the remaining
