@@ -28,6 +28,7 @@ internal static class Program
                 Console.WriteLine("Managed App Server selection, warning and strict checks passed.");
                 return 0;
             }
+            RetainedWorkChecks.RunAsync().GetAwaiter().GetResult();
             CheckUpdateDesktopOwners();
             using var target = Fixture.Start(veto: false);
             using var neighbor = Fixture.Start(veto: true);

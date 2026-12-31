@@ -1,5 +1,18 @@
 # Local operation
 
+## Bridge retained-owner update 0.11.161
+
+The 0.11.160 Setup inspector timed out on a completed chat that was still
+present in the native loaded-ID inventory. The same managed App Server
+returned an explicit unloaded watch status and the same completed turn
+through its catalog and latest-turn APIs. The retained-owner inspector now
+uses that exact bounded observation and rechecks it. The active-turn path
+still requires the exact Desktop owner and turn.
+
+The Windows installer test runner exercises the stalled terminal thread
+alongside a continuing Desktop-owned turn and rejects changed or unverified
+evidence. Qualify the exact Setup on the installed shared tuple before release.
+
 ## Bridge history across providers 0.11.160
 
 The installed 0.11.159 feed showed the seven `codex-lb` chats on the paired PC.

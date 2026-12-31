@@ -5,6 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../inspector/RetainedWorkVerification.cs" Link="RetainedWorkVerification.cs" />
     <Compile Include="../../launcher/DesktopRestartManager.cs" Link="DesktopRestartManager.cs" />
     <Compile Include="../../launcher/SharedRestartRequest.cs" Link="SharedRestartRequest.cs" />
     <Compile Include="../../launcher/ManagedAppServerPackage.cs" Link="ManagedAppServerPackage.cs" />

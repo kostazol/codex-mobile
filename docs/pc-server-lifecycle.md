@@ -131,9 +131,11 @@ path that can retain Desktop. When Setup can keep the launcher and the exact run
 the launcher binaries are unchanged and the running App Server already matches
 the new pin), use `--check-bridge-retained` with the installed launcher
 configuration. The inspector matches active native turns to their current
-independent Desktop owner. Setup still drains the Bridge's admitted work and
-verifies the retained launcher and App Server during the transaction. An active
-turn with unverified ownership blocks replacement.
+independent Desktop owner. A stale loaded entry can use the current native
+catalog's explicit unloaded status and the latest completed turn for that
+exact chat. Setup rechecks the completed turn before proceeding. Setup still
+drains the Bridge's admitted work and verifies the retained launcher and App
+Server during the transaction. Unverified active ownership blocks replacement.
 
 Use `--check-update-idle` for the path that replaces the launcher binaries or
 advances the Desktop qualification. Use Setup's
