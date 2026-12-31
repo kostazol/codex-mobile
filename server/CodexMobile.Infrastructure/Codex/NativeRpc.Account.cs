@@ -206,7 +206,7 @@ public sealed partial class NativeRpc
         return ObserveAccount(connection, selectedAccount.Epoch, selectedAccount.AccountId, providerOnly: false);
     }
 
-    private NativeAccountObservation ObserveAccount(Connection connection, string epoch, string? accountId, bool providerOnly)
+    private NativeAccountObservation ObserveAccount(Connection connection, string epoch, string? accountId, bool providerOnly, Uri? codexLbBaseUri = null)
     {
         AccountRoute route;
         lock (lifecycle)
@@ -230,6 +230,7 @@ public sealed partial class NativeRpc
         })
         {
             VerifiedLocalCodexLb = providerOnly,
+            CodexLbBaseUri = codexLbBaseUri,
             AllProviderCatalog = connection.LocalCodexLbHomeVerified && localCodexLb is { FollowAccountMode: true }
                 && (providerOnly || !string.IsNullOrEmpty(accountId))
         };

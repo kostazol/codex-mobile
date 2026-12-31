@@ -1,5 +1,19 @@
 # Local operation
 
+## Active provider usage in 0.11.162
+
+Chat status keeps the native OpenAI quota read and uses the verified
+Codex LB route for a key-only usage request when that provider is active.
+The existing mobile status shows separate key and pool limits. Pool windows
+follow the key's visibility settings. Key limits show reset times supplied by
+the provider. The Bridge reads the existing process or profile key locally.
+
+The regression suite covers both sources, a provider change during a read,
+an unavailable key or route, and the difference between key and pool limits.
+Check the source admission with `node scripts/mobile.mjs validation status --summary`.
+Use the 0.11.162 Setup retained-owner procedure for local activation and read
+back the existing paired status endpoint before retaining the packages.
+
 ## Bridge retained-owner update 0.11.161
 
 The 0.11.160 Setup inspector timed out on a completed chat that was still

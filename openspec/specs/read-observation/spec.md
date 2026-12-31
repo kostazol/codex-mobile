@@ -414,6 +414,30 @@ Context SHALL use the latest model measurement and its reported window.
 Missing fields SHALL remain unknown. Each supplied quota period SHALL retain
 its reported remaining capacity and source reset time.
 
+#### Scenario: OpenAI is active on the PC
+- **WHEN** Android requests status with OpenAI as the active source
+- **THEN** the BFF reads the current account quota through `account/rateLimits/read`.
+
+#### Scenario: A local Codex LB provider is active on the PC
+- **WHEN** the BFF verifies Codex LB as the active provider of the local App Server
+  and can read its configured key from the Bridge process environment
+- **THEN** the BFF requests `GET /v1/usage` on the verified provider's origin
+  using that key and rejects redirects
+- **AND** the BFF projects the key's explicit quota windows and the available
+  five-hour and weekly pool percentages separately in the existing status response
+- **AND** only an explicit key limit's reported reset time can supply its deadline.
+  Pool windows have no reset deadline in this response
+- **AND** the provider key stays on the PC. The status response contains only the
+  normalized quota measurements and their labels.
+
+#### Scenario: The active provider supplies partial or unavailable quotas
+- **WHEN** Codex LB omits or hides some measurements or its quota endpoint cannot
+  be read
+- **THEN** Android shows the measurements that are available and leaves other
+  windows unknown while preserving independent context data
+- **AND** global upstream aggregates cannot fill a key limit or a key-accessible
+  pool window.
+
 #### Scenario: Change chat, account or lose a measurement
 - **WHEN** the selection or source changes, or an older request finishes late
 - **THEN** no counter from the previous scope appears current. Missing data stays

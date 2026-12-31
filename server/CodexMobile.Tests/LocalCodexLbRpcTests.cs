@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodexMobile.Contracts;
@@ -15,6 +16,18 @@ public sealed class LocalCodexLbRpcTests
     private static readonly string CodexHome = Path.GetFullPath("codex-home-fixture");
     private static readonly HostIdentity Host = new(1, "host-fixture", "pairing-fixture");
     private static readonly JsonElement NoChatGpt = JsonSerializer.Deserialize<JsonElement>("""{"requiresOpenaiAuth":false,"account":null}""");
+
+    [Theory]
+    [InlineData(null, "CODEXLB_API_KEY=\"fixture-key\"", "fixture-key")]
+    [InlineData("fixture-key", "export CODEXLB_API_KEY='fixture-key' # managed value", "fixture-key")]
+    [InlineData("fixture-key", "UNRELATED_KEY=unrelated", "fixture-key")]
+    [InlineData("fixture-key", "CODEXLB_API_KEY=different-key", null)]
+    [InlineData(null, "CODEXLB_API_KEY=first\nCODEXLB_API_KEY=second", null)]
+    [InlineData(null, "CODEXLB_API_KEY=${OTHER_KEY}", null)]
+    public void KeyComesFromAnUnambiguousManagedProfileValue(string? environment, string file, string? expected)
+    {
+        Assert.Equal(expected, CodexLbKey.Select(environment, file));
+    }
 
     [Fact]
     public async Task AccountlessSourceRechecksProviderAndNeverRequestsOrReturnsChatGptCredentials()
@@ -53,6 +66,149 @@ public sealed class LocalCodexLbRpcTests
         Assert.NotEqual(first.Epoch, changedRoute);
         host = host with { ServerId = "different-host" };
         Assert.NotEqual(changedRoute, await rpc.IdentityAsync(ct));
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("/backend-api/codex", true)]
+    [InlineData("/v1", false)]
+    public async Task SessionStatusReadsKeyAndPoolQuotasFromTheVerifiedProvider(string basePath, bool hasPrimaryPool)
+    {
+        const string origin = "https://gateway.example.invalid:9443";
+        const string key = "fixture-provider-key";
+        const string reset = "2026-11-08T12:00:00Z";
+        var ct = TestContext.Current.CancellationToken;
+        var factory = Serving(() => Providers(origin + basePath), command: StatusThread);
+        var requests = new List<(HttpMethod Method, Uri? Uri, string? Scheme, string? Key)>();
+        using var http = new HttpClient(new UsageHandler((request, _) =>
+        {
+            requests.Add((request.Method, request.RequestUri, request.Headers.Authorization?.Scheme, request.Headers.Authorization?.Parameter));
+            return Task.FromResult(UsageResponse($$"""
+                {
+                  "limits": [
+                    {
+                      "source": "api_key_limit", "limit_type": "credits", "limit_window": "5h",
+                      "max_value": 1, "current_value": 0, "remaining_value": 1,
+                      "current_credits": "0.625", "remaining_credits": "0.375",
+                      "model_filter": null, "reset_at": "{{reset}}"
+                    },
+                    {
+                      "source": "aggregate", "limit_type": "credits", "limit_window": "7d",
+                      "max_value": 100, "current_value": 1, "remaining_value": 99,
+                      "model_filter": "private-upstream-aggregate", "reset_at": "{{reset}}"
+                    }
+                  ],
+                  "upstream_limits": [
+                    {
+                      "source": "aggregate", "limit_type": "credits", "limit_window": "5h",
+                      "max_value": 100, "current_value": 1, "remaining_value": 99,
+                      "model_filter": null, "reset_at": "{{reset}}"
+                    }
+                  ],
+                  "account_pool_usage": { "primary": {{(hasPrimaryPool ? "83.25" : "null")}}, "secondary": 22.75 }
+                }
+                """));
+        }));
+        await using var bridge = StatusSource(factory, http, () => key);
+
+        var status = await bridge.SessionStatusAsync("fixture", await bridge.IdentityAsync(ct), ct);
+
+        var sent = Assert.Single(requests);
+        Assert.Equal(HttpMethod.Get, sent.Method);
+        Assert.Equal(new Uri(origin + "/v1/usage"), sent.Uri);
+        Assert.Equal("Bearer", sent.Scheme);
+        Assert.Equal(key, sent.Key);
+        Assert.Null(status.LimitsUnavailableReason);
+        Assert.False(status.Truncated);
+        Assert.Equal(2, status.Limits.Length);
+        var own = Assert.Single(status.Limits, bucket => bucket.Id.StartsWith("codex-lb-key-", StringComparison.Ordinal));
+        var resetAt = new DateTimeOffset(2026, 11, 8, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        Assert.Equal(new LimitWindow(37.5, 300, resetAt), own.Primary ?? own.Secondary);
+        var pool = Assert.Single(status.Limits, bucket => bucket.Id == "codex-lb-pool");
+        Assert.Equal(hasPrimaryPool ? new LimitWindow(83.25, 300, null) : null, pool.Primary);
+        Assert.Equal(new LimitWindow(22.75, 10080, null), pool.Secondary);
+        var serialized = JsonSerializer.Serialize(status, ApiJson.Wire);
+        Assert.DoesNotContain(key, serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-upstream-aggregate", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("account/rateLimits/read", Assert.Single(factory.Connections).Methods);
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData("https://gateway.example.invalid/unrecognized", "fixture-key")]
+    [InlineData("http://gateway.example.invalid/v1", "fixture-key")]
+    [InlineData(Route, null)]
+    public async Task SessionStatusSkipsProviderQuotaWhenTheRouteOrKeyIsUnavailable(string route, string? key)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = Serving(() => Providers(route), command: StatusThread);
+        var requests = 0;
+        using var http = new HttpClient(new UsageHandler((_, _) =>
+        {
+            requests++;
+            return Task.FromResult(UsageResponse("{}"));
+        }));
+        await using var bridge = StatusSource(factory, http, () => key);
+
+        var status = await bridge.SessionStatusAsync("fixture", await bridge.IdentityAsync(ct), ct);
+
+        Assert.Empty(status.Limits);
+        Assert.NotNull(status.LimitsUnavailableReason);
+        Assert.Equal(0, requests);
+        Assert.DoesNotContain("account/rateLimits/read", Assert.Single(factory.Connections).Methods);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task SessionStatusRejectsAProviderQuotaReadThatOutlivesTheActiveProvider()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var oauth = JsonSerializer.SerializeToElement(new { account = new { type = "chatgpt", id = "oauth-fixture" } });
+        var account = oauth;
+        var factory = Serving(() => Providers(Route), readAccount: () => account, command: request =>
+        {
+            if (request.GetProperty("method").GetString() != "account/rateLimits/read") return StatusThread(request);
+            Assert.True(request.GetProperty("params").GetProperty("excludeResetCreditDetails").GetBoolean());
+            return new
+            {
+                accountId = "oauth-fixture",
+                rateLimits = new { limitId = "codex", primary = new { usedPercent = 25 } }
+            };
+        });
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        using var http = new HttpClient(new UsageHandler(async (_, token) =>
+        {
+            requests++;
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return UsageResponse("{}");
+        }));
+        await using var bridge = StatusSource(factory, http, () => "fixture-key", followAccountMode: true);
+
+        var oauthEpoch = await bridge.IdentityAsync(ct);
+        var first = await bridge.SessionStatusAsync("fixture", oauthEpoch, ct);
+        Assert.Equal(75, Assert.Single(first.Limits).Primary!.RemainingPercent);
+        Assert.Equal(0, requests);
+
+        account = NoChatGpt;
+        var localEpoch = await bridge.IdentityAsync(ct);
+        Assert.NotEqual(oauthEpoch, localEpoch);
+        var pending = bridge.SessionStatusAsync("fixture", localEpoch, ct);
+        try
+        {
+            Assert.Same(entered.Task, await Task.WhenAny(entered.Task, pending).WaitAsync(ct));
+            account = oauth;
+            Assert.Equal(oauthEpoch, await bridge.IdentityAsync(ct));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() => pending)).Code);
+
+        var current = await bridge.SessionStatusAsync("fixture", oauthEpoch, ct);
+        Assert.Equal("codex", Assert.Single(current.Limits).Id);
+        Assert.Equal(1, requests);
+        Assert.Equal(2, Assert.Single(factory.Connections).Methods.Count(method => method == "account/rateLimits/read"));
     }
 
     [Fact]
@@ -178,8 +334,9 @@ public sealed class LocalCodexLbRpcTests
     public async Task UnknownOrChatGptBackedProviderFailsWithoutFallback(string provider, string key, string route, bool requiresOpenaiAuth)
     {
         var ct = TestContext.Current.CancellationToken;
-        var factory = Serving(() => Providers(route, provider, key), account: requiresOpenaiAuth
-            ? JsonSerializer.Deserialize<JsonElement>("""{"requiresOpenaiAuth":true,"account":null}""") : NoChatGpt);
+        var account = requiresOpenaiAuth
+            ? JsonSerializer.Deserialize<JsonElement>("""{"requiresOpenaiAuth":true,"account":null}""") : NoChatGpt;
+        var factory = Serving(() => Providers(route, provider, key), readAccount: () => account);
         await using var rpc = new NativeRpc(factory, new AccountClock(), localCodexLb: new(CodexHome, () => Host));
         var rejected = await Assert.ThrowsAsync<ApiFault>(() => rpc.ReadAccountAsync(ct));
         Assert.Equal("codex_lb_provider_unverified", rejected.Code);
@@ -270,7 +427,31 @@ public sealed class LocalCodexLbRpcTests
             settings = new { type = "customGateway", auth = new { mode = "environmentVariable", envKey = key } } } }
     };
 
-    private static FixtureRpcFactory Serving(Func<object> providers, string? codexHome = null, JsonElement? account = null,
+    private static NativeCodexSource StatusSource(FixtureRpcFactory factory, HttpClient http, Func<string?> readKey, bool followAccountMode = false)
+    {
+        var clock = new AccountClock();
+        var rpc = new NativeRpc(factory, clock, localCodexLb: new(CodexHome, () => Host, followAccountMode));
+        var observations = new SessionThreadObservations(rpc);
+        return new(new NativeSourceContext(rpc, observations), observations, clock) { CodexLbUsage = new(http, readKey) };
+    }
+
+    private static object StatusThread(JsonElement request)
+    {
+        Assert.Equal("thread/read", request.GetProperty("method").GetString());
+        var parameters = request.GetProperty("params");
+        Assert.False(parameters.GetProperty("includeTurns").GetBoolean());
+        return new { thread = new { id = parameters.GetProperty("threadId").GetString() } };
+    }
+
+    private static HttpResponseMessage UsageResponse(string body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+
+    private sealed class UsageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => send(request, ct);
+    }
+
+    private static FixtureRpcFactory Serving(Func<object> providers, string? codexHome = null, Func<JsonElement>? readAccount = null,
         Func<JsonElement, object>? command = null) => new()
     {
         Create = () =>
@@ -288,7 +469,7 @@ public sealed class LocalCodexLbRpcTests
                         break;
                     case "account/read":
                         Assert.False(request.GetProperty("params").GetProperty("refreshToken").GetBoolean());
-                        transport.Reply(request, account ?? NoChatGpt);
+                        transport.Reply(request, readAccount?.Invoke() ?? NoChatGpt);
                         break;
                     default:
                         if (command is null) throw new InvalidOperationException("Unexpected native RPC in codex-lb proof.");

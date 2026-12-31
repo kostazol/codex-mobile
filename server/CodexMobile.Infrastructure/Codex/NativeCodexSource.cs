@@ -30,6 +30,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public NativeLoadSnapshot NativeLoad => context.Load;
     private Task? disposal;
     public NativeStoredContext? StoredContext { private get; init; }
+    public CodexLbUsage? CodexLbUsage { private get; init; }
     public IScheduledTasks? Scheduler { get; init; }
     public bool LocalCodexLb { private get; init; }
     private bool UsesLocalCodexLb => LocalCodexLb || context.VerifiedLocalCodexLb;
@@ -84,7 +85,10 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     }
     private async Task<LimitMeasurements> ReadLimitsAsync(NativeReadScope scope, CancellationToken cancellationToken)
     {
-        if (LocalCodexLb || scope.VerifiedLocalCodexLb) return new([], "ChatGPT usage limits are unavailable with the local codex-lb provider.", false);
+        if (LocalCodexLb || scope.VerifiedLocalCodexLb)
+            return CodexLbUsage is { } usage && scope.CodexLbBaseUri is { } route
+                ? await usage.ReadAsync(route, ct => context.RequireAsync(scope, ct), cancellationToken).ConfigureAwait(false)
+                : new([], "Usage limits are unavailable for the active Codex LB provider.", false);
         try
         {
             var rate = await context.ReadAsync(scope, "account/rateLimits/read", new { excludeResetCreditDetails = true }, cancellationToken).ConfigureAwait(false);
@@ -167,6 +171,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     private async Task DisposeCoreAsync()
     {
         var closing = context.DisposeAsync().AsTask();
+        CodexLbUsage?.Dispose();
         await Task.WhenAll(closing, composerPredictions?.DisposeAsync().AsTask() ?? Task.CompletedTask, catalog?.DisposeAsync().AsTask() ?? Task.CompletedTask, subagents?.DisposeAsync().AsTask() ?? Task.CompletedTask, details?.DisposeAsync().AsTask() ?? Task.CompletedTask, media?.DisposeAsync().AsTask() ?? Task.CompletedTask, timeline?.DisposeAsync().AsTask() ?? Task.CompletedTask, history?.DisposeAsync().AsTask() ?? Task.CompletedTask, activity?.DisposeAsync().AsTask() ?? Task.CompletedTask, questions?.DisposeAsync().AsTask() ?? Task.CompletedTask, retry?.DisposeAsync().AsTask() ?? Task.CompletedTask, answers?.DisposeAsync().AsTask() ?? Task.CompletedTask, messages?.DisposeAsync().AsTask() ?? Task.CompletedTask, queues?.DisposeAsync().AsTask() ?? Task.CompletedTask, goals?.DisposeAsync().AsTask() ?? Task.CompletedTask, chats?.DisposeAsync().AsTask() ?? Task.CompletedTask, archive?.DisposeAsync().AsTask() ?? Task.CompletedTask, edit?.DisposeAsync().AsTask() ?? Task.CompletedTask).ConfigureAwait(false);
     }
 }

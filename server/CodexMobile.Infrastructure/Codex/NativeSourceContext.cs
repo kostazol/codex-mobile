@@ -14,6 +14,7 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] public long Version { get; } = version;
     [JsonIgnore] public long Generation { get; } = generation;
     [JsonIgnore] internal bool VerifiedLocalCodexLb { get; init; }
+    [JsonIgnore] internal Uri? CodexLbBaseUri { get; init; }
     [JsonIgnore] internal bool AllProviderCatalog { get; init; }
     [JsonIgnore] internal bool Background { get; init; }
 
@@ -23,7 +24,7 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] internal bool LimitCatalogToCurrentAccount => VerifiedLocalCodexLb || string.IsNullOrEmpty(AccountId);
 
     internal NativeReadScope AsBackground() => Background ? this : new(Epoch, AccountId, Version, Generation)
-        { VerifiedLocalCodexLb = VerifiedLocalCodexLb, AllProviderCatalog = AllProviderCatalog, Background = true };
+        { VerifiedLocalCodexLb = VerifiedLocalCodexLb, CodexLbBaseUri = CodexLbBaseUri, AllProviderCatalog = AllProviderCatalog, Background = true };
     public override string ToString() => nameof(NativeReadScope);
 }
 
@@ -133,7 +134,7 @@ public sealed class NativeSourceContext : IAsyncDisposable
         {
             if (closed || account is null || account.Epoch != expectedEpoch || !state.Available || account.Generation != state.Generation) throw ApiFault.SourceChanged();
             return new(account.Epoch, account.AccountId, version, state.Generation)
-                { VerifiedLocalCodexLb = account.VerifiedLocalCodexLb, AllProviderCatalog = account.AllProviderCatalog };
+                { VerifiedLocalCodexLb = account.VerifiedLocalCodexLb, CodexLbBaseUri = account.CodexLbBaseUri, AllProviderCatalog = account.AllProviderCatalog };
         }
     }
     public void Check(NativeReadScope scope)

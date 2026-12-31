@@ -24,6 +24,8 @@ namespace CodexMobile.Server.Hosting;
 
 public static class NativeSourceComposition
 {
+    private const string CodexLbUsageClient = "codex-lb-usage";
+
     private sealed class ActiveProxyFactory(ManagedCodexExecutable selection, string home, bool startDaemon) : IRpcTransportFactory
     {
         public Task<IRpcTransport> ConnectAsync(CancellationToken cancellationToken)
@@ -41,6 +43,9 @@ public static class NativeSourceComposition
     {
         services.AddHttpClient<NativeDictation>(client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) });
+        services.AddHttpClient(CodexLbUsageClient)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
         services.AddSingleton<ICodexSource>(provider =>
         {
             var settings = provider.GetRequiredService<IConfiguration>().GetSection("Bff:Native").Get<NativeSourceSettings>() ?? new();
@@ -153,7 +158,11 @@ public static class NativeSourceComposition
                     sharedMode ? null : new DesktopPushSubscriptions(context, () => new DesktopIpcClient(new DesktopIpcTransportFactory(settings.CodexHome), clock), clock),
                     clock, () => provider.GetRequiredService<CodexMobile.Core.Storage.BackgroundFailures>().Record("push")), startProjectMemberships: memberships.Start,
                 archive: archive, edit: edit, composerPredictions: sharedMode ? new(context, clock, metadataGeneration, archive, storedContext: storedContext) : null)
-                { Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb };
+                {
+                    Scheduler = scheduler, HookDesktopOwners = owners, StoredContext = storedContext, LocalCodexLb = localCodexLb,
+                    CodexLbUsage = localAuthority is null ? null : new(provider.GetRequiredService<IHttpClientFactory>().CreateClient(CodexLbUsageClient),
+                        () => CodexLbKey.Read(settings.CodexHome))
+                };
             return result;
         });
         services.AddSingleton<ISessionStatusSource>(provider => provider.GetRequiredService<ICodexSource>() as ISessionStatusSource ?? new UnsupportedStatusSource());

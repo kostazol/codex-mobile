@@ -60,17 +60,18 @@ public sealed partial class NativeRpc
         // Both calls read current config separately. Reject a changed route
         // observed around the account read before publishing an identity.
         var after = CodexLbRoute(await DispatchAsync(connection, ProviderListMethod, new { }, false, cancellationToken, admission: Admission.Identity).ConfigureAwait(false));
-        if (before != after) throw ApiFault.SourceChanged();
+        if (before.AbsoluteUri != after.AbsoluteUri) throw ApiFault.SourceChanged();
 
         var host = localCodexLb!.HostIdentity();
         var epoch = LegacyJson.Revision(JsonSerializer.SerializeToElement(new
         {
-            authority = "codex-mobile/local-codex-lb/v1", host.ServerId, host.AccountEpoch, route = after
+            authority = "codex-mobile/local-codex-lb/v1", host.ServerId, host.AccountEpoch,
+            route = LegacyJson.Revision(JsonSerializer.SerializeToElement(after.AbsoluteUri))
         }, ApiJson.Wire));
-        return ObserveAccount(connection, epoch, null, providerOnly: true);
+        return ObserveAccount(connection, epoch, null, providerOnly: true, codexLbBaseUri: after);
     }
 
-    private static string CodexLbRoute(JsonElement reply)
+    private static Uri CodexLbRoute(JsonElement reply)
     {
         var providers = CodexLbField(reply, "data");
         if (CodexLbText(reply, "defaultProviderId") != CodexLbProviderId || providers.ValueKind != JsonValueKind.Array)
@@ -90,13 +91,12 @@ public sealed partial class NativeRpc
         var auth = CodexLbField(settings, "auth");
         var baseUrl = CodexLbText(provider, "baseUrl");
         if (CodexLbText(settings, "type") != "customGateway" || CodexLbText(auth, "mode") != "environmentVariable" ||
-            CodexLbText(auth, "envKey") != "CODEXLB_API_KEY" || baseUrl is not { Length: > 0 and <= 2048 } ||
+            CodexLbText(auth, "envKey") != CodexLbKey.Variable || baseUrl is not { Length: > 0 and <= 2048 } ||
             !Uri.IsWellFormedUriString(baseUrl, UriKind.Absolute) || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
             uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
             throw CodexLbUnavailable();
-        // Persist only a hash of the configured route, never the native URL.
-        return LegacyJson.Revision(JsonSerializer.SerializeToElement(uri.AbsoluteUri));
+        return uri;
     }
 
     private static JsonElement CodexLbField(JsonElement obj, string name)

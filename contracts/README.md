@@ -563,11 +563,22 @@ older projection's revision. Pairing, drafts and server credentials survive.
 
 Optional capabilities.sessionStatus enables read-only GET `/v1/threads/:id/status`.
 SessionStatusPage contains context used/window/remaining tokens and usedPercent
-(nullable unknowns), up to eight account quota buckets with nullable primary and
+(nullable unknowns), up to eight quota buckets with nullable primary and
 secondary windows (remainingPercent, reported windowDurationMins, resetsAt in Unix
 milliseconds), independent unavailable reasons, truncation and observation time.
 It is authenticated/no-store, bounded to 16 KiB, source/account guarded and never
 resumes or marks a conversation read. A past reset is not automatic recovery.
+
+Quota follows the active PC source. OpenAI uses the existing native account
+quota read. Verified local Codex LB uses the Bridge's configured provider key
+for a bounded `GET /v1/usage` on the verified origin, with redirects disabled.
+Only `limits` entries with `source: "api_key_limit"` supply key quota windows.
+The separate pool bucket uses the remaining percentages in `account_pool_usage`
+for the five-hour and weekly windows, with null reset times. Global upstream
+aggregates are omitted. An unavailable quota source leaves the independent
+context measurement usable. The provider credential and upstream response stay
+on the PC.
+
 If a complete live context measurement is unavailable, a complete measurement
 from the exact local thread's bounded persisted rollout carries `context.savedAt`
 in Unix milliseconds. Android shows that time with the saved value. The source
