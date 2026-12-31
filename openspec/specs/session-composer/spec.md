@@ -119,6 +119,16 @@ show the explicit model and reasoning effort before the first send.
   its matching source history row is displayed. It opens the conversation
   automatically only while the user is still viewing that draft.
 
+#### Scenario: History displays a sent attachment under its storage name
+
+- **WHEN** a sent message appears as a complete user row in the same chat and
+  the history names an attachment by its managed upload filename
+- **THEN** Android recognizes that filename using the exact upload ID and
+  submitted attachment label. The history row replaces the temporary outgoing
+  card even if the attachment order differs in the projection
+- **AND** an older row does not resolve the card. A storage filename with a
+  different upload ID cannot match by its filename suffix alone.
+
 #### Scenario: Leave and reopen a chat while its first send is in flight
 - **WHEN** the user sends the first message and leaves the new chat editor
 - **THEN** Android immediately provides a distinct local chat row in All and

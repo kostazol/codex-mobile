@@ -1,5 +1,16 @@
 # Local operation
 
+## Sent attachment history in Android 0.11.164
+
+The temporary outgoing card now recognizes Bridge's managed upload filename
+using the exact upload ID. The confirmed history row replaces the card even
+when the bridge puts images and files in a different order. Existing attachment
+labels and the chat boundary still participate in matching.
+
+The observed production case was an uploaded image whose native history
+included the storage filename with its upload ID and the original message text.
+Use the signed 0.11.164 APK and its retained admission for later delivery.
+
 ## Active provider usage in 0.11.162
 
 Chat status keeps the native OpenAI quota read and uses the verified

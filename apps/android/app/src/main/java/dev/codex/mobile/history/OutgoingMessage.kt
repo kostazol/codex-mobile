@@ -12,7 +12,8 @@ internal fun ScreenState.outgoingOwner(threadId: String? = selectedId): Outgoing
 
 internal data class OutgoingMessage(val operationId: String, val text: String, val files: List<String>,
     val status: OutgoingStatus, val previousMessages: Set<String> = emptySet(), val previousTurns: Set<String> = emptySet(),
-    val activeTurn: String? = null, val hasBoundary: Boolean = true, val expectsQueue: Boolean = false) {
+    val activeTurn: String? = null, val hasBoundary: Boolean = true, val expectsQueue: Boolean = false,
+    val attachmentIds: List<String> = emptyList()) {
     val inQueue get() = status == OutgoingStatus.Queued || expectsQueue && status in setOf(OutgoingStatus.Sending, OutgoingStatus.Unconfirmed)
 }
 
@@ -41,7 +42,8 @@ internal class OutgoingMessages {
             request.attachmentIds.map { id -> reading.attachments.find { it.id == id }?.name.orEmpty() }, status,
             previousMessages = previousMessages, previousTurns = previousTurns, activeTurn = activeTurn,
             hasBoundary = command.running && history != null,
-            expectsQueue = command.pending?.expectedQueuePreview ?: reading.expectsQueue(request))
+            expectsQueue = command.pending?.expectedQueuePreview ?: reading.expectsQueue(request),
+            attachmentIds = request.attachmentIds)
         replace(owner, accepted + message)
     }
 
@@ -55,7 +57,9 @@ internal class OutgoingMessages {
         val request = draft.message ?: return
         val target = draft.destination
         val owner = OutgoingOwner(UiConnection(target.origin, target.serverId, target.accountEpoch), target.deviceId, thread.id)
-        replace(owner, listOf(OutgoingMessage(request.operationId, request.text, draft.files.map { it.name }, OutgoingStatus.Accepted)))
+        val labels = draft.files.map { draft.uploads[it.id]?.name ?: it.name }
+        replace(owner, listOf(OutgoingMessage(request.operationId, request.text, labels, OutgoingStatus.Accepted,
+            attachmentIds = request.attachmentIds)))
     }
 
     fun retire(owner: OutgoingOwner, matches: Map<String, String?>) {
@@ -73,6 +77,33 @@ internal class OutgoingMessages {
     }
 }
 
+private val uploadIdPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+private fun storedAttachmentName(id: String, label: String): String = buildString {
+    append(id)
+    append('-')
+    for (char in label) {
+        if (length == 160) break
+        append(if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "._-") char else '_')
+    }
+}
+
+private fun OutgoingMessage.matchesAttachments(message: Message): Boolean {
+    if (message.attachmentsTruncated || message.attachments.size != files.size) return false
+    val remaining = message.attachments.map { it.name }.toMutableList()
+    // Bridge may project the managed upload's basename instead of its original label.
+    // Claim those exact upload names before matching labels, regardless of history order.
+    val labels = files.mapIndexedNotNull { index, name ->
+        val uploadId = attachmentIds.getOrNull(index)?.takeIf(uploadIdPattern::matches)
+        val storedName = uploadId?.let { storedAttachmentName(it, name) }
+        val storedIndex = remaining.indexOfFirst { it.equals(storedName, ignoreCase = true) }
+        if (storedIndex >= 0) {
+            remaining.removeAt(storedIndex)
+            null
+        } else name.takeIf { it.isNotEmpty() }
+    }
+    return labels.all { remaining.remove(it) }
+}
+
 /** Only match a user message that is actually represented in the visible timeline. */
 internal fun outgoingMatches(messages: List<OutgoingMessage>, rows: List<ConversationRow>, queue: QueuePage?): Map<String, String?> = buildMap {
     val consumed = mutableSetOf<String>()
@@ -85,8 +116,7 @@ internal fun outgoingMatches(messages: List<OutgoingMessage>, rows: List<Convers
         val matching = rows.asSequence().filter { it.turn.id !in outgoing.previousTurns || it.turn.id == outgoing.activeTurn }
             .flatMap { it.userMessages().asSequence() }.firstOrNull { message ->
                 message.id !in outgoing.previousMessages && message.id !in consumed && !message.truncated &&
-                    message.text == outgoing.text && message.attachments.size == outgoing.files.size &&
-                    message.attachments.zip(outgoing.files).all { (attachment, name) -> name.isEmpty() || attachment.name == name }
+                    message.text == outgoing.text && outgoing.matchesAttachments(message)
             }
         if (matching != null) {
             put(outgoing.operationId, matching.id)

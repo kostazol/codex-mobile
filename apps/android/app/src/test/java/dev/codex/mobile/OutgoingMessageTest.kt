@@ -38,6 +38,73 @@ class OutgoingMessageTest {
         assertNull(projection.state.value[owner])
     }
 
+    @Test fun acceptedImagePreviewRetiresWhenHistoryShowsItsUploadBasename() {
+        val uploadId = "a0b1c2d3-1234-4567-89ab-0123456789ab"
+        val otherUploadId = "b0b1c2d3-1234-4567-89ab-0123456789ab"
+        val filename = "snapshot.jpg"
+        val image = MessageAttachment("history-image", "new-message", "$uploadId-$filename", "image")
+        val actual = previous.copy(id = image.itemId, attachments = listOf(image))
+        val oldMessage = previous.copy(attachments = listOf(image.copy(itemId = previous.id)))
+        val earlierTurn = oldTurn.copy(messages = listOf(oldMessage))
+        val submitted = request.copy(attachmentIds = listOf(uploadId))
+        val screen = reading.copy(history = reading.history?.copy(turns = listOf(earlierTurn)),
+            attachments = listOf(DraftAttachment(uploadId, filename, "image/jpeg")))
+        val projection = OutgoingMessages()
+        projection.observe(owner, screen, CommandObservation(running = true, pendingSend = true,
+            pending = pending.copy(message = submitted)))
+        projection.accept(owner, submitted, "send")
+        projection.observe(owner, reading, CommandObservation())
+        val accepted = projection.state.value.getValue(owner)
+        assertEquals(OutgoingStatus.Accepted, accepted.single().status)
+        assertEquals(listOf(filename), accepted.single().files)
+
+        val wrongMessage = actual.copy(id = "other-message", attachments = listOf(
+            image.copy(id = "other-image", itemId = "other-message", name = "$otherUploadId-$filename")))
+        val wrongTurn = Turn("other-turn", "completed", messages = listOf(wrongMessage))
+        val otherRows = listOf(row(earlierTurn, oldMessage), row(wrongTurn, wrongMessage))
+        assertTrue(outgoingMatches(accepted, otherRows, null).isEmpty())
+
+        val newTurn = Turn("new-turn", "inProgress", messages = listOf(actual))
+        val matches = outgoingMatches(accepted, otherRows + row(newTurn, actual), null)
+        assertEquals(mapOf(submitted.operationId to actual.id), matches)
+        projection.retire(owner, matches)
+        assertNull(projection.state.value[owner])
+    }
+
+    @Test fun acceptedFirstMessageMatchesAllNamedAttachmentsInEitherOrder() {
+        val imageId = "a0b1c2d3-1234-4567-89ab-0123456789ab"
+        val documentId = "b0b1c2d3-1234-4567-89ab-0123456789ab"
+        val imageName = "Photo é${"x".repeat(120)}.jpg"
+        val documentName = "Notes for review.txt"
+        val localDocument = NewChatLocalFile("local-document", documentName, "text/plain", 10)
+        val localImage = NewChatLocalFile("local-image", imageName, "image/jpeg", 20)
+        val uploads = mapOf(localDocument.id to Attachment(documentId, documentName, localDocument.mimeType, localDocument.size, 1000),
+            localImage.id to Attachment(imageId, imageName, localImage.mimeType, localImage.size, 1000))
+        val submitted = MessageRequest("first-send", "Read both attachments", attachmentIds = listOf(documentId, imageId))
+        val destination = NewChatDestination(reading.serverUrl, session.serverId, session.accountEpoch, session.deviceId)
+        val draft = NewChatDraft("draft", destination, updatedAt = 1, text = submitted.text,
+            files = listOf(localDocument, localImage), message = submitted, uploads = uploads)
+        val thread = Chat("new-chat", "New chat", 1, "running")
+        val newOwner = requireNotNull(reading.outgoingOwner(thread.id))
+        val projection = OutgoingMessages()
+        projection.acceptFirst(draft, thread)
+        val accepted = projection.state.value.getValue(newOwner)
+
+        // History clips the complete storage basename to 160 characters.
+        val image = MessageAttachment("history-image", "first-message", "$imageId-Photo__${"x".repeat(116)}", "image")
+        val document = MessageAttachment("history-document", "first-message", documentName, "file")
+        val actual = Message("first-message", "user", submitted.text, attachments = listOf(image, document))
+        val turn = Turn("first-turn", "inProgress", messages = listOf(actual))
+        assertTrue(outgoingMatches(accepted, listOf(row(turn, actual.copy(attachments = listOf(image)))), null).isEmpty())
+        assertTrue(outgoingMatches(accepted, listOf(row(turn, actual.copy(attachmentsTruncated = true))), null).isEmpty())
+        val differentDocument = actual.copy(attachments = listOf(image, document.copy(name = "Other notes.txt")))
+        assertTrue(outgoingMatches(accepted, listOf(row(turn, differentDocument)), null).isEmpty())
+        val matches = outgoingMatches(accepted, listOf(row(turn, actual)), null)
+        assertEquals(mapOf(submitted.operationId to actual.id), matches)
+        projection.retire(newOwner, matches)
+        assertNull(projection.state.value[newOwner])
+    }
+
     @Test fun refusalRestoresTheDraftAndUnconfirmedDeliveryKeepsTheExactPreview() {
         val projection = OutgoingMessages()
         projection.observe(owner, reading, CommandObservation(running = true, pending = pending))
