@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -329,6 +331,12 @@ class AppUpdateScenarioTest {
         updates.published = false
         val model = updates.newModel()
         val chat = ComposerReferenceFixture()
+        var page by mutableStateOf(SettingsPage.Overview)
+        val openedUris = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) { openedUris += uri }
+        }
+        val releasesUrl = "https://github.com/fixture/codex-mobile/releases"
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val config = Configuration(base.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru-RU")) }
         val resources = base.createConfigurationContext(config).resources
@@ -337,11 +345,12 @@ class AppUpdateScenarioTest {
             compose.setFixtureContent {
                 val state by chat.controller.state.collectAsState()
                 CompositionLocalProvider(LocalAppUpdater provides model, LocalResources provides resources,
-                    LocalConfiguration provides config, LocalDensity provides Density(LocalDensity.current.density, 1.1f)) {
+                    LocalConfiguration provides config, LocalDensity provides Density(LocalDensity.current.density, 1.1f),
+                    LocalUriHandler provides uriHandler) {
                     ChatTheme("dark") {
                         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                            SettingsScreen(SettingsPage.Overview, null, state, chat.controller, emptyList(), null,
-                                openPage = { error("Installation must stay in the Settings overview") },
+                            SettingsScreen(page, null, state, chat.controller, emptyList(), null,
+                                openPage = { page = it },
                                 inspectComputer = {}, inspectNotificationProfile = {})
                         }
                     }
@@ -351,10 +360,15 @@ class AppUpdateScenarioTest {
             compose.waitUntil(5_000) { model.state.value.let { it.checked && it.work == null } }
             compose.onNodeWithTag("settings-section-updates").performScrollTo().assertIsEnabled().performClick()
             compose.onNodeWithTag("settings-quick-install").assertDoesNotExist()
+            compose.onNodeWithTag("app-update-github-releases").performScrollTo()
+                .assertTextEquals(resources.getString(R.string.app_update_open_releases))
+            click("app-update-github-releases")
+            compose.runOnIdle { assertEquals(listOf(releasesUrl), openedUris) }
             updates.published = true
             compose.onNodeWithTag("settings-quick-check").performScrollTo().assertIsEnabled().performClick()
             compose.waitUntil(5_000) { updates.verifications.get() > 0 }
             compose.onNodeWithTag("settings-quick-install").assertIsNotEnabled()
+            compose.onNodeWithTag("app-update-github-releases").assertIsEnabled()
             updates.assertNoHandoff()
             updates.allowVerification.complete(Unit)
             compose.waitUntil(5_000) { model.state.value.let { it.ready && it.work == null } }
@@ -373,6 +387,13 @@ class AppUpdateScenarioTest {
             }
             compose.waitUntil(5_000) { model.state.value.let { it.installCancelled && it.work == null } }
             compose.onNodeWithTag("settings-quick-install").performScrollTo().assertIsEnabled()
+            compose.runOnIdle { assertEquals(SettingsPage.Overview, page) }
+            compose.onNodeWithTag("settings-app-updates").performScrollTo()
+            click("settings-app-updates")
+            compose.onNodeWithTag("app-update-version").assertIsDisplayed()
+            compose.onNodeWithTag("app-update-github-releases").performScrollTo()
+            click("app-update-github-releases")
+            compose.runOnIdle { assertEquals(listOf(releasesUrl, releasesUrl), openedUris) }
         } finally {
             updates.allowVerification.complete(Unit)
             updates.cancel.complete(Unit)

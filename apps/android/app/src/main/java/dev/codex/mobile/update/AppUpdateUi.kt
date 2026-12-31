@@ -1,6 +1,7 @@
 package dev.codex.mobile
 
 import android.content.ActivityNotFoundException
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -73,7 +74,8 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
     model: AppUpdateViewModel
 ) {
     val context = LocalContext.current
-    if (state.repository == null) {
+    val repository = state.repository
+    if (repository == null) {
         Text(stringResource(R.string.app_update_channel_unavailable), style = MaterialTheme.typography.bodyMedium)
         return
     }
@@ -88,6 +90,7 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
         SettingsLink(R.string.app_update_check, "settings-quick-check", enabled = state.work == null,
             glyph = ChatGlyph.Retry, click = model::check)
     }
+    AppUpdateReleasesLink(repository)
 }
 
 @Composable internal fun AppUpdateSettings(
@@ -130,9 +133,19 @@ internal val LocalAppUpdater = staticCompositionLocalOf<AppUpdateViewModel?> { n
                 }
             }
         }
+        AppUpdateReleasesLink(repository)
     }
     if (editingToken && repository != null && state.privateChannel) {
         AppUpdateTokenDialog(repository, state.configured, setToken) { editingToken = false }
+    }
+}
+
+@Composable private fun AppUpdateReleasesLink(repository: String) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    SettingsLink(R.string.app_update_open_releases, "app-update-github-releases") {
+        runCatching { uriHandler.openUri("https://github.com/$repository/releases") }
+            .onFailure { Toast.makeText(context, R.string.app_update_open_releases_failed, Toast.LENGTH_SHORT).show() }
     }
 }
 

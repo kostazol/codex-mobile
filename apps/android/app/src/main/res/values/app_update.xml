@@ -16,6 +16,8 @@
     <string name="app_update_later">Remind me next time</string>
     <string name="app_update_download_failed">Download failed</string>
     <string name="app_update_check">Check for updates</string>
+    <string name="app_update_open_releases">GitHub releases</string>
+    <string name="app_update_open_releases_failed">Could not open GitHub releases.</string>
     <string name="app_update_checking">Checking for updates…</string>
     <string name="app_update_current">No update is available.</string>
     <string name="app_update_available">Version %1$s is available.</string>

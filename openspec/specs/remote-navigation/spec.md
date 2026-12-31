@@ -758,6 +758,14 @@ cadence. This preference applies to the installation across saved PCs.
 - **AND** the action uses the same verification, permission recovery and Android
   confirmation flow as the full update page, and is disabled during update work.
 
+#### Scenario: Open the release list from Android Settings
+
+- **WHEN** the installation has a configured GitHub repository
+- **THEN** the expanded Updates section and its full page offer a link to the
+  repository's releases in the system browser, independently of update checks.
+- **AND** the link includes only the repository address. A private repository
+  uses the browser's own GitHub session.
+
 #### Scenario: The private preview has a newer APK
 
 - **WHEN** the configured GitHub credential can read the existing private

@@ -16,6 +16,8 @@
     <string name="app_update_later">Напомнить при следующем входе</string>
     <string name="app_update_download_failed">Сбой загрузки</string>
     <string name="app_update_check">Проверить обновления</string>
+    <string name="app_update_open_releases">Релизы на GitHub</string>
+    <string name="app_update_open_releases_failed">Не удалось открыть релизы на GitHub.</string>
     <string name="app_update_checking">Проверяем обновления…</string>
     <string name="app_update_current">Обновлений нет.</string>
     <string name="app_update_available">Доступна версия %1$s.</string>

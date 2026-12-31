@@ -1,5 +1,12 @@
 # Local operation
 
+## GitHub releases in Android Settings 0.11.165
+
+The expanded Updates section and the full update page both open the configured
+repository's release list in the browser. The link is available during update
+checks and for a current installation. It contains only the repository address.
+Use the signed 0.11.165 APK and its retained admission for later delivery.
+
 ## Sent attachment history in Android 0.11.164
 
 The temporary outgoing card now recognizes Bridge's managed upload filename
