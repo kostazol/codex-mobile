@@ -13,8 +13,10 @@ internal class MyMessagesCursor(val historyCursor: String? = null,
     val key = Triple(historyCursor, history?.turns?.get(turnIndex)?.id, rootCursor)
 }
 
+internal enum class MyMessagesCoverage { Available, Uncertain, Unavailable }
+
 internal class MyMessagesPage(val entries: List<MyMessage>, val earlier: MyMessagesCursor?,
-    private val loadedRoot: TimelinePage? = null, val incomplete: Boolean = false) {
+    private val loadedRoot: TimelinePage? = null, val coverage: MyMessagesCoverage = MyMessagesCoverage.Available) {
     fun selection(entry: MyMessage) = MyMessageSelection(entry, loadedRoot?.takeIf {
         it.turnId == entry.target.turnId && entry in entries
     })
@@ -24,20 +26,22 @@ internal class MyMessagesPage(val entries: List<MyMessage>, val earlier: MyMessa
  * turn's coverage is partial. Closed bodies stay closed. */
 internal fun myMessagesPage(history: HistoryPage, cursor: MyMessagesCursor, loadedRoot: TimelinePage? = null): MyMessagesPage {
     val entries = mutableListOf<MyMessage>()
-    var incomplete = false
+    var coverage = MyMessagesCoverage.Available
     val start = if (cursor.history == null) history.turns.lastIndex else cursor.turnIndex
     for (index in start downTo 0) {
         val turn = history.turns[index]
         val root = loadedRoot?.takeIf { index == start } ?: turn.outline
         if (root == null || root.unavailableOutline()) {
             if (index == start && loadedRoot != null) {
-                incomplete = true
+                coverage = MyMessagesCoverage.Unavailable
                 continue
             }
-            return MyMessagesPage(entries, MyMessagesCursor(cursor.historyCursor, history, index), loadedRoot, incomplete)
+            return MyMessagesPage(entries, MyMessagesCursor(cursor.historyCursor, history, index), loadedRoot, coverage)
         }
         require(root.threadId == history.threadId && root.turnId == turn.id && root.groupId == null)
-        incomplete = incomplete || root.truncated
+        // The wire flag also covers clipped command previews and attachment
+        // metadata. It cannot establish that a user message failed to load.
+        if (root.truncated) coverage = maxOf(coverage, MyMessagesCoverage.Uncertain)
         val firstUser = root.events.firstOrNull { it.message?.role == "user" }?.id
         for (event in root.events.asReversed()) {
             // A foldedBy root is still a visible persistent boundary. Only
@@ -51,10 +55,10 @@ internal fun myMessagesPage(history: HistoryPage, cursor: MyMessagesCursor, load
         }
         if (root.olderCursor != null) {
             val earlier = MyMessagesCursor(cursor.historyCursor, history, index, root.olderCursor)
-            return MyMessagesPage(entries, earlier, loadedRoot, incomplete)
+            return MyMessagesPage(entries, earlier, loadedRoot, coverage)
         }
     }
-    return MyMessagesPage(entries, history.nextCursor?.let { MyMessagesCursor(it) }, loadedRoot, incomplete)
+    return MyMessagesPage(entries, history.nextCursor?.let { MyMessagesCursor(it) }, loadedRoot, coverage)
 }
 
 /** Use a single snapshot while the navigator is open. Incoming tail changes
@@ -75,11 +79,11 @@ internal fun ScreenState.visibleMyMessages(projection: HistoryProjection): MyMes
         turn.copy(outline = window?.page ?: turn.outline)
     }
     val page = myMessagesPage(history.copy(turns = turns), MyMessagesCursor())
-    if (!offline && (page.incomplete || page.earlier != null)) return null
+    if (!offline && (page.coverage != MyMessagesCoverage.Available || page.earlier != null)) return null
     val visible = page.entries.filter { projection.indexOf(it.target.key) != null &&
         projection.source.isRootAnchor(it.target.turnId, it.target.key) }
     if (visible.size == page.entries.size && page.earlier == null) return page
     // Keep every navigable offline row. Retry starts a fresh authenticated
     // page instead of forwarding a cursor from a merged cached window.
-    return if (offline) MyMessagesPage(visible, null, incomplete = true) else null
+    return if (offline) MyMessagesPage(visible, null, coverage = MyMessagesCoverage.Unavailable) else null
 }

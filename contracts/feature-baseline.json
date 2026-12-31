@@ -5692,7 +5692,7 @@
     },
     {
       "id": "history.search",
-      "behavior": "The chat menu offers text search and a newest-first index of the user's standalone messages. Browse earlier pages and select an exact message to return to its position in chat. Preserve the draft and the reading anchor when closing the index and skip closed groups. My messages reports partial coverage while keeping readable older pages available.",
+      "behavior": "The chat menu offers text search and a newest-first index of the user's standalone messages. Browse earlier pages and select an exact message to return to its position in chat. Preserve the draft and the reading anchor when closing the index and skip closed groups. A shortened preview does not produce a message-loading error. My messages shows unavailable intervals inline and offers a retry for failed reads and jumps.",
       "checks": [
         {
           "layer": "jvm",

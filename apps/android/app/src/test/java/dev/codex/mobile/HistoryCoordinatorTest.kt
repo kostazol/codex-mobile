@@ -259,14 +259,14 @@ class HistoryCoordinatorTest {
             assertEquals(entry.target, visibleHistorySearch(state, projection, request)?.target)
         }
         assertNull(state.copy(historyNewerAvailable = true).visibleMyMessages(projection))
-        val partial = outline.copy(truncated = true)
-        assertNull(state.copy(timelines = mapOf("turn" to TimelineWindow(partial, partial, current = true))).visibleMyMessages(projection))
+        val truncated = outline.copy(truncated = true)
+        assertNull(state.copy(timelines = mapOf("turn" to TimelineWindow(truncated, truncated, current = true))).visibleMyMessages(projection))
         val previous = state.copy(history = page(listOf(turn), "partial", "older"))
         assertNull(previous.visibleMyMessages(projection))
         val offline = requireNotNull(previous.copy(freshness = "Offline snapshot").visibleMyMessages(projection))
         assertEquals(list.entries, offline.entries)
         assertNull(offline.earlier)
-        assertTrue(offline.incomplete)
+        assertEquals(MyMessagesCoverage.Unavailable, offline.coverage)
     }
 
     @Test fun myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory() = runTest {
@@ -298,7 +298,7 @@ class HistoryCoordinatorTest {
             assertEquals(listOf("history:null"), reads)
             var result = h.reader.myMessages(requireNotNull(latest.earlier))
             assertEquals("earlier", result.entries.single().target.eventId)
-            assertTrue(result.incomplete)
+            assertEquals(MyMessagesCoverage.Uncertain, result.coverage)
             assertEquals(listOf("history:null", "turn-0:root"), reads)
             repeat(60) { index ->
                 result = h.reader.myMessages(requireNotNull(result.earlier))
@@ -336,13 +336,13 @@ class HistoryCoordinatorTest {
 
         val newest = myMessagesPage(history, MyMessagesCursor())
         assertEquals(listOf("new-user"), newest.entries.map { it.target.eventId })
-        assertTrue(newest.incomplete)
+        assertEquals(MyMessagesCoverage.Uncertain, newest.coverage)
         val retry = requireNotNull(newest.earlier)
         assertEquals("missing", retry.history?.turns?.get(retry.turnIndex)?.id)
 
         val preceding = myMessagesPage(history, retry, unavailable)
         assertEquals(listOf("old-user"), preceding.entries.map { it.target.eventId })
-        assertTrue(preceding.incomplete)
+        assertEquals(MyMessagesCoverage.Unavailable, preceding.coverage)
         assertEquals("before", preceding.earlier?.historyCursor)
         assertNull(preceding.earlier?.history)
     }

@@ -1,5 +1,13 @@
 # Local operation
 
+## My messages coverage and retry in Android 0.11.167
+
+My messages treats a shortened timeline preview as inconclusive coverage while
+continuing to show readable user messages. The retry card represents a failed
+read or jump. A genuinely unavailable interval is shown as a neutral note in
+the list, and older readable pages remain accessible. Use the signed 0.11.167
+APK and its retained admission for later delivery.
+
 ## Earlier My messages pages in Android 0.11.166
 
 My messages keeps known requests from a partial root and continues to readable

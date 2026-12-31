@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
     var page by remember(owner) { mutableStateOf<MyMessagesPage?>(null) }
     var loading by remember(owner) { mutableStateOf<MyMessagesCursor?>(MyMessagesCursor()) }
     var failure by remember(owner) { mutableStateOf<Int?>(null) }
-    var incomplete by remember(owner) { mutableStateOf(false) }
+    var coverage by remember(owner) { mutableStateOf(MyMessagesCoverage.Available) }
     val list = rememberLazyListState()
     LaunchedEffect(owner, loading) {
         val cursor = loading ?: return@LaunchedEffect
@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
                 entries.clear()
                 keys.clear()
                 seen.clear()
-                incomplete = false
+                coverage = MyMessagesCoverage.Available
                 list.requestScrollToItem(0)
             }
             seen += cursor.key
@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
                 throw ApiFailure(502, "Repeated message page.", code = "latest_prompt_invalid_cursor")
             entries.addAll(result.entries.filter { keys.add(it.target.key) })
             page = result
-            incomplete = incomplete || result.incomplete
+            coverage = maxOf(coverage, result.coverage)
             failure = null
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -91,17 +91,23 @@ import kotlinx.coroutines.withContext
                             Text(stringResource(R.string.history_my_messages_earlier))
                         }
                     }
-                    if (!busy && failure == null && !incomplete && entries.isEmpty() && page?.earlier == null) item {
-                        Text(stringResource(R.string.history_my_messages_empty), Modifier.padding(20.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!busy && failure == null) {
+                        val empty = entries.isEmpty() && page?.earlier == null
+                        if (coverage == MyMessagesCoverage.Unavailable || empty && coverage == MyMessagesCoverage.Uncertain) item {
+                            Text(stringResource(R.string.history_my_messages_partial),
+                                Modifier.padding(20.dp).testTag("history-my-messages-partial"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (empty) item {
+                            Text(stringResource(R.string.history_my_messages_empty), Modifier.padding(20.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 val error = navigation.error ?: failure?.let { stringResource(it) }
-                    ?: stringResource(R.string.history_my_messages_partial).takeIf { incomplete }
                 if (!busy && error != null) ErrorCard(error, {
                     navigation.cancel()
                     loading = if (navigation.error != null || failure == R.string.history_prompt_changed ||
-                        failure == R.string.history_prompt_incomplete || failure == null) MyMessagesCursor()
+                        failure == R.string.history_prompt_incomplete) MyMessagesCursor()
                     else page?.earlier ?: MyMessagesCursor()
                 }, Modifier.testTag("history-my-messages-error"))
             }
