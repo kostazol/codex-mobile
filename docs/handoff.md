@@ -11,7 +11,9 @@ still requires the exact Desktop owner and turn.
 
 The Windows installer test runner exercises the stalled terminal thread
 alongside a continuing Desktop-owned turn and rejects changed or unverified
-evidence. Qualify the exact Setup on the installed shared tuple before release.
+evidence. The installed Setup retained Desktop and App Server during
+qualification. The mobile HTTPS acceptance confirmed queue edits, ordering,
+model continuity and archive with temporary pairing revoked.
 
 ## Bridge history across providers 0.11.160
 
