@@ -301,7 +301,8 @@ authenticated, read-only, deduplicated and owned by the selected chat.
 - **AND** selecting a message returns to the conversation at its exact turn
   and event identity. Closing without selecting preserves the reading anchor.
   Searching and listing messages never changes the draft or sends a message.
-  Incomplete reads report their failure and retain already available results.
+  Incomplete reads report partial coverage and retain already available results.
+  A partial turn does not block navigation to earlier turns or history pages.
 
 #### Scenario: Only an earlier page failed
 - **WHEN** all current read failures belong to earlier pages

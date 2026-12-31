@@ -813,6 +813,56 @@ class HistoryReferenceScenarioTest {
         } finally { controller.background(); scope.cancel() }
     }
 
+    @Test fun myMessagesWarnsAboutAPartialTurnAndStillOpensAnEarlierMessage() {
+        val thread = "reference-chat"
+        val base = ComposerReferenceApi()
+        val session = base.session.copy(capabilities = base.session.capabilities.copy(timeline = true))
+        fun turn(id: String, message: Message, partial: Boolean = false): Turn {
+            val root = TimelinePage(1, thread, id, listOf(TimelineEvent(message.id, "message", message = message)),
+                revision = id, observedAt = 1, truncated = partial, grouped = true)
+            return Turn(id, "completed", messages = emptyList(), outline = root)
+        }
+        val latest = turn("latest", Message("latest-user", "user", "Latest request"), partial = true)
+        val earlier = turn("earlier", Message("earlier-user", "user", "Earlier request"))
+        val api = object : MobileApi by base {
+            override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
+            override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
+                assertTrue(cursor == null || cursor == "before")
+                val turn = if (cursor == null) latest else earlier
+                return Reply(HistoryPage(1, id, listOf(turn), nextCursor = "before".takeIf { cursor == null },
+                    revision = turn.id, observedAt = 1))
+            }
+        }
+        val store = object : PrivateStore {
+            var value = SavedState(serverUrl = "https://reference.invalid", session = session, selectedId = thread)
+            override suspend fun load() = value
+            override suspend fun save(value: SavedState) { this.value = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ api }, store, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.runOnIdle { controller.foreground() }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                HistoryWithMenu(state, controller)
+            }
+            compose.waitUntil(5000) { controller.state.value.history?.nextCursor == "before" }
+            openHistoryTool("history-my-messages-open")
+            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-messages-earlier").isDisplayed() }
+            compose.onNodeWithTag("history-my-messages-error").assertIsDisplayed()
+            compose.onNodeWithTag("history-my-message-event:latest:latest-user").assertIsDisplayed()
+            compose.onNodeWithTag("history-my-messages-earlier").assertIsEnabled().performClick()
+            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-message-event:earlier:earlier-user").isDisplayed() }
+            compose.onNodeWithTag("history-my-messages-error").assertIsDisplayed()
+            compose.onNodeWithTag("history-my-message-event:latest:latest-user").assertIsDisplayed()
+            chooseMessage(earlier.id, "earlier-user")
+            compose.waitUntil(5000) { compose.onNodeWithTag("timeline-event-earlier-user").isDisplayed() }
+            compose.onNodeWithTag("timeline-event-earlier-user").assertIsDisplayed()
+            assertTrue(base.sent.isEmpty())
+        } finally { controller.background(); scope.cancel() }
+    }
+
     @Test fun historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending() {
         val thread = "reference-chat"
         val turnId = "search-turn"

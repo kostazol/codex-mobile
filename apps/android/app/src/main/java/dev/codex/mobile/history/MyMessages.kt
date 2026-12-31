@@ -20,19 +20,24 @@ internal class MyMessagesPage(val entries: List<MyMessage>, val earlier: MyMessa
     })
 }
 
-/** Stop at a missing outline or a continuation. A missing interval is never
- * proof that the conversation contains no requests. Closed bodies stay closed. */
+/** Read known root events and keep the older metadata reachable even when a
+ * turn's coverage is partial. Closed bodies stay closed. */
 internal fun myMessagesPage(history: HistoryPage, cursor: MyMessagesCursor, loadedRoot: TimelinePage? = null): MyMessagesPage {
     val entries = mutableListOf<MyMessage>()
+    var incomplete = false
     val start = if (cursor.history == null) history.turns.lastIndex else cursor.turnIndex
     for (index in start downTo 0) {
         val turn = history.turns[index]
         val root = loadedRoot?.takeIf { index == start } ?: turn.outline
         if (root == null || root.unavailableOutline()) {
-            if (index == start && loadedRoot != null) return MyMessagesPage(entries, null, incomplete = true)
-            return MyMessagesPage(entries, MyMessagesCursor(cursor.historyCursor, history, index), loadedRoot)
+            if (index == start && loadedRoot != null) {
+                incomplete = true
+                continue
+            }
+            return MyMessagesPage(entries, MyMessagesCursor(cursor.historyCursor, history, index), loadedRoot, incomplete)
         }
         require(root.threadId == history.threadId && root.turnId == turn.id && root.groupId == null)
+        incomplete = incomplete || root.truncated
         val firstUser = root.events.firstOrNull { it.message?.role == "user" }?.id
         for (event in root.events.asReversed()) {
             // A foldedBy root is still a visible persistent boundary. Only
@@ -46,11 +51,10 @@ internal fun myMessagesPage(history: HistoryPage, cursor: MyMessagesCursor, load
         }
         if (root.olderCursor != null) {
             val earlier = MyMessagesCursor(cursor.historyCursor, history, index, root.olderCursor)
-            return MyMessagesPage(entries, earlier, loadedRoot)
+            return MyMessagesPage(entries, earlier, loadedRoot, incomplete)
         }
-        if (root.truncated) return MyMessagesPage(entries, null, loadedRoot, incomplete = true)
     }
-    return MyMessagesPage(entries, history.nextCursor?.let { MyMessagesCursor(it) }, loadedRoot)
+    return MyMessagesPage(entries, history.nextCursor?.let { MyMessagesCursor(it) }, loadedRoot, incomplete)
 }
 
 /** Use a single snapshot while the navigator is open. Incoming tail changes

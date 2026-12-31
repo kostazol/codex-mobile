@@ -2545,7 +2545,9 @@
         "ui: dev.codex.mobile.HistoryReferenceScenarioTest / historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending",
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesUsesRootIdentitySkipsQuestionRepliesAndKeepsAttachmentOnlyRequests",
         "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory",
-        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader"
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader",
+        "jvm: dev.codex.mobile.HistoryCoordinatorTest / myMessagesCanContinueWhenADirectOutlineRemainsUnavailable",
+        "ui: dev.codex.mobile.HistoryReferenceScenarioTest / myMessagesWarnsAboutAPartialTurnAndStillOpensAnEarlierMessage"
       ]
     },
     {

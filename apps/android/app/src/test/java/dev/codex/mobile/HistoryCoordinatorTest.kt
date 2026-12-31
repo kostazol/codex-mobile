@@ -282,7 +282,7 @@ class HistoryCoordinatorTest {
             }
             override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
                 reads += "$turnId:$cursor"
-                return Reply(root(turnId, listOf(Message("earlier", "user", "Same text")), "first"))
+                return Reply(root(turnId, listOf(Message("earlier", "user", "Same text")), "first").copy(truncated = true))
             }
             override suspend fun historyGroup(token: String, id: String, turnId: String, groupId: String, cursor: String?) =
                 throw AssertionError("A request list must not open work groups")
@@ -298,6 +298,7 @@ class HistoryCoordinatorTest {
             assertEquals(listOf("history:null"), reads)
             var result = h.reader.myMessages(requireNotNull(latest.earlier))
             assertEquals("earlier", result.entries.single().target.eventId)
+            assertTrue(result.incomplete)
             assertEquals(listOf("history:null", "turn-0:root"), reads)
             repeat(60) { index ->
                 result = h.reader.myMessages(requireNotNull(result.earlier))
@@ -322,6 +323,28 @@ class HistoryCoordinatorTest {
             assertEquals("turn-0", h.page?.turns?.single()?.id)
             assertFalse(h.hasNewerMetadata)
         } finally { h.stop() }
+    }
+
+    @Test fun myMessagesCanContinueWhenADirectOutlineRemainsUnavailable() {
+        val older = root("older", listOf(Message("old-user", "user", "Earlier request")), "earlier")
+        val latest = root("latest", listOf(Message("new-user", "user", "Latest request")), "latest").copy(truncated = true)
+        val group = HistoryGroup("a".repeat(64), "work:missing:unavailable", "actions", count = null, partial = true)
+        val unavailable = root("missing", emptyList(), "missing").copy(truncated = true,
+            events = listOf(TimelineEvent(group.id, "group", group = group)))
+        val history = page(listOf(older, unavailable, latest).map { Turn(it.turnId, "completed", messages = emptyList(), outline = it) },
+            "history", "before")
+
+        val newest = myMessagesPage(history, MyMessagesCursor())
+        assertEquals(listOf("new-user"), newest.entries.map { it.target.eventId })
+        assertTrue(newest.incomplete)
+        val retry = requireNotNull(newest.earlier)
+        assertEquals("missing", retry.history?.turns?.get(retry.turnIndex)?.id)
+
+        val preceding = myMessagesPage(history, retry, unavailable)
+        assertEquals(listOf("old-user"), preceding.entries.map { it.target.eventId })
+        assertTrue(preceding.incomplete)
+        assertEquals("before", preceding.earlier?.historyCursor)
+        assertNull(preceding.earlier?.history)
     }
 
     @Test fun myMessagesRejectsAReplacedDestinationAndALatePageWithoutMovingTheReader() = runTest {

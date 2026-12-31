@@ -3,6 +3,7 @@
     <string name="history_my_messages">Мои сообщения</string>
     <string name="history_my_messages_empty">В этом чате пока нет ваших сообщений.</string>
     <string name="history_my_messages_earlier">Показать более ранние сообщения</string>
+    <string name="history_my_messages_partial">Некоторые сообщения могут отсутствовать в списке.</string>
     <string name="history_my_messages_close">Вернуться в чат</string>
     <string name="history_my_messages_attachment">Сообщение с вложением</string>
     <string name="history_search_open">Поиск по чату и переход между своими запросами</string>

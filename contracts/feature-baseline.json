@@ -5692,7 +5692,7 @@
     },
     {
       "id": "history.search",
-      "behavior": "The chat menu offers text search and a newest-first index of the user's standalone messages. Browse earlier pages and select an exact message to return to its position in chat. Preserve the draft and the reading anchor when closing the index, skip closed groups and distinguish incomplete reads from exhaustion.",
+      "behavior": "The chat menu offers text search and a newest-first index of the user's standalone messages. Browse earlier pages and select an exact message to return to its position in chat. Preserve the draft and the reading anchor when closing the index and skip closed groups. My messages reports partial coverage while keeping readable older pages available.",
       "checks": [
         {
           "layer": "jvm",
@@ -5718,6 +5718,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.HistoryCoordinatorTest",
           "test": "myMessagesPagesOneIntervalAtATimeAndJumpsDirectlyToDeepHistory"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryCoordinatorTest",
+          "test": "myMessagesCanContinueWhenADirectOutlineRemainsUnavailable"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.HistoryReferenceScenarioTest",
+          "test": "myMessagesWarnsAboutAPartialTurnAndStillOpensAnEarlierMessage"
         },
         {
           "layer": "jvm",

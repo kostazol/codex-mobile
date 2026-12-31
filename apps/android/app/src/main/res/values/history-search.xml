@@ -3,6 +3,7 @@
     <string name="history_my_messages">My messages</string>
     <string name="history_my_messages_empty">You haven’t sent any messages in this chat yet.</string>
     <string name="history_my_messages_earlier">Show earlier messages</string>
+    <string name="history_my_messages_partial">Some messages may be missing from the list.</string>
     <string name="history_my_messages_close">Back to chat</string>
     <string name="history_my_messages_attachment">Message with an attachment</string>
     <string name="history_search_open">Find in chat and navigate your requests</string>
