@@ -6,8 +6,7 @@ My messages keeps known requests from a partial root and continues to readable
 earlier turns and metadata pages. The list retains a coverage warning while
 allowing earlier paging and exact selection. An outline that remains unavailable
 after a direct read does not discard the known rows above it or the available
-history below it. Use the signed 0.11.166 APK and its retained admission for
-later delivery.
+history below it. The signed 0.11.166 APK is published on the stable channel.
 
 ## GitHub releases in Android Settings 0.11.165
 
