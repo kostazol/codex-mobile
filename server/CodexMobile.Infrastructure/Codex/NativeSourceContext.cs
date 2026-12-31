@@ -161,6 +161,13 @@ public sealed class NativeSourceContext : IAsyncDisposable
             ? rpc.ReadBackgroundAsync(method, args, ct, scope.Generation, () => { Check(scope); return true; })
             : rpc.ReadAsync(method, args, ct, scope.Generation);
 
+        if (scope.VerifiedLocalCodexLb && method == "thread/list")
+        {
+            // The accountless App Server can return an empty list without an explicit provider.
+            var catalog = (JsonObject)JsonSerializer.SerializeToNode(parameters, ApiJson.Wire)!;
+            catalog["modelProviders"] = new JsonArray(NativeRpc.CodexLbProviderId);
+            parameters = catalog;
+        }
         var value = await Read(parameters).ConfigureAwait(false);
         Check(scope);
         if (method != "thread/items/list") return value;

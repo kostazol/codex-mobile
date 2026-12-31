@@ -1361,7 +1361,8 @@ keeps the paired profiles, drafts and pending operations.
 Pairing follows the PC. After a Codex login change, an identified sign-in
 can see earlier local chats that the same App Server still lists, including
 running chats. The server uses `currentAccountOnly=false` for that history.
-Provider-only and unidentified account scopes keep the restricted list.
+The verified accountless `codex-lb` scope explicitly selects that provider in
+every native thread listing. Unidentified account scopes keep their restricted list.
 Every fresh listing uses the verified source. Previous account caches, device
 credentials from another PC and pending writes cannot supply visible rows.
 Archive checks use the same local history scope for both lists and still

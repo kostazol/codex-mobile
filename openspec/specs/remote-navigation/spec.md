@@ -53,8 +53,11 @@ foreground resume SHALL retain their established destinations.
   route before and after the account read
 - **THEN** Bridge SHALL follow that provider with the existing phone pairing,
   even when the profile still stores a prior OAuth sign-in.
-- **AND** Bridge SHALL preserve the provider's restricted chat listing,
-  provider-bound commands, and unavailable ChatGPT quota and dictation.
+- **AND** the chat list, folders, search and exact lookup SHALL explicitly select
+  `codex-lb` from the current App Server. An available pre-existing chat assigned
+  to that provider remains visible after the switch.
+- **AND** provider-bound commands remain in force. ChatGPT quota and dictation
+  remain unavailable.
 - **AND** returning to ChatGPT SHALL revalidate the active OAuth account.
   Every source switch SHALL invalidate outstanding authorization for the
   previous source, including when a previous account returns.

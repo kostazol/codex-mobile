@@ -15,7 +15,7 @@ public sealed class LocalCodexLbAuthority(string codexHome, Func<HostIdentity> h
 
 public sealed partial class NativeRpc
 {
-    private const string CodexLbProviderId = "codex-lb";
+    internal const string CodexLbProviderId = "codex-lb";
     private const string ProviderListMethod = "modelProvider/list";
 
     private bool LocalCodexLbOnly => localCodexLb is { FollowAccountMode: false };

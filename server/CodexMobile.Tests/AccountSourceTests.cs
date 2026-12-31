@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
 using CodexMobile.Infrastructure.Codex;
+using CodexMobile.Infrastructure.Codex.Catalog;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -81,6 +82,12 @@ public sealed class AccountSourceTests
         var nativeOAuth = Credentials(clock, "stale-at-connect");
         var accountless = false;
         var accountlessWire = Json(new { account = (object?)null, requiresOpenaiAuth = false });
+        var oauthChats = new[] { new { id = "oauth-chat", source = "appServer", modelProvider = "openai", updatedAt = 100 } };
+        var providerChats = new[]
+        {
+            new { id = "recent-provider-chat", source = "appServer", modelProvider = "codex-lb", updatedAt = 200 },
+            new { id = "older-provider-chat", source = "appServer", modelProvider = "codex-lb", updatedAt = 100 }
+        };
         var factory = Serving((method, parameters) =>
         {
             switch (method)
@@ -100,6 +107,21 @@ public sealed class AccountSourceTests
                     Assert.Equal("current", parameters.GetProperty("chatgptAccountId").GetString());
                     nativeOAuth = source.Value;
                     return new { type = "chatgptAuthTokens" };
+                case "thread/loaded/list":
+                case "project/list":
+                    return new { data = Array.Empty<object>() };
+                case "thread/list":
+                    Assert.Equal(accountless, parameters.GetProperty("currentAccountOnly").GetBoolean());
+                    var hasSelector = parameters.TryGetProperty("modelProviders", out var providers);
+                    if (!accountless)
+                    {
+                        Assert.False(hasSelector);
+                        return new { data = oauthChats };
+                    }
+                    // The native default listing is empty without an explicit provider selector in this mode.
+                    if (!hasSelector) return new { data = Array.Empty<object>() };
+                    Assert.Equal("codex-lb", Assert.Single(providers.EnumerateArray()).GetString());
+                    return new { data = providerChats };
                 case "thread/start":
                     Assert.True(accountless);
                     Assert.Equal("codex-lb", parameters.GetProperty("modelProvider").GetString());
@@ -112,13 +134,18 @@ public sealed class AccountSourceTests
         var rpc = new NativeRpc(factory, clock, localAccount: new(source, refreshes),
             localCodexLb: new(SharedCodexHome, () => SharedHost, followAccountMode: true));
 
-        await using var context = new NativeSourceContext(rpc, new SessionThreadObservations(rpc));
+        var observations = new SessionThreadObservations(rpc);
+        var context = new NativeSourceContext(rpc, observations);
+        await using var bridge = new NativeCodexSource(context, observations, clock,
+            new NativeCatalog(context, observations, clock, new CatalogState(SharedCodexHome)));
         var oauthScope = context.Capture(await context.IdentityAsync(ct));
         var oauth = await rpc.ReadAccountAsync(ct);
         Assert.Equal("current", oauth.AccountId);
         Assert.False(oauth.VerifiedLocalCodexLb);
         Assert.Equal(oauth.Epoch, await rpc.IdentityAsync(ct));
         Assert.True(oauth.IsCurrent);
+        var oauthPage = await bridge.ThreadsAsync(oauth.Epoch, null, new(), ct);
+        Assert.Equal("oauth-chat", Assert.Single(oauthPage.Recent).Id);
         Assert.Equal(1, source.Reads);
         var transport = Assert.Single(factory.Connections);
         Assert.Single(transport.Methods, method => method == "account/login/start");
@@ -135,7 +162,9 @@ public sealed class AccountSourceTests
         Assert.False(oauth.IsCurrent);
         await rpc.SynchronizeAccountAsync(ct);
         var providerScope = context.Capture(await context.IdentityAsync(ct));
-        Assert.False(((CodexMobile.Core.Queues.ILegacyQueueRecoveryPolicy)new NativeCodexSource(context, new SessionThreadObservations(rpc), clock)).AllowUnscopedRecovery);
+        var providerPage = await bridge.ThreadsAsync(local.Epoch, null, new(), ct);
+        Assert.Equal(new[] { "recent-provider-chat", "older-provider-chat" }, providerPage.Recent.Select(row => row.Id));
+        Assert.False(((CodexMobile.Core.Queues.ILegacyQueueRecoveryPolicy)bridge).AllowUnscopedRecovery);
         Assert.Equal("source_changed", (await Assert.ThrowsAsync<ApiFault>(() =>
             context.CommandAsync(oauthScope, NativeCommand.CreateThread, new { }, () => { }, ct))).Code);
         await context.CommandAsync(providerScope, NativeCommand.CreateThread, new { }, () => { }, ct);
@@ -158,6 +187,10 @@ public sealed class AccountSourceTests
         Assert.True(returned.IsCurrent);
         Assert.False(local.IsCurrent);
         Assert.Equal("source_changed", Assert.Throws<ApiFault>(() => context.Check(providerScope)).Code);
+        Assert.Equal(returned.Epoch, await context.IdentityAsync(ct));
+        Assert.Equal("source_changed", Assert.Throws<ApiFault>(() => context.Check(oauthScope)).Code);
+        var returnedPage = await bridge.ThreadsAsync(returned.Epoch, null, new(), ct);
+        Assert.Equal("oauth-chat", Assert.Single(returnedPage.Recent).Id);
         Assert.False(oauth.IsCurrent);
         Assert.Equal(2, source.Reads);
         Assert.Equal(2, transport.Methods.Count(method => method == "account/login/start"));

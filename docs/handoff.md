@@ -1,5 +1,18 @@
 # Local operation
 
+## Bridge provider chat list 0.11.159
+
+With the managed App Server using `codex-lb`, Bridge 0.11.158 could be ready
+while returning an empty chat list over both loopback and the paired HTTPS
+origin. The matching native `thread/list` returned seven rows when it
+explicitly selected `codex-lb`. The source now supplies that provider filter
+consistently for foreground and background lists, folders, search, and exact
+lookups. Source epochs and the OAuth command boundary remain in force.
+
+Use the normal impact validation and the matching 0.11.159 Setup. Verify an
+existing native-visible provider chat on the installed bridge through the
+paired HTTPS origin. The local runtime handoff records activation and readback.
+
 ## Bridge shared account switching 0.11.158
 
 A shared managed App Server can select ChatGPT or an accountless `codex-lb`
