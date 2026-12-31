@@ -2,7 +2,6 @@
 <resources>
     <string name="history_my_messages">My messages</string>
     <string name="history_my_messages_empty">You haven’t sent any messages in this chat yet.</string>
-    <string name="history_my_messages_earlier">Show earlier messages</string>
     <string name="history_my_messages_partial">Some history is unavailable.</string>
     <string name="history_my_messages_close">Back to chat</string>
     <string name="history_my_messages_attachment">Message with an attachment</string>

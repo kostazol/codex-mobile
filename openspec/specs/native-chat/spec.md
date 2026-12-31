@@ -297,13 +297,17 @@ authenticated, read-only, deduplicated and owned by the selected chat.
 - **AND** **My messages** lists standalone user messages, including
   follow-ups and attachment-only messages, in newest-first order. Pure
   question replies and assistant content are omitted. Earlier messages are
-  accessible through bounded root and history pages without expanding groups.
+  loaded automatically near the end of the list through bounded root and history
+  pages without expanding groups. A short list fills the visible area as more
+  pages arrive. Loaded messages remain selectable while the list loads earlier
+  pages.
 - **AND** selecting a message returns to the conversation at its exact turn
   and event identity. Closing without selecting preserves the reading anchor.
   Searching and listing messages never changes the draft or sends a message.
   A partial turn keeps already available results and earlier pages reachable.
   A shortened preview does not produce a message-loading error. Unavailable
-  history is shown as an inline notice, and failed reads offer a retry.
+  history is shown as an inline notice, and failed reads pause automatic paging
+  until the reader retries.
 
 #### Scenario: Only an earlier page failed
 - **WHEN** all current read failures belong to earlier pages

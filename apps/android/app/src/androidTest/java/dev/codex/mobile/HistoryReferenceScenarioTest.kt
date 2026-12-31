@@ -797,9 +797,8 @@ class HistoryReferenceScenarioTest {
             compose.waitUntil(5000) { controller.state.value.freshness == "Up to date" && controller.state.value.timelines[turnId]?.page == latest }
             compose.onNodeWithTag("timeline-event-located-request").assertDoesNotExist()
             openHistoryTool("history-my-messages-open")
-            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-messages-earlier").isDisplayed() }
-            compose.onNodeWithTag("history-my-messages-earlier").assertIsEnabled().performClick()
             compose.waitUntil(5000) { compose.onNodeWithTag("history-my-message-event:long-turn:located-request").isDisplayed() }
+            compose.onNodeWithTag("history-my-messages-earlier").assertDoesNotExist()
             compose.runOnIdle { assertEquals(latest, controller.state.value.timelines[turnId]?.page) }
             chooseMessage(turnId, user.id)
             compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("timeline-event-located-request").assertIsDisplayed() }.isSuccess }
@@ -822,17 +821,27 @@ class HistoryReferenceScenarioTest {
                 revision = id, observedAt = 1, truncated = truncated, grouped = true)
             return Turn(id, "completed", messages = emptyList(), outline = root)
         }
-        val latest = turn("latest", Message("latest-user", "user", "Latest request"), truncated = true)
+        val additionalRequests = (1..18).map { index ->
+            val id = "latest-previous-$index"
+            TimelineEvent(id, "message", message = Message(id, "user", "Previous request $index"))
+        }
+        val latest = turn("latest", Message("latest-user", "user", "Latest request"), truncated = true).let { turn ->
+            val root = requireNotNull(turn.outline)
+            turn.copy(outline = root.copy(events = additionalRequests + root.events))
+        }
         val earlier = turn("earlier", Message("earlier-user", "user", "Earlier request"))
         val group = HistoryGroup("a".repeat(64), "work:missing:unavailable", "actions", count = null, partial = true)
         val unavailable = TimelinePage(1, thread, "missing", listOf(TimelineEvent(group.id, "group", group = group)),
             revision = "missing", observedAt = 1, truncated = true, grouped = true)
         val missing = Turn(unavailable.turnId, "completed", messages = emptyList(), outline = unavailable)
+        val finishFailedRead = CompletableDeferred<Unit>()
         var unavailableReads = 0
+        var earlierReads = 0
         val api = object : MobileApi by base {
             override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
             override suspend fun history(token: String, id: String, cursor: String?, revision: String?): Reply<HistoryPage> {
                 assertTrue(cursor == null || cursor == "before")
+                if (cursor != null) earlierReads++
                 val turns = if (cursor == null) listOf(missing, latest) else listOf(earlier)
                 return Reply(HistoryPage(1, id, turns, nextCursor = "before".takeIf { cursor == null },
                     revision = turns.last().id, observedAt = 1))
@@ -840,7 +849,10 @@ class HistoryReferenceScenarioTest {
             override suspend fun timeline(token: String, id: String, turnId: String, cursor: String?, revision: String?): Reply<TimelinePage> {
                 if (turnId != missing.id) return base.timeline(token, id, turnId, cursor, revision)
                 assertNull(cursor)
-                if (++unavailableReads == 1) throw ApiFailure(503, "Could not read the previous turn.", retryable = true)
+                if (++unavailableReads == 1) {
+                    finishFailedRead.await()
+                    throw ApiFailure(503, "Could not read the previous turn.", retryable = true)
+                }
                 return Reply(unavailable)
             }
         }
@@ -860,36 +872,48 @@ class HistoryReferenceScenarioTest {
             }
             compose.waitUntil(5000) { controller.state.value.history?.nextCursor == "before" }
             openHistoryTool("history-my-messages-open")
-            val loadEarlier = compose.onNodeWithTag("history-my-messages-earlier")
+            val list = compose.onNodeWithTag("history-my-messages-list")
             val readError = compose.onNodeWithTag("history-my-messages-error")
             val partialNotice = compose.onNodeWithTag("history-my-messages-partial")
             val latestRow = compose.onNodeWithTag("history-my-message-event:latest:latest-user")
-            compose.waitUntil(5000) { loadEarlier.isDisplayed() }
-            latestRow.assertIsDisplayed()
+            compose.waitUntil(5000) { latestRow.isDisplayed() }
+            compose.runOnIdle { assertEquals(0, unavailableReads); assertEquals(0, earlierReads) }
+            compose.onNodeWithTag("history-my-messages-earlier").assertDoesNotExist()
             readError.assertDoesNotExist()
             partialNotice.assertDoesNotExist()
 
-            loadEarlier.assertIsEnabled().performClick()
+            val lastInitialIndex = additionalRequests.size
+            list.performScrollToIndex(lastInitialIndex)
+            compose.waitUntil(5000) { unavailableReads == 1 }
+            list.performScrollToNode(hasTestTag("history-my-messages-paging"))
+            compose.onNodeWithTag("history-my-messages-paging").assertIsDisplayed()
+            list.performScrollToIndex(0)
+            latestRow.assertIsDisplayed().assertIsEnabled()
+            compose.runOnIdle { assertEquals(1, unavailableReads); finishFailedRead.complete(Unit) }
             compose.waitUntil(5000) { readError.isDisplayed() }
             latestRow.assertIsDisplayed()
             partialNotice.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(1, unavailableReads); assertEquals(0, earlierReads) }
             val retry = hasText(compose.activity.getString(R.string.ui_retry)) and
                 hasAnyAncestor(hasTestTag("history-my-messages-error"))
             compose.onNode(retry).assertIsEnabled().performClick()
-            compose.waitUntil(5000) { partialNotice.isDisplayed() }
-            readError.assertDoesNotExist()
-            compose.runOnIdle { assertEquals(2, unavailableReads) }
+            compose.waitUntil(5000) { unavailableReads == 2 && !readError.isDisplayed() }
 
-            loadEarlier.assertIsEnabled().performClick()
-            compose.waitUntil(5000) { compose.onNodeWithTag("history-my-message-event:earlier:earlier-user").isDisplayed() }
+            list.performScrollToIndex(lastInitialIndex)
+            compose.waitUntil(5000) { earlierReads == 1 }
+            val earlierRow = hasTestTag("history-my-message-event:earlier:earlier-user")
+            list.performScrollToNode(earlierRow)
             readError.assertDoesNotExist()
+            list.performScrollToNode(hasTestTag("history-my-messages-partial"))
             partialNotice.assertIsDisplayed()
+            list.performScrollToIndex(0)
             latestRow.assertIsDisplayed()
+            list.performScrollToNode(earlierRow)
             chooseMessage(earlier.id, "earlier-user")
             compose.waitUntil(5000) { compose.onNodeWithTag("timeline-event-earlier-user").isDisplayed() }
             compose.onNodeWithTag("timeline-event-earlier-user").assertIsDisplayed()
             assertTrue(base.sent.isEmpty())
-        } finally { controller.background(); scope.cancel() }
+        } finally { finishFailedRead.complete(Unit); controller.background(); scope.cancel() }
     }
 
     @Test fun historySearchAndOwnRequestNavigationReadEarlierRootWithoutSending() {

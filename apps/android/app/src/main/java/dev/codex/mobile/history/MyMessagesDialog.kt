@@ -18,6 +18,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** Leave the chat and composer mounted. Only choosing a row can replace the
@@ -63,11 +64,22 @@ import kotlinx.coroutines.withContext
                 else -> R.string.history_search_unavailable
             }
         } finally {
-            loading = null
+            if (loading === cursor) loading = null
         }
     }
 
-    val busy = loading != null || navigation.seeking
+    val earlier = page?.earlier
+    val paging = loading != null && loading === earlier
+    val blocking = navigation.seeking || loading != null && !paging
+    if (earlier != null && loading == null && !navigation.seeking && failure == null && navigation.error == null) {
+        LaunchedEffect(owner, earlier) {
+            snapshotFlow {
+                val lastVisible = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                entries.isEmpty() || lastVisible >= (entries.size - 2).coerceAtLeast(0)
+            }.first { it }
+            loading = earlier
+        }
+    }
     Dialog(onDismissRequest = navigation.closeTool, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize().testTag("history-my-messages")) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -76,22 +88,23 @@ import kotlinx.coroutines.withContext
                         ChatIcon(ChatGlyph.Back, stringResource(R.string.history_my_messages_close))
                     }
                     Text(stringResource(R.string.history_my_messages), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    if (busy) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+                    if (blocking) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
                 }
                 HorizontalDivider()
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("history-my-messages-list"), state = list) {
                     items(entries, key = { it.target.key }) { entry ->
-                        MyMessageRow(entry, enabled = !busy) {
+                        MyMessageRow(entry, enabled = !blocking) {
+                            if (paging) loading = null
                             page?.let { navigation.selectMessage(it.selection(entry)) }
                         }
                     }
-                    if (!busy && failure == null && page?.earlier != null) item {
-                        TextButton(onClick = { loading = page?.earlier },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("history-my-messages-earlier")) {
-                            Text(stringResource(R.string.history_my_messages_earlier))
+                    if (paging) item(key = "my-messages-paging") {
+                        Box(Modifier.fillMaxWidth().padding(12.dp).testTag("history-my-messages-paging"),
+                            contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
-                    if (!busy && failure == null) {
+                    if (!blocking && failure == null) {
                         val empty = entries.isEmpty() && page?.earlier == null
                         if (coverage == MyMessagesCoverage.Unavailable || empty && coverage == MyMessagesCoverage.Uncertain) item {
                             Text(stringResource(R.string.history_my_messages_partial),
@@ -104,7 +117,7 @@ import kotlinx.coroutines.withContext
                     }
                 }
                 val error = navigation.error ?: failure?.let { stringResource(it) }
-                if (!busy && error != null) ErrorCard(error, {
+                if (loading == null && !navigation.seeking && error != null) ErrorCard(error, {
                     navigation.cancel()
                     loading = if (navigation.error != null || failure == R.string.history_prompt_changed ||
                         failure == R.string.history_prompt_incomplete) MyMessagesCursor()
