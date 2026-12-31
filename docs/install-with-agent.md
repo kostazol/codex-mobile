@@ -55,15 +55,15 @@ or the owner asks for a build from source.
 
 ## Windows x64
 
-The example below uses stable release **Codex Mobile Setup 0.11.162**.
+The example below uses stable release **Codex Mobile Setup 0.11.163**.
 Setup is unsigned. For another version, download its matching release assets
 and use its setup instructions.
-[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.162/CodexMobileSetup.exe) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.162/CodexMobileSetup.exe.sha256) ·
-[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.162/bridge-release.json)
+[Setup EXE](https://github.com/kostazol/codex-mobile/releases/download/v0.11.163/CodexMobileSetup.exe) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.163/CodexMobileSetup.exe.sha256) ·
+[Release manifest](https://github.com/kostazol/codex-mobile/releases/download/v0.11.163/bridge-release.json)
 
-The SHA-256 for Setup 0.11.162 is
-`7b4ac1f74f9859c77302a17fe40cbed789f3b29be91d534e40d4ee059be22cbc`.
+The SHA-256 for Setup 0.11.163 is
+`156afd071703ffa553135f723904a91134860faa417f8b15fe93d4a118912a88`.
 In the download directory, verify the SHA-256 in standard-user PowerShell.
 
 ```powershell
@@ -79,7 +79,7 @@ if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ine $expected) {
 
 Check for **.NET Desktop Runtime 10 x64** and **ASP.NET Core Runtime 10 x64**.
 Install any missing prerequisites, then validate the verified package in the
-same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.162/docs/windows-installer.md#install-prerequisites-separately)
+same PowerShell session. [Windows prerequisites](https://github.com/kostazol/codex-mobile/blob/v0.11.163/docs/windows-installer.md#install-prerequisites-separately)
 
 ```powershell
 $validation = Start-Process -FilePath $setup -ArgumentList '-ValidateOnly' -Wait -PassThru
@@ -95,8 +95,8 @@ uses the guarded **Update Bridge** flow or `-Update -NonInteractive` for an
 authorized compatible update. Use the existing installation's version and
 ownership checks before updating. Keep its saved state, pairing and startup
 settings. Let active Desktop work finish before any required shared-mode
-restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.162/docs/windows-installer.md) ·
-[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.162/docs/pc-server-lifecycle.md#windows-setup-update)
+restart. [Windows setup](https://github.com/kostazol/codex-mobile/blob/v0.11.163/docs/windows-installer.md) ·
+[Update and recovery](https://github.com/kostazol/codex-mobile/blob/v0.11.163/docs/pc-server-lifecycle.md#windows-setup-update)
 
 For a standard installation, read status through the installed Bridge CLI
 and its recorded settings. Use the status result for local diagnostics and
@@ -112,8 +112,8 @@ Get-Content -LiteralPath (Join-Path $installRoot 'app\bridge-release.version')
 
 Check the shared Desktop connection if requested. Use **Phones → Add** in
 Bridge to open the local enrollment UI for a new pairing.
-[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.162/docs/windows-installer.md#https-for-the-phone) ·
-[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.162/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
+[Windows HTTPS setup](https://github.com/kostazol/codex-mobile/blob/v0.11.163/docs/windows-installer.md#https-for-the-phone) ·
+[Shared Desktop acceptance checks](https://github.com/kostazol/codex-mobile/blob/v0.11.163/docs/desktop-compatibility.md#ordered-acceptance-after-a-relevant-update)
 
 ## macOS Apple silicon
 
@@ -187,12 +187,12 @@ also includes a reverse proxy example.
 
 ## Read back the Android connection
 
-The current stable Android release is **0.11.155** (versionCode 163).
-[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.155/codex-mobile-0.11.155.apk) ·
-[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.155/codex-mobile-0.11.155.apk.sha256).
+The current stable Android release is **0.11.165** (versionCode 166).
+[Android APK](https://github.com/kostazol/codex-mobile/releases/download/v0.11.165/codex-mobile-0.11.165.apk) ·
+[SHA-256 file](https://github.com/kostazol/codex-mobile/releases/download/v0.11.165/codex-mobile-0.11.165.apk.sha256).
 Verify the APK against its matching SHA-256 file before installing. Android
 requires user confirmation when installing a signed update over an existing
-app. Update Windows computers to Bridge 0.11.162 and Apple silicon computers
+app. Update Windows computers to Bridge 0.11.163 and Apple silicon computers
 to server 0.11.162. Open **Status and limits**. Shared Windows profiles
 using Codex LB show any key limits and available pool quota there.
 Look under **Model and speed** for the current or last reply and the

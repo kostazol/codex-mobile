@@ -232,6 +232,28 @@ managed App Server package selection.
 - **AND** Setup can reconcile a recorded native package transaction from an
   earlier release using its verified recovery evidence.
 
+#### Scenario: Discover and download a public Bridge release
+
+- **WHEN** a Bridge with a public GitHub channel checks for an update
+- **THEN** it reads `bridge-release.json` from the repository's `bridge-updates`
+  branch over HTTPS. If the file is absent during bootstrap, it can read the
+  same manifest from GitHub's latest release download URL
+- **AND** a valid manifest identifies the exact tag, Setup file name, byte
+  length and SHA-256. Bridge downloads from that tag and verifies the bytes
+  before using Setup. Discovery and download require no GitHub REST API
+  calls or user credential in the public channel.
+
+#### Scenario: Advance the public Bridge update channel
+
+- **WHEN** the delivery workflow publishes a public release with Windows
+  Bridge assets
+- **THEN** it advances the update file to the verified release manifest after
+  the release and its assets are publicly available. A retry preserves the
+  same manifest and never replaces an already advertised newer release
+- **AND** a release containing only APK or macOS assets leaves the Bridge
+  update channel at the latest published Bridge. Private channels continue
+  using their existing release discovery and authentication.
+
 #### Scenario: Prepare a Bridge update in the background
 
 - **WHEN** an installed Bridge with a configured release channel starts or

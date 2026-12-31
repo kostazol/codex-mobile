@@ -5,7 +5,7 @@
 The expanded Updates section and the full update page both open the configured
 repository's release list in the browser. The link is available during update
 checks and for a current installation. It contains only the repository address.
-Use the signed 0.11.165 APK and its retained admission for later delivery.
+Android 0.11.165 includes the navigation and attachment fixes below.
 
 ## Sent attachment history in Android 0.11.164
 
@@ -16,7 +16,19 @@ labels and the chat boundary still participate in matching.
 
 The observed production case was an uploaded image whose native history
 included the storage filename with its upload ID and the original message text.
-Use the signed 0.11.164 APK and its retained admission for later delivery.
+
+## Static public Bridge updates in 0.11.163
+
+The public Bridge reads its release manifest from the repository's
+`bridge-updates` branch and downloads the verified Setup by tag. With no
+manifest on that branch, the installed client can read the existing manifest
+from GitHub's latest release download URL. The private channel retains its
+GitHub release API workflow.
+
+The normal public Bridge publication advances the branch only after the
+release is visible and the assets match the prepared package. It reads back
+the static manifest before completing delivery. The 0.11.163 release includes
+the verified Windows Setup and the matching shared-mode catalog entry.
 
 ## Active provider usage in 0.11.162
 
