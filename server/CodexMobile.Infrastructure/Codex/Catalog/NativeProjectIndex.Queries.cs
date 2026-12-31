@@ -219,7 +219,7 @@ public sealed partial class NativeProjectIndex
                     ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = scope.LimitCatalogToCurrentAccount
                 };
                 if (cursor is not null) input["cursor"] = cursor;
-                var result = await context.ReadAsync(scope, "thread/list", input, lifetime.Token).ConfigureAwait(false); pages++;
+                var result = await context.ReadCatalogAsync(scope, input, lifetime.Token).ConfigureAwait(false); pages++;
                 var data = CatalogCodec.Field(result, "data"); if (data.ValueKind != JsonValueKind.Array) throw Unavailable();
                 foreach (var entry in data.EnumerateArray())
                 {

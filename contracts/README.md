@@ -1361,12 +1361,16 @@ keeps the paired profiles, drafts and pending operations.
 Pairing follows the PC. After a Codex login change, an identified sign-in
 can see earlier local chats that the same App Server still lists, including
 running chats. The server uses `currentAccountOnly=false` for that history.
-The verified accountless `codex-lb` scope explicitly selects that provider in
-every native thread listing. Unidentified account scopes keep their restricted list.
+For a verified managed account-following profile, browsing explicitly requests
+`modelProviders: []` and `currentAccountOnly: false` from the same local App
+Server in both OAuth and qualified `codex-lb` modes. This applies to the feed,
+folder membership, search, indexing and exact catalog lookup. Dedicated
+provider-only profiles and unidentified account scopes keep their restricted
+listing. A catalog row grants no command authority.
 Every fresh listing uses the verified source. Previous account caches, device
 credentials from another PC and pending writes cannot supply visible rows.
-Archive checks use the same local history scope for both lists and still
-require exact ID, working directory, authority and native confirmation.
+Archive checks use their original operation scope for both lists and require
+exact ID, working directory, authority and native confirmation.
 Both native requests select only that ID and require a complete result.
 Loaded and Desktop priority additions require current list membership
 even when the PC has no local index ready.

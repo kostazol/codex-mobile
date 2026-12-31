@@ -42,9 +42,10 @@ foreground resume SHALL retain their established destinations.
 - **AND** an active chat remains eligible for priority. The feed, project
   folders, search and ID lookup agree on visibility with or without the index.
   A chat absent from the new native listing cannot be restored by a cached row.
-- **AND** the provider-only route and identities without a stable account ID
-  keep their restricted listing. A change of source cannot replay commands
-  or confer ownership of a thread.
+- **AND** on a managed shared profile that confirms the paired PC's Codex home,
+  the browsing catalog explicitly lists all local providers. Dedicated
+  provider-only profiles and unidentified accounts retain restricted listing.
+  A change of source cannot replay commands or confer ownership of a thread.
 
 #### Scenario: Switch between ChatGPT and an API-key provider on the paired computer
 
@@ -53,9 +54,10 @@ foreground resume SHALL retain their established destinations.
   route before and after the account read
 - **THEN** Bridge SHALL follow that provider with the existing phone pairing,
   even when the profile still stores a prior OAuth sign-in.
-- **AND** the chat list, folders, search and exact lookup SHALL explicitly select
-  `codex-lb` from the current App Server. An available pre-existing chat assigned
-  to that provider remains visible after the switch.
+- **AND** in managed account-following mode, the chat list, folders, search and
+  exact lookup SHALL list local chats across all providers in that same profile.
+  Every row requires membership in the current native catalog. A visible chat
+  retains its existing provider and command authority.
 - **AND** provider-bound commands remain in force. ChatGPT quota and dictation
   remain unavailable.
 - **AND** returning to ChatGPT SHALL revalidate the active OAuth account.

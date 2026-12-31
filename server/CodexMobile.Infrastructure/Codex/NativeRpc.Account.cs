@@ -227,7 +227,12 @@ public sealed partial class NativeRpc
             var state = CaptureState();
             return state.Available && state.Generation == connection.Generation &&
                 ReferenceEquals(Volatile.Read(ref connection.AccountRoute), route);
-        }) { VerifiedLocalCodexLb = providerOnly };
+        })
+        {
+            VerifiedLocalCodexLb = providerOnly,
+            AllProviderCatalog = connection.LocalCodexLbHomeVerified && localCodexLb is { FollowAccountMode: true }
+                && (providerOnly || !string.IsNullOrEmpty(accountId))
+        };
     }
     internal static (string Epoch, string? AccountId) AccountIdentity(JsonElement account)
     {

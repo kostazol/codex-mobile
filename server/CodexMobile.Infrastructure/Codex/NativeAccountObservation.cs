@@ -11,5 +11,6 @@ public sealed class NativeAccountObservation(string epoch, string? accountId, lo
     [JsonIgnore] public long Generation { get; } = generation;
     [JsonIgnore] public bool IsCurrent => isCurrent();
     [JsonIgnore] internal bool VerifiedLocalCodexLb { get; init; }
+    [JsonIgnore] internal bool AllProviderCatalog { get; init; }
     public override string ToString() => nameof(NativeAccountObservation);
 }

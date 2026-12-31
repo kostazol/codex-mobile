@@ -260,7 +260,7 @@ public sealed partial class NativeCatalog
             ["useStateDbOnly"] = true, ["archived"] = false, ["currentAccountOnly"] = scope.LimitCatalogToCurrentAccount
         };
         if (cursor is not null) input["cursor"] = cursor;
-        var page = await context.ReadAsync(scope, "thread/list", input, ct).ConfigureAwait(false);
+        var page = await context.ReadCatalogAsync(scope, input, ct).ConfigureAwait(false);
         var rows = CatalogCodec.Field(page, "data");
         var next = CatalogCodec.Field(page, "nextCursor");
         if (CatalogCodec.Bytes(page) > 4 * 1024 * 1024 || rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > NativeSearchPageSize ||

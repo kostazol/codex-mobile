@@ -10,8 +10,11 @@ hide even running chats. This revises the visibility rule in ADR 084.
 For an identified sign-in, request the interactive history available to the
 configured local App Server with `currentAccountOnly=false`. Use that scope
 for the index, direct reads, project folders, search, exact lookups and both
-archive membership checks. Keep the restricted list for the provider-only
-route and identities without a stable account ID.
+archive membership checks. Managed account-following profiles with a verified
+Codex home explicitly request every provider for browsing, including while a
+qualified accountless `codex-lb` route is active. Dedicated provider-only
+profiles and unidentified accounts retain restricted listing. Provider-specific
+command checks and archive membership keep their operation scope.
 
 The source epoch still changes on sign-in. Discard old observations and
 cursors, then verify the new listing. Never merge saved catalogs across

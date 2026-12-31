@@ -81,10 +81,11 @@ and the OAuth → accountless codex-lb → OAuth transition. Exercise the
 transition on one native connection with the previous OAuth session still
 stored. The active App Server selects authority. Keep provider verification,
 restricted commands, and invalidation of prior in-flight work in that test
-boundary. For installed readback, verify readiness and check that the paired
-catalog contains a known chat that the current native provider lists. A 200
-with an empty array cannot prove recovery when that provider has visible chats.
-Report the installed mode separately from the isolated transition test.
+boundary. For installed readback, verify readiness and check the paired catalog
+against known IDs from the current native listing. In managed account-following
+mode, verify IDs from at least two providers when the profile contains both.
+Use a continuation or exact lookup for chats outside the first page. Report the
+installed mode separately from the isolated transition test.
 
 ## Desktop history and read recovery
 

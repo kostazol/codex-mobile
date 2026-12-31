@@ -160,7 +160,7 @@ public sealed partial class NativeCatalog : IProjectCatalogSource, IThreadCatalo
                     ["sourceKinds"] = new[] { "cli", "vscode", "appServer" }, ["excludedThreadIds"] = excluded
                 };
                 if (!string.IsNullOrEmpty(nativeCursor)) input["cursor"] = nativeCursor;
-                var result = await context.ReadAsync(scope, "thread/list", input, lifetime.Token).ConfigureAwait(false); var data = CatalogCodec.Field(result, "data");
+                var result = await context.ReadCatalogAsync(scope, input, lifetime.Token).ConfigureAwait(false); var data = CatalogCodec.Field(result, "data");
                 if (data.ValueKind != JsonValueKind.Array || data.GetArrayLength() > 10) throw new ApiFault(502, "source_budget_exceeded", "Chat list exceeded its source page budget.");
                 var rows = data.EnumerateArray().Select(value => value.Clone()).ToArray();
                 if (allowed is not null) allowed.UnionWith(rows.Select(ThreadId));

@@ -14,6 +14,7 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] public long Version { get; } = version;
     [JsonIgnore] public long Generation { get; } = generation;
     [JsonIgnore] internal bool VerifiedLocalCodexLb { get; init; }
+    [JsonIgnore] internal bool AllProviderCatalog { get; init; }
     [JsonIgnore] internal bool Background { get; init; }
 
     // A paired phone follows the PC's local App Server history across sign-ins.
@@ -22,7 +23,7 @@ public sealed class NativeReadScope(string epoch, string? accountId, long versio
     [JsonIgnore] internal bool LimitCatalogToCurrentAccount => VerifiedLocalCodexLb || string.IsNullOrEmpty(AccountId);
 
     internal NativeReadScope AsBackground() => Background ? this : new(Epoch, AccountId, Version, Generation)
-        { VerifiedLocalCodexLb = VerifiedLocalCodexLb, Background = true };
+        { VerifiedLocalCodexLb = VerifiedLocalCodexLb, AllProviderCatalog = AllProviderCatalog, Background = true };
     public override string ToString() => nameof(NativeReadScope);
 }
 
@@ -131,7 +132,8 @@ public sealed class NativeSourceContext : IAsyncDisposable
         lock (gate)
         {
             if (closed || account is null || account.Epoch != expectedEpoch || !state.Available || account.Generation != state.Generation) throw ApiFault.SourceChanged();
-            return new(account.Epoch, account.AccountId, version, state.Generation) { VerifiedLocalCodexLb = account.VerifiedLocalCodexLb };
+            return new(account.Epoch, account.AccountId, version, state.Generation)
+                { VerifiedLocalCodexLb = account.VerifiedLocalCodexLb, AllProviderCatalog = account.AllProviderCatalog };
         }
     }
     public void Check(NativeReadScope scope)
@@ -152,7 +154,10 @@ public sealed class NativeSourceContext : IAsyncDisposable
         ReadCoreAsync(scope, method, parameters, cancellationToken, scope.Background);
     internal Task<JsonElement> ReadBackgroundAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken) =>
         ReadCoreAsync(scope, method, parameters, cancellationToken, background: true);
-    private async Task<JsonElement> ReadCoreAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken, bool background)
+    internal Task<JsonElement> ReadCatalogAsync(NativeReadScope scope, object parameters, CancellationToken cancellationToken) =>
+        ReadCoreAsync(scope, "thread/list", parameters, cancellationToken, scope.Background, catalog: true);
+
+    private async Task<JsonElement> ReadCoreAsync(NativeReadScope scope, string method, object parameters, CancellationToken cancellationToken, bool background, bool catalog = false)
     {
         Check(scope);
         using var canceled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
@@ -161,12 +166,14 @@ public sealed class NativeSourceContext : IAsyncDisposable
             ? rpc.ReadBackgroundAsync(method, args, ct, scope.Generation, () => { Check(scope); return true; })
             : rpc.ReadAsync(method, args, ct, scope.Generation);
 
-        if (scope.VerifiedLocalCodexLb && method == "thread/list")
+        var allProviders = catalog && scope.AllProviderCatalog;
+        if (method == "thread/list" && (allProviders || scope.VerifiedLocalCodexLb))
         {
-            // The accountless App Server can return an empty list without an explicit provider.
-            var catalog = (JsonObject)JsonSerializer.SerializeToNode(parameters, ApiJson.Wire)!;
-            catalog["modelProviders"] = new JsonArray(NativeRpc.CodexLbProviderId);
-            parameters = catalog;
+            var listing = (JsonObject)JsonSerializer.SerializeToNode(parameters, ApiJson.Wire)!;
+            // An empty selector explicitly requests the verified profile's full provider catalog.
+            listing["modelProviders"] = allProviders ? new JsonArray() : new JsonArray(NativeRpc.CodexLbProviderId);
+            if (allProviders) listing["currentAccountOnly"] = false;
+            parameters = listing;
         }
         var value = await Read(parameters).ConfigureAwait(false);
         Check(scope);

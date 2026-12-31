@@ -281,7 +281,7 @@ public sealed partial class NativeCatalog
         var selected = Prepare(scope);
         var revision = projects.CaptureRevision(scope);
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
-        var result = await context.ReadAsync(scope, "thread/list", new
+        var result = await context.ReadCatalogAsync(scope, new
         {
             limit = 100, includedThreadIds = ids, currentAccountOnly = scope.LimitCatalogToCurrentAccount,
             archived = false, useStateDbOnly = true,

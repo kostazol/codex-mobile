@@ -1,5 +1,18 @@
 # Local operation
 
+## Bridge history across providers 0.11.160
+
+The installed 0.11.159 feed showed the seven `codex-lb` chats on the paired PC.
+The verified managed App Server also listed earlier `openai` chats when the
+client explicitly requested all providers. The browsing catalog now takes
+that local scope through account changes, including in the index, project
+folders, search and exact lookups. Dedicated provider-only mode and operation
+admission retain their existing scope.
+
+Use the verified 0.11.159 producer as the local impact base. After activating
+0.11.160, verify that known chats from both providers appear through the paired
+HTTPS origin. The local runtime handoff records the build and readback.
+
 ## Bridge provider chat list 0.11.159
 
 With the managed App Server using `codex-lb`, Bridge 0.11.158 could be ready
