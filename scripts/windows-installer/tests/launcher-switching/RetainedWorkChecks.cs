@@ -14,6 +14,14 @@ internal static class RetainedWorkChecks
         await VerifyAsync("missing-terminal");
         await VerifyAsync("unverified-owner");
         await VerifyAsync("new-active-work");
+        await VerifyQuotaFailureAsync("settled", null);
+        await VerifyQuotaFailureAsync("changed-turn", "A quota-failed native turn changed during the update check.");
+        await VerifyQuotaFailureAsync("changed-status", "A quota-failed native turn changed during the update check.");
+        await VerifyQuotaFailureAsync("other-error", "A loaded native thread could not be verified.");
+        await VerifyQuotaFailureAsync("pending-input", "A native turn has pending input or another unverified requirement.");
+        await VerifyQuotaFailureAsync("ephemeral", "A quota-failed native thread could not be verified.");
+        await VerifyQuotaFailureAsync("queued", "A quota-failed native thread has queued or unverified work.");
+        await VerifyQuotaFailureAsync("active-goal", "A quota-failed native thread has an active or unverified goal.");
     }
 
     private static async Task VerifyAsync(string scenario)
@@ -104,6 +112,70 @@ internal static class RetainedWorkChecks
             Check(error.Message == expected, "The retained update did not fail at the intended boundary.");
             Check(stalledReads == (scenario is "missing-terminal" or "new-active-work" ? 1 : 0),
                 "The fallback admitted an unverified thread or sent an unnecessary metadata request.");
+        }
+    }
+
+    private static async Task VerifyQuotaFailureAsync(string scenario, string? expectedError)
+    {
+        var metadataReads = 0;
+        var queueReads = 0;
+        var goalReads = 0;
+        Task<JsonDocument> Rpc(string method, object parameters)
+        {
+            var input = JsonSerializer.SerializeToElement(parameters);
+            if (method is not ("thread/loaded/list" or "thread/list"))
+                Check(input.GetProperty("threadId").GetString() == Stalled, "The quota check used a different thread.");
+            object response;
+            switch (method)
+            {
+                case "thread/loaded/list":
+                    response = new { data = new[] { Stalled }, nextCursor = (string?)null };
+                    break;
+                case "thread/list":
+                    response = new { data = new[] { new { id = Stalled, status = new { type = "systemError" } } }, nextCursor = (string?)null };
+                    break;
+                case "thread/read":
+                    metadataReads++;
+                    Check(!input.GetProperty("includeTurns").GetBoolean(), "The quota check requested unbounded history.");
+                    response = new { thread = new { id = Stalled, ephemeral = scenario == "ephemeral", status = new
+                    {
+                        type = scenario == "changed-status" && metadataReads == 2 ? "idle" : "systemError",
+                        activeFlags = scenario == "pending-input" ? new[] { "waitingOnUserInput" } : Array.Empty<string>()
+                    } } };
+                    break;
+                case "thread/turns/list":
+                    Check(input.GetProperty("limit").GetInt32() == 1 && input.GetProperty("sortDirection").GetString() == "desc",
+                        "The quota check did not request exactly the latest turn.");
+                    response = new { data = new[] { new
+                    {
+                        id = scenario == "changed-turn" && metadataReads == 2 ? ActiveTurn : TerminalTurn,
+                        status = "failed", error = new { codexErrorInfo = scenario == "other-error" ? "internalServerError" : "usageLimitExceeded" }
+                    } } };
+                    break;
+                case "thread/queue/list":
+                    queueReads++;
+                    Check(input.GetProperty("limit").GetInt32() == 1, "The quota check requested an unbounded queue.");
+                    response = new { data = scenario == "queued" ? new[] { new object() } : Array.Empty<object>(), nextCursor = (string?)null };
+                    break;
+                case "thread/goal/get":
+                    goalReads++;
+                    response = new { goal = scenario == "active-goal" ? new { threadId = Stalled, status = "active" } : null };
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected quota-work RPC.");
+            }
+            return Task.FromResult(JsonDocument.Parse(JsonSerializer.Serialize(response)));
+        }
+
+        try
+        {
+            await RetainedWorkVerification.VerifyAsync(Rpc, (_, _) => throw new InvalidOperationException("A quota failure is not an active turn."));
+            Check(expectedError is null && metadataReads == 2 && queueReads == 2 && goalReads == 2,
+                "The retained update accepted an unsafe quota failure or skipped a recheck.");
+        }
+        catch (InvalidDataException error) when (expectedError is not null)
+        {
+            Check(error.Message == expectedError, "The retained update did not refuse quota work at the intended boundary.");
         }
     }
 

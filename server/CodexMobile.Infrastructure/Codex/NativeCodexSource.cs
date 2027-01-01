@@ -34,7 +34,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public IScheduledTasks? Scheduler { get; init; }
     public bool LocalCodexLb { private get; init; }
     private bool UsesLocalCodexLb => LocalCodexLb || context.VerifiedLocalCodexLb;
-    private bool SupportsUsageLimitContinuation => retry is not null && !UsesLocalCodexLb;
+    private bool SupportsUsageLimitContinuation => retry is not null && (!UsesLocalCodexLb || CodexLbUsage is not null);
     bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !UsesLocalCodexLb;
     // The host starts recovery only after acquiring its private-state lease.
     public void StartProjectMemberships()
@@ -112,16 +112,41 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
         UsageLimitRetry().CheckUsageLimitContinuationAsync(threadId, turnId, epoch, ReadUsageLimitReadinessAsync, ct);
 
-    public Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
-        UsageLimitRetry().PrepareUsageLimitContinuationAsync(threadId, turnId, epoch, ReadUsageLimitReadinessAsync, ct);
+    public async Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct,
+        string? quotaAuthority = null)
+    {
+        var dispatch = await UsageLimitRetry().PrepareUsageLimitContinuationAsync(threadId, turnId, epoch, async (scope, loaded, token) =>
+        {
+            var readiness = await ReadUsageLimitReadinessAsync(scope, loaded, token).ConfigureAwait(false);
+            if (readiness.QuotaAuthority != quotaAuthority) throw QuotaAuthorityChanged();
+            return readiness;
+        }, ct).ConfigureAwait(false);
+        return check => dispatch(() =>
+        {
+            check();
+            if (quotaAuthority is not null && CodexLbUsage?.MatchesContinuationAuthority(quotaAuthority) != true)
+                throw PreDispatchRetry.From(QuotaAuthorityChanged());
+        });
+    }
+
+    private static ApiFault QuotaAuthorityChanged() =>
+        new(409, "usage_limit_authority_changed", "The Codex LB key changed since this continuation was scheduled.");
 
     private NativeTurnRetry UsageLimitRetry() => SupportsUsageLimitContinuation
         ? retry! : throw NativeTurnRetry.UsageLimitUnsupported();
 
     private async Task<UsageLimitContinuationReadiness> ReadUsageLimitReadinessAsync(NativeReadScope scope, string? threadId, CancellationToken ct)
     {
-        if (UsesLocalCodexLb || scope.VerifiedLocalCodexLb || string.IsNullOrEmpty(scope.AccountId))
-            throw NativeTurnRetry.UsageLimitUnsupported();
+        if (scope.VerifiedLocalCodexLb)
+        {
+            if (CodexLbUsage is not { } usage || scope.CodexLbBaseUri is not { } route)
+                throw NativeTurnRetry.UsageLimitUnsupported();
+            var readiness = await usage.ReadContinuationAsync(route, token => context.RequireAsync(scope, token),
+                clock.GetUtcNow().ToUnixTimeMilliseconds(), ct).ConfigureAwait(false);
+            await context.RequireAsync(scope, ct).ConfigureAwait(false);
+            return readiness;
+        }
+        if (UsesLocalCodexLb || string.IsNullOrEmpty(scope.AccountId)) throw NativeTurnRetry.UsageLimitUnsupported();
         var quota = await ReadOpenAiLimitsAsync(scope, ct, threadId).ConfigureAwait(false);
         await context.RequireAsync(scope, ct).ConfigureAwait(false);
         return UsageProjection.ContinuationReadiness(quota, scope.AccountId, clock.GetUtcNow().ToUnixTimeMilliseconds());

@@ -6,6 +6,7 @@ using CodexMobile.Core;
 using CodexMobile.Core.Commands;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Chats;
+using CodexMobile.Infrastructure.Codex.Composer;
 using Xunit;
 
 namespace CodexMobile.Tests;
@@ -27,6 +28,28 @@ public sealed class LocalCodexLbRpcTests
     public void KeyComesFromAnUnambiguousManagedProfileValue(string? environment, string file, string? expected)
     {
         Assert.Equal(expected, CodexLbKey.Select(environment, file));
+    }
+
+    [Theory]
+    [InlineData("null", 24, 1, null)]
+    [InlineData("0", 24, 1, false)]
+    [InlineData("53", 0, 1, false)]
+    [InlineData("53", 24, 0, false)]
+    [InlineData("53", 24, 1, true)]
+    public void ContinuationNeedsBothPoolWindowsAndTheExactKeyCounter(string primary, int secondary, int remaining, bool? allowed)
+    {
+        var source = JsonSerializer.Deserialize<JsonElement>($$"""
+            {"account_pool_usage":{"primary":{{primary}},"secondary":{{secondary}}},"limits":[
+              {"source":"api_key_limit","limit_type":"credits","limit_window":"5h","max_value":1,
+               "remaining_value":1,"remaining_credits":"{{remaining}}","reset_at":"2026-11-08T12:00:00Z"},
+              {"source":"aggregate","remaining_value":0}
+            ]}
+            """);
+        var readiness = CodexLbUsage.ContinuationReadiness(source, "verified-key", 1);
+        Assert.Equal(allowed, readiness.Allowed);
+        Assert.Equal("verified-key", readiness.QuotaAuthority);
+        Assert.Equal(primary == "53" && secondary == 24 && remaining == 0
+            ? new DateTimeOffset(2026, 11, 8, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() : (long?)null, readiness.ResetAt);
     }
 
     [Fact]
@@ -325,6 +348,103 @@ public sealed class LocalCodexLbRpcTests
         ["electron-renderer-content-owner"] = marker,
         ["electron-owner-atoms:" + marker] = new JsonObject()
     });
+
+    [Fact(Timeout = 30000)]
+    public async Task UsageLimitContinuationAcceptsOnlyTheExactLoadedTerminalProviderChat()
+    {
+        const string chat = "limited-chat";
+        const string turn = "limited-turn";
+        var ct = TestContext.Current.CancellationToken;
+        var provider = "codex-lb";
+        var latest = turn;
+        var active = false;
+        var loaded = false;
+        var queued = false;
+        var goalActive = false;
+        var reads = 0;
+        var starts = 0;
+        var factory = Serving(() => Providers(Route), command: request =>
+        {
+            var parameters = request.GetProperty("params");
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/read":
+                    return new { thread = new { id = chat, modelProvider = provider, ephemeral = false,
+                        status = new { type = "systemError", activeFlags = active ? new[] { "waitingOnApproval" } : [] } } };
+                case "thread/list":
+                    Assert.False(parameters.GetProperty("archived").GetBoolean());
+                    Assert.False(parameters.GetProperty("currentAccountOnly").GetBoolean());
+                    Assert.Equal(chat, Assert.Single(parameters.GetProperty("includedThreadIds").EnumerateArray()).GetString());
+                    Assert.Equal("codex-lb", Assert.Single(parameters.GetProperty("modelProviders").EnumerateArray()).GetString());
+                    return new { data = new[] { new { id = chat } }, nextCursor = (string?)null };
+                case "thread/turns/list":
+                    return new { data = new[] { new { id = latest, status = "failed", error = new { codexErrorInfo = "usageLimitExceeded" } } } };
+                case "thread/loaded/list":
+                    return new { data = loaded ? new[] { chat } : [], nextCursor = (string?)null };
+                case "thread/goal/get":
+                    return new { goal = goalActive ? new { threadId = chat, status = "active", objective = "Fixture", tokensUsed = 0, timeUsedSeconds = 0 } : null };
+                case "thread/queue/list":
+                    return new { data = queued ? new[] { new { id = "queued" } } : [], nextCursor = (string?)null };
+                case "turn/start":
+                    Assert.Equal(chat, parameters.GetProperty("threadId").GetString());
+                    Assert.Empty(parameters.GetProperty("input").EnumerateArray());
+                    starts++;
+                    return new { turn = new { id = "new-turn" } };
+                default:
+                    throw new InvalidOperationException("Unexpected native usage-limit operation.");
+            }
+        });
+        var clock = new AccountClock();
+        var rpc = new NativeRpc(factory, clock, preserveUnhandledServerRequests: true, localCodexLb: new(CodexHome, () => Host));
+        var observations = new SessionThreadObservations(rpc);
+        await using var context = new NativeSourceContext(rpc, observations);
+        await using var sessions = new NativeSessionConnection(context, rpc, observations, sharedDesktop: true);
+        await using var retry = new NativeTurnRetry(context, null, sharedSessions: sessions);
+        var epoch = await context.IdentityAsync(ct);
+        Task<UsageLimitContinuationReadiness> ReadQuota(NativeReadScope scope, string? threadId, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Assert.True(scope.VerifiedLocalCodexLb);
+            Assert.Null(scope.AccountId);
+            Assert.Equal(chat, threadId);
+            reads++;
+            return Task.FromResult(new UsageLimitContinuationReadiness(true, null));
+        }
+
+        provider = "openai";
+        Assert.Equal("not_supported", (await Assert.ThrowsAsync<ApiFault>(() =>
+            retry.CheckUsageLimitContinuationAsync(chat, turn, epoch, ReadQuota, ct))).Code);
+        Assert.Equal(0, reads);
+        provider = "codex-lb";
+
+        Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAsync<ApiFault>(() =>
+            retry.PrepareUsageLimitContinuationAsync(chat, turn, epoch, ReadQuota, ct))).Code);
+        loaded = true;
+        var dispatch = await retry.PrepareUsageLimitContinuationAsync(chat, turn, epoch, ReadQuota, ct);
+
+        active = true;
+        await Refused("turn_continuation_busy");
+        active = false;
+        queued = true;
+        await Refused("turn_continuation_busy");
+        queued = false;
+        goalActive = true;
+        await Refused("turn_continuation_busy");
+        goalActive = false;
+        latest = "later-turn";
+        await Refused("turn_continuation_stale");
+        latest = turn;
+
+        await dispatch(() => { });
+        Assert.Equal(1, starts);
+        Assert.DoesNotContain("thread/resume", Assert.Single(factory.Connections).Methods);
+
+        async Task Refused(string code)
+        {
+            Assert.Equal(code, (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+            Assert.Equal(0, starts);
+        }
+    }
 
     [Theory]
     [InlineData("openai", "CODEXLB_API_KEY", Route, false)]

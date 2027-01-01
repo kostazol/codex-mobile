@@ -455,7 +455,7 @@ its reported remaining capacity and source reset time.
 
 ### Requirement: Confirm quota recovery before continuing a chat
 
-For a supported OpenAI source, Android SHALL let the user schedule continuation
+For a supported quota source, Android SHALL let the user schedule continuation
 of the exact latest native quota-failed turn and cancel the waiting request.
 The Bridge SHALL persist the request and check quota recovery independently of
 the phone. Android SHALL show an available reset estimate and the latest
@@ -475,6 +475,13 @@ continuation status for the selected chat.
 - **THEN** the Bridge sends nothing on the strength of the time or percentages
 - **AND** the read-only status endpoint remains usable for any measurements the
   source supplies, including Codex LB quotas.
+
+#### Scenario: An opted-in Codex LB chat sees its exhausted quota recover
+- **WHEN** the verified shared provider reports exhausted quota for the current
+  key and a later read shows both pool windows and reported key limits available
+- **THEN** the Bridge may attempt one continuation of the exact latest failed
+  turn while the chat owner, provider route and key still match
+- **AND** missing pool measurements or a key change cannot trigger an attempt.
 
 #### Scenario: The target becomes stale or the owner response is lost
 - **WHEN** the chat advances, the source or paired device authority is no longer

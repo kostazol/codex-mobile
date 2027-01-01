@@ -12,6 +12,7 @@ namespace CodexMobile.Infrastructure.Codex;
 public sealed partial class NativeTurnRetry
 {
     internal delegate Task<UsageLimitContinuationReadiness> UsageLimitQuotaReader(NativeReadScope scope, string? loadedThreadId, CancellationToken ct);
+    internal bool SupportsLocalCodexLbContinuation => sharedSessions is not null;
 
     internal Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string id, string turnId, string epoch,
         UsageLimitQuotaReader readQuota, CancellationToken ct) => actions.Run(async owned =>
@@ -19,7 +20,8 @@ public sealed partial class NativeTurnRetry
         TurnRetry.Validate(id, turnId);
         var scope = context.Capture(epoch);
         var thread = await RequireUsageLimitTargetAsync(id, turnId, scope, owned).ConfigureAwait(false);
-        var loadedThreadId = sharedSessions is not null && NativeThreadReads.QuietRuntime(thread, "idle") ? id : null;
+        var loadedThreadId = sharedSessions is not null && (NativeThreadReads.QuietRuntime(thread, "idle") ||
+            NativeThreadReads.QuietRuntime(thread, "systemError")) ? id : null;
         return await readQuota(scope, loadedThreadId, owned).ConfigureAwait(false);
     }, ct);
 
@@ -30,19 +32,21 @@ public sealed partial class NativeTurnRetry
 
     private async Task<JsonElement> RequireUsageLimitTargetAsync(string id, string turnId, NativeReadScope scope, CancellationToken ct)
     {
-        if (scope.VerifiedLocalCodexLb || string.IsNullOrEmpty(scope.AccountId)) throw UsageLimitUnsupported();
+        if (scope.VerifiedLocalCodexLb ? !SupportsLocalCodexLbContinuation : string.IsNullOrEmpty(scope.AccountId))
+            throw UsageLimitUnsupported();
+        var provider = scope.VerifiedLocalCodexLb ? NativeRpc.CodexLbProviderId : "openai";
         var thread = await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false);
         SubagentProjection.RequireWritable(thread);
         if (Field(thread, "archived").ValueKind == JsonValueKind.True || Field(thread, "ephemeral").ValueKind != JsonValueKind.False)
             throw ContinuationStale();
-        if (Text(Field(thread, "modelProvider")) != "openai") throw UsageLimitUnsupported();
+        if (Text(Field(thread, "modelProvider")) != provider) throw UsageLimitUnsupported();
 
         // The metadata returned by thread/read can omit the archive flag. Check
         // the exact ID in the signed-in account's visible catalog before acting.
         var listed = await context.ReadAsync(scope, "thread/list", new
         {
-            limit = 1, includedThreadIds = new[] { id }, archived = false, currentAccountOnly = true,
-            modelProviders = new[] { "openai" }, useStateDbOnly = true
+            limit = 1, includedThreadIds = new[] { id }, archived = false, currentAccountOnly = !scope.VerifiedLocalCodexLb,
+            modelProviders = new[] { provider }, useStateDbOnly = true
         }, ct).ConfigureAwait(false);
         var rows = Field(listed, "data");
         if (Bytes(listed) > 1048576 || rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > 1 ||
@@ -64,6 +68,21 @@ public sealed partial class NativeTurnRetry
             throw new ApiFault(409, "usage_limit_waiting", "Codex has not confirmed that ordinary usage is available again.", true);
     }
 
+    private async Task<string> RequireUsageLimitRuntimeAsync(string id, JsonElement target, NativeReadScope scope, CancellationToken ct)
+    {
+        if (NativeThreadReads.QuietRuntime(target, "idle")) return "idle";
+        if (NativeThreadReads.QuietRuntime(target, "notLoaded")) return "notLoaded";
+        if (!NativeThreadReads.QuietRuntime(target, "systemError")) throw UsageLimitWriterBusy();
+
+        // A terminal usage failure can leave a loaded writer in systemError.
+        // The metadata flag alone cannot authorize acquiring a different writer.
+        var loaded = await context.ReadAsync(scope, "thread/loaded/list", new { limit = 200 }, ct).ConfigureAwait(false);
+        var ids = Field(loaded, "data");
+        if (ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() > 200 ||
+            !ids.EnumerateArray().Any(value => Text(value) == id)) throw UsageLimitWriterBusy();
+        return "systemError";
+    }
+
     private async Task RequireUsageLimitWorkSettledAsync(string id, NativeReadScope scope, CancellationToken ct)
     {
         if (desktopQueue is not null)
@@ -82,6 +101,7 @@ public sealed partial class NativeTurnRetry
 
     internal static ApiFault UsageLimitUnsupported() =>
         new(501, "not_supported", "Usage limit continuation is unavailable for this Codex provider.");
+
 
     private static ApiFault UsageLimitWriterBusy() =>
         new(409, "turn_continuation_busy", "The Codex chat writer is not currently idle.", true);

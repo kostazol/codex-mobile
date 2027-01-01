@@ -99,6 +99,33 @@ public sealed class UsageLimitContinuationTests
         Assert.Equal(1, source.Dispatched);
     }
 
+    [Theory(Timeout = 30000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProviderMeasurementsRequireObservedExhaustionAndTheSameKey(bool rotateKey)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new UsageSource { Allowed = true, QuotaAuthority = "key-one" };
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        await ScheduleAsync(client, Turn, ct);
+        var worker = server.Services.GetRequiredService<UsageLimitContinuations>();
+        await worker.ProcessAsync(ct);
+        Assert.Equal(0, source.Dispatched);
+        source.Allowed = false;
+        await worker.ProcessAsync(ct);
+        source.Allowed = null;
+        await worker.ProcessAsync(ct);
+        Assert.Equal(0, source.Dispatched);
+        source.Allowed = true;
+        if (rotateKey) source.QuotaAuthority = "key-two";
+        await worker.ProcessAsync(ct);
+        await worker.ProcessAsync(ct);
+        Assert.Equal(rotateKey ? 0 : 1, source.Dispatched);
+        Assert.Equal(rotateKey ? "stale" : "resumed", (await ReadAsync(client, ct))?.Status);
+    }
+
     private static async Task<UsageLimitContinuation?> ReadAsync(HttpClient client, CancellationToken ct) =>
         (await client.GetFromJsonAsync<UsageLimitContinuationPage>(Route, ApiJson.Wire, ct))!.Continuation;
 
@@ -113,6 +140,7 @@ public sealed class UsageLimitContinuationTests
     {
         public string Epoch { get; set; } = "original";
         public bool? Allowed { get; set; }
+        public string? QuotaAuthority { get; set; }
         public long? ResetAt { get; set; }
         public bool LoseAcknowledgement { get; init; }
         public int Dispatched { get; private set; }
@@ -122,13 +150,14 @@ public sealed class UsageLimitContinuationTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
         public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
-            Task.FromResult(new UsageLimitContinuationReadiness(Allowed, ResetAt));
+            Task.FromResult(new UsageLimitContinuationReadiness(Allowed, ResetAt, QuotaAuthority));
 
-        public Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
+        public Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct, string? quotaAuthority = null) =>
             Task.FromResult<Func<Action, Task>>(check =>
             {
                 check();
                 Assert.Equal(true, Allowed);
+                Assert.Equal(QuotaAuthority, quotaAuthority);
                 Dispatched++;
                 if (LoseAcknowledgement) throw new ApiFault(504, "command_outcome_unknown", "Synthetic lost acknowledgement.");
                 return Task.CompletedTask;

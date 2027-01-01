@@ -1054,16 +1054,19 @@ or null. A deadline alone cannot authorize continuation.
 
 A paired device explicitly schedules the latest native `usage_limit` failure
 for one chat. `waiting` means the Bridge has durably saved the request and
-checks the account in the background. Dispatch requires the current OpenAI
-account to explicitly report `ordinaryUsageAllowed: true` and the existing
-owner to confirm the same latest eligible turn. The Bridge starts one empty
-turn with inherited settings in the same chat. No original prompt or attachment
-is resubmitted. `resumed` records native acceptance of the new turn. `stale`
+checks quota in the background. OpenAI must explicitly report
+`ordinaryUsageAllowed: true` for the current account. For the verified Codex LB
+shared provider, the Bridge records observed exhaustion and makes one attempt
+after a fresh read on the same key shows both pool windows and reported key
+limits have capacity. Aggregate windows can recover before an individual
+model can run. Both paths require the current owner to confirm the same exact
+latest turn. The Bridge starts one empty turn with inherited settings in the
+same chat and keeps the original prompt and attachments in history.
+`resumed` records native acceptance of the new turn. `stale`
 means the target is no longer eligible. `uncertain` means the owner outcome
 could not be confirmed, and that turn is not automatically dispatched again.
 Cancellation applies only to the exact waiting turn. A new qualifying turn
-can replace an older record. The status route still reports quota measurements
-for other supported providers such as Codex LB.
+can replace an older record.
 
 History messages with `editableStart: true` identify a native prompt that started
 its turn. The flag is advisory and absent for unsupported history. Current

@@ -1,16 +1,22 @@
 # Local operation
 
-## Continue after an OpenAI quota reset in 0.11.169
+## Continue after a quota reset in 0.11.169
 
 The Android quota-failure banner opens Status and limits and lets the user
 schedule or cancel continuation for the affected turn. The Bridge stores the
-request and checks the active OpenAI account while the phone is away. Once the
-account confirms ordinary included usage and the current chat owner verifies
-the unchanged failed turn, the Bridge starts an empty continuation with the
-chat's settings. Codex LB remains supported for read-only quota status.
+request and checks the active quota while the phone is away. OpenAI requires
+explicit ordinary-usage permission. For the verified Codex LB shared provider,
+the Bridge watches for recovery after observed exhaustion on the same key.
+When the current owner verifies the unchanged failed turn, the Bridge starts one
+empty continuation with the chat's settings. Codex LB pool recovery can precede
+availability for a particular model.
+
+An isolated App Server 0.180.0 run reproduced the terminal quota failure in
+`systemError`. After the loopback provider recovered, an empty start completed
+in the same chat with the original prompt present once in the model context.
 
 The feature requires Android 0.11.169, a matching Windows Bridge or macOS
-server build, and a native account response that confirms quota recovery. Use
+server build, and quota recovery measured for the active provider. Use
 `node scripts/mobile.mjs validation status --summary` for the local admission.
 
 ## Automatic My messages paging in Android 0.11.168

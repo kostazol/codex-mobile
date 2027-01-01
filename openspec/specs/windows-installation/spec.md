@@ -125,10 +125,13 @@ managed App Server package selection.
   active native turns with a verified current Desktop owner can continue
   through the update. Unverified active ownership blocks replacement. Setup
   rechecks the retained identities before shutdown and after replacement.
-- **AND** an entry that still appears in the loaded inventory may be treated
-  as terminal only when the current local catalog reports it as unloaded
-  and the exact latest turn is completed. Setup checks that same evidence
-  again. Missing terminal evidence requires the ordinary exact thread read.
+- **AND** an entry that remains in the loaded inventory may be treated as
+  terminal when the current local catalog reports it as unloaded and the same
+  exact latest completed turn is observed twice. Missing catalog evidence
+  requires the ordinary exact thread read.
+- **AND** an exact loaded thread in `systemError` qualifies as settled only
+  when both reads confirm the same latest `usageLimitExceeded` failure, a
+  persistent thread without active flags, an empty queue, and an inactive goal.
 - **AND** Setup verifies that the retained launcher files and settings match
   after the update. Rollback and interrupted update recovery verify their
   recorded identity and restore the Bridge without closing the shared

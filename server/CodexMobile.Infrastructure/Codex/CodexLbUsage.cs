@@ -1,7 +1,11 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using CodexMobile.Contracts;
+using CodexMobile.Core;
+using CodexMobile.Core.Commands;
 using static CodexMobile.Infrastructure.Codex.UsageProjection;
 
 namespace CodexMobile.Infrastructure.Codex;
@@ -13,19 +17,33 @@ public sealed class CodexLbUsage(HttpClient http, Func<string?> readKey) : IDisp
     private const int MaxBuckets = 8;
     private const long WeeklyMinutes = 7 * 24 * 60;
 
-    internal async Task<LimitMeasurements> ReadAsync(Uri route, Func<CancellationToken, Task> verifyRoute, CancellationToken ct)
+    internal Task<LimitMeasurements> ReadAsync(Uri route, Func<CancellationToken, Task> verifyRoute, CancellationToken ct) =>
+        ReadAsync(route, verifyRoute, (payload, _) => Project(payload), (reason, _) => Unavailable(reason), ct);
+
+    internal Task<UsageLimitContinuationReadiness> ReadContinuationAsync(Uri route, Func<CancellationToken, Task> verifyRoute, long now, CancellationToken ct) =>
+        ReadAsync(route, verifyRoute, (payload, key) => ContinuationReadiness(payload, Authority(key), now), (_, key) =>
+            key is null ? throw new ApiFault(503, "usage_limit_unavailable", "The active Codex LB quota source could not be verified.", true)
+                : new UsageLimitContinuationReadiness(null, null, Authority(key)), ct);
+
+    internal bool MatchesContinuationAuthority(string expected) => readKey() is { } key && Authority(key) == expected;
+
+    private static string Authority(string key) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("codex-lb-usage\0" + key)));
+
+    private async Task<T> ReadAsync<T>(Uri route, Func<CancellationToken, Task> verifyRoute,
+        Func<JsonElement, string, T> project, Func<string, string?, T> unavailable, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (route.Scheme != Uri.UriSchemeHttps && (route.Scheme != Uri.UriSchemeHttp || !route.IsLoopback) ||
             route.UserInfo.Length != 0 || route.Query.Length != 0 || route.Fragment.Length != 0 ||
             route.AbsolutePath.TrimEnd('/') is not ("/v1" or "/backend-api/codex"))
-            return Unavailable("The active Codex LB route does not support a verified usage request.");
+            return unavailable("The active Codex LB route does not support a verified usage request.", null);
 
         var key = readKey();
         if (!CodexLbKey.IsValid(key))
-            return Unavailable("The active Codex LB API key is unavailable to the Bridge.");
+            return unavailable("The active Codex LB API key is unavailable to the Bridge.", null);
         await verifyRoute(ct).ConfigureAwait(false);
-        if (readKey() != key) return Unavailable("The Codex LB API key changed before the usage request.");
+        if (readKey() != key) return unavailable("The Codex LB API key changed before the usage request.", null);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
@@ -35,19 +53,43 @@ public sealed class CodexLbUsage(HttpClient http, Func<string?> readKey) : IDisp
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                return Unavailable("Codex LB did not return usage for the configured API key.");
+                return unavailable("Codex LB did not return usage for the configured API key.", key);
 
             await response.Content.LoadIntoBufferAsync(MaxResponseBytes, timeout.Token).ConfigureAwait(false);
             await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             using var json = await JsonDocument.ParseAsync(body, new JsonDocumentOptions { MaxDepth = 16 }, timeout.Token).ConfigureAwait(false);
-            if (readKey() != key) return Unavailable("The Codex LB API key changed during the usage request.");
-            return Project(json.RootElement);
+            if (readKey() != key) return unavailable("The Codex LB API key changed during the usage request.", null);
+            return project(json.RootElement, key!);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException or OperationCanceledException)
         {
             ct.ThrowIfCancellationRequested();
-            return Unavailable("Usage limits could not be read from the active Codex LB provider. Retry.");
+            return unavailable("Usage limits could not be read from the active Codex LB provider. Retry.", key);
         }
+    }
+
+    internal static UsageLimitContinuationReadiness ContinuationReadiness(JsonElement payload, string authority, long now)
+    {
+        var pool = Field(payload, "account_pool_usage");
+        var primary = PoolWindow(Field(pool, "primary"), 300);
+        var secondary = PoolWindow(Field(pool, "secondary"), WeeklyMinutes);
+        var rows = Field(payload, "limits");
+        if (primary is null || secondary is null || rows.ValueKind != JsonValueKind.Array)
+            return new(null, null, authority);
+        if (primary.RemainingPercent == 0 || secondary.RemainingPercent == 0)
+            return new(false, null, authority);
+
+        var exhausted = new List<LimitWindow>();
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (Text(Field(row, "source")) is not { } source) return new(null, null, authority);
+            if (source != "api_key_limit") continue;
+            if (KeyWindow(row, 0)?.Primary is not { } window) return new(null, null, authority);
+            if (window.RemainingPercent == 0) exhausted.Add(window);
+        }
+        if (exhausted.Count == 0) return new(true, null, authority);
+        var reset = exhausted.All(window => window.ResetsAt > now) ? exhausted.Max(window => window.ResetsAt) : null;
+        return new(false, reset, authority);
     }
 
     private static LimitMeasurements Project(JsonElement payload)

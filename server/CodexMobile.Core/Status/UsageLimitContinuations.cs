@@ -20,9 +20,10 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
     private Dictionary<string, Watch>? watches;
 
     private sealed record Watch(string ThreadId, string TurnId, string Epoch, string AccountEpoch, string DeviceId,
-        string Status, long? ResetAt, long UpdatedAt, bool Attempted = false);
+        string Status, long? ResetAt, long UpdatedAt, bool Attempted = false, string? QuotaAuthority = null, bool ObservedExhaustion = false);
 
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
+    public bool CanWatch => source is IUsageLimitContinuationSource;
 
     public async Task<UsageLimitContinuationPage> ReadAsync(string id, string epoch, CancellationToken ct)
     {
@@ -61,7 +62,7 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
             if (all.Values.Count(row => row.Status == "waiting" && row.ThreadId != id) >= PendingLimit)
                 throw new ApiFault(409, "usage_limit_watch_full", "Cancel an existing usage-limit continuation before scheduling another chat.");
             var next = new Watch(id, turnId, context.Epoch, authorization.Identity.AccountEpoch, device, "waiting",
-                FutureReset(readiness.ResetAt), Now);
+                FutureReset(readiness.ResetAt), Now, QuotaAuthority: readiness.QuotaAuthority, ObservedExhaustion: readiness.Allowed == false);
             await SaveAsync(all, id, next).ConfigureAwait(false);
             return Page(next);
         }
@@ -121,9 +122,17 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
                 return;
             }
             var readiness = await usage.CheckUsageLimitContinuationAsync(watch.ThreadId, watch.TurnId, watch.Epoch, ct).ConfigureAwait(false);
-            if (readiness.Allowed != true)
+            if (watch.QuotaAuthority != readiness.QuotaAuthority)
             {
-                await UpdateAsync(watch, "waiting", FutureReset(readiness.ResetAt), ct).ConfigureAwait(false);
+                await UpdateAsync(watch, "stale", null, ct).ConfigureAwait(false);
+                return;
+            }
+            // A key/pool snapshot is a measurement, not an ordinary-usage
+            // permission. Observe its exhausted state before trying once.
+            if (readiness.Allowed != true || watch.QuotaAuthority is not null && !watch.ObservedExhaustion)
+            {
+                await UpdateAsync(watch, "waiting", FutureReset(readiness.ResetAt), ct,
+                    watch.ObservedExhaustion || readiness.Allowed == false).ConfigureAwait(false);
                 return;
             }
             await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -143,10 +152,11 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
             // The journal drains admitted work and keeps unknown outcomes fenced. Do
             // not abandon its result or the in-flight watch when the timer stops.
             ct.ThrowIfCancellationRequested();
-            var result = await turns.ContinueAfterUsageLimitAsync(watch.ThreadId, watch.TurnId, context, usage, CancellationToken.None).ConfigureAwait(false);
+            var result = await turns.ContinueAfterUsageLimitAsync(watch.ThreadId, watch.TurnId, context, usage,
+                CancellationToken.None, watch.QuotaAuthority).ConfigureAwait(false);
             await SettleAsync(watch, result).ConfigureAwait(false);
         }
-        catch (ApiFault error) when (error.Code is "turn_continuation_stale" or "not_supported" || error.Status is 403 or 404)
+        catch (ApiFault error) when (error.Code is "turn_continuation_stale" or "usage_limit_authority_changed" or "not_supported" || error.Status is 403 or 404)
         {
             await UpdateAsync(watch, "stale", null, ct).ConfigureAwait(false);
         }
@@ -178,15 +188,19 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
         return UpdateAsync(watch, result.Status == CommandState.Accepted ? "resumed" : "uncertain", null, CancellationToken.None);
     }
 
-    private async Task UpdateAsync(Watch watch, string status, long? resetAt, CancellationToken ct)
+    private async Task UpdateAsync(Watch watch, string status, long? resetAt, CancellationToken ct, bool? observedExhaustion = null)
     {
-        if (watch.Status == status && watch.ResetAt == resetAt) return;
+        var exhausted = observedExhaustion ?? watch.ObservedExhaustion;
+        if (watch.Status == status && watch.ResetAt == resetAt && watch.ObservedExhaustion == exhausted) return;
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var all = watches!;
             if (ReferenceEquals(all.GetValueOrDefault(watch.ThreadId), watch))
-                await SaveAsync(all, watch.ThreadId, watch with { Status = status, ResetAt = resetAt, UpdatedAt = Now }).ConfigureAwait(false);
+                await SaveAsync(all, watch.ThreadId, watch with
+                {
+                    Status = status, ResetAt = resetAt, UpdatedAt = Now, ObservedExhaustion = exhausted
+                }).ConfigureAwait(false);
         }
         finally { gate.Release(); }
     }

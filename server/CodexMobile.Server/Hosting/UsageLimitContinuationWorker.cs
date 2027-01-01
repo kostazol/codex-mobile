@@ -6,12 +6,17 @@ public sealed class UsageLimitContinuationWorker(UsageLimitContinuations continu
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        if (!continuations.CanWatch) return;
+        try
         {
-            try { await continuations.ProcessAsync(stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch { logger.LogWarning("The PC could not check pending usage-limit continuations."); }
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
+                try { await continuations.ProcessAsync(stoppingToken); }
+                catch (Exception error) when (error is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                { logger.LogWarning("The PC could not check pending usage-limit continuations."); }
+            }
         }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 }

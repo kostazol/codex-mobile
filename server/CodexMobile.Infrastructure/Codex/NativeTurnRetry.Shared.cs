@@ -58,12 +58,13 @@ public sealed partial class NativeTurnRetry
             if (readQuota is not null)
             {
                 var target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
-                var loaded = NativeThreadReads.QuietRuntime(target, "idle");
-                if (!loaded && !NativeThreadReads.QuietRuntime(target, "notLoaded")) throw UsageLimitWriterBusy();
+                var runtime = await RequireUsageLimitRuntimeAsync(id, target, scope, token).ConfigureAwait(false);
+                var loaded = runtime != "notLoaded";
                 await RequireUsageLimitQuotaAsync(scope, loaded ? id : null, readQuota, token).ConfigureAwait(false);
                 await RequireUsageLimitWorkSettledAsync(id, scope, token).ConfigureAwait(false);
                 target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
-                if (!NativeThreadReads.QuietRuntime(target, loaded ? "idle" : "notLoaded")) throw UsageLimitWriterBusy();
+                if (!NativeThreadReads.QuietRuntime(target, runtime)) throw UsageLimitWriterBusy();
+                if (runtime == "systemError") await RequireUsageLimitRuntimeAsync(id, target, scope, token).ConfigureAwait(false);
                 return loaded;
             }
             var thread = await NativeThreadReads.Metadata(context, scope, id, token).ConfigureAwait(false);

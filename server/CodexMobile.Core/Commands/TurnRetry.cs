@@ -61,8 +61,10 @@ public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
         ExecuteAsync(id, turnId, context, ct, continueInterrupted ? "continue_interrupted_turn" : "retry_turn", continueInterrupted
             ? source.PrepareTurnContinuationAsync : source.PrepareTurnRetryAsync);
 
-    public Task<CommandResult> ContinueAfterUsageLimitAsync(string id, string turnId, CommandContext context, IUsageLimitContinuationSource usage, CancellationToken ct) =>
-        ExecuteAsync(id, turnId, context, ct, UsageLimitContinuation, usage.PrepareUsageLimitContinuationAsync);
+    public Task<CommandResult> ContinueAfterUsageLimitAsync(string id, string turnId, CommandContext context,
+        IUsageLimitContinuationSource usage, CancellationToken ct, string? quotaAuthority = null) =>
+        ExecuteAsync(id, turnId, context, ct, UsageLimitContinuation,
+            (thread, turn, epoch, token) => usage.PrepareUsageLimitContinuationAsync(thread, turn, epoch, token, quotaAuthority));
 
     public Task<CommandResult?> ReadUsageLimitContinuationReceiptAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
         ReplayAsync(id, turnId, context, ct, UsageLimitContinuation);
