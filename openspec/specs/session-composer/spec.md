@@ -210,6 +210,7 @@ turn and use `thread/sample` on loaded chats.
 - **GIVEN** the native Windows thread reports the exact active rollout using an extended-length local drive path
 - **WHEN** Bridge reads the settings of the specified completed turn
 - **THEN** Bridge verifies the same local session boundary and returns the settings of that turn
+- **AND** a resumed rollout with the same thread ID and a native UUID suffix is supported after validating its header.
 
 #### Scenario: Open a completed reply from a notification
 

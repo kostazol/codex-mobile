@@ -1,5 +1,12 @@
 # Local operation
 
+## Settings from resumed rollouts in Bridge 0.11.171
+
+App Server 0.180.0 can report an active rollout with a second UUID after
+the thread ID. Bridge now verifies that filename and the exact thread ID in
+its header. Prediction and history reads can recover the recorded model
+and reasoning effort from the resumed rollout. The Android APK is unchanged.
+
 ## Machine-wide automatic continuation in 0.11.170
 
 Windows Bridge and Android computer settings share a default-off value stored

@@ -90,6 +90,10 @@ public sealed class NativeComposerPredictionHttpTests
     [InlineData("missing-effort")]
     [InlineData("conflicting-context")]
     [InlineData("outside-storage")]
+    [InlineData("resumed-rollout")]
+    [InlineData("resumed-other-thread")]
+    [InlineData("resumed-wrong-header")]
+    [InlineData("resumed-invalid-suffix")]
     [InlineData("windows-extended-drive")]
     [InlineData("windows-extended-unc")]
     [InlineData("windows-extended-outside-storage")]
@@ -101,10 +105,18 @@ public sealed class NativeComposerPredictionHttpTests
         using var profile = new TestDirectory();
         var directory = Path.Combine(profile.Root, evidence is "outside-storage" or "windows-extended-outside-storage" ? "outside" : "sessions");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "rollout-fixture.jsonl");
+        const string segment = "11111111-2222-4333-8444-555555555555";
+        var filename = evidence switch
+        {
+            "resumed-rollout" or "resumed-wrong-header" => $"rollout-2026-12-31T18-17-08-fixture_{segment}.jsonl",
+            "resumed-other-thread" => $"rollout-2026-12-31T18-17-08-other_{segment}.jsonl",
+            "resumed-invalid-suffix" => "rollout-2026-12-31T18-17-08-fixture_invalid.jsonl",
+            _ => "rollout-fixture.jsonl"
+        };
+        var path = Path.Combine(directory, filename);
         var records = new List<string>
         {
-            """{"type":"session_meta","payload":{"id":"fixture"}}""",
+            JsonSerializer.Serialize(new { type = "session_meta", payload = new { id = evidence == "resumed-wrong-header" ? "other" : "fixture" } }),
             Context("older-turn", "older-model", "high"),
             Context(evidence == "other-turn" ? "another-turn" : turnId, "previous-model", evidence == "missing-effort" ? null : "medium")
         };
@@ -116,6 +128,7 @@ public sealed class NativeComposerPredictionHttpTests
         var nativePath = evidence switch
         {
             "windows-extended-drive" or "windows-extended-outside-storage" => @"\\?\" + path,
+            "resumed-rollout" when OperatingSystem.IsWindows() => @"\\?\" + path,
             "windows-extended-unc" => @"\\?\UNC\localhost\sessions\rollout-fixture.jsonl",
             "windows-extended-traversal" => @"\\?\" + Path.Combine(directory, "child", "..", Path.GetFileName(path)),
             _ => path
@@ -146,7 +159,7 @@ public sealed class NativeComposerPredictionHttpTests
         server.UseRealHttp();
         using var phone = (await server.Phone()).Client;
 
-        var settingsVerified = evidence is "matched" or "long-reply" ||
+        var settingsVerified = evidence is "matched" or "long-reply" or "resumed-rollout" ||
             (evidence == "windows-extended-drive" && OperatingSystem.IsWindows());
         var expected = new ComposerPrediction(turnId, "Check the results.", settingsVerified ? new("previous-model", "medium") : null);
         Assert.Equal(expected, await Predict(phone, turnId, ct));
@@ -164,7 +177,7 @@ public sealed class NativeComposerPredictionHttpTests
         using var profile = new TestDirectory();
         var directory = Path.Combine(profile.Root, "sessions");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "rollout-fixture.jsonl");
+        var path = Path.Combine(directory, "rollout-2026-12-31T18-17-08-fixture_11111111-2222-4333-8444-555555555555.jsonl");
         await File.WriteAllLinesAsync(path, [
             """{"type":"session_meta","payload":{"id":"fixture"}}""",
             """{"type":"turn_context","payload":{"turn_id":"turn-1","model":"previous-model","effort":"medium"}}"""

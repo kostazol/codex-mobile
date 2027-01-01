@@ -1023,7 +1023,9 @@ focusing the field makes the suggestion an ordinary draft.
 The composer shows the verified model and reasoning effort before the user sends
 the unchanged suggestion with its regular arrow. The Bridge accepts the native Windows
 extended-length drive form of the active rollout path within the same local
-session boundary. Android identifies the reason when direct send is disabled
+session boundary. Resumed rollout names can include a native UUID suffix after
+the exact thread ID. The rollout header must still identify that thread.
+Android identifies the reason when direct send is disabled
 and keeps the edit action available for the current suggestion. It submits a
 text-only request with
 `delivery: "prediction"`, `predictionTurnId`, `model` and `effort`, using the

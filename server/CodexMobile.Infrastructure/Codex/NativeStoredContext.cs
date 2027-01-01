@@ -49,10 +49,26 @@ public sealed partial class NativeStoredContext(string profileHome)
         if (Text(Field(thread, "id")) != id || nativePath is null || !HistoricalMediaReader.SafeLocalPath(nativePath) || !Path.IsPathFullyQualified(nativePath)) return null;
         var path = Path.GetFullPath(nativePath);
         var filename = Path.GetFileName(path);
-        if (!filename.StartsWith("rollout-", StringComparison.Ordinal) || !filename.EndsWith("-" + id + ".jsonl", StringComparison.Ordinal)) return null;
+        if (!MatchesRolloutFilename(filename, id)) return null;
         var root = sessionDirectories.FirstOrDefault(directory => HistoricalMediaReader.Inside(directory, path));
         if (root is null || requireActiveSession && root != sessionDirectories[0]) return null;
         return (root, path);
+    }
+
+    private static bool MatchesRolloutFilename(string filename, string id)
+    {
+        const string extension = ".jsonl";
+        if (!filename.StartsWith("rollout-", StringComparison.Ordinal) || !filename.EndsWith(extension, StringComparison.Ordinal)) return false;
+        var stem = filename.AsSpan(0, filename.Length - extension.Length);
+        var threadSuffix = "-" + id;
+        if (stem.EndsWith(threadSuffix, StringComparison.Ordinal)) return true;
+
+        // A resumed native session names its rollout with a second identifier.
+        // The caller still verifies the exact thread ID in the rollout header.
+        var separator = stem.LastIndexOf('_');
+        return separator >= 0 && stem.Length - separator == 37 &&
+            stem[..separator].EndsWith(threadSuffix, StringComparison.Ordinal) &&
+            Guid.TryParseExact(stem[(separator + 1)..], "D", out _);
     }
 
     private static async Task<bool> MatchesHeaderAsync(StableMediaFile file, string id, CancellationToken ct)
