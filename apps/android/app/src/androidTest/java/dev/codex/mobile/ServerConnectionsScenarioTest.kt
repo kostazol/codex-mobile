@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -121,20 +122,17 @@ class ServerConnectionsScenarioTest {
         val active = Pc("active")
         val laptop = Pc("laptop").apply { reachability.set(ComputerReachability.Unreachable) }
         val replacement = "https://new-laptop.example.invalid"
-        val proof = laptop.session.copy(deviceId = "new-address-proof", accessToken = "proof-access")
-        val revoked = AtomicBoolean()
+        val operations = ConcurrentLinkedQueue<String>()
         val replacementApi = object : MobileApi by laptop.api {
             override suspend fun computerReachability() = ComputerReachability.Reachable
-            override suspend fun pair(secret: String, operationId: String): Session {
-                assertEquals(laptop.enrollmentCode, secret)
-                return proof
-            }
-            override suspend fun logout(token: String) {
-                assertEquals(proof.accessToken, token)
-                revoked.set(true)
+            override suspend fun addressProof(deviceId: String, challenge: String): String {
+                assertEquals(laptop.session.deviceId, deviceId)
+                operations += "prove-address"
+                return serverAddressProof(replacement, laptop.session, challenge)
             }
             override suspend fun refresh(token: String, operationId: String): Session {
                 assertEquals(laptop.session.refreshToken, token)
+                operations += "refresh-existing"
                 return laptop.session
             }
         }
@@ -164,14 +162,17 @@ class ServerConnectionsScenarioTest {
             }
             awaitStatus(R.string.settings_computer_unreachable)
             compose.onNodeWithTag("server-edit-address").performScrollTo().assertIsEnabled().performClick()
-            compose.onNodeWithTag("server-input").assertTextContains(laptop.origin).performTextReplacement(replacement)
-            compose.onNodeWithTag("secret-input").performTextReplacement(laptop.enrollmentCode)
-            compose.onNodeWithTag("pair-button").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("secret-input").assertDoesNotExist()
+            compose.onNodeWithTag("pair-mode-link").assertDoesNotExist()
+            compose.onNodeWithTag("server-address-input").assertTextContains(laptop.origin).performTextReplacement(replacement)
+            compose.onNodeWithTag("server-address-save").assertIsDisplayed().assertIsEnabled().performClick()
             compose.waitUntil(5000) { controller.state.value.serverAddress(laptop.origin) == replacement }
             compose.onNodeWithTag("server-address-dialog").assertDoesNotExist()
             compose.onNode(hasText(replacement)).assertIsDisplayed()
             awaitStatus(R.string.settings_computer_reachable)
-            assertTrue(revoked.get())
+            assertEquals(listOf("prove-address", "refresh-existing"), operations.toList())
+            assertEquals(0, laptop.pairCount.get())
+            assertEquals(0, laptop.logoutCount.get())
             assertEquals(active.origin, controller.state.value.serverUrl)
             assertEquals(FIRST_DRAFT, controller.state.value.draft)
             assertEquals(laptop.session, store.saved.inactiveServers.single().session)

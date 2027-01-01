@@ -93,12 +93,12 @@ the established anonymous device-authentication rejection on `GET /v1/session`
 also identifies a reachable PC server. The label describes the phone's
 connection to the Bridge. Desktop application status stays in the PC details.
 
-The saved PC details can change its HTTPS address using a one-use enrollment
-code from that PC. Android verifies the host and account using the new code,
-revokes the resulting temporary device, then refreshes the existing pairing at
-the verified address. It saves the address separately from the original profile
-key, preserving the existing device ID, draft scopes, operation receipts and
-notification binding. The same API v1 routes work when the old address is unreachable.
+The saved PC details can change its HTTPS address using the existing pairing.
+Android requests a fresh proof at the new address before sending its existing
+refresh credential there. Bridge proves the address configured on the PC
+independently of request headers. The app saves the address separately from
+the original profile key, preserving the device ID, draft scopes, operation
+receipts and notification binding. The old address can be unreachable.
 
 Errors retain `error`, `message` and `retryable`, with optional
 `requiredAction: "adapt_pc_server"` only for confirmed Desktop incompatibility.
@@ -963,6 +963,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 |---|---|---|
 | GET `/healthz` | public | Only health and API major; no account or session data |
 | POST `/v1/auth/pair` | rate-limited one-use PC secret | `Session`; body: secret, deviceName, operationId (UUID) |
+| POST `/v1/auth/address-proof` | rate-limited public, read-only | `{proof}`; body: deviceId, challenge (lowercase UUIDv4) |
 | POST `/v1/auth/refresh` | rate-limited permanent device credential | `Session`; body: refreshToken, operationId |
 | POST `/v1/auth/logout` | Bearer access | Revoke this device; 204 |
 | GET `/v1/session` | Bearer access | `Identity` and capabilities |

@@ -10,12 +10,13 @@
     <string name="servers_name_invalid">Enter a single line of up to %1$d characters.</string>
     <string name="servers_rename_failed">Could not save the computer name. Try again.</string>
     <string name="servers_edit_address">Change address</string>
-    <string name="servers_edit_address_hint">Enter the new address and a one-time code from this computer, or scan its new QR code.</string>
-    <string name="servers_save_address">Verify and save</string>
-    <string name="servers_address_owner_mismatch">The new address does not match the saved computer and account.</string>
+    <string name="servers_save_address">Save</string>
+    <string name="servers_address_owner_mismatch">The new address could not be verified for this computer. Check the phone HTTPS address in Bridge.</string>
     <string name="servers_address_in_use">That address belongs to another saved computer.</string>
     <string name="servers_address_unchanged">Enter a different address for this computer.</string>
     <string name="servers_address_pairing_missing">The computer no longer recognizes the saved pairing.</string>
+    <string name="servers_address_proof_unsupported">This address does not support verification. Check it or update Bridge.</string>
+    <string name="servers_address_origin_unconfigured">Set the new phone HTTPS address in Bridge, then try again.</string>
     <string name="servers_switch_failed">Could not switch computers. Try again.</string>
     <string name="servers_already_active">This computer is already active.</string>
     <string name="servers_pair_by_link">QR or link</string>

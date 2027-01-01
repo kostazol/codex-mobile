@@ -1,6 +1,5 @@
 package dev.codex.mobile
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -182,31 +181,54 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         } })
 }
 
-@Composable internal fun EditServerAddressDialog(state: ScreenState, origin: String, submit: (String, String) -> Unit,
+@Composable internal fun EditServerAddressDialog(state: ScreenState, origin: String, submit: (String) -> Unit,
     close: () -> Unit) {
     val original = rememberSaveable(origin) { state.serverAddress(origin) }
+    var address by rememberSaveable(origin) { mutableStateOf(original) }
     val current = state.serverAddress(origin)
     LaunchedEffect(current, state.pairing) {
         if (!state.pairing && current != original) close()
     }
     val dismiss = { if (!state.pairing) close() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val canSave = state.canChangeSavedComputers && address.isNotBlank() && address.trim() != original
+    val save: () -> Unit = {
+        if (canSave) {
+            keyboard?.hide()
+            submit(address)
+        }
+    }
     AlertDialog(modifier = Modifier.testTag("server-address-dialog"), onDismissRequest = dismiss,
+        properties = DialogProperties(dismissOnBackPress = !state.pairing, dismissOnClickOutside = !state.pairing),
         title = { Text(stringResource(R.string.servers_edit_address)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.servers_edit_address_hint), style = MaterialTheme.typography.bodyMedium)
-                PairServerForm(state, original, submit, startWithLink = false, submitLabel = R.string.servers_save_address)
+                OutlinedTextField(address, { address = it },
+                    label = { Text(stringResource(R.string.ui_https_server)) },
+                    enabled = state.canChangeSavedComputers, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                    modifier = Modifier.fillMaxWidth().testTag("server-address-input"))
+                state.pairError?.let {
+                    Text(userErrorText(it), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("server-address-error"))
+                }
             }
         },
         confirmButton = {
+            TextButton(onClick = save, enabled = canSave, modifier = Modifier.testTag("server-address-save")) {
+                if (state.pairing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Text(stringResource(R.string.servers_save_address))
+            }
+        },
+        dismissButton = {
             TextButton(onClick = dismiss, enabled = !state.pairing) { Text(stringResource(R.string.ui_cancel)) }
         })
 }
 
 @Composable internal fun PairServerForm(state: ScreenState, initialOrigin: String, pair: (String, String) -> Unit,
-    startWithLink: Boolean = true, @StringRes submitLabel: Int = R.string.ui_pair,
     cleanup: @Composable () -> Unit = {}) {
-    var useLink by rememberSaveable { mutableStateOf(startWithLink) }
+    var useLink by rememberSaveable { mutableStateOf(true) }
     var server by rememberSaveable { mutableStateOf(initialOrigin.ifEmpty { "https://" }) }
     var secret by remember { mutableStateOf("") }
     var invitation by remember { mutableStateOf<PhonePairingLink?>(null) }
@@ -302,7 +324,7 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(28.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("pair-button")) {
             if (state.pairing || state.serverSwitchBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Text(stringResource(submitLabel))
+            else Text(stringResource(R.string.ui_pair))
         }
     }
     if (!useLink) Text(stringResource(R.string.ui_pair_note),

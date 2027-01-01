@@ -142,6 +142,12 @@ address and the one-use code within five minutes. Open the Mac connection and
 check that its chats load. Keep the enrollment code out of screenshots and
 support logs.
 
+To move an existing pairing to a new address, start the updated server with
+`CODEX_MOBILE_PUBLIC_ORIGIN=https://mac.example.com ./start.sh run`, using
+your new HTTPS origin. On Android 0.11.173 or later, open **Settings →
+Computers → the saved Mac → Change address** and enter that same address.
+The app verifies it with the existing pairing.
+
 ## Updates
 
 Keep `~/Library/Application Support/Codex Mobile/server-state` across updates

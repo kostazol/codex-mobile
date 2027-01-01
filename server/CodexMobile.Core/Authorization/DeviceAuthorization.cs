@@ -16,6 +16,7 @@ public sealed class DeviceAuthorization(IPrivateDocuments documents, TimeProvide
     public const int RateWindowMs = 60000;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> denied = new(StringComparer.Ordinal);
+    private readonly byte[] unrecognizedAddressProofKey = RandomNumberGenerator.GetBytes(32);
     private readonly Dictionary<string, CachedSession> replies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RateWindow> rates = new(StringComparer.Ordinal);
     private readonly object replyLock = new(), rateLock = new();
@@ -184,6 +185,25 @@ public sealed class DeviceAuthorization(IPrivateDocuments documents, TimeProvide
         }
         finally { gate.Release(); }
     }
+
+    public AddressProof ProveAddress(AddressProofRequest request, string configuredOrigin)
+    {
+        var state = State;
+        var device = state.Devices.FirstOrDefault(value => value.Id == request.DeviceId && Available(value));
+        // Keep the response shape the same for unknown and revoked devices.
+        var key = device is null ? unrecognizedAddressProofKey : Convert.FromHexString(device.RefreshHash);
+        try
+        {
+            var message = string.Join('\n', "codex-mobile/address-proof/v1", configuredOrigin, state.ServerId,
+                state.AccountEpoch, request.DeviceId, request.Challenge);
+            return new(Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(message))));
+        }
+        finally
+        {
+            if (device is not null) CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
     public DeviceInfo[] Devices() => State.Devices.Where(Available).Select(d => new DeviceInfo(d.Id, d.Name, d.RefreshExpiresAt)).ToArray();
     public async Task RevokeAsync(string id, CancellationToken cancellationToken = default)
     {

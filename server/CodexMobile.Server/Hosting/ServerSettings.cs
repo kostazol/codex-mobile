@@ -17,6 +17,7 @@ public sealed class ServerSettings
     public int[] ProtectedPorts { get; init; } = [8787, 8789];
     public bool Maintenance { get; init; } = true;
     public string? PushRelay { get; init; }
+    public string? PublicOrigin { get; init; }
     public bool HostControlEnabled { get; init; }
     public MobileListenerOptions? MobileListener { get; init; }
 
@@ -41,6 +42,8 @@ public sealed class ServerSettings
         if (ProtectedStateDirectories.Any(directory => PrivateDirectory.Overlaps(root, directory) && !(production && string.Equals(root, PrivateDirectory.Normalize(directory), comparison))))
             throw new InvalidDataException("State overlaps another protected deployment.");
         if (!string.IsNullOrEmpty(PushRelay)) CodexMobile.Core.Push.PushBridge.ValidateRelay(PushRelay);
+        if (PublicOrigin is not null && AddressProofOrigin.Normalize(PublicOrigin, allowLoopbackHttp: !production) is null)
+            throw new InvalidDataException("Set the public phone address to a valid HTTPS origin.");
         MobileListener?.Validate();
     }
     public string Url => $"http://{IPAddress.Loopback}:{Port}";

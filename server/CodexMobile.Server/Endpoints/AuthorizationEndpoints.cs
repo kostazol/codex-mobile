@@ -5,6 +5,7 @@ using CodexMobile.Core.Codex;
 using CodexMobile.Core;
 using System.Text.Json;
 using CodexMobile.Core.Commands;
+using CodexMobile.Server.Hosting;
 using CodexMobile.Server.Http;
 
 namespace CodexMobile.Server.Endpoints;
@@ -38,6 +39,20 @@ public static class AuthorizationEndpoints
             var result = await auth.RefreshAsync(input, source.Identity, http.RequestAborted);
             await source.RequireAsync(epoch, http.RequestAborted);
             return result;
+        }).AllowAnonymous();
+        login.MapPost("/address-proof", async (HttpContext http, DeviceAuthorization auth, ServerSettings settings) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            auth.Rate("address-proof:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown"), maximum: 60);
+            var body = await RequestFields.LimitedJsonAsync(http.Request, 1024, http.RequestAborted);
+            var input = body.Deserialize<AddressProofRequest>(ApiJson.Requests) ?? throw ApiFault.InvalidRequest();
+            if (input.DeviceId.Length is < 1 or > 128 || input.DeviceId.Any(char.IsControl) ||
+                input.Challenge.Length != 36 || !Guid.TryParseExact(input.Challenge, "D", out var challenge) ||
+                input.Challenge != challenge.ToString("D") || input.Challenge[14] != '4' ||
+                input.Challenge[19] is not ('8' or '9' or 'a' or 'b')) throw ApiFault.InvalidRequest();
+            var origin = AddressProofOrigin.Read(settings) ?? throw new ApiFault(409, "address_origin_unconfigured",
+                "Set the phone HTTPS address on the PC before changing it on the phone.");
+            return auth.ProveAddress(input, origin);
         }).AllowAnonymous();
         login.MapPost("/logout", async (HttpContext http, DeviceAuthorization auth) =>
         {

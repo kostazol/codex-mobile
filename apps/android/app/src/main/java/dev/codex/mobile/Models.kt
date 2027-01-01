@@ -360,6 +360,8 @@ interface MobileApi {
     suspend fun goal(token: String, id: String): GoalPage = throw ApiFailure(501, "Update the backend to manage goals.")
     suspend fun mutateGoal(token: String, id: String, body: GoalMutation): CommandResult = throw ApiFailure(501, "Goal controls are unavailable.")
     suspend fun pair(secret: String, operationId: String): Session
+    suspend fun addressProof(deviceId: String, challenge: String): String =
+        throw ApiFailure(501, FAILURE_ADDRESS_PROOF_UNSUPPORTED, code = "address_proof_unsupported")
     suspend fun refresh(token: String, operationId: String): Session
     suspend fun identity(token: String): Identity
     suspend fun chats(token: String, cursor: String? = null, revision: String? = null): Reply<ChatPage>

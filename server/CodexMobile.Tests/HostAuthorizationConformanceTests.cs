@@ -1,9 +1,14 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CodexMobile.Contracts;
 using CodexMobile.Core.Codex;
+using CodexMobile.Server.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -111,5 +116,74 @@ public sealed class HostAuthorizationConformanceTests
         var expectedName = oldState.RootElement.GetProperty("devices").EnumerateArray().Single(row => row.GetProperty("id").GetString() == original.DeviceId).GetProperty("name").GetString();
         Assert.Equal(expectedName, parsed.RootElement.GetProperty("devices").EnumerateArray().Single(row => row.GetProperty("id").GetString() == original.DeviceId).GetProperty("name").GetString());
         await File.WriteAllTextAsync(Path.Combine(Fixtures, "auth-csharp-bridge.json"), JsonSerializer.Serialize(new { state = Convert.ToBase64String(state), session = refreshed }, ApiJson.Wire), ct);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task AddressProofBindsExistingPairingToTheConfiguredOriginUntilRevoked()
+    {
+        const string configuredOrigin = "https://bridge.example.test:8443";
+        const string alternateHost = "other.example.test:9443";
+        var ct = TestContext.Current.CancellationToken;
+        using var corpus = await Corpus(ct);
+        using var home = new TestDirectory();
+        Directory.CreateDirectory(home.Root);
+        var issued = corpus.RootElement.GetProperty("issued");
+        var paired = issued.GetProperty("session").Deserialize<DeviceSession>(ApiJson.Wire)!;
+        var devicesPath = Path.Combine(home.Root, "devices.json");
+        await File.WriteAllBytesAsync(devicesPath, Convert.FromBase64String(issued.GetProperty("state").GetString()!), ct);
+        await using var host = Host(corpus.RootElement, home.Root);
+        var fixture = host.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Bff:DeploymentMode"] = nameof(ServerDeploymentMode.Preview),
+                ["Bff:PublicOrigin"] = configuredOrigin
+            })));
+        fixture.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        using var client = fixture.CreateClient();
+        using var pc = fixture.CreateClient();
+        pc.DefaultRequestHeaders.Add("x-pc-admin", fixture.Services.GetRequiredService<ServerLifetime>().AdminToken);
+        var before = await File.ReadAllBytesAsync(devicesPath, ct);
+        var availableBefore = await pc.GetStringAsync("/internal/devices", ct);
+
+        string ExpectedProof(string origin, string challenge)
+        {
+            var message = string.Join('\n', "codex-mobile/address-proof/v1", origin, paired.ServerId,
+                paired.AccountEpoch, paired.DeviceId, challenge);
+            var key = SHA256.HashData(Encoding.UTF8.GetBytes(paired.RefreshToken));
+            return Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(message)));
+        }
+
+        async Task<string> RequestProof(string challenge)
+        {
+            using var response = await client.PostAsJsonAsync("/v1/auth/address-proof",
+                new AddressProofRequest(paired.DeviceId, challenge), ApiJson.Wire, ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var proof = await response.Content.ReadFromJsonAsync<AddressProof>(ApiJson.Wire, ct);
+            return Assert.IsType<AddressProof>(proof).Proof;
+        }
+
+        var challenge = Guid.NewGuid().ToString("D");
+        var firstProof = await RequestProof(challenge);
+        Assert.Equal(ExpectedProof(configuredOrigin, challenge), firstProof);
+
+        client.DefaultRequestHeaders.Host = alternateHost;
+        client.DefaultRequestHeaders.Add("Forwarded", $"proto=https;host=\"{alternateHost}\"");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", alternateHost);
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        var freshChallenge = Guid.NewGuid().ToString("D");
+        var freshProof = await RequestProof(freshChallenge);
+        Assert.Equal(ExpectedProof(configuredOrigin, freshChallenge), freshProof);
+        Assert.NotEqual(ExpectedProof("https://" + alternateHost, freshChallenge), freshProof);
+        Assert.NotEqual(firstProof, freshProof);
+        Assert.Equal(before, await File.ReadAllBytesAsync(devicesPath, ct));
+        Assert.Equal(availableBefore, await pc.GetStringAsync("/internal/devices", ct));
+
+        using var revocation = await pc.PostAsJsonAsync("/internal/revoke", new RevokeRequest(paired.DeviceId), ApiJson.Wire, ct);
+        Assert.Equal(HttpStatusCode.OK, revocation.StatusCode);
+        var revokedChallenge = Guid.NewGuid().ToString("D");
+        var revokedProof = await RequestProof(revokedChallenge);
+        Assert.Matches("^[0-9a-f]{64}$", revokedProof);
+        Assert.NotEqual(ExpectedProof(configuredOrigin, revokedChallenge), revokedProof);
     }
 }

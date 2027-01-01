@@ -11,6 +11,7 @@ class HttpApi(serverUrl: String, ioDispatcher: CoroutineDispatcher,
     private val transport = BridgeTransport(serverUrl, ioDispatcher, computationDispatcher)
 
     override suspend fun pair(secret: String, operationId: String): Session = transport.pair(secret, operationId)
+    override suspend fun addressProof(deviceId: String, challenge: String): String = transport.addressProof(deviceId, challenge)
     override suspend fun refresh(token: String, operationId: String): Session = transport.refresh(token, operationId)
     override suspend fun identity(token: String): Identity = transport.identity(token)
     override suspend fun logout(token: String) = transport.logout(token)

@@ -39,8 +39,12 @@ if [[ "$command" == run || "$command" == ui-run ]]; then
     # Keep host configuration from the calling shell out of this loopback listener.
     dotnet_host=(
         /usr/bin/env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}"
-        DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0 /usr/bin/arch -arm64
+        DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0
     )
+    if [[ -n "${CODEX_MOBILE_PUBLIC_ORIGIN:-}" ]]; then
+        dotnet_host+=("Bff__PublicOrigin=$CODEX_MOBILE_PUBLIC_ORIGIN")
+    fi
+    dotnet_host+=(/usr/bin/arch -arm64)
     candidates=(
         /usr/local/share/dotnet/dotnet "$HOME/.dotnet/dotnet"
         /opt/homebrew/bin/dotnet "$(command -v dotnet || :)"

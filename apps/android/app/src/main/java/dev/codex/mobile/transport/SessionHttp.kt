@@ -10,6 +10,20 @@ import kotlinx.serialization.json.intOrNull
 internal suspend fun BridgeTransport.pair(secret: String, operationId: String): Session =
     WireJson.decodeFromString(request("/v1/auth/pair", body = mapOf("secret" to secret, "deviceName" to "Android", "operationId" to operationId)).text)
 
+@Serializable private data class AddressProofReply(val proof: String)
+
+internal suspend fun BridgeTransport.addressProof(deviceId: String, challenge: String): String {
+    val reply = try {
+        request("/v1/auth/address-proof", body = mapOf("deviceId" to deviceId, "challenge" to challenge), responseBytes = 2048)
+    } catch (failure: ApiFailure) {
+        if (failure.status in setOf(404, 405, 501) || failure.code == "unauthorized") {
+            throw ApiFailure(failure.status, FAILURE_ADDRESS_PROOF_UNSUPPORTED, code = "address_proof_unsupported")
+        }
+        throw failure
+    }
+    return WireJson.decodeFromString<AddressProofReply>(reply.text).proof
+}
+
 internal suspend fun BridgeTransport.refresh(token: String, operationId: String): Session =
     WireJson.decodeFromString(request("/v1/auth/refresh", body = mapOf("refreshToken" to token, "operationId" to operationId)).text)
 

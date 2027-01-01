@@ -15,6 +15,8 @@ public sealed record Enrollment(string Secret, long ExpiresAt);
 public sealed record DeviceInfo(string Id, string Name, long ExpiresAt);
 public sealed record PairRequest(string Secret, string DeviceName, string OperationId);
 public sealed record RefreshRequest(string RefreshToken, string OperationId);
+public sealed record AddressProofRequest(string DeviceId, string Challenge);
+public sealed record AddressProof(string Proof);
 public sealed record RevokeRequest(string DeviceId);
 
 public sealed record Capabilities

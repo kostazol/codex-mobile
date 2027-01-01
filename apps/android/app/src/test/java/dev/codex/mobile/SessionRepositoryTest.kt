@@ -22,33 +22,35 @@ private open class RepositoryStore(var saved: SavedState) : PrivateStore {
 private open class RepositoryApi(val session: Session) : MobileApi {
     var refreshes = 0
     var pairs = 0
+    var logouts = 0
     override suspend fun pair(secret: String, operationId: String): Session { pairs++; return session }
     override suspend fun refresh(token: String, operationId: String): Session { refreshes++; return session }
     override suspend fun identity(token: String) = Identity(1, session.serverId, session.accountEpoch, session.capabilities)
     override suspend fun chats(token: String, cursor: String?, revision: String?) = Reply(ChatPage(1, emptyList(), emptyList(), revision = "empty", observedAt = 1000, activityCoverage = "complete"))
     override suspend fun history(token: String, id: String, cursor: String?, revision: String?) = Reply(HistoryPage(1, id, emptyList(), revision = "empty", observedAt = 1000))
-    override suspend fun logout(token: String) {}
+    override suspend fun logout(token: String) { logouts++ }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionRepositoryTest {
+    @Test fun addressProofUsesTheBridgeWireFormat() {
+        assertEquals("2e6448e96d71014a21fc1b32bff5a3aa3b755ec2ee4f29e624e225cedf4b11cd",
+            serverAddressProof("https://new.example.invalid", repositorySession("laptop"),
+                "75809129-d207-4165-89d0-350cb2c4afbf"))
+    }
+
     @Test fun changingAnOfflineComputersAddressRetainsItsPairingDraftAndPendingOperation() = runTest {
         val office = "https://office.example.invalid"
         val old = "https://old.example.invalid"
         val new = "https://new.example.invalid"
         val savedSession = repositorySession("laptop")
         val refreshed = savedSession.copy(accessToken = "rotated-access")
-        val probe = savedSession.copy(deviceId = "temporary", accessToken = "temporary-access")
         val operations = mutableListOf<String>()
         val replacement = object : RepositoryApi(refreshed) {
-            override suspend fun pair(secret: String, operationId: String): Session {
-                assertEquals("one-use-code", secret)
-                operations += "pair"
-                return probe
-            }
-            override suspend fun logout(token: String) {
-                assertEquals(probe.accessToken, token)
-                operations += "revoke-probe"
+            override suspend fun addressProof(deviceId: String, challenge: String): String {
+                assertEquals(savedSession.deviceId, deviceId)
+                operations += "prove-address"
+                return serverAddressProof(new, savedSession, challenge)
             }
             override suspend fun refresh(token: String, operationId: String): Session {
                 assertEquals(savedSession.refreshToken, token)
@@ -68,9 +70,11 @@ class SessionRepositoryTest {
         val apis = mapOf(office to RepositoryApi(officeSession), old to RepositoryApi(savedSession), new to replacement)
         val controller = MobileController(apis::getValue, store, backgroundScope, dispatcher, now = { 1000 })
         runCurrent()
-        controller.changeServerAddress(old, "$new/", "one-use-code")
+        controller.changeServerAddress(old, "$new/")
         runCurrent()
-        assertEquals(listOf("pair", "revoke-probe", "refresh-existing"), operations)
+        assertEquals(listOf("prove-address", "refresh-existing"), operations)
+        assertEquals(0, replacement.pairs)
+        assertEquals(0, replacement.logouts)
         assertEquals(office, controller.state.value.serverUrl)
         assertEquals("Office draft", controller.state.value.draft)
         assertEquals(new, controller.state.value.serverAddress(old))
@@ -92,22 +96,49 @@ class SessionRepositoryTest {
         val wrong = "https://wrong.example.invalid"
         val prior = repositorySession("laptop")
         val other = repositorySession("different")
-        var revokedProof = false
+        var proofs = 0
         val wrongApi = object : RepositoryApi(other) {
-            override suspend fun refresh(token: String, operationId: String): Session = error("Saved credential reached the wrong PC")
-            override suspend fun logout(token: String) { assertEquals(other.accessToken, token); revokedProof = true }
+            override suspend fun addressProof(deviceId: String, challenge: String): String {
+                assertEquals(prior.deviceId, deviceId)
+                proofs++
+                return serverAddressProof(old, prior, challenge)
+            }
         }
         val stored = SavedState(serverUrl = old, session = prior, drafts = mapOf("chat" to "Saved draft"))
         val store = RepositoryStore(stored)
         val controller = MobileController(mapOf(old to RepositoryApi(prior), wrong to wrongApi)::getValue,
             store, backgroundScope, StandardTestDispatcher(testScheduler), now = { 1000 })
         runCurrent()
-        controller.changeServerAddress(old, wrong, "one-use-code")
+        controller.changeServerAddress(old, wrong)
         runCurrent()
-        assertTrue(revokedProof)
+        assertEquals(1, proofs)
+        assertEquals(0, wrongApi.refreshes)
+        assertEquals(0, wrongApi.pairs)
+        assertEquals(0, wrongApi.logouts)
         assertEquals(FAILURE_ADDRESS_OWNER, controller.state.value.pairError)
         assertEquals(old, controller.state.value.serverAddress(old))
         assertEquals(stored, store.saved)
+    }
+
+    @Test fun changingAddressRequiresProofSupportBeforeRefreshingSavedPairing() = runTest {
+        val old = "https://old.example.invalid"
+        val new = "https://new.example.invalid"
+        val session = repositorySession("laptop")
+        val replacement = RepositoryApi(session)
+        val stored = SavedState(serverUrl = old, session = session)
+        val store = RepositoryStore(stored)
+        val controller = MobileController(mapOf(old to RepositoryApi(session), new to replacement)::getValue,
+            store, backgroundScope, StandardTestDispatcher(testScheduler), now = { 1000 })
+        runCurrent()
+        controller.changeServerAddress(old, new)
+        runCurrent()
+
+        assertEquals(FAILURE_ADDRESS_PROOF_UNSUPPORTED, controller.state.value.pairError)
+        assertEquals(old, controller.state.value.serverAddress(old))
+        assertEquals(stored, store.saved)
+        assertEquals(0, replacement.refreshes)
+        assertEquals(0, replacement.pairs)
+        assertEquals(0, replacement.logouts)
     }
 
     @Test fun changingTheActiveAddressKeepsTheCurrentWorkspace() = runTest {
@@ -115,14 +146,17 @@ class SessionRepositoryTest {
         val new = "https://new.example.invalid"
         val session = repositorySession("laptop")
         val replacement = object : RepositoryApi(session) {
-            override suspend fun pair(secret: String, operationId: String) = session.copy(deviceId = "proof-device")
+            override suspend fun addressProof(deviceId: String, challenge: String): String {
+                assertEquals(session.deviceId, deviceId)
+                return serverAddressProof(new, session, challenge)
+            }
         }
         val store = RepositoryStore(SavedState(serverUrl = old, session = session, selectedId = "chat",
             drafts = mapOf("chat" to "Current draft")))
         val controller = MobileController(mapOf(old to RepositoryApi(session), new to replacement)::getValue,
             store, backgroundScope, StandardTestDispatcher(testScheduler), now = { 1000 })
         runCurrent()
-        controller.changeServerAddress(old, new, "one-use-code")
+        controller.changeServerAddress(old, new)
         runCurrent()
         assertEquals(new, controller.state.value.serverAddress(old))
         assertEquals("chat", controller.state.value.selectedId)
@@ -130,6 +164,8 @@ class SessionRepositoryTest {
         assertEquals(listOf(old), controller.state.value.savedServers)
         assertEquals(session, store.saved.session)
         assertEquals(1, replacement.refreshes)
+        assertEquals(0, replacement.pairs)
+        assertEquals(0, replacement.logouts)
     }
 
     @Test fun projectPinsSurviveRestoreAndStayWithTheirSavedComputer() = runTest {

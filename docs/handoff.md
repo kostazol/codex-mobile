@@ -1,5 +1,14 @@
 # Local operation
 
+## Change a saved computer address without an enrollment code in 0.11.173
+
+The Android address editor only asks for the new HTTPS origin. Bridge verifies
+it against the existing pairing and its configured phone address before Android
+sends its saved refresh credential. The original profile and device ID retain
+drafts, pending operations and notifications. The previous address can be offline.
+Windows reads the origin from the managed Setup descriptor. The Mac launcher
+accepts `CODEX_MOBILE_PUBLIC_ORIGIN` for the same check.
+
 ## Edit a saved computer address in Android 0.11.172
 
 The computer details screen lets users change the HTTPS address with a QR code,

@@ -16,11 +16,22 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** Feature coordinators receive only the captured owner's authenticated API. */
 internal interface AuthorizedSession {
     suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T
     fun captureOwner(): () -> Unit = {}
+}
+
+internal fun serverAddressProof(address: String, session: Session, challenge: String): String {
+    val key = MessageDigest.getInstance("SHA-256").digest(session.refreshToken.toByteArray(Charsets.UTF_8))
+    val message = listOf("codex-mobile/address-proof/v1", address, session.serverId, session.accountEpoch,
+        session.deviceId, challenge).joinToString("\n")
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(key, "HmacSHA256"))
+    return mac.doFinal(message.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }
 
 internal class SessionRepository(
@@ -31,8 +42,7 @@ internal class SessionRepository(
     private data class Connection(val origin: String, val address: String, val identity: Session, val api: MobileApi,
         val refreshGate: Mutex = Mutex(), var settlement: Session? = null)
     private data class PairCandidate(val api: MobileApi, val session: Session)
-    private data class PairAttempt(val key: String, val operationId: String, var candidate: PairCandidate? = null,
-        var probeRevoked: Boolean = false)
+    private data class PairAttempt(val key: String, val operationId: String, var candidate: PairCandidate? = null)
     private val profileConnections = mutableMapOf<String, Connection>()
     private var connection: Connection? = null
     private var generation = 0L
@@ -152,41 +162,34 @@ internal class SessionRepository(
             ?: PairAttempt(key, UUID.randomUUID().toString()).also { pairAttempt = it }
     }
 
-    suspend fun changeAddress(origin: String, address: String, secret: String, beforeCommit: () -> Unit,
+    suspend fun changeAddress(origin: String, address: String, beforeCommit: () -> Unit,
         changed: (active: Boolean) -> Unit) {
         val owner = storedConnection(origin)?.let(::profileConnection) ?: throw unavailablePairing()
         val expected = generation
         val isActive = connection === owner
         fun read(): StoredSession { verifyGeneration(expected); return profileBound(owner) }
 
-        // Only the new enrollment code is sent until the destination proves it is this PC.
-        val attempt = pairingAttempt("address\n$origin\n$address", secret)
-        val probe = attempt.candidate ?: factory(address).let { api ->
-            PairCandidate(api, api.pair(secret, attempt.operationId)).also { attempt.candidate = it }
-        }
-        val proof = probe.session
-        val differentDevice = proof.deviceId.isNotBlank() && proof.deviceId != owner.identity.deviceId
-        if (differentDevice && !attempt.probeRevoked) withContext(NonCancellable) {
-            try { probe.api.logout(proof.accessToken) }
-            catch (error: ApiFailure) { if (error.code != "device_revoked") throw error }
-            attempt.probeRevoked = true
-        }
-        if (!differentDevice || proof.apiVersion != 1 || proof.serverId != owner.identity.serverId ||
-            proof.accountEpoch != owner.identity.accountEpoch) throw differentAddressOwner()
-
         owner.refreshGate.withLock {
             val stored = active(::read)
             val prior = requireNotNull(stored.session)
+            val destination = factory(address)
+            val challenge = UUID.randomUUID().toString()
+            val proof = destination.addressProof(prior.deviceId, challenge)
+            val expectedProof = serverAddressProof(address, prior, challenge)
+            if (!MessageDigest.isEqual(expectedProof.toByteArray(Charsets.UTF_8), proof.toByteArray(Charsets.UTF_8))) {
+                throw differentAddressOwner()
+            }
+            active(::read)
             val operation = stored.pendingRefreshId ?: UUID.randomUUID().toString().also { persistence.reserveRefresh(origin, it) }
             persistence.flush { read() }
             active(::read)
-            val refreshed = try { probe.api.refresh(prior.refreshToken, operation) } catch (error: ApiFailure) {
+            val refreshed = try { destination.refresh(prior.refreshToken, operation) } catch (error: ApiFailure) {
                 if (error.code == "refresh_invalid" || error.code == "device_revoked")
                     throw ApiFailure(401, FAILURE_ADDRESS_PAIRING, code = "address_pairing_missing")
                 throw error
             }
             if (refreshed.apiVersion != 1 || !refreshed.matchesPairing(prior)) throw differentAddressOwner()
-            val next = Connection(origin, address, refreshed, probe.api)
+            val next = Connection(origin, address, refreshed, destination)
             suspend fun save(verify: () -> Unit) = persistence.commitServerAddress(origin, address, refreshed, verify)
             fun published() { pairAttempt = null; changed(isActive) }
             if (isActive) activate(expected, next, beforeCommit, save = ::save, published = ::published)

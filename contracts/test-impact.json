@@ -722,6 +722,7 @@
       "owns": [
         "server/**/Authorization/**",
         "server/**/Http/**",
+        "server/**/AddressProofOrigin.cs",
         "server/**/*Authorization*.cs",
         "server/**/*SourceBoundary*.cs",
         "server/**/*SourceAdmission*.cs"

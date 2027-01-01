@@ -355,7 +355,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         }
     }
     if (rename) RenameServerDialog(origin, name, canChange, controller::renameServer, address) { rename = false }
-    if (editAddress) EditServerAddressDialog(state, origin, { url, code -> controller.changeServerAddress(origin, url, code) }) {
+    if (editAddress) EditServerAddressDialog(state, origin, { url -> controller.changeServerAddress(origin, url) }) {
         controller.cancelPair()
         editAddress = false
     }

@@ -567,7 +567,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
             }
         }?.key
 
-    internal fun changeServerAddress(origin: String, rawAddress: String, secret: String) {
+    internal fun changeServerAddress(origin: String, rawAddress: String) {
         if (!canChangeServer()) return
         val addresses = saved.serverAddresses()
         val current = addresses[origin] ?: return
@@ -585,7 +585,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         mutable.update { it.copy(pairing = true, pairError = null, pairServerAlreadyActive = false, serverSwitchError = null) }
         scope.launch {
             try {
-                sessions.changeAddress(origin, requireNotNull(address), secret, ::retireServerRuntime) { active ->
+                sessions.changeAddress(origin, requireNotNull(address), ::retireServerRuntime) { active ->
                     if (active) serverChanged()
                     else {
                         mutable.update { it.copy(pairing = false, serverAddresses = saved.serverAddresses(),

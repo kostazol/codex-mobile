@@ -18,12 +18,16 @@ internal const val FAILURE_ADDRESS_OWNER = "The new address does not match the s
 internal const val FAILURE_ADDRESS_IN_USE = "That address belongs to another saved computer."
 internal const val FAILURE_ADDRESS_UNCHANGED = "Enter a different address for this computer."
 internal const val FAILURE_ADDRESS_PAIRING = "The computer no longer recognizes the saved pairing."
+internal const val FAILURE_ADDRESS_PROOF_UNSUPPORTED = "This address does not support verification. Check it or update Bridge."
+internal const val FAILURE_ADDRESS_ORIGIN_UNCONFIGURED = "Set the new phone HTTPS address in Bridge, then try again."
 
 // Do not show a raw exception, a pasted secret, or an unrelated draft message during pairing.
 internal fun pairingFailureMessage(error: Exception): String = when {
     error !is ApiFailure -> FAILURE_PAIR
     error.code == "address_owner_mismatch" -> FAILURE_ADDRESS_OWNER
     error.code == "address_pairing_missing" -> FAILURE_ADDRESS_PAIRING
+    error.code == "address_proof_unsupported" -> FAILURE_ADDRESS_PROOF_UNSUPPORTED
+    error.code == "address_origin_unconfigured" -> FAILURE_ADDRESS_ORIGIN_UNCONFIGURED
     error.code == "enrollment_invalid" || error.status == 401 -> FAILURE_INVITATION
     error.status == 429 -> FAILURE_LIMITED
     error.code == "source_busy" -> FAILURE_BUSY
@@ -47,6 +51,8 @@ internal fun failureResource(message: String): Int? = when (message) {
     FAILURE_ADDRESS_IN_USE -> R.string.servers_address_in_use
     FAILURE_ADDRESS_UNCHANGED -> R.string.servers_address_unchanged
     FAILURE_ADDRESS_PAIRING -> R.string.servers_address_pairing_missing
+    FAILURE_ADDRESS_PROOF_UNSUPPORTED -> R.string.servers_address_proof_unsupported
+    FAILURE_ADDRESS_ORIGIN_UNCONFIGURED -> R.string.servers_address_origin_unconfigured
     "Could not complete the action. Check its status on the computer." -> R.string.failure_generic
     "Delivery is uncertain. Check this conversation on the PC before sending again." -> R.string.failure_uncertain
     "Queue submission is uncertain. Check the Mobile queue and the conversation on your PC before adding it again." -> R.string.failure_uncertain_queue

@@ -734,14 +734,16 @@ after process recreation.
 
 #### Scenario: Change the HTTPS address of a saved PC
 
-- **WHEN** the user opens a saved PC card and supplies a new address with a
-  one-use enrollment code from that PC, including a pairing QR or link
-- **THEN** Android verifies the same host and account at the new address before
-  refreshing the existing device credential there.
+- **WHEN** the user opens a saved PC card and saves its new HTTPS address
+- **THEN** Android verifies a fresh proof from the existing pairing bound to
+  the address configured on that PC before refreshing the saved credential.
+- **AND** the edit requires only the address and creates no device enrollment.
 - **AND** the app keeps the PC's saved name, drafts, notification binding and
   pending operations. An inactive PC stays inactive.
 - **AND** the old address need not be reachable. A failed verification or a
   destination belonging to another saved PC leaves the previous address in use.
+- **AND** an older Bridge or a missing server-side address configuration leaves
+  the previous pairing available and shows the corresponding recovery action.
 
 #### Scenario: Two PCs use the same chat ID
 

@@ -4171,7 +4171,7 @@
     },
     {
       "id": "pairing.saved-servers",
-      "behavior": "Android can save, name and select multiple paired servers. A phone-local name follows its connection across switches and restart. Existing or cleared names fall back to the server address. The pairing form accepts the Windows pairing link, requires explicit confirmation and keeps manual entry. Each server retains its own credentials, drafts and exact operation journal, including after switching and restart. An old connection cannot authorize work for a new selection.",
+      "behavior": "Android can save, name and select multiple paired servers. A phone-local name follows its connection across switches and restart. Existing or cleared names fall back to the server address. The pairing form accepts the Windows pairing link, requires explicit confirmation and keeps manual entry. Each server retains its own credentials, drafts and exact operation journal, including after switching and restart. The saved address can change without enrollment after Bridge proves the existing pairing at that address. An old connection cannot authorize work for a new selection.",
       "checks": [
         {
           "layer": "jvm",
@@ -4197,6 +4197,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SessionRepositoryTest",
           "test": "savedServerSwitchRejectsLateRepliesEvenAfterReselectingTheOriginalServer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "changingAddressDoesNotSendSavedCredentialsToAnotherComputer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.SessionRepositoryTest",
+          "test": "changingAddressRequiresProofSupportBeforeRefreshingSavedPairing"
         },
         {
           "layer": "jvm",

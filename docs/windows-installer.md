@@ -143,9 +143,10 @@ Choose the address change action to enter a new phone HTTPS origin.
 The address change updates `%LOCALAPPDATA%\CodexMobile\Windows\launch.json`,
 which the pairing dialog reads when it opens. It works while Bridge is
 waiting for Codex and preserves the Bridge process, settings, startup
-registration, and paired devices. An Android profile already paired with
-the previous origin keeps its saved address. Use the new origin at the
-Android pairing screen when connecting that profile.
+registration, and paired devices. On an already paired phone, open
+**Settings → Computers → the saved PC → Change address** and save the new
+HTTPS address. Android and Bridge 0.11.173 or later verify it with the existing
+pairing. The previous address can be offline.
 
 ## Keep an existing checkout's private state
 
