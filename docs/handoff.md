@@ -9,6 +9,13 @@ over the verified address. The original profile key preserves drafts, pending
 operations and notification settings. The old URL need not be reachable and
 editing an inactive PC keeps the current chat in place.
 
+Impact validation passed for `9729c464`, including the offline address change
+on the managed Android emulator. The signed `artifacts/codex-mobile-0.11.172.apk`
+uses version code 173 and verifies against the 0.11.170 upgrade baseline.
+The APK is retained locally as `v0.11.172`. The owner's phone and replacement
+domain were outside the emulator check. On a publication request, run
+`node scripts/mobile.mjs deliver begin --targets apk`.
+
 ## Settings from resumed rollouts in Bridge 0.11.171
 
 App Server 0.180.0 can report an active rollout with a second UUID after
