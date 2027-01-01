@@ -2296,7 +2296,9 @@
         "jvm: dev.codex.mobile.SavedServerNamesTest / invalidOrFailedRenameDoesNotChangeExistingName",
         "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain",
         "ui: dev.codex.mobile.ServerConnectionsScenarioTest / automaticContinuationSettingsOnlyChangeTheInspectedComputer",
-        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / changeAddressForOfflineComputerWithoutSwitchingOrReplacingItsPairing"
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / changeAddressForOfflineComputerWithoutSwitchingOrReplacingItsPairing",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / changingAddressDoesNotSendSavedCredentialsToAnotherComputer",
+        "jvm: dev.codex.mobile.SessionRepositoryTest / changingAddressRequiresProofSupportBeforeRefreshingSavedPairing"
       ]
     },
     {
