@@ -55,9 +55,12 @@ public sealed class NativeActivity : IActivitySource, IAsyncDisposable
             catch { context.Check(scope); participants = participants with { ParticipantsTruncated = true }; }
         }
         var more = UsageProjection.Truthy(Field(source, "nextCursor")); var failure = ActivityProjection.Failure(turn); if (failure?.Kind == "capacity" && phase != "running" && owner is not null) failure = failure with { CanRetry = true };
-        var canContinue = phase == "idle" && ActivityProjection.InterruptedTurnId(turn) is not null &&
-            (owner is { ActiveTurnId: null } && DesktopStatusProjection.Text(owner.Settings["resumeState"]) == "resumed" ||
-             sharedContinuation && NativeThreadReads.QuietRuntime(metadata, "idle") && !SubagentProjection.IsSubagent(metadata));
+        var idleOwner = owner is { ActiveTurnId: null } && DesktopStatusProjection.Text(owner.Settings["resumeState"]) == "resumed";
+        var sharedIdle = sharedContinuation && !SubagentProjection.IsSubagent(metadata) &&
+            (NativeThreadReads.QuietRuntime(metadata, "idle") || NativeThreadReads.QuietRuntime(metadata, "notLoaded"));
+        var canContinue = phase == "idle" && ActivityProjection.InterruptedTurnId(turn) is not null && (idleOwner || sharedIdle) ||
+            phase is not ("running" or "waiting") && failure?.Kind == "usage_limit" &&
+            (idleOwner || sharedIdle || sharedContinuation && !SubagentProjection.IsSubagent(metadata) && NativeThreadReads.QuietRuntime(metadata, "systemError"));
         var canEditMessages = sharedMessageEditing && NativeEditInput.SupportedThread(metadata) && !SubagentProjection.IsSubagent(metadata) &&
             NativeEditInput.Terminal(turn) && goal.GoalKnown && goal.Goal?.Status != "active" &&
             (NativeThreadReads.QuietRuntime(metadata, "idle") || NativeThreadReads.QuietRuntime(metadata, "notLoaded"));

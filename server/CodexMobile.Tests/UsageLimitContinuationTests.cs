@@ -13,7 +13,82 @@ namespace CodexMobile.Tests;
 public sealed class UsageLimitContinuationTests
 {
     private const string Route = "/v1/threads/chat/usage-limit-continuation";
+    private const string SettingsRoute = "/v1/settings/usage-limit-continuation";
+    private const string PcSettingsRoute = "/internal/settings/usage-limit-continuation";
     private const string Turn = "failed-turn";
+
+    [Fact(Timeout = 30000)]
+    public async Task SettingIsOffByDefaultSharedByBothInterfacesAndScopedToThePc()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        var state = Path.Combine(directory.Root, "state");
+        await using (var server = new ServerFixture { StateDirectory = state, OverrideSource = new UsageSource() })
+        {
+            using var pc = server.Pc();
+            var (phone, _) = await server.Phone();
+            using var client = phone;
+            Assert.False((await pc.GetFromJsonAsync<UsageLimitAutoSetting>(PcSettingsRoute, ct))!.Enabled);
+            Assert.False((await client.GetFromJsonAsync<UsageLimitAutoSetting>(SettingsRoute, ct))!.Enabled);
+            await SetAsync(pc, PcSettingsRoute, true, ct);
+            Assert.True((await client.GetFromJsonAsync<UsageLimitAutoSetting>(SettingsRoute, ct))!.Enabled);
+            await SetAsync(client, SettingsRoute, false, ct);
+            Assert.False((await pc.GetFromJsonAsync<UsageLimitAutoSetting>(PcSettingsRoute, ct))!.Enabled);
+            await SetAsync(client, SettingsRoute, true, ct);
+        }
+        await using var reopened = new ServerFixture { StateDirectory = state, OverrideSource = new UsageSource() };
+        using var same = reopened.Pc();
+        Assert.True((await same.GetFromJsonAsync<UsageLimitAutoSetting>(PcSettingsRoute, ct))!.Enabled);
+        await using var other = new ServerFixture { OverrideSource = new UsageSource() };
+        using var otherPc = other.Pc();
+        Assert.False((await otherPc.GetFromJsonAsync<UsageLimitAutoSetting>(PcSettingsRoute, ct))!.Enabled);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task AutomaticDiscoveryIncludesUnopenedChatsAndStopsWhenThePcSettingChanges()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new UsageSource { Allowed = false, FindUnopened = true };
+        await using var server = new ServerFixture { OverrideSource = source };
+        using var pc = server.Pc();
+        var worker = server.Services.GetRequiredService<UsageLimitContinuations>();
+        await worker.ProcessAsync(ct);
+        Assert.Equal(0, source.DiscoveryReads);
+        await SetAsync(pc, PcSettingsRoute, true, ct);
+        await worker.ProcessAsync(ct);
+        await worker.ProcessAsync(ct);
+        Assert.Equal(0, source.Dispatched);
+        source.Allowed = true;
+        source.BeforeAutomatic = async () =>
+        {
+            source.BeforeAutomatic = null;
+            await SetAsync(pc, PcSettingsRoute, false, ct);
+        };
+        await worker.ProcessAsync(ct);
+        Assert.Equal(0, source.Dispatched);
+        await SetAsync(pc, PcSettingsRoute, true, ct);
+        await worker.ProcessAsync(ct);
+        Assert.Equal(new[] { "unopened-first", "unopened-older" }, source.DispatchedChats.Order().ToArray());
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ManualEmptyContinuationIgnoresAutoSettingAndSharesTheAutomaticReceipt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new UsageSource { Allowed = false, FindUnopened = true };
+        await using var server = new ServerFixture { OverrideSource = source };
+        var (phone, _) = await server.Phone();
+        using var client = phone;
+        var target = "/v1/threads/unopened-first/retry-turn";
+        var request = new { turnId = Turn, continueInterrupted = true, continueAfterUsageLimit = true };
+        using var manual = await client.PostAsJsonAsync(target, request, ct);
+        manual.EnsureSuccessStatusCode();
+        Assert.Equal("unopened-first", Assert.Single(source.DispatchedChats));
+        await SetAsync(client, SettingsRoute, true, ct);
+        source.Allowed = true;
+        await server.Services.GetRequiredService<UsageLimitContinuations>().ProcessAsync(ct);
+        Assert.Equal(1, source.Dispatched);
+    }
 
     [Fact(Timeout = 30000)]
     public async Task WatchSurvivesBridgeRestartAndResumesOnlyAfterPositiveQuotaRead()
@@ -131,19 +206,31 @@ public sealed class UsageLimitContinuationTests
 
     private static async Task<UsageLimitContinuation> ScheduleAsync(HttpClient client, string turnId, CancellationToken ct)
     {
+        await SetAsync(client, SettingsRoute, true, ct);
         using var response = await client.PutAsJsonAsync(Route, new { turnId }, ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<UsageLimitContinuationPage>(ApiJson.Wire, ct))!.Continuation!;
     }
 
-    private sealed class UsageSource : ICodexSource, IUsageLimitContinuationSource
+    private static async Task SetAsync(HttpClient client, string route, bool enabled, CancellationToken ct)
+    {
+        using var response = await client.PutAsJsonAsync(route, new { enabled }, ct);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(enabled, (await response.Content.ReadFromJsonAsync<UsageLimitAutoSetting>(ApiJson.Wire, ct))!.Enabled);
+    }
+
+    private sealed class UsageSource : ICodexSource, IUsageLimitContinuationSource, ITurnRetrySource
     {
         public string Epoch { get; set; } = "original";
         public bool? Allowed { get; set; }
         public string? QuotaAuthority { get; set; }
         public long? ResetAt { get; set; }
         public bool LoseAcknowledgement { get; init; }
-        public int Dispatched { get; private set; }
+        public bool FindUnopened { get; init; }
+        public int DiscoveryReads { get; private set; }
+        public Func<Task>? BeforeAutomatic { get; set; }
+        public List<string> DispatchedChats { get; } = [];
+        public int Dispatched => DispatchedChats.Count;
         public Capabilities Capabilities => new() { UsageLimitContinuation = true };
         public SourceHealth Health => new("ready", null);
         public Task<string> IdentityAsync(CancellationToken ct) => Task.FromResult(Epoch);
@@ -152,15 +239,30 @@ public sealed class UsageLimitContinuationTests
         public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
             Task.FromResult(new UsageLimitContinuationReadiness(Allowed, ResetAt, QuotaAuthority));
 
+        public Task<UsageLimitCandidates> DiscoverUsageLimitFailuresAsync(string epoch, string? cursor, CancellationToken ct)
+        {
+            DiscoveryReads++;
+            return Task.FromResult(!FindUnopened ? new UsageLimitCandidates([], null) : cursor is null
+                ? new UsageLimitCandidates([new("unopened-first", Turn)], "next")
+                : new UsageLimitCandidates([new("unopened-older", Turn)], null));
+        }
+
+        public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+            throw new InvalidOperationException("Capacity retry is outside this test.");
+
+        public Task<Func<Action, Task>> PrepareManualUsageLimitContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+            Task.FromResult<Func<Action, Task>>(check => { check(); DispatchedChats.Add(id); return Task.CompletedTask; });
+
         public Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct, string? quotaAuthority = null) =>
-            Task.FromResult<Func<Action, Task>>(check =>
+            Task.FromResult<Func<Action, Task>>(async check =>
             {
-                check();
+                if (BeforeAutomatic is { } before) await before();
+                try { check(); }
+                catch (ApiFault error) { throw PreDispatchRetry.From(error); }
                 Assert.Equal(true, Allowed);
                 Assert.Equal(QuotaAuthority, quotaAuthority);
-                Dispatched++;
+                DispatchedChats.Add(threadId);
                 if (LoseAcknowledgement) throw new ApiFault(504, "command_outcome_unknown", "Synthetic lost acknowledgement.");
-                return Task.CompletedTask;
             });
     }
 }

@@ -13,22 +13,26 @@ data class TurnRetryState(val threadId: String, val turnId: String, val busy: Bo
     val uncertain: Boolean = false, val failed: Boolean = false, val continuingInterrupted: Boolean = false)
 
 internal data class InterruptedContinuationUiState(val owner: HistoryThreadOwner, val turnId: String,
-    val enabled: Boolean, val attempt: TurnRetryState?)
+    val enabled: Boolean, val attempt: TurnRetryState?, val afterUsageLimit: Boolean = false)
 
 internal val ScreenState.continuingInterruptedTurn: Boolean
     get() = turnRetry?.let { it.threadId == selectedId && it.continuingInterrupted && it.busy } == true
 
 internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiState? {
-    val page = activity?.takeIf { activityCurrent && it.threadId == selectedId && it.canContinue && it.phase == "idle" }
+    val page = activity?.takeIf { activityCurrent && it.threadId == selectedId && it.canContinue }
         ?: return null
     val turnId = page.turnId?.takeIf { it.isNotBlank() } ?: return null
-    if (session?.capabilities?.commands != true || isSubagent) return null
+    val capabilities = session?.capabilities ?: return null
+    if (!capabilities.commands || isSubagent) return null
+    val afterUsageLimit = page.failure?.kind == "usage_limit"
+    if (afterUsageLimit && (!capabilities.usageLimitAutoSettings || page.failure?.turnId != turnId)) return null
+    if (page.phase != "idle" && !(afterUsageLimit && page.phase == "unknown")) return null
     val attempt = turnRetry?.takeIf { it.threadId == page.threadId && it.turnId == turnId && it.continuingInterrupted }
     val enabled = attempt?.let { it.busy || it.locked } != true && !continuingInterruptedTurn &&
         !sending && !settingsBusy && !pendingSend && !pendingStop && !commandUncertain &&
         !queueMutating && !pendingQueueMutation && !queueMutationUncertain &&
         queueEdit == null && goalEditor == null && recordedDictation == null && messageEdit?.saving != true
-    return InterruptedContinuationUiState(historyThreadOwner(), turnId, enabled, attempt)
+    return InterruptedContinuationUiState(historyThreadOwner(), turnId, enabled, attempt, afterUsageLimit)
 }
 
 internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,

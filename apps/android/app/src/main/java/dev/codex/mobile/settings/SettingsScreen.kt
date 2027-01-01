@@ -321,6 +321,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         if (active) DesktopApplicationSettingsRoute(controller.desktopApplicationState, controller.desktopApplicationActions)
         controller.browseConnection(origin)?.let { connection ->
             NewChatDefaultSetting(connection, state.serverLabel(origin), controller)
+            UsageLimitAutoSettingsRoute(connection, canChange, controller::usageLimitAutoSettings)
         }
         if (showNotifications != null) {
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {

@@ -59,7 +59,8 @@ internal sealed partial class StatusWindow
         PreparePlacement(settings);
         hero.Controls.AddRange([symbol, desktopTitle, desktopMode, startCodex, switchCodex]);
         devices.Controls.Add(phones);
-        network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort, login, desktopLogin]);
+        network.Controls.AddRange([connectionTitle, restart, localIcon, localCaption, localAddress, copyLocal, portIcon, portCaption, portValue, editPort,
+            login, desktopLogin, usageLimitContinuation, usageLimitPreferenceStatus]);
         releases.Controls.AddRange([updatesTitle, checkUpdates, bridgeIcon, bridgeCaption, bridgeVersion, nextBridge, serverIcon, serverCaption, versions,
             serverVersion, warning, catalogStatus, releaseStatus, installBridge, downloadStatus, preferenceStatus, downloadUpdates]);
         body.Controls.AddRange([hero, statusDot, status, originCaption, phoneAddress, copyPhone, folds[0], devices, folds[1], network, folds[2], releases]);
@@ -122,6 +123,10 @@ internal sealed partial class StatusWindow
         desktopLogin.Visible = desktopStartup is not null;
         desktopLogin.Click += (_, _) => ChangeDesktopStartup();
         hints.SetToolTip(desktopLogin, UiText.Get("DesktopStartupRequiresBridge"));
+        usageLimitContinuation.Click += async (_, _) =>
+        {
+            if (usageLimitEnabled is { } enabled) await ReadOrChangeUsageLimitPreferenceAsync(!enabled);
+        };
         RefreshDesktopStartup();
         built = true;
         ApplyTheme();
@@ -164,6 +169,7 @@ internal sealed partial class StatusWindow
     {
         section = value;
         canvas.AutoScrollPosition = Point.Empty;
+        if (value == Section.Connection) _ = RefreshUsageLimitPreferenceAsync();
         PerformLayout();
     }
 
@@ -184,7 +190,7 @@ internal sealed partial class StatusWindow
         SetChildBackgrounds(network, network.Fill);
         SetChildBackgrounds(releases, releases.Fill);
         SetCaptionTheme(this);
-        closingHint.ForeColor = originCaption.ForeColor = downloadStatus.ForeColor = Muted;
+        closingHint.ForeColor = originCaption.ForeColor = downloadStatus.ForeColor = usageLimitPreferenceStatus.ForeColor = Muted;
         localIcon.ForeColor = portIcon.ForeColor = bridgeIcon.ForeColor = serverIcon.ForeColor = Muted;
         nextBridge.ForeColor = checkUpdates.ForeColor = editPort.ForeColor = versions.ForeColor = Accent;
         phones.ApplyTheme();
@@ -202,6 +208,7 @@ internal sealed partial class StatusWindow
     {
         base.OnActivated(e);
         RefreshDesktopStartup();
+        _ = RefreshUsageLimitPreferenceAsync();
         var wasDark = Dark;
         ReadTheme();
         if (wasDark != Dark) ApplyTheme();

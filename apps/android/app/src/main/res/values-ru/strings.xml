@@ -135,6 +135,13 @@
     <string name="turn_failure_capacity">Выбранная модель перегружена. Повторите попытку или выберите другую модель.</string>
     <string name="turn_failure_usage_limit">Достигнут лимит использования Codex.</string>
     <string name="usage_continuation_check_limits">Посмотреть лимиты</string>
+    <string name="settings_usage_limit_auto_title">Автоматически продолжать после сброса лимитов</string>
+    <string name="settings_usage_limit_auto_summary">Bridge продолжит прерванные из-за лимита чаты на этом компьютере, когда Codex подтвердит, что квота доступна.</string>
+    <string name="settings_usage_limit_auto_loading">Проверяем настройку компьютера…</string>
+    <string name="settings_usage_limit_auto_saving">Сохраняем настройку компьютера…</string>
+    <string name="settings_usage_limit_auto_unavailable">Не удалось прочитать настройку компьютера.</string>
+    <string name="settings_usage_limit_auto_unconfirmed">Изменение не подтверждено. Обновите состояние настройки.</string>
+    <string name="settings_usage_limit_auto_unsupported">Обновите Bridge, чтобы управлять автопродолжением здесь.</string>
     <string name="usage_continuation_schedule">Продолжить после сброса</string>
     <string name="usage_continuation_cancel">Отменить продолжение</string>
     <string name="usage_continuation_loading">Проверяем состояние продолжения…</string>

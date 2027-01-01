@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using CodexMobile.Core;
 using CodexMobile.Core.Commands;
 using CodexMobile.Core.History;
@@ -14,7 +15,10 @@ public static class TurnRetryEndpoints
         app.MapPost("/v1/threads/{id}/retry-turn", async (string id, HttpContext http, TurnRetry retry, CommandAdmission admission, LazyHistoryIndex history, CancellationToken ct) =>
         {
             var context = admission.Capture((string)http.Items[SourceFence.EpochKey]!, http.User.FindFirstValue(ClaimTypes.NameIdentifier)!, http.Request.Headers.Authorization.ToString()[7..]);
-            var result = await retry.ExecuteAsync(id, (string)http.Items["Bff.RetryTurn"]!, context, ct, http.Items["Bff.ContinueInterrupted"] is true);
+            var turnId = (string)http.Items["Bff.RetryTurn"]!;
+            var result = http.Items["Bff.ContinueAfterUsageLimit"] is true
+                ? await retry.ContinueUsageLimitManuallyAsync(id, turnId, context, ct)
+                : await retry.ExecuteAsync(id, turnId, context, ct, http.Items["Bff.ContinueInterrupted"] is true);
             if (result.Status == CommandState.Accepted) history.Invalidate(id);
             return TypedResults.Ok(result);
         }).AddEndpointFilter(async (context, next) =>
@@ -26,6 +30,12 @@ public static class TurnRetryEndpoints
             {
                 if (continuation.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)) throw ApiFault.InvalidRequest();
                 http.Items["Bff.ContinueInterrupted"] = continuation.GetBoolean();
+            }
+            if (body.TryGetProperty("continueAfterUsageLimit", out var usageLimit))
+            {
+                if (usageLimit.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    usageLimit.GetBoolean() && http.Items["Bff.ContinueInterrupted"] is not true) throw ApiFault.InvalidRequest();
+                http.Items["Bff.ContinueAfterUsageLimit"] = usageLimit.GetBoolean();
             }
             TurnRetry.Validate((string)http.Request.RouteValues["id"]!, turn); http.Items["Bff.RetryTurn"] = turn; return await next(context);
         }).WithSourceFence();

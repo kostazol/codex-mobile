@@ -715,6 +715,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         serverBrowser.scheduledTask(origin, id, cursor)
     internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest) =
         serverBrowser.changeScheduledTask(origin, request)
+    internal suspend fun usageLimitAutoSettings(connection: FeedConnection, enabled: Boolean? = null) =
+        serverBrowser.usageLimitAutoSettings(connection, enabled)
     internal suspend fun quickServerProjects(origin: String, cursor: String?, query: String? = null) =
         serverBrowser.quickServerProjects(origin, cursor, query)
     internal fun browseConnection(origin: String) = serverBrowser.browseConnection(origin)

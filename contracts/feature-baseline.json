@@ -466,6 +466,16 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
           "test": "playContinuesTheExactStoppedResponseFromTheRussianComposer"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ComposerLocaleScenarioTest",
+          "test": "playContinuesTheExactQuotaFailureUsingTheSameEmptyComposer"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "usageLimitContinuationAcceptsOnlyTheExactLatestTerminalTurnAndKeepsTheDraft"
         }
       ]
     },
@@ -4151,6 +4161,11 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.CommandTransportTest",
           "test": "usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CommandTransportTest",
+          "test": "automaticUsageLimitSettingsUseBooleansAndManualStopKeepsItsExistingPayload"
         }
       ]
     },
@@ -4197,6 +4212,11 @@
           "layer": "ui",
           "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
           "test": "addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        },
+        {
+          "layer": "ui",
+          "suite": "dev.codex.mobile.ServerConnectionsScenarioTest",
+          "test": "automaticContinuationSettingsOnlyChangeTheInspectedComputer"
         }
       ]
     },

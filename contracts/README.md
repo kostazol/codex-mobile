@@ -977,6 +977,8 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Read the continuation record for this chat and source |
 | PUT `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Schedule continuation of the exact latest quota-failed `{turnId}` |
 | DELETE `/v1/threads/{id}/usage-limit-continuation?turnId=…` | Bearer access | Cancel a waiting continuation for that turn |
+| GET, PUT `/v1/settings/usage-limit-continuation` | Bearer access | Read or change this PC's automatic continuation setting |
+| GET, PUT `/internal/settings/usage-limit-continuation` | PC-administrator, loopback | Use the same PC setting from Windows Bridge |
 | GET `/v1/threads/{id}/edit-message?turnId=…&messageId=…` | Bearer access | Read-only confirmation revision and later-turn count for a supported initiating message |
 | POST `/v1/threads/{id}/edit-message` | Bearer access + operation UUID | Revert from the confirmed turn and start the corrected prompt in the same chat. Returns a journaled `CommandResult`. |
 | GET `/v1/threads/{id}/activity/detail?turnId=…&itemId=…` | Bearer access | On-demand command/output text for the exact selected source item, at most 64 KiB |
@@ -1052,9 +1054,17 @@ is `200` with `{continuation: null | {threadId, turnId, status, resetAt}}`.
 `resetAt` is the available source-reported reset estimate in Unix milliseconds
 or null. A deadline alone cannot authorize continuation.
 
-A paired device explicitly schedules the latest native `usage_limit` failure
-for one chat. `waiting` means the Bridge has durably saved the request and
-checks quota in the background. OpenAI must explicitly report
+The optional `capabilities.usageLimitAutoSettings` advertises the machine-wide
+setting and manual quota-failure continuation. Both settings routes return
+`{enabled: boolean}`. PUT accepts the same object. The value defaults to false
+and persists in this Bridge's private state across restarts and account changes.
+When enabled, Bridge scans the active source's interactive catalog, including
+unopened chats, and tracks exact latest `usage_limit` failures. The old
+per-chat PUT is available to older paired APKs while this setting is enabled.
+Changing it to false closes automatic dispatch admission.
+
+`waiting` means the Bridge has durably saved the exact target and checks quota
+in the background. OpenAI must explicitly report
 `ordinaryUsageAllowed: true` for the current account. For the verified Codex LB
 shared provider, the Bridge records observed exhaustion and makes one attempt
 after a fresh read on the same key shows both pool windows and reported key
@@ -1065,8 +1075,12 @@ same chat and keeps the original prompt and attachments in history.
 `resumed` records native acceptance of the new turn. `stale`
 means the target is no longer eligible. `uncertain` means the owner outcome
 could not be confirmed, and that turn is not automatically dispatched again.
-Cancellation applies only to the exact waiting turn. A new qualifying turn
-can replace an older record.
+Manual continuation uses the existing retry-turn route with
+`{turnId, continueInterrupted:true, continueAfterUsageLimit:true}` for a quota
+failure. The action is independent of the settings and live quota read.
+It shares the exact-turn automatic operation receipt. Both manual paths send
+empty input and a native application context cue to continue the remaining
+work. The previous request and its attachments stay in history.
 
 History messages with `editableStart: true` identify a native prompt that started
 its turn. The flag is advisory and absent for unsupported history. Current

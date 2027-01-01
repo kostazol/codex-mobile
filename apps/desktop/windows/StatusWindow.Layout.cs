@@ -163,9 +163,16 @@ internal sealed partial class StatusWindow
         editPort.SetBounds(right - row, y, row, row);
         network.Divider = y + row;
         login.SetBounds(pad, y + row + P(2), w, Math.Max(row, TextHeight(login, w - P(43)) + P(8)));
-        if (desktopStartup is null) return login.Bottom + P(9);
-        desktopLogin.SetBounds(pad, login.Bottom, w, Math.Max(row, TextHeight(desktopLogin, w - P(43)) + P(8)));
-        return desktopLogin.Bottom + P(9);
+        y = login.Bottom;
+        if (desktopStartup is not null)
+        {
+            desktopLogin.SetBounds(pad, y, w, Math.Max(row, TextHeight(desktopLogin, w - P(43)) + P(8)));
+            y = desktopLogin.Bottom;
+        }
+        usageLimitContinuation.SetBounds(pad, y, w, Math.Max(row, TextHeight(usageLimitContinuation, w - P(43)) + P(8)));
+        y = usageLimitContinuation.Bottom;
+        usageLimitPreferenceStatus.SetBounds(pad, y, w, TextHeight(usageLimitPreferenceStatus, w));
+        return usageLimitPreferenceStatus.Bottom + P(9);
     }
 
     private int ArrangeUpdates(int width, bool roomy)

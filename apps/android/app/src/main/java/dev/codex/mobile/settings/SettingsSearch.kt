@@ -52,7 +52,8 @@ private fun String.searchableSetting() = lowercase().replace('ё', 'е')
     val theme = stringResource(themeTitle(state.theme))
     val results = mutableListOf(
         SettingResult("computers", ChatGlyph.Monitor, stringResource(R.string.settings_computers), pc,
-            listOf(stringResource(R.string.settings_add_computer), stringResource(R.string.ui_connection))
+            listOf(stringResource(R.string.settings_add_computer), stringResource(R.string.ui_connection),
+                stringResource(R.string.settings_usage_limit_auto_title))
                 .joinToString(" ")) { openPage(SettingsPage.Computers) },
         SettingResult("notifications", ChatGlyph.Bell, stringResource(R.string.push_settings_title),
             notifications.summary(), listOf(stringResource(R.string.push_system_settings),

@@ -44,7 +44,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     }
     // This is a partial migration candidate, never a claim that unavailable
     // legacy features have been ported. The cutover manifest remains pending.
-    public Capabilities Capabilities => new() { SessionStatus = true, UsageLimitContinuation = SupportsUsageLimitContinuation, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !UsesLocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
+    public Capabilities Capabilities => new() { SessionStatus = true, UsageLimitContinuation = SupportsUsageLimitContinuation, UsageLimitAutoSettings = retry is not null, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !UsesLocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
     public SourceHealth Health => context.Health;
     public async Task<string> IdentityAsync(CancellationToken cancellationToken)
     {
@@ -111,6 +111,9 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
 
     public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
         UsageLimitRetry().CheckUsageLimitContinuationAsync(threadId, turnId, epoch, ReadUsageLimitReadinessAsync, ct);
+
+    public Task<UsageLimitCandidates> DiscoverUsageLimitFailuresAsync(string epoch, string? cursor, CancellationToken ct) =>
+        UsageLimitRetry().DiscoverUsageLimitFailuresAsync(epoch, cursor, ct);
 
     public async Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct,
         string? quotaAuthority = null)
@@ -195,6 +198,9 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
         questions?.ObserveQuestionsAsync(id, turnId, authority, ct) ?? Task.FromException(new ApiFault(501, "not_supported", "Native question observation is unavailable."));
     public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnRetryAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Retry is unavailable for this session."));
     public Task<Func<Action, Task>> PrepareTurnContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) => retry?.PrepareTurnContinuationAsync(id, turnId, epoch, ct) ?? Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing an interrupted turn is unavailable for this session."));
+    public Task<Func<Action, Task>> PrepareManualUsageLimitContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+        retry?.PrepareManualUsageLimitContinuationAsync(id, turnId, epoch, ct) ??
+        Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing a quota-failed turn is unavailable for this session."));
     public Task<EditMessagePreview> PreviewEditMessageAsync(string id, string turnId, string messageId, string epoch, CancellationToken ct) =>
         edit?.PreviewEditMessageAsync(id, turnId, messageId, epoch, ct) ??
         Task.FromException<EditMessagePreview>(new ApiFault(501, "not_supported", "Editing is unavailable for this session."));

@@ -7,6 +7,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -40,17 +43,21 @@ import org.junit.Test
 class ServerConnectionsScenarioTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    private class Pc(name: String, private val transcriptionAvailable: Boolean? = false, private val codexClosed: Boolean = false) {
+    private class Pc(name: String, private val transcriptionAvailable: Boolean? = false, private val codexClosed: Boolean = false,
+        usageLimitAutoSettings: Boolean = false) {
         private val reference = ComposerReferenceApi()
         val origin = "https://$name.example.invalid"
         val title = "$name conversation"
         val enrollmentCode = "$name-enrollment".padEnd(43, 'A')
         val session = reference.session.copy(serverId = "$name-server", accountEpoch = "$name-host",
             deviceId = "$name-device", accessToken = "$name-access", refreshToken = "$name-refresh",
-            capabilities = reference.session.capabilities.copy(dictation = transcriptionAvailable != false))
+            capabilities = reference.session.capabilities.copy(dictation = transcriptionAvailable != false,
+                usageLimitAutoSettings = usageLimitAutoSettings))
         val pairCount = AtomicInteger()
         val logoutCount = AtomicInteger()
         val defaultsReads = AtomicInteger()
+        val automaticContinuation = AtomicBoolean()
+        val automaticContinuationWrites = AtomicInteger()
         val defaultModel = ComposerModel("$name-fallback", "$name reasoning", efforts = listOf("low", "high"), defaultEffort = "low")
         val reachability = AtomicReference(ComputerReachability.Reachable)
         val api = object : MobileApi by reference {
@@ -92,9 +99,63 @@ class ServerConnectionsScenarioTest {
                 return ComposerOptions(models = listOf(defaultModel))
             }
 
+            override suspend fun usageLimitAutoSettings(token: String): UsageLimitAutoSettings {
+                assertEquals(session.accessToken, token)
+                return UsageLimitAutoSettings(automaticContinuation.get())
+            }
+
+            override suspend fun setUsageLimitAutoSettings(token: String, enabled: Boolean): UsageLimitAutoSettings {
+                assertEquals(session.accessToken, token)
+                automaticContinuationWrites.incrementAndGet()
+                automaticContinuation.set(enabled)
+                return UsageLimitAutoSettings(enabled)
+            }
+
             override suspend fun logout(token: String) {
                 logoutCount.incrementAndGet()
             }
+        }
+    }
+
+    @Test fun automaticContinuationSettingsOnlyChangeTheInspectedComputer() = runBlocking<Unit> {
+        val active = Pc("active", usageLimitAutoSettings = true)
+        val inspected = Pc("inspected", usageLimitAutoSettings = true)
+        val servers = listOf(active, inspected).associateBy { it.origin }
+        val initial = SavedState(serverUrl = active.origin, session = active.session, selectedId = CHAT,
+            drafts = mapOf(CHAT to FIRST_DRAFT), inactiveServers = listOf(SavedState(serverUrl = inspected.origin, session = inspected.session)))
+        val store = object : PrivateStore {
+            private var saved = initial
+            override suspend fun load() = saved
+            override suspend fun save(value: SavedState) { saved = value }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController({ servers.getValue(it).api }, store, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(state, controller) }
+            }
+            openSettings(hasChat = false)
+            compose.onNodeWithTag("settings-computers").performScrollTo().assertIsEnabled().performClick()
+            val pc = compose.onNodeWithTag("saved-server-${inspected.origin}")
+            pc.performScrollTo().assertIsEnabled().performClick()
+            val toggle = compose.onNodeWithTag("settings-usage-limit-auto")
+            compose.waitUntil(5000) { runCatching { toggle.assertIsOff() }.isSuccess }
+            toggle.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { inspected.automaticContinuation.get() }
+            toggle.assertIsOn()
+            assertEquals(1, inspected.automaticContinuationWrites.get())
+            assertEquals(0, active.automaticContinuationWrites.get())
+
+            inspected.automaticContinuation.set(false)
+            compose.waitUntil(25_000) { runCatching { toggle.assertIsOff() }.isSuccess }
+            assertEquals(active.origin, controller.state.value.serverUrl)
+            assertEquals(FIRST_DRAFT, controller.state.value.draft)
+            assertEquals(1, inspected.automaticContinuationWrites.get())
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
         }
     }
 

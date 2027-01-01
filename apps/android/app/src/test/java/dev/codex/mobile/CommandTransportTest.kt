@@ -51,6 +51,16 @@ class CommandTransportTest {
         assertNull(WireJson.decodeFromString<UsageLimitContinuationResponse>("""{"continuation":null}""").continuation)
     }
 
+    @Test fun automaticUsageLimitSettingsUseBooleansAndManualStopKeepsItsExistingPayload() {
+        assertFalse(WireJson.decodeFromString<Capabilities>("{}").usageLimitAutoSettings)
+        assertTrue(WireJson.decodeFromString<Capabilities>("""{"usageLimitAutoSettings":true}""").usageLimitAutoSettings)
+        assertEquals("""{"enabled":false}""", WireJson.encodeToString(UsageLimitAutoSettings(false)))
+        val interrupted = WireJson.parseToJsonElement("""{"turnId":"turn","continueInterrupted":true}""")
+        val exhausted = WireJson.parseToJsonElement("""{"turnId":"turn","continueInterrupted":true,"continueAfterUsageLimit":true}""")
+        assertEquals(interrupted, continuationRequest("turn", afterUsageLimit = false))
+        assertEquals(exhausted, continuationRequest("turn", afterUsageLimit = true))
+    }
+
     @Test fun legacyMessagesInheritPermissionsAndOnlyAnExplicitChoiceAddsTheWireField() {
         val inherited = MessageRequest("legacy-operation", "Keep native settings")
         val json = WireJson.parseToJsonElement(WireJson.encodeToString(MessageRequest.serializer(), inherited)).jsonObject

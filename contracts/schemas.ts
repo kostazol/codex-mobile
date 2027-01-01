@@ -65,6 +65,7 @@ turn.properties.outline = timelinePageSchema;
 capabilitiesSchema.properties.createThreads = bool;
 capabilitiesSchema.properties.messageBranching = bool;
 capabilitiesSchema.properties.usageLimitContinuation = bool;
+capabilitiesSchema.properties.usageLimitAutoSettings = bool;
 message.properties.branchable = bool;
 message.properties.editableStart = bool;
 activitySchema.properties.canEditMessages = bool;
@@ -75,6 +76,7 @@ Object.assign(timelinePageSchema, { allOf: [{ if: { required: ['grouped', 'group
 
 const nullableCounter = { type: ['integer', 'null'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
 export const usageLimitContinuationRequestSchema = { ...object({ turnId: editCoordinate }), additionalProperties: false };
+export const usageLimitAutoSettingSchema = { ...object({ enabled: bool }), additionalProperties: false };
 export const usageLimitContinuationPageSchema = object({ continuation: { anyOf: [
   object({ threadId: editCoordinate, turnId: editCoordinate, status: { enum: ['waiting', 'resumed', 'uncertain', 'stale'] }, resetAt: nullableCounter }),
   { type: 'null' },

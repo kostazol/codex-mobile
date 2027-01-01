@@ -77,6 +77,24 @@ internal class ServerBrowser(
     internal suspend fun changeScheduledTask(origin: String, request: ScheduledTaskRequest): CreateThreadResult =
         onScheduler(origin) { changeScheduledTask(it, request) }
 
+    internal suspend fun usageLimitAutoSettings(connection: FeedConnection, enabled: Boolean? = null): UsageLimitAutoSettings? {
+        fun requirePairing() {
+            if (browseConnection(connection.origin) != connection) throw ApiFailure(409, "The selected PC pairing changed.")
+        }
+        requirePairing()
+        val result = sessions.authorizedOnWithIdentity(connection.origin) { token, identity ->
+            requirePairing()
+            when {
+                !identity.capabilities.usageLimitAutoSettings -> null
+                enabled == null -> usageLimitAutoSettings(token)
+                !canChangeServer() -> throw ApiFailure(409, "The selected PC is changing.")
+                else -> setUsageLimitAutoSettings(token, enabled)
+            }
+        }
+        requirePairing()
+        return result
+    }
+
     internal suspend fun quickServerProjects(origin: String, cursor: String?, query: String? = null): ProjectPage =
         sessions.authorizedOn(origin) { token -> checkNotNull(projects(token, cursor, query = query).body) }
 

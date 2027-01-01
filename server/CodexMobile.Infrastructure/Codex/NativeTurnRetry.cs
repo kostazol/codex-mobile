@@ -14,6 +14,10 @@ namespace CodexMobile.Infrastructure.Codex;
 public sealed partial class NativeTurnRetry(NativeSourceContext context, INativeCommandOwner? ownerSource, Action<string, string>? invalidate = null,
     NativeSessionConnection? sharedSessions = null, IDesktopPendingQueue? desktopQueue = null) : ITurnRetrySource, IAsyncDisposable
 {
+    private const string ContinuationContext =
+        "This empty turn was started to continue the previous run. Pick up the remaining work from the current conversation and workspace. " +
+        "Continue the task unless it is complete or requires user input. This instruction applies to this continuation turn only.";
+
     private enum TurnAction { CapacityRetry, InterruptedContinuation, UsageLimitContinuation }
     private readonly NativeActionLifetime actions = new();
     public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) =>
@@ -46,8 +50,9 @@ public sealed partial class NativeTurnRetry(NativeSourceContext context, INative
                     catch (Exception error) { throw PreDispatchRetry.From(error); }
                     invalidate?.Invoke(id, epoch); context.Check(scope); NativeThreadReads.Guard(owner)!.Invoke();
                     dispatched = true;
-                    var request = new JsonObject { ["threadId"] = id, ["input"] = new JsonArray() };
-                    if (action == TurnAction.CapacityRetry) request["turnTrigger"] = "capacity_retry_manual";
+                    var request = action == TurnAction.CapacityRetry
+                        ? new JsonObject { ["threadId"] = id, ["input"] = new JsonArray(), ["turnTrigger"] = "capacity_retry_manual" }
+                        : ContinuationRequest(id, turnId);
                     try { await commands.StartAsync(owner, new JsonObject
                     {
                         ["turnStart"] = new JsonObject { ["request"] = request, ["context"] = new JsonObject { ["inheritThreadSettings"] = true } }
@@ -69,8 +74,9 @@ public sealed partial class NativeTurnRetry(NativeSourceContext context, INative
             var idleOwner = pending.Owner == owner.Owner && pending.Requests.Count == 0 && !pending.TurnActive;
             if (action == TurnAction.UsageLimitContinuation)
             {
-                await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
-                if (!idleOwner || DesktopStatusProjection.Text(owner.Settings["resumeState"]) != "resumed" || pending.Phase != "idle")
+                var target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
+                var stopped = pending.Phase == "idle" || pending.Phase == "unknown" && NativeThreadReads.QuietRuntime(target, "systemError");
+                if (!idleOwner || DesktopStatusProjection.Text(owner.Settings["resumeState"]) != "resumed" || !stopped)
                     throw UsageLimitWriterBusy();
             }
             else
@@ -90,6 +96,18 @@ public sealed partial class NativeTurnRetry(NativeSourceContext context, INative
             NativeThreadReads.Guard(owner)!.Invoke(); context.Check(scope); return pending;
         }
     }, ct);
+
+    private static JsonObject ContinuationRequest(string id, string previousTurnId) => new()
+    {
+        ["threadId"] = id,
+        ["input"] = new JsonArray(),
+        // Native application context accompanies empty input without adding a user
+        // message. Previously recorded context stays in the conversation.
+        ["additionalContext"] = new JsonObject
+        {
+            ["codex-mobile/continue/" + previousTurnId] = new JsonObject { ["kind"] = "application", ["value"] = ContinuationContext }
+        }
+    };
 
     private async Task<JsonElement> LatestAsync(string id, NativeReadScope scope, CancellationToken ct, bool exact = false)
     {

@@ -17,6 +17,19 @@ public sealed record CommandContext(string Epoch, string Scope, Func<Task> Admit
 /// <summary>Captured device/source authority, independent of a request or its disconnected caller.</summary>
 public sealed class CommandAdmission(SourceBoundary source, DeviceAuthorization authorization, CommandRuntime? runtime = null)
 {
+    public CommandContext CaptureHost(string epoch, Action verifySetting)
+    {
+        var host = authorization.Identity.AccountEpoch;
+        var snapshot = source.CaptureSnapshot(epoch);
+        void Check()
+        {
+            snapshot?.RequireCurrent();
+            if (authorization.Identity.AccountEpoch != host) throw ApiFault.SourceChanged();
+        }
+        async Task Admit() { await source.RequireCommandAsync(epoch, CancellationToken.None).ConfigureAwait(false); Check(); }
+        void CheckDispatch() { runtime?.RequireOpen(); verifySetting(); }
+        Check(); return new(epoch, host, Admit, Check, CheckDispatch);
+    }
     // Trusted PC recovery names an existing paired device; it neither borrows
     // nor creates a phone access token, and still observes explicit revocation.
     public CommandContext CapturePairedDevice(string epoch, string device)
@@ -49,6 +62,8 @@ public interface ITurnRetrySource
     Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct);
     Task<Func<Action, Task>> PrepareTurnContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
         Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing an interrupted turn is unavailable for this session."));
+    Task<Func<Action, Task>> PrepareManualUsageLimitContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+        Task.FromException<Func<Action, Task>>(new ApiFault(501, "not_supported", "Continuing a quota-failed turn is unavailable for this session."));
 }
 
 /// <summary>Durable receipts for capacity retries and interrupted continuations across paired devices.</summary>
@@ -65,6 +80,9 @@ public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
         IUsageLimitContinuationSource usage, CancellationToken ct, string? quotaAuthority = null) =>
         ExecuteAsync(id, turnId, context, ct, UsageLimitContinuation,
             (thread, turn, epoch, token) => usage.PrepareUsageLimitContinuationAsync(thread, turn, epoch, token, quotaAuthority));
+
+    public Task<CommandResult> ContinueUsageLimitManuallyAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
+        ExecuteAsync(id, turnId, context, ct, UsageLimitContinuation, source.PrepareManualUsageLimitContinuationAsync);
 
     public Task<CommandResult?> ReadUsageLimitContinuationReceiptAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
         ReplayAsync(id, turnId, context, ct, UsageLimitContinuation);

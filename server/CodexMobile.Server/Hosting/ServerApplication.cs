@@ -46,6 +46,7 @@ public static class ServerApplication
         builder.Services.AddHostedService(provider => provider.GetRequiredService<ServerLifetime>());
         builder.Services.AddNativeProjectWorker();
         builder.Services.AddStorageMaintenance();
+        builder.Services.AddSingleton<UsageLimitAutoSettings>();
         builder.Services.AddSingleton<UsageLimitContinuations>();
         builder.Services.AddSingleton<UsageLimitContinuationWorker>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<UsageLimitContinuationWorker>());

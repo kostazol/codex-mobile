@@ -9,3 +9,4 @@ public sealed record SessionStatusPage(int SchemaVersion, string ThreadId, Conte
 
 public sealed record UsageLimitContinuationPage(UsageLimitContinuation? Continuation);
 public sealed record UsageLimitContinuation(string ThreadId, string TurnId, string Status, long? ResetAt);
+public sealed record UsageLimitAutoSetting(bool Enabled);

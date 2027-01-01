@@ -25,7 +25,8 @@ data class UsageLimitContinuationObservation internal constructor(
 }
 
 internal fun ScreenState.usageLimitContinuationTarget(): UsageLimitContinuationTarget? {
-    if (session?.capabilities?.usageLimitContinuation != true || isSubagent || !activityCurrent) return null
+    val capabilities = session?.capabilities ?: return null
+    if (capabilities.usageLimitAutoSettings || !capabilities.usageLimitContinuation || isSubagent || !activityCurrent) return null
     val page = activity?.takeIf { it.threadId == selectedId && it.phase != "running" && it.phase != "waiting" } ?: return null
     val failure = page.failure?.takeIf { it.kind == "usage_limit" && it.turnId == page.turnId && it.turnId.isNotBlank() } ?: return null
     return UsageLimitContinuationTarget(historyThreadOwner(), failure.turnId)

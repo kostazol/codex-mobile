@@ -57,6 +57,30 @@ internal static partial class Program
         Check(!BridgeLocalAdmin.IsLocalOperation(HttpMethod.Post, "/internal/devices") &&
             !BridgeLocalAdmin.IsLocalOperation(HttpMethod.Post, "/internal/revoke?device=all") &&
             !BridgeLocalAdmin.IsLocalOperation(HttpMethod.Get, "https://example.invalid/internal/devices"), "Admin admitted an unexpected method or route.");
+        var preferenceRoute = BridgeUsageLimitPreference.Route;
+        Check(BridgeLocalAdmin.IsLocalOperation(HttpMethod.Get, preferenceRoute) && BridgeLocalAdmin.IsLocalOperation(HttpMethod.Put, preferenceRoute) &&
+            !BridgeLocalAdmin.IsLocalOperation(HttpMethod.Post, preferenceRoute) &&
+            !BridgeLocalAdmin.IsLocalOperation(HttpMethod.Put, preferenceRoute + "?enabled=true"), "The preference escaped its exact loopback route.");
+        var preferenceWrites = 0;
+        async Task<HttpResponseMessage> PreferenceReply(HttpRequestMessage request, CancellationToken ct)
+        {
+            Check(request.RequestUri is { IsAbsoluteUri: false, OriginalString: var route } && route == preferenceRoute,
+                "Unexpected preference wire route.");
+            if (request.Method == HttpMethod.Get)
+                Check(request.Content is null, "The preference read sent a body.");
+            else
+            {
+                Check(request.Method == HttpMethod.Put, "Unexpected preference mutation method.");
+                using var posted = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(ct));
+                Check(posted.RootElement.GetProperty("enabled").ValueKind == JsonValueKind.True, "The mutation did not request the selected value.");
+                preferenceWrites++;
+            }
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { enabled = preferenceWrites > 1 }) };
+        }
+        Check(!await BridgeUsageLimitPreference.SendAsync(PreferenceReply, null, CancellationToken.None), "The preference read changed its value.");
+        await Refused(() => BridgeUsageLimitPreference.SendAsync(PreferenceReply, true, CancellationToken.None));
+        Check(preferenceWrites == 1, "A mismatched acknowledgement repeated the write.");
+        Check(await BridgeUsageLimitPreference.SendAsync(PreferenceReply, true, CancellationToken.None), "A matching acknowledgement was discarded.");
 
         var effective = new DeviceWire { Devices = [target, other] };
         var current = await BridgeDeviceClient.RevokeDeviceAsync(effective.SendAsync, id, CancellationToken.None);

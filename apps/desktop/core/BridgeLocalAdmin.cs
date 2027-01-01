@@ -89,7 +89,8 @@ internal sealed class BridgeLocalAdmin : IDisposable
 
     internal static bool IsLocalOperation(HttpMethod method, string route) =>
         method == HttpMethod.Get && route is ("/internal/readiness" or "/internal/devices") ||
-        method == HttpMethod.Post && route is ("/internal/pair" or "/internal/revoke");
+        method == HttpMethod.Post && route is ("/internal/pair" or "/internal/revoke") ||
+        (method == HttpMethod.Get || method == HttpMethod.Put) && route == BridgeUsageLimitPreference.Route;
 
     private void RequireOwner()
     {

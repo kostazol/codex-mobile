@@ -31,11 +31,11 @@ internal class TurnRetryCoordinator(
         val current = state.value
         val continuation = current.composerUi().continueAction ?: return false
         if (!isVisible() || !canChangeServer() || continuation.owner != owner || continuation.turnId != turnId || !continuation.enabled) return false
-        submitTurnRetry(current, turnId, continuingInterrupted = true)
+        submitTurnRetry(current, turnId, continuingInterrupted = true, afterUsageLimit = continuation.afterUsageLimit)
         return true
     }
 
-    private fun submitTurnRetry(current: ScreenState, turnId: String, continuingInterrupted: Boolean) {
+    private fun submitTurnRetry(current: ScreenState, turnId: String, continuingInterrupted: Boolean, afterUsageLimit: Boolean = false) {
         val id = current.selectedId ?: return
         val epoch = accountGeneration
         val generation = selectionGeneration
@@ -51,10 +51,13 @@ internal class TurnRetryCoordinator(
                 }
                 val result = sessions.authorized {
                     if (continuingInterrupted) {
-                        if (!isVisible() || !canChangeServer() || !stillSelected() || state.value.composerUi().continueAction?.turnId != turnId) {
+                        val continuation = state.value.composerUi().continueAction
+                        if (!isVisible() || !canChangeServer() || !stillSelected() || continuation == null ||
+                            continuation.turnId != turnId || continuation.afterUsageLimit != afterUsageLimit) {
                             throw CancellationException("Continuation target changed.")
                         }
-                        this.continueInterruptedTurn(it, id, turnId)
+                        if (afterUsageLimit) this.continueAfterUsageLimit(it, id, turnId)
+                        else this.continueInterruptedTurn(it, id, turnId)
                     } else this.retryTurn(it, id, turnId)
                 }
                 require(result.action == "retry_turn" && result.status in setOf("accepted", "uncertain"))

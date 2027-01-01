@@ -92,6 +92,9 @@ public sealed class NativeTurnRetryTests
         var command = Assert.Single(peer.Commands)["params"]!["turnStart"]!;
         Assert.Equal("chat", command["request"]!["threadId"]!.GetValue<string>());
         Assert.Empty(command["request"]!["input"]!.AsArray());
+        var cue = command["request"]!["additionalContext"]!["codex-mobile/continue/stopped-turn"]!;
+        Assert.Equal("application", cue["kind"]!.GetValue<string>());
+        Assert.Contains("continue the previous run", cue["value"]!.GetValue<string>());
         Assert.Null(command["request"]!["turnTrigger"]);
         Assert.True(command["context"]!["inheritThreadSettings"]!.GetValue<bool>());
     }
@@ -135,7 +138,9 @@ public sealed class NativeTurnRetryTests
         var start = Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start").GetProperty("params");
         Assert.Equal("chat", start.GetProperty("threadId").GetString());
         Assert.Empty(start.GetProperty("input").EnumerateArray());
-        Assert.Equal(2, start.EnumerateObject().Count());
+        Assert.Equal(3, start.EnumerateObject().Count());
+        Assert.Equal("application", start.GetProperty("additionalContext")
+            .GetProperty("codex-mobile/continue/stopped-turn").GetProperty("kind").GetString());
         Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "thread/resume");
     }
 

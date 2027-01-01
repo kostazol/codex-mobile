@@ -30,6 +30,7 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
     val composerPredictions: Boolean = false,
     val liveEvents: Boolean = false,
     val usageLimitContinuation: Boolean = false,
+    val usageLimitAutoSettings: Boolean = false,
 )
 @Serializable data class Identity(val apiVersion: Int, val serverId: String, val accountEpoch: String, val capabilities: Capabilities)
 @Serializable data class Session(
@@ -374,6 +375,12 @@ interface MobileApi {
         throw ApiFailure(501, "Editing a sent message is unavailable.")
     suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Retry is unavailable.")
     suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Continuation is unavailable.")
+    suspend fun continueAfterUsageLimit(token: String, id: String, turnId: String): CommandResult =
+        throw ApiFailure(501, "Usage limit continuation is unavailable.")
+    suspend fun usageLimitAutoSettings(token: String): UsageLimitAutoSettings =
+        throw ApiFailure(501, "Automatic continuation settings are unavailable.")
+    suspend fun setUsageLimitAutoSettings(token: String, enabled: Boolean): UsageLimitAutoSettings =
+        throw ApiFailure(501, "Automatic continuation settings are unavailable.")
     suspend fun usageLimitContinuation(token: String, id: String): UsageLimitContinuationResponse =
         throw ApiFailure(501, "Usage limit continuation is unavailable.")
     suspend fun setUsageLimitContinuation(token: String, id: String, turnId: String, enabled: Boolean): UsageLimitContinuationResponse =

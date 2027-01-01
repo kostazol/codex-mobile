@@ -37,10 +37,15 @@ internal suspend fun BridgeTransport.editMessage(token: String, id: String, body
     WireJson.decodeFromString(request(threadRoute(id) + "/edit-message", token, jsonBody = WireJson.encodeToString(body),
         budget = HttpBudget.Command, responseBytes = 4096).text)
 
-internal suspend fun BridgeTransport.continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult =
-    WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token,
-        jsonBody = JsonObject(mapOf("turnId" to JsonPrimitive(turnId), "continueInterrupted" to JsonPrimitive(true))).toString(),
-        budget = HttpBudget.Command).text)
+internal fun continuationRequest(turnId: String, afterUsageLimit: Boolean): JsonObject = JsonObject(buildMap {
+    put("turnId", JsonPrimitive(turnId))
+    put("continueInterrupted", JsonPrimitive(true))
+    if (afterUsageLimit) put("continueAfterUsageLimit", JsonPrimitive(true))
+})
+
+internal suspend fun BridgeTransport.continueInterruptedTurn(token: String, id: String, turnId: String,
+    afterUsageLimit: Boolean = false): CommandResult = WireJson.decodeFromString(request(threadRoute(id) + "/retry-turn", token,
+    jsonBody = continuationRequest(turnId, afterUsageLimit).toString(), budget = HttpBudget.Command).text)
 
 internal suspend fun BridgeTransport.stop(token: String, id: String, operationId: String): CommandResult =
     WireJson.decodeFromString(request(threadRoute(id) + "/stop", token, body = mapOf("operationId" to operationId), budget = HttpBudget.Command).text)

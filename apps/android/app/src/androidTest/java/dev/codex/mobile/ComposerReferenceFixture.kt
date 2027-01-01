@@ -25,9 +25,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 
 /** The shipped composables and controller, with synthetic state and no network transport. */
-internal class ComposerReferenceFixture(selectedPlugins: List<String> = emptyList(), sessionConnect: Boolean = false) {
+internal class ComposerReferenceFixture(selectedPlugins: List<String> = emptyList(), sessionConnect: Boolean = false,
+    usageLimitAutoSettings: Boolean = false) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val api = ComposerReferenceApi(sessionConnect)
+    val api = ComposerReferenceApi(sessionConnect, usageLimitAutoSettings)
     private val store = object : PrivateStore {
         var value = SavedState(serverUrl = "https://reference.invalid", session = api.session,
             selectedId = "reference-chat", drafts = mapOf("reference-chat" to "Keep this independent draft"),
@@ -78,8 +79,9 @@ internal class ComposerReferenceFixture(selectedPlugins: List<String> = emptyLis
     fun close() { controller.background(); scope.cancel() }
 }
 
-internal class ComposerReferenceApi(sessionConnect: Boolean = false) : MobileApi {
-    private val capabilities = Capabilities(composer = true, commands = true, messageQueue = true, activity = true, sessionConnect = sessionConnect)
+internal class ComposerReferenceApi(sessionConnect: Boolean = false, usageLimitAutoSettings: Boolean = false) : MobileApi {
+    private val capabilities = Capabilities(composer = true, commands = true, messageQueue = true, activity = true,
+        sessionConnect = sessionConnect, usageLimitAutoSettings = usageLimitAutoSettings)
     var goal: ThreadGoal? = null
     var goalControls = true
     var goalContract: GoalPage? = null
@@ -87,11 +89,16 @@ internal class ComposerReferenceApi(sessionConnect: Boolean = false) : MobileApi
     val goalMutations = mutableListOf<GoalMutation>()
     var phase = "idle"
     var stoppedTurnId: String? = null
+    var quotaFailedTurnId: String? = null
+    var quotaRecovered = false
     var continuationGate: CompletableDeferred<Unit>? = null
     val continuations = mutableListOf<Pair<String, String>>()
+    val quotaContinuations = mutableListOf<Pair<String, String>>()
     override suspend fun activity(token: String, id: String, revision: String?) = Reply(ActivityPage(1, id,
-        turnId = stoppedTurnId, phase = phase, items = emptyList(), revision = "$phase-${goalMutations.size}-${stoppedTurnId.orEmpty()}",
-        observedAt = 1, goalKnown = true, goal = goal, canContinue = phase == "idle" && stoppedTurnId != null))
+        turnId = stoppedTurnId ?: quotaFailedTurnId, phase = phase, items = emptyList(),
+        revision = "$phase-${goalMutations.size}-${stoppedTurnId.orEmpty()}-${quotaFailedTurnId.orEmpty()}-$quotaRecovered",
+        observedAt = 1, goalKnown = true, goal = goal, failure = quotaFailedTurnId?.let { TurnFailure(it, "usage_limit") },
+        canContinue = phase == "idle" && stoppedTurnId != null || quotaFailedTurnId != null && quotaRecovered))
     override suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult {
         check(id == "reference-chat" && turnId == stoppedTurnId && phase == "idle")
         continuations += id to turnId
@@ -100,6 +107,15 @@ internal class ComposerReferenceApi(sessionConnect: Boolean = false) : MobileApi
         phase = "running"
         canStop = true
         return CommandResult("reference-continuation", "accepted", "retry_turn")
+    }
+    override suspend fun continueAfterUsageLimit(token: String, id: String, turnId: String): CommandResult {
+        check(id == "reference-chat" && turnId == quotaFailedTurnId && quotaRecovered)
+        quotaContinuations += id to turnId
+        continuationGate?.await()
+        quotaFailedTurnId = null
+        phase = "running"
+        canStop = true
+        return CommandResult("reference-quota-continuation", "accepted", "retry_turn")
     }
     override suspend fun goal(token: String, id: String) = goalContract?.copy(threadId = id) ?: GoalPage(id, "goal-${goalMutations.size}", goal,
         if (!goalControls || goal == null) emptyList() else listOf("edit", "remove", if (goal!!.status == "active") "pause" else "resume"),

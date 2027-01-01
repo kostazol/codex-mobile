@@ -30,6 +30,11 @@ public sealed partial class NativeTurnRetry
         ? PrepareDesktopAsync(id, turnId, epoch, TurnAction.UsageLimitContinuation, ct, readQuota)
         : PrepareSharedContinuationAsync(sharedSessions, id, turnId, epoch, ct, readQuota);
 
+    internal Task<Func<Action, Task>> PrepareManualUsageLimitContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) =>
+        sharedSessions is null
+            ? PrepareDesktopAsync(id, turnId, epoch, TurnAction.UsageLimitContinuation, ct)
+            : PrepareSharedContinuationAsync(sharedSessions, id, turnId, epoch, ct, manualUsageLimit: true);
+
     private async Task<JsonElement> RequireUsageLimitTargetAsync(string id, string turnId, NativeReadScope scope, CancellationToken ct)
     {
         if (scope.VerifiedLocalCodexLb ? !SupportsLocalCodexLbContinuation : string.IsNullOrEmpty(scope.AccountId))

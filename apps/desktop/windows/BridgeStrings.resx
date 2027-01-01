@@ -169,6 +169,11 @@
   <data name="UpdateRateLimited" xml:space="preserve"><value>GitHub limited update requests. Try again later.</value></data>
   <data name="UpdateSignIn" xml:space="preserve"><value>Sign in to GitHub with Git Credential Manager or GitHub CLI and check access to the configured update repository.</value></data>
   <data name="Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="UsageLimitAutoContinue" xml:space="preserve"><value>Automatically continue after usage limits reset</value></data>
+  <data name="UsageLimitPreferenceLoading" xml:space="preserve"><value>Reading the auto-continuation setting…</value></data>
+  <data name="UsageLimitPreferenceSaving" xml:space="preserve"><value>Saving the auto-continuation setting…</value></data>
+  <data name="UsageLimitPreferenceSaveUnconfirmed" xml:space="preserve"><value>Could not confirm the change. Reopen this window to check the setting.</value></data>
+  <data name="UsageLimitPreferenceUnavailable" xml:space="preserve"><value>The auto-continuation setting is unavailable.</value></data>
   <data name="VersionDetails" xml:space="preserve"><value>Version details</value></data>
   <data name="WindowsCopyFailed" xml:space="preserve"><value>Windows could not copy. Try again.</value></data>
 </root>

@@ -27,6 +27,8 @@ public sealed record Capabilities
     public bool SessionStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UsageLimitContinuation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsageLimitAutoSettings { get; init; }
     public bool SessionConnect { get; init; }
     public bool HistoricalAttachments { get; init; }
     public bool Commands { get; init; }

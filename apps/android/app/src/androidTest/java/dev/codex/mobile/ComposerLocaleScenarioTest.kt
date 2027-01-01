@@ -50,6 +50,38 @@ class ComposerLocaleScenarioTest {
         } finally { fixture.close() }
     }
 
+    @Test fun playContinuesTheExactQuotaFailureUsingTheSameEmptyComposer() {
+        val fixture = ComposerReferenceFixture(usageLimitAutoSettings = true)
+        val gate = CompletableDeferred<Unit>()
+        try {
+            fixture.api.phase = "unknown"
+            fixture.api.quotaFailedTurnId = "reference-quota"
+            fixture.api.continuationGate = gate
+            fixture.show(compose, locale = "ru-RU", fontScale = 1.3f)
+            compose.runOnIdle { fixture.controller.foreground() }
+            compose.waitUntil(5000) { fixture.controller.state.value.activityCurrent }
+            compose.onNodeWithTag("draft-input").assertTextEquals("Keep this independent draft").performTextClearance()
+            compose.onNodeWithTag("continue-response").assertDoesNotExist()
+            compose.runOnIdle {
+                fixture.api.quotaRecovered = true
+                fixture.controller.refreshActivity()
+            }
+            compose.waitUntil(5000) { fixture.controller.state.value.composerUi().continueAction?.afterUsageLimit == true }
+            compose.onNode(hasTestTag("continue-response") and hasContentDescription("Продолжить ответ"))
+                .assertIsDisplayed().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { fixture.controller.state.value.continuingInterruptedTurn }
+            compose.onNodeWithTag("continue-response").assertIsNotEnabled()
+            compose.runOnIdle {
+                assertEquals(listOf("reference-chat" to "reference-quota"), fixture.api.quotaContinuations)
+                assertTrue(fixture.api.continuations.isEmpty())
+                assertTrue(fixture.api.sent.isEmpty())
+                gate.complete(Unit)
+            }
+            compose.waitUntil(5000) { fixture.controller.state.value.activity?.phase == "running" }
+            compose.onNodeWithTag("continue-response").assertDoesNotExist()
+        } finally { fixture.close() }
+    }
+
     @Test fun russianQueueOnlyComposerExplainsInheritedDesktopSettings() {
         val fixture = ComposerReferenceFixture()
         val hint = "Изменить настройки чата, отправить сообщение сразу или остановить ответ можно в Codex Desktop."

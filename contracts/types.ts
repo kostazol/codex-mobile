@@ -56,6 +56,7 @@ export interface Capabilities {
   messageBranching?: boolean;
   sessionStatus?: boolean;
   usageLimitContinuation?: boolean;
+  usageLimitAutoSettings?: boolean;
   sessionConnect?: boolean;
   composerPredictions?: boolean;
   sharedQueue?: boolean; historicalAttachments?: boolean;

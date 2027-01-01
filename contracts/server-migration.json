@@ -1824,7 +1824,8 @@
         "jvm: dev.codex.mobile.SessionStatusModelTest / replySpeedDoesNotBorrowAChatSpeedOrAnEarlierTurn",
         "jvm: dev.codex.mobile.SessionStatusModelTest / lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed",
         "jvm: dev.codex.mobile.HistoryUiPortsTest / usageLimitContinuationReadsAndChangesOnlyTheCurrentFailedTurn",
-        "jvm: dev.codex.mobile.CommandTransportTest / usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset"
+        "jvm: dev.codex.mobile.CommandTransportTest / usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset",
+        "jvm: dev.codex.mobile.CommandTransportTest / automaticUsageLimitSettingsUseBooleansAndManualStopKeepsItsExistingPayload"
       ]
     },
     {
@@ -2293,7 +2294,8 @@
         "jvm: dev.codex.mobile.SessionRepositoryTest / savedServerSwitchRejectsLateRepliesEvenAfterReselectingTheOriginalServer",
         "jvm: dev.codex.mobile.SavedServerNamesTest / namesFollowProfilesAcrossSwitchAndRestoreWithoutChangingPairingOrDrafts",
         "jvm: dev.codex.mobile.SavedServerNamesTest / invalidOrFailedRenameDoesNotChangeExistingName",
-        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain"
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain",
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / automaticContinuationSettingsOnlyChangeTheInspectedComputer"
       ]
     },
     {
@@ -2382,7 +2384,9 @@
         "jvm: dev.codex.mobile.HistoryUiPortsTest / continuationRequiresACurrentIdleTurnAndLeavesIndependentDraftsAvailable",
         "jvm: dev.codex.mobile.HistoryUiPortsTest / continuationReceiptOnlyLocksItsExactTurn",
         "jvm: dev.codex.mobile.CommandTransportTest / olderActivityPagesDefaultToNoContinuation",
-        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / playContinuesTheExactStoppedResponseFromTheRussianComposer"
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / playContinuesTheExactStoppedResponseFromTheRussianComposer",
+        "ui: dev.codex.mobile.ComposerLocaleScenarioTest / playContinuesTheExactQuotaFailureUsingTheSameEmptyComposer",
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / usageLimitContinuationAcceptsOnlyTheExactLatestTerminalTurnAndKeepsTheDraft"
       ]
     },
     {

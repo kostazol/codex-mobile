@@ -1,5 +1,23 @@
 # Local operation
 
+## Machine-wide automatic continuation in 0.11.170
+
+Windows Bridge and Android computer settings share a default-off value stored
+on the paired Bridge. When enabled, the worker discovers recent and older
+eligible quota failures through the active provider's catalog. The exact
+manual continuation action remains in the empty composer and shares the
+automatic receipt. Native application context tells the model to continue the
+remaining task while the input array stays empty.
+
+On the previous installed build, both observed Stop and Continue cycles
+started a new empty turn. Each model completed with an assistant summary
+without another native interruption. The isolated native 0.180.0 probe
+delivered the continuation cue and the previously recorded application context
+to the model together. The original prompt remained present once.
+
+Use the impact plan for `server-status`, `server-source`, `composer`,
+`settings-ui` and `desktop` when resuming this work.
+
 ## Continue after a quota reset in 0.11.169
 
 The Android quota-failure banner opens Status and limits and lets the user

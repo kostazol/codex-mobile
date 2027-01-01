@@ -455,13 +455,14 @@ its reported remaining capacity and source reset time.
 
 ### Requirement: Confirm quota recovery before continuing a chat
 
-For a supported quota source, Android SHALL let the user schedule continuation
-of the exact latest native quota-failed turn and cancel the waiting request.
-The Bridge SHALL persist the request and check quota recovery independently of
-the phone. Android SHALL show an available reset estimate and the latest
-continuation status for the selected chat.
+For a supported quota source, Bridge SHALL persist a machine-wide, default-off
+automatic continuation setting. The paired Android settings and Windows Bridge
+SHALL read and change the same value. When enabled, Bridge SHALL discover
+eligible chats from the active source and check quota recovery independently
+of the phone. Disabling the setting SHALL close automatic dispatch admission.
+The status view SHALL retain available quota measurements and reset estimates.
 
-#### Scenario: An opted-in chat regains ordinary included usage
+#### Scenario: An eligible chat regains ordinary included usage
 - **WHEN** a fresh, account-matched native response explicitly allows ordinary
   included usage and the existing chat owner confirms that the same quota-failed
   turn is still eligible
@@ -476,7 +477,7 @@ continuation status for the selected chat.
 - **AND** the read-only status endpoint remains usable for any measurements the
   source supplies, including Codex LB quotas.
 
-#### Scenario: An opted-in Codex LB chat sees its exhausted quota recover
+#### Scenario: A Codex LB chat sees its exhausted quota recover
 - **WHEN** the verified shared provider reports exhausted quota for the current
   key and a later read shows both pool windows and reported key limits available
 - **THEN** the Bridge may attempt one continuation of the exact latest failed
@@ -484,11 +485,17 @@ continuation status for the selected chat.
 - **AND** missing pool measurements or a key change cannot trigger an attempt.
 
 #### Scenario: The target becomes stale or the owner response is lost
-- **WHEN** the chat advances, the source or paired device authority is no longer
+- **WHEN** the chat advances, the source or machine setting authority is no longer
   current, or the owner cannot confirm the effect of a dispatch
 - **THEN** the Bridge SHALL NOT automatically dispatch again for that turn
-- **AND** cancellation cannot affect a different turn or retract an admitted
-  dispatch.
+- **AND** disabling automatic continuation cannot retract an admitted dispatch.
+
+#### Scenario: Continue an interrupted chat manually
+- **WHEN** the user activates the empty composer continuation for the exact
+  latest interrupted or quota-failed turn and the native writer is eligible
+- **THEN** the Bridge starts an empty turn with a native continuation cue
+- **AND** the app accepts this action with either value of the machine setting
+  and preserves the existing transcript without replaying the user input.
 
 ### Requirement: Distinguish reply settings from current chat speed
 Android SHALL place a read-only **Model and speed** section before context

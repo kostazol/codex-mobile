@@ -76,6 +76,26 @@ class HistoryUiPortsTest {
         assertTrue(uncertain.copy(activity = activity.copy(turnId = "later")).composerUi().continueAction!!.enabled)
     }
 
+    @Test fun usageLimitContinuationAcceptsOnlyTheExactLatestTerminalTurnAndKeepsTheDraft() {
+        val failure = TurnFailure("exhausted", "usage_limit")
+        val activity = ActivityPage(1, "chat", failure.turnId, "unknown", emptyList(), revision = "a", observedAt = 1,
+            failure = failure, canContinue = true)
+        val state = ScreenState(session = session.copy(capabilities = session.capabilities.copy(commands = true,
+            usageLimitContinuation = true, usageLimitAutoSettings = true)), selectedId = activity.threadId,
+            activity = activity, activityCurrent = true)
+        assertTrue(checkNotNull(state.composerUi().continueAction).afterUsageLimit)
+        assertNull(state.usageLimitContinuationTarget())
+        assertNull(state.copy(activityCurrent = false).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(turnId = "advanced")).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(phase = "running")).composerUi().continueAction)
+        assertNull(state.copy(activity = activity.copy(canContinue = false)).composerUi().continueAction)
+        val legacySession = checkNotNull(state.session).let { it.copy(capabilities = it.capabilities.copy(usageLimitAutoSettings = false)) }
+        assertNull(state.copy(session = legacySession).composerUi().continueAction)
+        val typed = state.copy(draft = "Keep typing").composerUi()
+        assertNull(typed.continueAction)
+        assertEquals("Keep typing", typed.draft)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun usageLimitContinuationReadsAndChangesOnlyTheCurrentFailedTurn() = runTest {
         val failure = TurnFailure("exhausted", "usage_limit")

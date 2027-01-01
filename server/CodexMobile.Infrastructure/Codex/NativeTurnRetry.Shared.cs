@@ -11,7 +11,7 @@ namespace CodexMobile.Infrastructure.Codex;
 public sealed partial class NativeTurnRetry
 {
     private Task<Func<Action, Task>> PrepareSharedContinuationAsync(NativeSessionConnection sessions, string id, string turnId, string epoch, CancellationToken ct,
-        UsageLimitQuotaReader? readQuota = null) => actions.Run(async owned =>
+        UsageLimitQuotaReader? readQuota = null, bool manualUsageLimit = false) => actions.Run(async owned =>
     {
         TurnRetry.Validate(id, turnId);
         var scope = context.Capture(epoch);
@@ -42,7 +42,7 @@ public sealed partial class NativeTurnRetry
 
                     // This path uses the already loaded writer, with its current settings and no new user input.
                     dispatched = true;
-                    var result = await context.CommandAsync(scope, NativeCommand.StartTurn, new { threadId = id, input = Array.Empty<object>() },
+                    var result = await context.CommandAsync(scope, NativeCommand.StartTurn, ContinuationRequest(id, turnId),
                         check, dispatchCt, PreDispatchRetry.From).ConfigureAwait(false);
                     if (Text(Field(Field(result, "turn"), "id")) is null)
                         throw new ApiFault(504, "command_outcome_unknown", "The server did not confirm continuation. Refresh the chat.");
@@ -55,12 +55,13 @@ public sealed partial class NativeTurnRetry
 
         async Task<bool> RequireCurrent(CancellationToken token)
         {
-            if (readQuota is not null)
+            if (readQuota is not null || manualUsageLimit)
             {
                 var target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
                 var runtime = await RequireUsageLimitRuntimeAsync(id, target, scope, token).ConfigureAwait(false);
                 var loaded = runtime != "notLoaded";
-                await RequireUsageLimitQuotaAsync(scope, loaded ? id : null, readQuota, token).ConfigureAwait(false);
+                if (readQuota is not null)
+                    await RequireUsageLimitQuotaAsync(scope, loaded ? id : null, readQuota, token).ConfigureAwait(false);
                 await RequireUsageLimitWorkSettledAsync(id, scope, token).ConfigureAwait(false);
                 target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
                 if (!NativeThreadReads.QuietRuntime(target, runtime)) throw UsageLimitWriterBusy();
@@ -69,9 +70,12 @@ public sealed partial class NativeTurnRetry
             }
             var thread = await NativeThreadReads.Metadata(context, scope, id, token).ConfigureAwait(false);
             SubagentProjection.RequireWritable(thread);
-            if (!NativeThreadReads.QuietRuntime(thread, "idle") || ActivityProjection.InterruptedTurnId(await LatestAsync(id, scope, token).ConfigureAwait(false)) != turnId)
+            var ready = NativeThreadReads.QuietRuntime(thread, "idle");
+            if ((!ready && !NativeThreadReads.QuietRuntime(thread, "notLoaded")) ||
+                ActivityProjection.InterruptedTurnId(await LatestAsync(id, scope, token).ConfigureAwait(false)) != turnId)
                 throw ContinuationStale();
-            return true;
+            if (!ready) await RequireUsageLimitWorkSettledAsync(id, scope, token).ConfigureAwait(false);
+            return ready;
         }
     }, ct);
 }

@@ -100,9 +100,15 @@ internal sealed partial class StatusWindow : Form
             if (!Visible) { SavePlacement(); return; }
             UpdatePhoneAddress();
             if (stopping) return;
+            _ = RefreshUsageLimitPreferenceAsync();
             await RefreshAppServerAsync();
         };
-        versionTimer.Tick += async (_, _) => await RefreshAppServerAsync();
+        versionTimer.Tick += async (_, _) =>
+        {
+            if (section == Section.Connection && DateTimeOffset.UtcNow - usageLimitObservedAt >= TimeSpan.FromSeconds(15))
+                _ = RefreshUsageLimitPreferenceAsync();
+            await RefreshAppServerAsync();
+        };
         releaseTimer.Tick += async (_, _) => await CheckForUpdatesAsync(reportResult: false);
         Disposed += ReleaseVersionResources;
         FormClosing += (_, e) =>
@@ -200,6 +206,7 @@ internal sealed partial class StatusWindow : Form
         phase = value.Phase;
         localAddress.Text = supervisor.Settings.Address;
         phones.Observe(value);
+        ObserveUsageLimitOwner();
         UpdateActions();
     }
 
@@ -286,6 +293,8 @@ internal sealed partial class StatusWindow : Form
         checkUpdates.Enabled = hasUpdateChannel && CanUseUpdateActions;
         downloadUpdates.Enabled = !stopping;
         installBridge.Enabled = hasUpdateChannel && CanUseUpdateActions;
+        RenderUsageLimitPreference();
+        if (usageLimitEnabled is null && usageLimitNotice is null) _ = RefreshUsageLimitPreferenceAsync();
         RenderOverview();
     }
 
