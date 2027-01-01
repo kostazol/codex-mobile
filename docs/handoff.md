@@ -15,9 +15,22 @@ An isolated App Server 0.180.0 run reproduced the terminal quota failure in
 `systemError`. After the loopback provider recovered, an empty start completed
 in the same chat with the original prompt present once in the model context.
 
-The feature requires Android 0.11.169, a matching Windows Bridge or macOS
-server build, and quota recovery measured for the active provider. Use
-`node scripts/mobile.mjs validation status --summary` for the local admission.
+The full impact run passed for `8603a508`. The signed Android 0.11.169 APK
+has version code 170. The local APK, Windows Setup, and Apple silicon builds
+are retained under `v0.11.169`. The signed, versioned APK is
+`artifacts/codex-mobile-0.11.169.apk`.
+
+The Windows update retained the running Desktop 26.1218.14179.0, App Server
+0.180.0, and permanent pairing. A temporary paired client verified the
+continuation and quota reads over mobile HTTPS. Live queue qualification
+passed and the diagnostic chat was archived. The installed Codex LB profile
+currently reports the weekly window and omits the short window, so the Bridge
+waits for a complete recovery measurement on this provider. The temporary
+pairing was revoked.
+
+Use `node scripts/mobile.mjs validation status --summary` to read the local
+admission. Review the activation and acceptance receipts in
+`.local/bridge-usage-limit-169` for the installed readback.
 
 ## Automatic My messages paging in Android 0.11.168
 
