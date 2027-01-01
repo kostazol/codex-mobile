@@ -14,12 +14,31 @@ across Bridge restarts. Manual continuation stays available.
 
 On the previous installed build, both observed Stop and Continue cycles
 started a new empty turn. Each model completed with an assistant summary
-without another native interruption. The isolated native 0.180.0 probe
-delivered the continuation cue and the previously recorded application context
-to the model together. The original prompt remained present once.
+without another native interruption. Isolated native 0.179.0 and 0.180.0
+probes delivered the continuation cue and the previously recorded application
+context to the model together. The original prompt remained present once.
 
-Use the impact plan for `server-status`, `server-source`, `composer`,
-`settings-ui` and `desktop` when resuming this work.
+Full impact validation passed for `43ac38a9`. The signed 0.11.170 APK has
+version code 171 and is available at `artifacts/codex-mobile-0.11.170.apk`.
+The APK, Windows Setup, and Apple silicon packages are retained under
+`v0.11.170`.
+
+Windows Setup installed Bridge 0.11.170 and retained Desktop
+26.1218.14179.0, App Server 0.180.0, and permanent pairing. With automatic
+continuation off, a live paired test stopped the exact diagnostic turn,
+started an empty continuation, and completed its remaining command without a
+new user message. Desktop read back the same interrupted and completed turns.
+Live compatibility qualification and the authenticated default-off setting
+read also passed. All diagnostic chats were archived and their temporary
+pairings were revoked. Receipts are in `.local/bridge-auto-quota-170`.
+
+The installed Codex LB profile omits the short pool window. Continuation
+after a real quota reset remains unverified on this profile. The Desktop
+composer's empty action after an ordinary completed turn also remains unverified.
+
+Use `node scripts/mobile.mjs validation status --summary` to read the local
+admission. The retained `v0.11.170` set is available for a later authorized
+delivery.
 
 ## Continue after a quota reset in 0.11.169
 
