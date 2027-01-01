@@ -23,11 +23,13 @@ public sealed class UsageLimitContinuationTests
         var ct = TestContext.Current.CancellationToken;
         using var directory = new TestDirectory();
         var state = Path.Combine(directory.Root, "state");
-        await using (var server = new ServerFixture { StateDirectory = state, OverrideSource = new UsageSource() })
+        var source = new UsageSource();
+        await using (var server = new ServerFixture { StateDirectory = state, OverrideSource = source })
         {
             using var pc = server.Pc();
             var (phone, _) = await server.Phone();
             using var client = phone;
+            source.IdentityUnavailable = true;
             Assert.False((await pc.GetFromJsonAsync<UsageLimitAutoSetting>(PcSettingsRoute, ct))!.Enabled);
             Assert.False((await client.GetFromJsonAsync<UsageLimitAutoSetting>(SettingsRoute, ct))!.Enabled);
             await SetAsync(pc, PcSettingsRoute, true, ct);
@@ -233,6 +235,7 @@ public sealed class UsageLimitContinuationTests
     private sealed class UsageSource : ICodexSource, IUsageLimitContinuationSource, ITurnRetrySource
     {
         public string Epoch { get; set; } = "original";
+        public bool IdentityUnavailable { get; set; }
         public bool? Allowed { get; set; }
         public string? QuotaAuthority { get; set; }
         public long? ResetAt { get; set; }
@@ -245,7 +248,9 @@ public sealed class UsageLimitContinuationTests
         public int Dispatched => DispatchedChats.Count;
         public Capabilities Capabilities => new() { UsageLimitContinuation = true };
         public SourceHealth Health => new("ready", null);
-        public Task<string> IdentityAsync(CancellationToken ct) => Task.FromResult(Epoch);
+        public Task<string> IdentityAsync(CancellationToken ct) => IdentityUnavailable
+            ? Task.FromException<string>(new ApiFault(503, "source_unavailable", "Synthetic unavailable source."))
+            : Task.FromResult(Epoch);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
         public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>

@@ -1058,6 +1058,7 @@ The optional `capabilities.usageLimitAutoSettings` advertises the machine-wide
 setting and manual quota-failure continuation. Both settings routes return
 `{enabled: boolean}`. PUT accepts the same object. The value defaults to false
 and persists in this Bridge's private state across restarts and account changes.
+An authenticated device can read and change the setting while Codex is unavailable.
 When enabled, Bridge scans the active source's interactive catalog, including
 unopened chats, and tracks exact latest `usage_limit` failures. The old
 per-chat PUT is available to older paired APKs while this setting is enabled.

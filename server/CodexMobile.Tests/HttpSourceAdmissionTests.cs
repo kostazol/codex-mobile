@@ -91,7 +91,7 @@ public sealed class HttpSourceAdmissionTests
         {
             var path = endpoint.RoutePattern.RawText ?? throw new InvalidDataException();
             var sensitive = path.StartsWith("/v1/", StringComparison.Ordinal) && !path.StartsWith("/v1/auth/", StringComparison.Ordinal)
-                && path is not ("/v1/desktop" or "/v1/desktop/start")
+                && path is not ("/v1/desktop" or "/v1/desktop/start" or "/v1/settings/usage-limit-continuation")
                 || path is "/internal/pair" or "/internal/codex-hooks"
                 || path.StartsWith("/internal/queue/", StringComparison.Ordinal);
             Assert.Equal(sensitive, endpoint.Metadata.GetMetadata<SourceSensitiveRequest>() is not null);
