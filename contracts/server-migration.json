@@ -2295,7 +2295,8 @@
         "jvm: dev.codex.mobile.SavedServerNamesTest / namesFollowProfilesAcrossSwitchAndRestoreWithoutChangingPairingOrDrafts",
         "jvm: dev.codex.mobile.SavedServerNamesTest / invalidOrFailedRenameDoesNotChangeExistingName",
         "ui: dev.codex.mobile.ServerConnectionsScenarioTest / addTwoMoreServersAndReturnToIndependentDraftsWithoutPairingAgain",
-        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / automaticContinuationSettingsOnlyChangeTheInspectedComputer"
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / automaticContinuationSettingsOnlyChangeTheInspectedComputer",
+        "ui: dev.codex.mobile.ServerConnectionsScenarioTest / changeAddressForOfflineComputerWithoutSwitchingOrReplacingItsPairing"
       ]
     },
     {

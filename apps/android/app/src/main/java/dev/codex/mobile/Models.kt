@@ -303,7 +303,14 @@ internal const val MAX_GOAL_DRAFT_LENGTH = 16_000
     @EncodeDefault(EncodeDefault.Mode.NEVER) val lastMobileDestinations: Map<String, LastMobileDestination> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val newChatDefault: NewChatDefault? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val messageEdits: Map<String, SavedMessageEdit> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val serverAddress: String? = null,
 )
+
+// The original serverUrl identifies the saved profile and its Push and draft records.
+internal val SavedState.connectionAddress: String get() = serverAddress ?: serverUrl
+
+internal fun SavedState.serverAddresses(): Map<String, String> =
+    (listOf(this) + inactiveServers).filter { it.session != null }.associate { it.serverUrl to it.connectionAddress }
 
 internal fun SavedState.serverOrigins(): List<String> =
     (listOfNotNull(serverUrl.takeIf { session != null }) + inactiveServers.map { it.serverUrl }).sorted()

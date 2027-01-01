@@ -14,10 +14,16 @@ internal const val FAILURE_DNS = "The computer address could not be resolved. Ch
 internal const val FAILURE_TLS = "A secure connection could not be established. Check the HTTPS certificate and the phone clock."
 internal const val FAILURE_OFFLINE = "Connection unavailable. Check the network and the computer."
 internal const val FAILURE_BUSY = "The computer is busy. Wait a moment and try again."
+internal const val FAILURE_ADDRESS_OWNER = "The new address does not match the saved computer and account."
+internal const val FAILURE_ADDRESS_IN_USE = "That address belongs to another saved computer."
+internal const val FAILURE_ADDRESS_UNCHANGED = "Enter a different address for this computer."
+internal const val FAILURE_ADDRESS_PAIRING = "The computer no longer recognizes the saved pairing."
 
 // Do not show a raw exception, a pasted secret, or an unrelated draft message during pairing.
 internal fun pairingFailureMessage(error: Exception): String = when {
     error !is ApiFailure -> FAILURE_PAIR
+    error.code == "address_owner_mismatch" -> FAILURE_ADDRESS_OWNER
+    error.code == "address_pairing_missing" -> FAILURE_ADDRESS_PAIRING
     error.code == "enrollment_invalid" || error.status == 401 -> FAILURE_INVITATION
     error.status == 429 -> FAILURE_LIMITED
     error.code == "source_busy" -> FAILURE_BUSY
@@ -37,6 +43,10 @@ internal fun failureResource(message: String): Int? = when (message) {
     FAILURE_TLS -> R.string.failure_tls
     FAILURE_OFFLINE -> R.string.failure_offline
     FAILURE_BUSY -> R.string.failure_busy
+    FAILURE_ADDRESS_OWNER -> R.string.servers_address_owner_mismatch
+    FAILURE_ADDRESS_IN_USE -> R.string.servers_address_in_use
+    FAILURE_ADDRESS_UNCHANGED -> R.string.servers_address_unchanged
+    FAILURE_ADDRESS_PAIRING -> R.string.servers_address_pairing_missing
     "Could not complete the action. Check its status on the computer." -> R.string.failure_generic
     "Delivery is uncertain. Check this conversation on the PC before sending again." -> R.string.failure_uncertain
     "Queue submission is uncertain. Check the Mobile queue and the conversation on your PC before adding it again." -> R.string.failure_uncertain_queue

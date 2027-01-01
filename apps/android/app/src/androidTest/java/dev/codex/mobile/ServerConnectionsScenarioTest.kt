@@ -117,6 +117,71 @@ class ServerConnectionsScenarioTest {
         }
     }
 
+    @Test fun changeAddressForOfflineComputerWithoutSwitchingOrReplacingItsPairing() = runBlocking<Unit> {
+        val active = Pc("active")
+        val laptop = Pc("laptop").apply { reachability.set(ComputerReachability.Unreachable) }
+        val replacement = "https://new-laptop.example.invalid"
+        val proof = laptop.session.copy(deviceId = "new-address-proof", accessToken = "proof-access")
+        val revoked = AtomicBoolean()
+        val replacementApi = object : MobileApi by laptop.api {
+            override suspend fun computerReachability() = ComputerReachability.Reachable
+            override suspend fun pair(secret: String, operationId: String): Session {
+                assertEquals(laptop.enrollmentCode, secret)
+                return proof
+            }
+            override suspend fun logout(token: String) {
+                assertEquals(proof.accessToken, token)
+                revoked.set(true)
+            }
+            override suspend fun refresh(token: String, operationId: String): Session {
+                assertEquals(laptop.session.refreshToken, token)
+                return laptop.session
+            }
+        }
+        val apis = mapOf(active.origin to active.api, laptop.origin to laptop.api, replacement to replacementApi)
+        val initial = SavedState(serverUrl = active.origin, session = active.session, selectedId = CHAT,
+            drafts = mapOf(CHAT to FIRST_DRAFT), inactiveServers = listOf(SavedState(serverUrl = laptop.origin,
+                session = laptop.session, serverName = "Laptop", drafts = mapOf(CHAT to "Laptop draft"))))
+        val store = object : PrivateStore {
+            var saved = initial
+            override suspend fun load() = saved
+            override suspend fun save(value: SavedState) { saved = decodePrivateState(encodePrivateState(value)) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MobileController(apis::getValue, store, scope)
+        try {
+            compose.waitUntil(5000) { controller.state.value.ready }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                ChatTheme("dark") { MobileScreen(state, controller) }
+            }
+            openSettings(hasChat = false)
+            compose.onNodeWithTag("settings-computers").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("saved-server-${laptop.origin}").performScrollTo().assertIsEnabled().performClick()
+            val status = compose.onNodeWithTag("settings-computer-connectivity-${laptop.origin}")
+            fun awaitStatus(text: Int) = compose.waitUntil(5000) {
+                runCatching { status.assertTextEquals(compose.activity.getString(text)) }.isSuccess
+            }
+            awaitStatus(R.string.settings_computer_unreachable)
+            compose.onNodeWithTag("server-edit-address").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("server-input").assertTextContains(laptop.origin).performTextReplacement(replacement)
+            compose.onNodeWithTag("secret-input").performTextReplacement(laptop.enrollmentCode)
+            compose.onNodeWithTag("pair-button").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(5000) { controller.state.value.serverAddress(laptop.origin) == replacement }
+            compose.onNodeWithTag("server-address-dialog").assertDoesNotExist()
+            compose.onNode(hasText(replacement)).assertIsDisplayed()
+            awaitStatus(R.string.settings_computer_reachable)
+            assertTrue(revoked.get())
+            assertEquals(active.origin, controller.state.value.serverUrl)
+            assertEquals(FIRST_DRAFT, controller.state.value.draft)
+            assertEquals(laptop.session, store.saved.inactiveServers.single().session)
+            assertEquals("Laptop draft", store.saved.inactiveServers.single().drafts[CHAT])
+        } finally {
+            compose.runOnIdle { controller.background() }
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
     @Test fun automaticContinuationSettingsOnlyChangeTheInspectedComputer() = runBlocking<Unit> {
         val active = Pc("active", usageLimitAutoSettings = true)
         val inspected = Pc("inspected", usageLimitAutoSettings = true)

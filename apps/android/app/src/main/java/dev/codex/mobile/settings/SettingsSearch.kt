@@ -84,7 +84,8 @@ private fun String.searchableSetting() = lowercase().replace('ё', 'е')
     }
     state.savedServers.forEachIndexed { index, origin ->
         results += SettingResult("computer-$index", ChatGlyph.Monitor, state.serverLabel(origin),
-            connectionLabel(reachability[origin])) { inspectComputer(origin) }
+            connectionLabel(reachability[origin]), listOf(state.serverAddress(origin), stringResource(R.string.servers_edit_address))
+                .joinToString(" ")) { inspectComputer(origin) }
     }
     val terms = query.searchableSetting().split(' ').filter(String::isNotBlank)
     val matches = results.filter { item ->

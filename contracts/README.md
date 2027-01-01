@@ -93,6 +93,13 @@ the established anonymous device-authentication rejection on `GET /v1/session`
 also identifies a reachable PC server. The label describes the phone's
 connection to the Bridge. Desktop application status stays in the PC details.
 
+The saved PC details can change its HTTPS address using a one-use enrollment
+code from that PC. Android verifies the host and account using the new code,
+revokes the resulting temporary device, then refreshes the existing pairing at
+the verified address. It saves the address separately from the original profile
+key, preserving the existing device ID, draft scopes, operation receipts and
+notification binding. The same API v1 routes work when the old address is unreachable.
+
 Errors retain `error`, `message` and `retryable`, with optional
 `requiredAction: "adapt_pc_server"` only for confirmed Desktop incompatibility.
 Normal responses omit the field; older clients can ignore it. A current admitted

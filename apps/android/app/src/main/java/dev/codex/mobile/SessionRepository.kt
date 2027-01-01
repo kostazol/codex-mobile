@@ -28,10 +28,11 @@ internal class SessionRepository(
     private val persistence: SessionPersistence,
     private val now: () -> Long
 ) : AuthorizedSession {
-    private data class Connection(val origin: String, val identity: Session, val api: MobileApi,
+    private data class Connection(val origin: String, val address: String, val identity: Session, val api: MobileApi,
         val refreshGate: Mutex = Mutex(), var settlement: Session? = null)
     private data class PairCandidate(val api: MobileApi, val session: Session)
-    private data class PairAttempt(val key: String, val operationId: String, var candidate: PairCandidate? = null)
+    private data class PairAttempt(val key: String, val operationId: String, var candidate: PairCandidate? = null,
+        var probeRevoked: Boolean = false)
     private val profileConnections = mutableMapOf<String, Connection>()
     private var connection: Connection? = null
     private var generation = 0L
@@ -71,13 +72,14 @@ internal class SessionRepository(
 
     private fun profileConnection(stored: StoredSession): Connection? {
         val session = stored.session ?: return null
-        return profileConnections[stored.origin]?.takeIf { session.matchesPairing(it.identity) }
-            ?: Connection(stored.origin, session, factory(stored.origin)).also { profileConnections[stored.origin] = it }
+        return profileConnections[stored.origin]?.takeIf { it.address == stored.address && session.matchesPairing(it.identity) }
+            ?: Connection(stored.origin, stored.address, session, factory(stored.address)).also { profileConnections[stored.origin] = it }
     }
 
     private fun profileBound(owner: Connection): StoredSession {
         val stored = storedConnection(owner.origin)
-        if (profileConnections[owner.origin] !== owner || stored == null || !stored.session.matchesPairing(owner.identity)) {
+        if (profileConnections[owner.origin] !== owner || stored == null || stored.address != owner.address ||
+            !stored.session.matchesPairing(owner.identity)) {
             throw CancellationException("Session changed.")
         }
         return stored
@@ -118,8 +120,7 @@ internal class SessionRepository(
         beforeCommit: () -> Unit = {}, paired: (Session) -> Unit) {
         if (pairJob?.isActive == true) return
         val origin = server.trim().trimEnd('/')
-        val key = MessageDigest.getInstance("SHA-256").digest((origin + "\n" + secret).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-        val attempt = pairAttempt?.takeIf { it.key == key } ?: PairAttempt(key, UUID.randomUUID().toString()).also { pairAttempt = it }
+        val attempt = pairingAttempt(origin, secret)
         val expected = generation
         pairing(true, null)
         pairJob = scope.launch(start = CoroutineStart.LAZY) {
@@ -130,7 +131,7 @@ internal class SessionRepository(
                     require(result.apiVersion == 1)
                     PairCandidate(client, result).also { attempt.candidate = it }
                 }
-                activate(expected, Connection(origin, candidate.session, candidate.api), beforeCommit,
+                activate(expected, Connection(origin, origin, candidate.session, candidate.api), beforeCommit,
                     save = { persistence.commitPair(origin, candidate.session, it) },
                     published = { pairAttempt = null; paired(candidate.session) })
             } catch (error: CancellationException) {
@@ -143,6 +144,61 @@ internal class SessionRepository(
         }
         pairJob!!.start()
     }
+
+    private fun pairingAttempt(scope: String, secret: String): PairAttempt {
+        val key = MessageDigest.getInstance("SHA-256").digest((scope + "\n" + secret).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return pairAttempt?.takeIf { it.key == key }
+            ?: PairAttempt(key, UUID.randomUUID().toString()).also { pairAttempt = it }
+    }
+
+    suspend fun changeAddress(origin: String, address: String, secret: String, beforeCommit: () -> Unit,
+        changed: (active: Boolean) -> Unit) {
+        val owner = storedConnection(origin)?.let(::profileConnection) ?: throw unavailablePairing()
+        val expected = generation
+        val isActive = connection === owner
+        fun read(): StoredSession { verifyGeneration(expected); return profileBound(owner) }
+
+        // Only the new enrollment code is sent until the destination proves it is this PC.
+        val attempt = pairingAttempt("address\n$origin\n$address", secret)
+        val probe = attempt.candidate ?: factory(address).let { api ->
+            PairCandidate(api, api.pair(secret, attempt.operationId)).also { attempt.candidate = it }
+        }
+        val proof = probe.session
+        val differentDevice = proof.deviceId.isNotBlank() && proof.deviceId != owner.identity.deviceId
+        if (differentDevice && !attempt.probeRevoked) withContext(NonCancellable) {
+            try { probe.api.logout(proof.accessToken) }
+            catch (error: ApiFailure) { if (error.code != "device_revoked") throw error }
+            attempt.probeRevoked = true
+        }
+        if (!differentDevice || proof.apiVersion != 1 || proof.serverId != owner.identity.serverId ||
+            proof.accountEpoch != owner.identity.accountEpoch) throw differentAddressOwner()
+
+        owner.refreshGate.withLock {
+            val stored = active(::read)
+            val prior = requireNotNull(stored.session)
+            val operation = stored.pendingRefreshId ?: UUID.randomUUID().toString().also { persistence.reserveRefresh(origin, it) }
+            persistence.flush { read() }
+            active(::read)
+            val refreshed = try { probe.api.refresh(prior.refreshToken, operation) } catch (error: ApiFailure) {
+                if (error.code == "refresh_invalid" || error.code == "device_revoked")
+                    throw ApiFailure(401, FAILURE_ADDRESS_PAIRING, code = "address_pairing_missing")
+                throw error
+            }
+            if (refreshed.apiVersion != 1 || !refreshed.matchesPairing(prior)) throw differentAddressOwner()
+            val next = Connection(origin, address, refreshed, probe.api)
+            suspend fun save(verify: () -> Unit) = persistence.commitServerAddress(origin, address, refreshed, verify)
+            fun published() { pairAttempt = null; changed(isActive) }
+            if (isActive) activate(expected, next, beforeCommit, save = ::save, published = ::published)
+            else withContext(NonCancellable) {
+                save { read() }
+                profileConnections[origin] = next
+                published()
+            }
+        }
+    }
+
+    private fun differentAddressOwner() = ApiFailure(409, FAILURE_ADDRESS_OWNER, code = "address_owner_mismatch")
 
     suspend fun switchServer(origin: String, beforeCommit: () -> Unit, switched: () -> Unit) {
         val target = requireNotNull(persistence.savedConnection(origin))

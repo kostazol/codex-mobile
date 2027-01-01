@@ -466,7 +466,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (selected != null && saved.messageEdits[selected]?.recovery != null) forgetEditedHistory(selected)
         val history = saved.snapshots[selected]?.page
         mutable.value = ScreenState(ready = true, session = saved.session, serverUrl = saved.serverUrl, catalog = saved.catalog,
-            savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration,
+            savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverAddresses = saved.serverAddresses(),
+            serverSelectionGeneration = serverSelectionGeneration,
             pinnedProjects = saved.pinnedProjects,
             dictationProvider = dictationRoutes.provider,
             pairError = pairError, serverSwitchError = switchError,
@@ -527,12 +528,11 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
     fun pair(server: String, secret: String) {
         if (!canChangeServer()) return
-        fun normalized(origin: String) = validateServerUrl(origin, BuildConfig.ALLOW_LOOPBACK_HTTP)
-        val origin = try { normalized(server) } catch (_: IllegalArgumentException) {
+        val origin = try { validateServerUrl(server, BuildConfig.ALLOW_LOOPBACK_HTTP) } catch (_: IllegalArgumentException) {
             mutable.update { it.copy(pairError = INVALID_COMPUTER_ADDRESS, pairServerAlreadyActive = false, serverSwitchError = null) }
             return
         }
-        val existing = saved.serverOrigins().find { runCatching { normalized(it) }.getOrNull() == origin }
+        val existing = computerAtAddress(origin)
         if (existing != null) {
             if (existing == saved.serverUrl) mutable.update { it.copy(pairError = null, pairServerAlreadyActive = true, serverSwitchError = null) }
             else switchServer(existing)
@@ -558,6 +558,54 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         if (state.value.pairing || state.value.serverSwitchBusy) return
         sessions.cancelPair()
         mutable.update { it.copy(pairError = null, pairServerAlreadyActive = false, serverSwitchError = null) }
+    }
+
+    private fun computerAtAddress(address: String, except: String? = null): String? =
+        saved.serverAddresses().entries.firstOrNull { (profile, savedAddress) ->
+            profile != except && listOf(profile, savedAddress).any {
+                runCatching { validateServerUrl(it, BuildConfig.ALLOW_LOOPBACK_HTTP) }.getOrNull() == address
+            }
+        }?.key
+
+    internal fun changeServerAddress(origin: String, rawAddress: String, secret: String) {
+        if (!canChangeServer()) return
+        val addresses = saved.serverAddresses()
+        val current = addresses[origin] ?: return
+        val address = runCatching { validateServerUrl(rawAddress, BuildConfig.ALLOW_LOOPBACK_HTTP) }.getOrNull()
+        val error = when {
+            address == null -> INVALID_COMPUTER_ADDRESS
+            address == current -> FAILURE_ADDRESS_UNCHANGED
+            computerAtAddress(address, except = origin) != null -> FAILURE_ADDRESS_IN_USE
+            else -> null
+        }
+        if (error != null) {
+            mutable.update { it.copy(pairError = error) }
+            return
+        }
+        mutable.update { it.copy(pairing = true, pairError = null, pairServerAlreadyActive = false, serverSwitchError = null) }
+        scope.launch {
+            try {
+                sessions.changeAddress(origin, requireNotNull(address), secret, ::retireServerRuntime) { active ->
+                    if (active) serverChanged()
+                    else {
+                        mutable.update { it.copy(pairing = false, serverAddresses = saved.serverAddresses(),
+                            dictationServerStatuses = it.dictationServerStatuses - origin) }
+                        sessionOwner.activeConnectionChanged(saved)
+                    }
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                val message = pairingFailureMessage(failure)
+                if (changingServer) {
+                    changingServer = false
+                    restoreServerScreen(pairError = message)
+                    if (visible) foreground()
+                } else mutable.update { it.copy(pairing = false, pairError = message) }
+            } finally {
+                mutable.update { if (it.pairing) it.copy(pairing = false) else it }
+            }
+        }
     }
 
     fun switchServer(origin: String) = switchServer(origin, null)
@@ -808,7 +856,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         sessionOwner.logoutCleanup.update { it.copy(localPending = true, localBusy = true) }
         mutable.value = ScreenState(ready = true, keepAwake = saved.keepAwake, theme = saved.theme, pairError = message,
             dictationProvider = dictationRoutes.provider,
-            savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverSelectionGeneration = serverSelectionGeneration)
+            savedServers = saved.serverOrigins(), serverNames = saved.serverNames(), serverAddresses = saved.serverAddresses(),
+            serverSelectionGeneration = serverSelectionGeneration)
         showLogoutCleanup()
         try {
             draftAttachmentPreviews.discardOwner(removed.previewOwner())

@@ -9,6 +9,13 @@
     <string name="servers_name_hint">Если оставить поле пустым, будет показан адрес компьютера.</string>
     <string name="servers_name_invalid">Введите одну строку длиной не более %1$d символов.</string>
     <string name="servers_rename_failed">Не удалось сохранить имя компьютера. Попробуйте ещё раз.</string>
+    <string name="servers_edit_address">Изменить адрес</string>
+    <string name="servers_edit_address_hint">Введите новый адрес и одноразовый код с этого компьютера или отсканируйте его новый QR-код.</string>
+    <string name="servers_save_address">Проверить и сохранить</string>
+    <string name="servers_address_owner_mismatch">По новому адресу ответил другой компьютер или другая учётная запись Codex.</string>
+    <string name="servers_address_in_use">Этот адрес уже указан у другого сохранённого компьютера.</string>
+    <string name="servers_address_unchanged">Введите новый адрес этого компьютера.</string>
+    <string name="servers_address_pairing_missing">Компьютер больше не распознаёт сохранённую привязку.</string>
     <string name="servers_switch_failed">Не удалось переключить компьютер. Попробуйте ещё раз.</string>
     <string name="servers_already_active">Этот компьютер уже активен.</string>
     <string name="servers_pair_by_link">QR или ссылка</string>

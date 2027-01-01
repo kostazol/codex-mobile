@@ -15,6 +15,7 @@ data class ScreenState(
     val ready: Boolean = false, val session: Session? = null, val serverUrl: String = "",
     val savedServers: List<String> = emptyList(), val serverSwitchBusy: Boolean = false, val serverSwitchError: String? = null,
     val serverNames: Map<String, String> = emptyMap(),
+    val serverAddresses: Map<String, String> = emptyMap(),
     val pairServerAlreadyActive: Boolean = false, val serverSelectionGeneration: Int = 0,
     val catalog: ChatPage? = null, val catalogCurrent: Boolean = false, val selectedId: String? = null, val history: HistoryPage? = null,
     internal val retainedHistory: Boolean = false,
@@ -66,7 +67,8 @@ data class ScreenState(
     internal val pendingPushPrediction: PendingPushPrediction? = null,
 ) {
     val privateStateRestored: Boolean get() = ready && privateStateRestoreFailure == null
-    internal fun serverLabel(origin: String): String = serverNames[origin] ?: origin.removePrefix("https://").removePrefix("http://")
+    internal fun serverAddress(origin: String): String = serverAddresses[origin] ?: origin
+    internal fun serverLabel(origin: String): String = serverNames[origin] ?: serverAddress(origin).removePrefix("https://").removePrefix("http://")
     val selectedChat: Chat? get() = selectedChatSummary?.takeIf { it.id == selectedId }
         ?: (catalog?.priority.orEmpty() + catalog?.recent.orEmpty() + projectChats?.priority.orEmpty() + projectChats?.recent.orEmpty()).find { it.id == selectedId }
     val queueEditError: String? get() = queueEditProblem(QueueObservation(page = queue, busy = queueBusy, current = queueCurrent, error = queueError,

@@ -1,5 +1,6 @@
 package dev.codex.mobile
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,14 +65,15 @@ import kotlinx.coroutines.launch
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val active = state.session != null && state.serverUrl == origin
                     val name = state.serverNames[origin]
+                    val address = state.serverAddress(origin)
                     val action = if (active) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button) { select(origin) }
                     Row(Modifier.fillMaxWidth().testTag("saved-server-$origin").then(action).heightIn(min = 52.dp)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(name ?: origin, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(name ?: address, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (name != null) {
-                                Text(origin, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                Text(address, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (active) Text(stringResource(R.string.servers_active), style = MaterialTheme.typography.labelMedium,
@@ -101,6 +104,7 @@ internal val ScreenState.canChangeSavedComputers: Boolean
     current: String?,
     enabled: Boolean,
     rename: suspend (String, String) -> Boolean,
+    address: String = origin,
     dismiss: () -> Unit
 ) {
     var name by rememberSaveable(origin) { mutableStateOf(current.orEmpty()) }
@@ -130,7 +134,7 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         title = { Text(stringResource(R.string.servers_rename_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(origin, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(name, { name = it; failed = false },
                     label = { Text(stringResource(R.string.servers_name)) },
                     supportingText = { Text(if (valid) stringResource(R.string.servers_name_hint)
@@ -178,9 +182,31 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         } })
 }
 
+@Composable internal fun EditServerAddressDialog(state: ScreenState, origin: String, submit: (String, String) -> Unit,
+    close: () -> Unit) {
+    val original = rememberSaveable(origin) { state.serverAddress(origin) }
+    val current = state.serverAddress(origin)
+    LaunchedEffect(current, state.pairing) {
+        if (!state.pairing && current != original) close()
+    }
+    val dismiss = { if (!state.pairing) close() }
+    AlertDialog(modifier = Modifier.testTag("server-address-dialog"), onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.servers_edit_address)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.servers_edit_address_hint), style = MaterialTheme.typography.bodyMedium)
+                PairServerForm(state, original, submit, startWithLink = false, submitLabel = R.string.servers_save_address)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = dismiss, enabled = !state.pairing) { Text(stringResource(R.string.ui_cancel)) }
+        })
+}
+
 @Composable internal fun PairServerForm(state: ScreenState, initialOrigin: String, pair: (String, String) -> Unit,
+    startWithLink: Boolean = true, @StringRes submitLabel: Int = R.string.ui_pair,
     cleanup: @Composable () -> Unit = {}) {
-    var useLink by rememberSaveable { mutableStateOf(true) }
+    var useLink by rememberSaveable { mutableStateOf(startWithLink) }
     var server by rememberSaveable { mutableStateOf(initialOrigin.ifEmpty { "https://" }) }
     var secret by remember { mutableStateOf("") }
     var invitation by remember { mutableStateOf<PhonePairingLink?>(null) }
@@ -276,7 +302,7 @@ internal val ScreenState.canChangeSavedComputers: Boolean
         Button(onClick = submit, enabled = canSubmit, shape = RoundedCornerShape(28.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("pair-button")) {
             if (state.pairing || state.serverSwitchBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Text(stringResource(R.string.ui_pair))
+            else Text(stringResource(submitLabel))
         }
     }
     if (!useLink) Text(stringResource(R.string.ui_pair_note),

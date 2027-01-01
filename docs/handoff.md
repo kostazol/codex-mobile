@@ -1,5 +1,14 @@
 # Local operation
 
+## Edit a saved computer address in Android 0.11.172
+
+The computer details screen lets users change the HTTPS address with a QR code,
+pairing link or one-use code from that PC. The app verifies the new host with a
+temporary enrollment, revokes that device, then refreshes the saved pairing
+over the verified address. The original profile key preserves drafts, pending
+operations and notification settings. The old URL need not be reachable and
+editing an inactive PC keeps the current chat in place.
+
 ## Settings from resumed rollouts in Bridge 0.11.171
 
 App Server 0.180.0 can report an active rollout with a second UUID after

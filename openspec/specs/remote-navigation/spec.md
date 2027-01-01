@@ -732,6 +732,17 @@ after process recreation.
   associated with that same connection. Older saved profiles and profiles with a
   cleared name use their existing address label.
 
+#### Scenario: Change the HTTPS address of a saved PC
+
+- **WHEN** the user opens a saved PC card and supplies a new address with a
+  one-use enrollment code from that PC, including a pairing QR or link
+- **THEN** Android verifies the same host and account at the new address before
+  refreshing the existing device credential there.
+- **AND** the app keeps the PC's saved name, drafts, notification binding and
+  pending operations. An inactive PC stays inactive.
+- **AND** the old address need not be reachable. A failed verification or a
+  destination belonging to another saved PC leaves the previous address in use.
+
 #### Scenario: Two PCs use the same chat ID
 
 - **WHEN** the selected PC changes and both PCs have a chat with the same ID

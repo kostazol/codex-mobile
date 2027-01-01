@@ -63,13 +63,13 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         SettingsPage.Computers, SettingsPage.Computer -> state.savedServers
         else -> emptyList()
     }
-    val reachability = remember(controller, origins, state.serverSelectionGeneration) {
+    val reachability = remember(controller, origins, state.serverAddresses, state.serverSelectionGeneration) {
         mutableStateMapOf<String, ComputerReachability>()
     }
-    LaunchedEffect(controller, state.savedServers, state.serverSelectionGeneration) {
+    LaunchedEffect(controller, state.savedServers, state.serverAddresses, state.serverSelectionGeneration) {
         controller.refreshDictationServers()
     }
-    LaunchedEffect(controller, lifecycle, origins, state.serverSelectionGeneration) {
+    LaunchedEffect(controller, lifecycle, origins, state.serverAddresses, state.serverSelectionGeneration) {
         if (origins.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             reachability.clear()
@@ -197,6 +197,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         state.savedServers.forEach { origin ->
             val active = origin == state.serverUrl
             val name = state.serverNames[origin]
+            val address = state.serverAddress(origin)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
@@ -211,7 +212,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
                     ) {
                         SettingsGlyph(ChatGlyph.Monitor)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(name ?: origin, style = MaterialTheme.typography.titleMedium,
+                            Text(name ?: address, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             ComputerMetadata(origin, reachability[origin], state.dictationServerStatuses[origin], active)
                         }
@@ -220,7 +221,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
                     }
                     IconButton(onClick = { editingOrigin = origin }, enabled = canChange,
                         modifier = Modifier.testTag("server-rename-$origin")) {
-                        ChatIcon(ChatGlyph.Edit, stringResource(R.string.servers_rename_action, name ?: origin))
+                        ChatIcon(ChatGlyph.Edit, stringResource(R.string.servers_rename_action, name ?: address))
                     }
                 }
             }
@@ -237,7 +238,7 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
         }
     }
     editingOrigin?.takeIf { it in state.savedServers }?.let { origin ->
-        RenameServerDialog(origin, state.serverNames[origin], canChange, controller::renameServer) { editingOrigin = null }
+        RenameServerDialog(origin, state.serverNames[origin], canChange, controller::renameServer, state.serverAddress(origin)) { editingOrigin = null }
     }
     if (addComputer) AddServerDialog(state, controller::pair) {
         controller.cancelPair()
@@ -295,17 +296,19 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
 ) {
     val active = origin == state.serverUrl
     val name = state.serverNames[origin]
+    val address = state.serverAddress(origin)
     val canChange = state.canChangeSavedComputers
     var rename by rememberSaveable(origin) { mutableStateOf(false) }
+    var editAddress by rememberSaveable(origin) { mutableStateOf(false) }
     var disconnect by rememberSaveable(origin) { mutableStateOf(false) }
     SettingsColumn {
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsGlyph(ChatGlyph.Monitor)
-                Text(name ?: origin, style = MaterialTheme.typography.headlineSmall)
+                Text(name ?: address, style = MaterialTheme.typography.headlineSmall)
                 ComputerMetadata(origin, reachability, state.dictationServerStatuses[origin], active)
-                if (name != null) Text(origin, style = MaterialTheme.typography.bodyMedium,
+                if (name != null) Text(address, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!active) Button(onClick = { controller.switchServer(origin) }, enabled = canChange,
                     modifier = Modifier.testTag("settings-activate-server")) {
@@ -314,6 +317,10 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
                 OutlinedButton(onClick = { rename = true }, enabled = canChange,
                     modifier = Modifier.testTag("server-rename-$origin")) {
                     Text(stringResource(R.string.servers_rename_title))
+                }
+                OutlinedButton(onClick = { controller.cancelPair(); editAddress = true }, enabled = canChange,
+                    modifier = Modifier.testTag("server-edit-address")) {
+                    Text(stringResource(R.string.servers_edit_address))
                 }
             }
         }
@@ -347,7 +354,11 @@ internal enum class SettingsPage(@get:StringRes val title: Int) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (rename) RenameServerDialog(origin, name, canChange, controller::renameServer) { rename = false }
+    if (rename) RenameServerDialog(origin, name, canChange, controller::renameServer, address) { rename = false }
+    if (editAddress) EditServerAddressDialog(state, origin, { url, code -> controller.changeServerAddress(origin, url, code) }) {
+        controller.cancelPair()
+        editAddress = false
+    }
     if (disconnect && active) AlertDialog(
         onDismissRequest = { disconnect = false },
         title = { Text(stringResource(R.string.settings_disconnect_title)) },

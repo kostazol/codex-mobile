@@ -10,7 +10,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class StoredSession(val origin: String, val session: Session?, val pendingRefreshId: String?)
+internal data class StoredSession(val origin: String, val session: Session?, val pendingRefreshId: String?,
+    val address: String = origin)
 
 /** Authorization cannot mutate drafts, navigation or operation receipts. */
 internal interface SessionPersistence {
@@ -20,6 +21,7 @@ internal interface SessionPersistence {
     suspend fun flush(verify: () -> Unit)
     suspend fun commitRefresh(origin: String, session: Session, verify: () -> Unit)
     suspend fun commitPair(origin: String, session: Session, verify: () -> Unit)
+    suspend fun commitServerAddress(origin: String, address: String, session: Session, verify: () -> Unit)
     fun savedConnection(origin: String): StoredSession?
     suspend fun selectServer(origin: String, verify: () -> Unit)
 }
@@ -48,7 +50,7 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
         return restored
     }
 
-    override val credentials get() = StoredSession(value.serverUrl, value.session, value.pendingRefreshId)
+    override val credentials get() = value.storedSession()
     override fun historySnapshot(threadId: String): Snapshot? {
         val snapshot = value.snapshots[threadId] ?: return null
         if (now() - snapshot.storedAt in 0..86_400_000) return snapshot
@@ -60,7 +62,7 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
         value = value.copy(activities = value.activities - threadId); return null
     }
     private var serverSelection = 0L
-    private fun readIdentity() = serverSelection to credentials.let { listOf(it.origin, it.session?.serverId, it.session?.accountEpoch, it.session?.deviceId) }
+    private fun readIdentity() = serverSelection to credentials.let { listOf(it.origin, it.address, it.session?.serverId, it.session?.accountEpoch, it.session?.deviceId) }
     private suspend fun admitReadCache(build: (SavedState) -> SavedState) {
         val identity = readIdentity()
         while (true) {
@@ -384,8 +386,17 @@ internal class PrivateStateRepository(private val store: PrivateStore, private v
     override suspend fun commitPair(origin: String, session: Session, verify: () -> Unit) =
         activate(verify) { SavedState(serverUrl = origin, session = session) }
 
+    override suspend fun commitServerAddress(origin: String, address: String, session: Session, verify: () -> Unit) {
+        fun change(state: SavedState) = state.updateCredentials(origin) {
+            it.copy(serverAddress = address.takeUnless { value -> value == origin }, session = session, pendingRefreshId = null)
+        }
+        commit(verify, ::change) { latest, _ -> change(latest) }
+    }
+
+    private fun SavedState.storedSession() = StoredSession(serverUrl, session, pendingRefreshId, connectionAddress)
+
     override fun savedConnection(origin: String): StoredSession? = value.inactiveServers.find { it.serverUrl == origin }
-        ?.let { StoredSession(it.serverUrl, it.session, it.pendingRefreshId) }
+        ?.storedSession()
 
     override suspend fun selectServer(origin: String, verify: () -> Unit) =
         activate(verify) { state -> requireNotNull(state.inactiveServers.find { it.serverUrl == origin }) }
