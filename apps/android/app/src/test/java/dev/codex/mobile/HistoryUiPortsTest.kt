@@ -3,6 +3,7 @@ package dev.codex.mobile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -73,6 +74,62 @@ class HistoryUiPortsTest {
         assertTrue(action.attempt!!.uncertain)
         assertFalse(action.enabled)
         assertTrue(uncertain.copy(activity = activity.copy(turnId = "later")).composerUi().continueAction!!.enabled)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun usageLimitContinuationReadsAndChangesOnlyTheCurrentFailedTurn() = runTest {
+        val failure = TurnFailure("exhausted", "usage_limit")
+        val activity = ActivityPage(1, "chat", failure.turnId, "idle", emptyList(), revision = "a", observedAt = 1, failure = failure)
+        val initial = ScreenState(session = session.copy(capabilities = session.capabilities.copy(usageLimitContinuation = true)),
+            selectedId = activity.threadId, activity = activity, activityCurrent = true, draft = "Keep typing")
+        val state = MutableStateFlow(initial)
+        val target = checkNotNull(initial.usageLimitContinuationTarget())
+        assertNull(initial.copy(activityCurrent = false).usageLimitContinuationTarget())
+        assertNull(initial.copy(isSubagent = true).usageLimitContinuationTarget())
+        assertNull(initial.copy(activity = activity.copy(turnId = "advanced")).usageLimitContinuationTarget())
+        assertNull(initial.copy(activity = activity.copy(failure = failure.copy(kind = "capacity"))).usageLimitContinuationTarget())
+
+        var stored: UsageLimitContinuation? = UsageLimitContinuation("chat", "previous", "resumed")
+        val actions = mutableListOf<Triple<String, String, Boolean>>()
+        val api = object : WriteBoundaryApi(checkNotNull(initial.session)) {
+            override suspend fun usageLimitContinuation(token: String, id: String) = UsageLimitContinuationResponse(stored)
+            override suspend fun setUsageLimitContinuation(token: String, id: String, turnId: String, enabled: Boolean): UsageLimitContinuationResponse {
+                actions += Triple(id, turnId, enabled)
+                stored = if (enabled) UsageLimitContinuation(id, turnId, "waiting", resetAt = 5000) else null
+                if (!enabled) throw ApiFailure(0, "Connection closed after cancellation")
+                return UsageLimitContinuationResponse(stored)
+            }
+        }
+        val authorized = object : AuthorizedSession {
+            override suspend fun <T> authorized(block: suspend MobileApi.(String) -> T): T = block(api, "test-token")
+        }
+        val coordinator = UsageLimitContinuationCoordinator(authorized, state, backgroundScope, { 1 to 1 }, { true }) {}
+        coordinator.change(target, enabled = true)
+        runCurrent()
+        assertTrue(actions.isEmpty())
+        coordinator.refresh(target)
+        runCurrent()
+        assertTrue(checkNotNull(state.value.usageLimitContinuationUi()).canSchedule)
+        coordinator.change(target.copy(turnId = "wrong"), enabled = true)
+        coordinator.change(target, enabled = true)
+        coordinator.change(target, enabled = true)
+        runCurrent()
+        assertEquals(listOf(Triple("chat", failure.turnId, true)), actions)
+        val waiting = checkNotNull(state.value.usageLimitContinuationUi())
+        assertTrue(waiting.canCancel)
+        assertEquals(5000L, waiting.continuation?.resetAt)
+
+        coordinator.change(target, enabled = false)
+        runCurrent()
+        assertEquals(UsageLimitContinuationReadiness.UpdateUnconfirmed, state.value.usageLimitContinuationUi()?.readiness)
+        coordinator.change(target, enabled = false)
+        runCurrent()
+        assertEquals(listOf(Triple("chat", failure.turnId, true), Triple("chat", failure.turnId, false)), actions)
+        coordinator.refresh(target)
+        runCurrent()
+        assertTrue(checkNotNull(state.value.usageLimitContinuationUi()).canSchedule)
+        assertEquals("Keep typing", state.value.draft)
+        assertTrue(api.sends.isEmpty())
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

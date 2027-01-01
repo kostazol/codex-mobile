@@ -25,6 +25,8 @@ public sealed record Capabilities
     public bool CreateThreads { get; init; }
     public bool MessageBranching { get; init; }
     public bool SessionStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsageLimitContinuation { get; init; }
     public bool SessionConnect { get; init; }
     public bool HistoricalAttachments { get; init; }
     public bool Commands { get; init; }

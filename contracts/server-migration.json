@@ -1822,7 +1822,9 @@
         "jvm: dev.codex.mobile.SessionStatusModelTest / staleConflictingOrUnrelatedHistoryCannotIdentifyAReply",
         "jvm: dev.codex.mobile.SessionStatusModelTest / chatSpeedUsesOnlyConfirmedComposerSpeedIndependentlyOfTheTurnTier",
         "jvm: dev.codex.mobile.SessionStatusModelTest / replySpeedDoesNotBorrowAChatSpeedOrAnEarlierTurn",
-        "jvm: dev.codex.mobile.SessionStatusModelTest / lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed"
+        "jvm: dev.codex.mobile.SessionStatusModelTest / lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed",
+        "jvm: dev.codex.mobile.HistoryUiPortsTest / usageLimitContinuationReadsAndChangesOnlyTheCurrentFailedTurn",
+        "jvm: dev.codex.mobile.CommandTransportTest / usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset"
       ]
     },
     {

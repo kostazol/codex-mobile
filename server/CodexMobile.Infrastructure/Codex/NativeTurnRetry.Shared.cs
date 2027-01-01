@@ -10,7 +10,8 @@ namespace CodexMobile.Infrastructure.Codex;
 
 public sealed partial class NativeTurnRetry
 {
-    private Task<Func<Action, Task>> PrepareSharedContinuationAsync(NativeSessionConnection sessions, string id, string turnId, string epoch, CancellationToken ct) => actions.Run(async owned =>
+    private Task<Func<Action, Task>> PrepareSharedContinuationAsync(NativeSessionConnection sessions, string id, string turnId, string epoch, CancellationToken ct,
+        UsageLimitQuotaReader? readQuota = null) => actions.Run(async owned =>
     {
         TurnRetry.Validate(id, turnId);
         var scope = context.Capture(epoch);
@@ -25,7 +26,17 @@ public sealed partial class NativeTurnRetry
                     using var hold = sessions.HoldContinuation(id, scope);
                     check();
                     await context.RequireAsync(scope, dispatchCt).ConfigureAwait(false);
-                    await RequireCurrent(dispatchCt).ConfigureAwait(false);
+                    var loaded = await RequireCurrent(dispatchCt).ConfigureAwait(false);
+                    if (!loaded)
+                    {
+                        check();
+                        // Resume can acquire only this idle thread's writer. An
+                        // ordinary Desktop writer collision keeps the watch waiting.
+                        var authority = new CommandContext(epoch, "", () => { check(); return Task.CompletedTask; }, check);
+                        try { await sessions.PrepareAsync(id, scope, authority, dispatchCt).ConfigureAwait(false); }
+                        catch (ApiFault error) when (error.Code == "session_in_use") { throw UsageLimitWriterBusy(); }
+                        if (!await RequireCurrent(dispatchCt).ConfigureAwait(false)) throw UsageLimitWriterBusy();
+                    }
                     check();
                     invalidate?.Invoke(id, epoch);
 
@@ -42,12 +53,24 @@ public sealed partial class NativeTurnRetry
             catch (Exception error) when (!dispatched && error is not PreDispatchRetry) { throw PreDispatchRetry.From(error); }
         });
 
-        async Task RequireCurrent(CancellationToken token)
+        async Task<bool> RequireCurrent(CancellationToken token)
         {
+            if (readQuota is not null)
+            {
+                var target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
+                var loaded = NativeThreadReads.QuietRuntime(target, "idle");
+                if (!loaded && !NativeThreadReads.QuietRuntime(target, "notLoaded")) throw UsageLimitWriterBusy();
+                await RequireUsageLimitQuotaAsync(scope, loaded ? id : null, readQuota, token).ConfigureAwait(false);
+                await RequireUsageLimitWorkSettledAsync(id, scope, token).ConfigureAwait(false);
+                target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);
+                if (!NativeThreadReads.QuietRuntime(target, loaded ? "idle" : "notLoaded")) throw UsageLimitWriterBusy();
+                return loaded;
+            }
             var thread = await NativeThreadReads.Metadata(context, scope, id, token).ConfigureAwait(false);
             SubagentProjection.RequireWritable(thread);
             if (!NativeThreadReads.QuietRuntime(thread, "idle") || ActivityProjection.InterruptedTurnId(await LatestAsync(id, scope, token).ConfigureAwait(false)) != turnId)
                 throw ContinuationStale();
+            return true;
         }
     }, ct);
 }

@@ -6,6 +6,8 @@
       "owns": [
         "apps/android/**/SessionStatus*.kt",
         "apps/android/**/Quota*.kt",
+        "apps/android/**/UsageLimitContinuationControls.kt",
+        "apps/android/**/UsageLimitContinuationCoordinator.kt",
         "apps/android/**/Status*Test.kt",
         "apps/android/**/res/**/status*.xml"
       ],
@@ -15,10 +17,12 @@
         "android-transport"
       ],
       "jvm": [
+        "HistoryUiPortsTest",
         "QuotaResetTimeTest",
         "SessionStatusModelTest"
       ],
       "native": [
+        "PresentationLocaleScenarioTest",
         "SessionStatusScenarioTest",
         "SessionStatusSummaryLocaleTest"
       ]
@@ -456,6 +460,7 @@
     "android-transport": {
       "owns": [
         "apps/android/**/Http*.kt",
+        "apps/android/**/UsageLimitContinuationHttp.kt",
         "apps/android/**/CommandTransport*.kt",
         "apps/android/**/ReadTransport*.kt",
         "apps/android/**/SessionRepository*.kt",
@@ -605,6 +610,7 @@
         "server/**/Status/**",
         "server/**/Usage/**",
         "server/**/*SessionStatus*",
+        "server/**/*UsageLimitContinuation*.cs",
         "server/**/*StatusEndpoints*"
       ],
       "target": "server",
@@ -614,7 +620,8 @@
       ],
       "csharp": [
         "NativeSourceTests",
-        "SourceLifecycleTests"
+        "SourceLifecycleTests",
+        "UsageLimitContinuationTests"
       ],
       "nativeDotnet": [
         "SessionStatusScenarioTest"

@@ -313,6 +313,8 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         ::persist, ::scheduleSave, ::openBranch, ::loadComposer)
     private val turnRetries = TurnRetryCoordinator(sessions, mutable, scope, { selectionGeneration }, { accountGeneration },
         { visible }, ::canChangeServer) { observations.refresh() }
+    private val usageLimitContinuation = UsageLimitContinuationCoordinator(sessions, mutable, scope,
+        { accountGeneration to selectionGeneration }, { visible && !changingServer && canChangeServer() }) { observations.refresh() }
     private val messageEdits by lazy {
         MessageEditCoordinator(
             sessions = sessions,
@@ -773,6 +775,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         clearMessageMedia(currentJob)
         voice.clear(currentJob)
         rootHistory.stop(currentJob); timeline.clear(currentJob); observations.clear(currentJob); agents.clear(currentJob); commands.clear(currentJob); queueState.clear(currentJob); accountGeneration++; selectionGeneration++; status.clear(currentJob); navigationWindows.clear()
+        usageLimitContinuation.clear(currentJob)
         branches.clear(currentJob)
         chatCatalog.stop(currentJob)
         if (saveJob != currentJob) saveJob?.cancel()
@@ -877,6 +880,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         projectState.stopObservation()
         selectionGeneration++
         status.clear()
+        usageLimitContinuation.clear()
         mutable.value = mutable.value.copy(historyBusy = false, listBusy = false, catalogCurrent = false, olderBusy = false,
             composerBusy = false, activityBusy = false, activityCurrent = false, queueBusy = false, queueCurrent = false,
             freshness = "Saved snapshot")
@@ -1087,6 +1091,9 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
     }
 
     fun retryTurn(turnId: String) = turnRetries.retryTurn(turnId)
+    internal fun refreshUsageLimitContinuation(target: UsageLimitContinuationTarget) = usageLimitContinuation.refresh(target)
+    internal fun changeUsageLimitContinuation(target: UsageLimitContinuationTarget, enabled: Boolean) =
+        usageLimitContinuation.change(target, enabled)
     internal fun continueInterruptedTurn(owner: HistoryThreadOwner, turnId: String) =
         turnRetries.continueInterruptedTurn(owner, turnId)
     fun openGoal() = goals.openGoal()
@@ -1183,6 +1190,7 @@ class MobileController internal constructor(private val scope: CoroutineScope, p
         agents.clear()
         observations.clearDetails(); observations.stop(); clearMessageMedia()
         selectionGeneration++; status.clear(); queueState.stopObservation(); readScheduler.stop(); rootHistory.stop(); composerSettings.stopRead()
+        usageLimitContinuation.clear()
         saved = saved.copy(selectedId = id, selectedChatSummary = summary, selectedSubagent = subagent, parentChats = parents)
         val history = restoredHistory ?: saved.snapshots[id]?.page
         val retainedTimelines = navigationWindows.takeTimelines(id) ?: restoredTimelines(id)

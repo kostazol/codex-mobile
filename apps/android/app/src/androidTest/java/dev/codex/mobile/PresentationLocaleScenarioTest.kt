@@ -43,6 +43,10 @@ class PresentationLocaleScenarioTest {
         val stage = mutableIntStateOf(0)
         val expandedEditor = mutableStateOf(false)
         val retriedTurn = mutableStateOf<String?>(null)
+        val watch = mutableStateOf<UsageLimitContinuation?>(null)
+        val continuationTarget = UsageLimitContinuationTarget(
+            HistoryThreadOwner(UiConnection("https://locale.invalid", "locale-server", "locale-account"), "device", "chat", 1), "exhausted-turn")
+        var limitsOpened = false
         val source = "val Ω = \"source unchanged\""
         try {
             compose.waitUntil(5000) { fixture.controller.state.value.ready }
@@ -67,6 +71,16 @@ class PresentationLocaleScenarioTest {
                                             TurnFailure("failed-turn", "capacity", canRetry = true),
                                             retriedTurn.value?.let { TurnRetryState("chat", it, busy = false, locked = true) }),
                                         retry = {}, retryTurn = { retriedTurn.value = it })
+                                    4 -> ChatActivityProgress(
+                                        ActivityProgressUiState("idle", true, null, null, null,
+                                            TurnFailure(continuationTarget.turnId, "usage_limit"),
+                                            usageLimitContinuation = UsageLimitContinuationObservation(continuationTarget,
+                                                UsageLimitContinuationReadiness.Current, watch.value), usageStatusAvailable = true),
+                                        retry = {}, retryTurn = { error("A usage limit cannot use the capacity retry.") },
+                                        onCheckUsageLimits = { limitsOpened = true }, onChangeUsageContinuation = { target, enabled ->
+                                            assertEquals(continuationTarget, target)
+                                            watch.value = if (enabled) UsageLimitContinuation(target.threadId, target.turnId, "waiting") else null
+                                        })
                                     else -> ComposerControlLayout(expandedEditor.value,
                                         leading = { Text("+") }, editor = { Text("Source editor Ω") }, trailing = { Text("→") })
                                 }
@@ -103,6 +117,18 @@ class PresentationLocaleScenarioTest {
             compose.onNodeWithTag("turn-retry").assertIsEnabled().performClick()
             compose.runOnIdle { assertEquals("failed-turn", retriedTurn.value) }
             compose.onNodeWithTag("turn-retry").assertDoesNotExist()
+            compose.runOnIdle { stage.intValue = 4 }
+            compose.onNodeWithText(resources.getString(R.string.turn_failure_usage_limit)).assertIsDisplayed()
+            compose.onNodeWithTag("usage-continuation-check-limits").assertIsEnabled().performClick()
+            compose.runOnIdle { assertTrue(limitsOpened) }
+            compose.onNodeWithTag("usage-continuation-schedule").assertIsEnabled().performClick()
+            compose.onNodeWithTag("usage-continuation-status").assertTextEquals(resources.getString(R.string.usage_continuation_waiting))
+            compose.onNodeWithTag("usage-continuation-reset").assertTextEquals(resources.getString(R.string.status_reset_unknown))
+            compose.onNodeWithTag("usage-continuation-cancel").assertIsEnabled().performClick()
+            compose.onNodeWithTag("usage-continuation-schedule").assertIsEnabled()
+            compose.runOnIdle { watch.value = UsageLimitContinuation(continuationTarget.threadId, continuationTarget.turnId, "uncertain") }
+            compose.onNodeWithTag("usage-continuation-status").assertTextEquals(resources.getString(R.string.usage_continuation_uncertain))
+            compose.onNodeWithTag("usage-continuation-schedule").assertDoesNotExist()
             // Real Android quantity selection, including Russian one/few/many.
             for (count in listOf(1, 2, 5, 21)) {
                 val expected = if (locale.startsWith("ru")) {

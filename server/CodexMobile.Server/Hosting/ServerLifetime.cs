@@ -12,7 +12,7 @@ using CodexMobile.Infrastructure.Persistence;
 
 namespace CodexMobile.Server.Hosting;
 
-public sealed class ServerLifetime(ServerSettings settings, PrivateDocuments documents, DeviceAuthorization authorization, ICodexSource source, AttachmentStore? attachments = null, LazyHistoryIndex? history = null, CommandJournal? commands = null, ChatMessages? messages = null, ChatQueues? queues = null, SharedQueue? shared = null, LegacyMobileQueue? saved = null, QueueClaims? claims = null, BranchJournal? branches = null, CommandRuntime? commandRuntime = null, StorageMaintenance? maintenance = null, IStorageIndexesReader? storageReader = null, HistoryWorker? historyWorker = null, ReadinessProbe? readiness = null, CodexMobile.Core.Dictation.DictationCache? dictation = null, CodexMobile.Core.Push.PushBridge? push = null, PushWorker? pushWorker = null, CodexMobile.Core.Hosting.DesktopApplication? desktop = null) : IHostedService, IAsyncDisposable
+public sealed class ServerLifetime(ServerSettings settings, PrivateDocuments documents, DeviceAuthorization authorization, ICodexSource source, AttachmentStore? attachments = null, LazyHistoryIndex? history = null, CommandJournal? commands = null, ChatMessages? messages = null, ChatQueues? queues = null, SharedQueue? shared = null, LegacyMobileQueue? saved = null, QueueClaims? claims = null, BranchJournal? branches = null, CommandRuntime? commandRuntime = null, StorageMaintenance? maintenance = null, IStorageIndexesReader? storageReader = null, HistoryWorker? historyWorker = null, ReadinessProbe? readiness = null, CodexMobile.Core.Dictation.DictationCache? dictation = null, CodexMobile.Core.Push.PushBridge? push = null, PushWorker? pushWorker = null, CodexMobile.Core.Hosting.DesktopApplication? desktop = null, UsageLimitContinuationWorker? usageLimitWorker = null) : IHostedService, IAsyncDisposable
 {
     private StateLease? lease;
     private byte[]? adminRecord;
@@ -23,6 +23,7 @@ public sealed class ServerLifetime(ServerSettings settings, PrivateDocuments doc
     private Task? pushDrain;
     private Task? pushObserverDrain;
     private Task? desktopDrain;
+    private Task? usageLimitDrain;
     private Task? maintenanceDrain, storageReaderDrain, readinessDrain;
     private volatile bool disposing;
     public string AdminToken { get; } = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -71,6 +72,7 @@ public sealed class ServerLifetime(ServerSettings settings, PrivateDocuments doc
             pushObserverDrain ??= pushWorker?.CloseAsync();
             pushDrain ??= push is null ? null : CloseAsync(push);
             desktopDrain ??= desktop is null ? null : CloseAsync(desktop);
+            usageLimitDrain ??= usageLimitWorker?.StopAsync(CancellationToken.None);
             // Close every admission synchronously. A newly held host action must
             // not leave storage/readiness open until its asynchronous drain ends.
             maintenanceDrain ??= maintenance is null ? null : CloseAsync(maintenance);
@@ -93,7 +95,7 @@ public sealed class ServerLifetime(ServerSettings settings, PrivateDocuments doc
                 // Captured native writer authority is already closed. Let owned
                 // read-only proof/cleanup finish before its stores or source close.
                 Exception? firstFailure = null;
-                try { await Task.WhenAll(new[] { pushObserverDrain, pushDrain, dictationDrain, maintenanceDrain, storageReaderDrain, readinessDrain }.OfType<Task>()); }
+                try { await Task.WhenAll(new[] { pushObserverDrain, pushDrain, dictationDrain, maintenanceDrain, storageReaderDrain, readinessDrain, usageLimitDrain }.OfType<Task>()); }
                 catch (Exception failure) { firstFailure = failure; }
                 static async Task StopHistoryAsync(HistoryWorker worker) => await worker.StopAsync(CancellationToken.None);
                 try { if (historyWorker is not null) await StopHistoryAsync(historyWorker); }

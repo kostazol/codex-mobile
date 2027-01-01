@@ -64,6 +64,7 @@ timelinePageSchema.properties.groupId = groupReference;
 turn.properties.outline = timelinePageSchema;
 capabilitiesSchema.properties.createThreads = bool;
 capabilitiesSchema.properties.messageBranching = bool;
+capabilitiesSchema.properties.usageLimitContinuation = bool;
 message.properties.branchable = bool;
 message.properties.editableStart = bool;
 activitySchema.properties.canEditMessages = bool;
@@ -73,5 +74,10 @@ timelinePageSchema.properties.events = array(timelineEventSchema, 512);
 Object.assign(timelinePageSchema, { allOf: [{ if: { required: ['grouped', 'groupId'], properties: { grouped: { const: true }, groupId: groupReference } }, then: {}, else: { properties: { events: { type: 'array', maxItems: 60 } } } }] });
 
 const nullableCounter = { type: ['integer', 'null'], minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+export const usageLimitContinuationRequestSchema = { ...object({ turnId: editCoordinate }), additionalProperties: false };
+export const usageLimitContinuationPageSchema = object({ continuation: { anyOf: [
+  object({ threadId: editCoordinate, turnId: editCoordinate, status: { enum: ['waiting', 'resumed', 'uncertain', 'stale'] }, resetAt: nullableCounter }),
+  { type: 'null' },
+] } });
 const limitWindowSchema = { anyOf: [object({ remainingPercent: { type: 'number', minimum: 0, maximum: 100 }, windowDurationMins: nullableCounter, resetsAt: nullableCounter }), { type: 'null' }] };
 export const sessionStatusSchema = object({ schemaVersion: { const: 1 }, threadId: text, context: object({ usedTokens: nullableCounter, contextWindow: nullableCounter, remainingTokens: nullableCounter, usedPercent: { type: ['number', 'null'], minimum: 0, maximum: 100 }, unavailableReason: nullableText }), limits: array(object({ id: text, name: text, primary: limitWindowSchema, secondary: limitWindowSchema }), 8), limitsUnavailableReason: nullableText, truncated: bool, observedAt: number });

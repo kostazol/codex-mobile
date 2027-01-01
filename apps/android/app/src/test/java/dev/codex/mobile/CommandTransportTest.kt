@@ -42,6 +42,15 @@ class CommandTransportTest {
         assertTrue(WireJson.decodeFromString<ActivityPage>(page.dropLast(1) + ""","canContinue":true}""").canContinue)
     }
 
+    @Test fun usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset() {
+        assertFalse(WireJson.decodeFromString<Capabilities>("{}").usageLimitContinuation)
+        assertTrue(WireJson.decodeFromString<Capabilities>("""{"usageLimitContinuation":true}""").usageLimitContinuation)
+        val waiting = """{"continuation":{"threadId":"chat","turnId":"turn","status":"waiting","resetAt":null}}"""
+        assertEquals(UsageLimitContinuation("chat", "turn", "waiting"),
+            WireJson.decodeFromString<UsageLimitContinuationResponse>(waiting).continuation)
+        assertNull(WireJson.decodeFromString<UsageLimitContinuationResponse>("""{"continuation":null}""").continuation)
+    }
+
     @Test fun legacyMessagesInheritPermissionsAndOnlyAnExplicitChoiceAddsTheWireField() {
         val inherited = MessageRequest("legacy-operation", "Keep native settings")
         val json = WireJson.parseToJsonElement(WireJson.encodeToString(MessageRequest.serializer(), inherited)).jsonObject

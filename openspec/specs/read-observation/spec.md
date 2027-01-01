@@ -453,6 +453,36 @@ its reported remaining capacity and source reset time.
 - **AND** a missing or changed file, unverified identity, compaction or revert
   without a later measurement leaves the saved measurement unavailable.
 
+### Requirement: Confirm quota recovery before continuing a chat
+
+For a supported OpenAI source, Android SHALL let the user schedule continuation
+of the exact latest native quota-failed turn and cancel the waiting request.
+The Bridge SHALL persist the request and check quota recovery independently of
+the phone. Android SHALL show an available reset estimate and the latest
+continuation status for the selected chat.
+
+#### Scenario: An opted-in chat regains ordinary included usage
+- **WHEN** a fresh, account-matched native response explicitly allows ordinary
+  included usage and the existing chat owner confirms that the same quota-failed
+  turn is still eligible
+- **THEN** the Bridge starts one empty continuation with inherited settings in
+  the same chat and records the owner acknowledgement
+- **AND** the original prompt, attachments and existing history stay in that chat.
+
+#### Scenario: A quota estimate expires or the source is unavailable
+- **WHEN** the stated reset time has passed or the latest quota read lacks an
+  affirmative ordinary-usage decision
+- **THEN** the Bridge sends nothing on the strength of the time or percentages
+- **AND** the read-only status endpoint remains usable for any measurements the
+  source supplies, including Codex LB quotas.
+
+#### Scenario: The target becomes stale or the owner response is lost
+- **WHEN** the chat advances, the source or paired device authority is no longer
+  current, or the owner cannot confirm the effect of a dispatch
+- **THEN** the Bridge SHALL NOT automatically dispatch again for that turn
+- **AND** cancellation cannot affect a different turn or retract an admitted
+  dispatch.
+
 ### Requirement: Distinguish reply settings from current chat speed
 Android SHALL place a read-only **Model and speed** section before context
 and quota in **Status and limits**. The section SHALL update as the selected

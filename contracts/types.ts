@@ -3,6 +3,9 @@ export interface ContextUsage { usedTokens: number | null; contextWindow: number
 export interface LimitWindow { remainingPercent: number; windowDurationMins: number | null; resetsAt: number | null }
 export interface LimitBucket { id: string; name: string; primary: LimitWindow | null; secondary: LimitWindow | null }
 export interface SessionStatusPage { schemaVersion: 1; threadId: string; context: ContextUsage; limits: LimitBucket[]; limitsUnavailableReason: string | null; truncated: boolean; observedAt: number }
+export interface UsageLimitContinuation { threadId: string; turnId: string; status: 'waiting' | 'resumed' | 'uncertain' | 'stale'; resetAt: number | null }
+export interface UsageLimitContinuationPage { continuation: UsageLimitContinuation | null }
+export interface UsageLimitContinuationRequest { turnId: string }
 export interface ThreadSummary {
   id: string; title: string; updatedAt: number; phase: Phase; queued: boolean;
   project: string | null; projectId?: string | null;
@@ -52,6 +55,7 @@ export interface Capabilities {
   createThreads?: boolean;
   messageBranching?: boolean;
   sessionStatus?: boolean;
+  usageLimitContinuation?: boolean;
   sessionConnect?: boolean;
   composerPredictions?: boolean;
   sharedQueue?: boolean; historicalAttachments?: boolean;

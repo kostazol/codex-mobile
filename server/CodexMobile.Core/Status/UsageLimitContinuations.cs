@@ -1,0 +1,239 @@
+using System.Text.Json;
+using CodexMobile.Contracts;
+using CodexMobile.Core.Authorization;
+using CodexMobile.Core.Codex;
+using CodexMobile.Core.Commands;
+using CodexMobile.Core.History;
+using CodexMobile.Core.Persistence;
+
+namespace CodexMobile.Core.Status;
+
+/// <summary>One opt-in watch per chat on this PC. The command journal owns the actual dispatch receipt.</summary>
+public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexSource source, SourceBoundary boundary,
+    DeviceAuthorization authorization, CommandAdmission admission, TurnRetry turns, TimeProvider clock, LazyHistoryIndex? history = null)
+{
+    private const string Document = "usage-limit-continuations.json";
+    private const int PendingLimit = 20;
+    private const int TerminalLimit = 64;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly HashSet<string> dispatching = new(StringComparer.Ordinal);
+    private Dictionary<string, Watch>? watches;
+
+    private sealed record Watch(string ThreadId, string TurnId, string Epoch, string AccountEpoch, string DeviceId,
+        string Status, long? ResetAt, long UpdatedAt, bool Attempted = false);
+
+    private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
+
+    public async Task<UsageLimitContinuationPage> ReadAsync(string id, string epoch, CancellationToken ct)
+    {
+        TurnRetry.Validate(id, "_");
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var all = await LoadAsync(ct).ConfigureAwait(false);
+            return Page(Current(all, id, epoch));
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<UsageLimitContinuationPage> ScheduleAsync(string id, string turnId, string device, CommandContext context, CancellationToken ct)
+    {
+        TurnRetry.Validate(id, turnId);
+        if (source is not IUsageLimitContinuationSource usage || !source.Capabilities.UsageLimitContinuation)
+            throw new ApiFault(501, "not_supported", "Continuing after a usage limit is unavailable for this source.");
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var all = await LoadAsync(ct).ConfigureAwait(false);
+            if (Current(all, id, context.Epoch) is { } prior && prior.TurnId == turnId) return Page(prior);
+        }
+        finally { gate.Release(); }
+
+        var readiness = await usage.CheckUsageLimitContinuationAsync(id, turnId, context.Epoch, ct).ConfigureAwait(false);
+        await context.Admit().ConfigureAwait(false);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            context.RequireDispatch();
+            var all = await LoadAsync(ct).ConfigureAwait(false);
+            if (Current(all, id, context.Epoch) is { } prior && prior.TurnId == turnId) return Page(prior);
+            if (dispatching.Contains(id)) throw Busy();
+            if (all.Values.Count(row => row.Status == "waiting" && row.ThreadId != id) >= PendingLimit)
+                throw new ApiFault(409, "usage_limit_watch_full", "Cancel an existing usage-limit continuation before scheduling another chat.");
+            var next = new Watch(id, turnId, context.Epoch, authorization.Identity.AccountEpoch, device, "waiting",
+                FutureReset(readiness.ResetAt), Now);
+            await SaveAsync(all, id, next).ConfigureAwait(false);
+            return Page(next);
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<UsageLimitContinuationPage> CancelAsync(string id, string turnId, CommandContext context, CancellationToken ct)
+    {
+        TurnRetry.Validate(id, turnId);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var all = await LoadAsync(ct).ConfigureAwait(false);
+            context.RequireDispatch();
+            var current = Current(all, id, context.Epoch);
+            if (current is null || current.TurnId != turnId || current.Status != "waiting") return Page(current);
+            if (dispatching.Contains(id)) throw Busy();
+            await SaveAsync(all, id, null).ConfigureAwait(false);
+            return new(null);
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task ProcessAsync(CancellationToken ct)
+    {
+        if (source is not IUsageLimitContinuationSource usage) return;
+        Watch[] pending;
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try { pending = (await LoadAsync(ct).ConfigureAwait(false)).Values.Where(row => row.Status == "waiting").ToArray(); }
+        finally { gate.Release(); }
+        if (pending.Length == 0) return;
+
+        var epoch = await boundary.EnsureAsync(ct).ConfigureAwait(false);
+        foreach (var watch in pending)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!InScope(watch, epoch) || !authorization.Devices().Any(device => device.Id == watch.DeviceId) ||
+                !source.Capabilities.UsageLimitContinuation)
+            {
+                await UpdateAsync(watch, "stale", null, ct).ConfigureAwait(false);
+                continue;
+            }
+            await ProcessAsync(watch, usage, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ProcessAsync(Watch watch, IUsageLimitContinuationSource usage, CancellationToken ct)
+    {
+        var claimed = false;
+        try
+        {
+            var context = admission.CapturePairedDevice(watch.Epoch, watch.DeviceId);
+            if (watch.Attempted &&
+                await turns.ReadUsageLimitContinuationReceiptAsync(watch.ThreadId, watch.TurnId, context, ct).ConfigureAwait(false) is { } receipt)
+            {
+                await SettleAsync(watch, receipt).ConfigureAwait(false);
+                return;
+            }
+            var readiness = await usage.CheckUsageLimitContinuationAsync(watch.ThreadId, watch.TurnId, watch.Epoch, ct).ConfigureAwait(false);
+            if (readiness.Allowed != true)
+            {
+                await UpdateAsync(watch, "waiting", FutureReset(readiness.ResetAt), ct).ConfigureAwait(false);
+                return;
+            }
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (!ReferenceEquals(watches!.GetValueOrDefault(watch.ThreadId), watch) || !dispatching.Add(watch.ThreadId)) return;
+                claimed = true;
+                if (!watch.Attempted)
+                {
+                    var attempted = watch with { Attempted = true };
+                    await SaveAsync(watches!, watch.ThreadId, attempted).ConfigureAwait(false);
+                    watch = attempted;
+                }
+            }
+            finally { gate.Release(); }
+
+            // The journal drains admitted work and keeps unknown outcomes fenced. Do
+            // not abandon its result or the in-flight watch when the timer stops.
+            ct.ThrowIfCancellationRequested();
+            var result = await turns.ContinueAfterUsageLimitAsync(watch.ThreadId, watch.TurnId, context, usage, CancellationToken.None).ConfigureAwait(false);
+            await SettleAsync(watch, result).ConfigureAwait(false);
+        }
+        catch (ApiFault error) when (error.Code is "turn_continuation_stale" or "not_supported" || error.Status is 403 or 404)
+        {
+            await UpdateAsync(watch, "stale", null, ct).ConfigureAwait(false);
+        }
+        catch (ApiFault error) when (error.Code == "source_changed")
+        {
+            // A transient native reconnect may retain the same source epoch. The
+            // outer reconciliation discards changed epochs and revoked devices.
+        }
+        catch (ApiFault error) when (error.Code == "usage_limit_storage_unavailable") { throw; }
+        catch (ApiFault error) when (error.Retryable || error.Status >= 500) { }
+        catch (ApiFault)
+        {
+            await UpdateAsync(watch, "stale", null, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (claimed)
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+                try { dispatching.Remove(watch.ThreadId); }
+                finally { gate.Release(); }
+            }
+        }
+    }
+
+    private Task SettleAsync(Watch watch, CommandResult result)
+    {
+        if (result.Status == CommandState.Accepted) history?.Invalidate(watch.ThreadId);
+        return UpdateAsync(watch, result.Status == CommandState.Accepted ? "resumed" : "uncertain", null, CancellationToken.None);
+    }
+
+    private async Task UpdateAsync(Watch watch, string status, long? resetAt, CancellationToken ct)
+    {
+        if (watch.Status == status && watch.ResetAt == resetAt) return;
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var all = watches!;
+            if (ReferenceEquals(all.GetValueOrDefault(watch.ThreadId), watch))
+                await SaveAsync(all, watch.ThreadId, watch with { Status = status, ResetAt = resetAt, UpdatedAt = Now }).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+
+    private Watch? Current(Dictionary<string, Watch> all, string id, string epoch) =>
+        all.TryGetValue(id, out var watch) && InScope(watch, epoch) ? watch : null;
+
+    private bool InScope(Watch watch, string epoch) => watch.Epoch == epoch && watch.AccountEpoch == authorization.Identity.AccountEpoch;
+    private long? FutureReset(long? resetAt) => resetAt > Now ? resetAt : null;
+    private UsageLimitContinuationPage Page(Watch? watch) => new(watch is null ? null :
+        new(watch.ThreadId, watch.TurnId, watch.Status, FutureReset(watch.ResetAt)));
+
+    private async Task<Dictionary<string, Watch>> LoadAsync(CancellationToken ct)
+    {
+        if (watches is not null) return watches;
+        try
+        {
+            var bytes = await documents.ReadAsync(Document, 128 * 1024, ct).ConfigureAwait(false);
+            var rows = bytes is null ? [] : JsonSerializer.Deserialize<Watch[]>(bytes, ApiJson.Wire)
+                ?? throw new InvalidDataException("Invalid usage-limit continuation document.");
+            if (rows.Length > PendingLimit + TerminalLimit || rows.Any(row => row is null ||
+                !ValidId(row.ThreadId) || !ValidId(row.TurnId) || string.IsNullOrEmpty(row.Epoch) ||
+                string.IsNullOrEmpty(row.AccountEpoch) || string.IsNullOrEmpty(row.DeviceId) ||
+                row.Status is not ("waiting" or "resumed" or "uncertain" or "stale")))
+                throw new InvalidDataException("Invalid usage-limit continuation document.");
+            return watches = rows.ToDictionary(row => row.ThreadId, StringComparer.Ordinal);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)
+        { throw StorageUnavailable(error); }
+    }
+
+    private static bool ValidId(string? value) => value is { Length: > 0 and <= 128 } &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+
+    private async Task SaveAsync(Dictionary<string, Watch> all, string id, Watch? watch)
+    {
+        var next = new Dictionary<string, Watch>(all, StringComparer.Ordinal);
+        if (watch is null) next.Remove(id); else next[id] = watch;
+        foreach (var old in next.Values.Where(row => row.Status != "waiting").OrderByDescending(row => row.UpdatedAt)
+            .Skip(TerminalLimit).ToArray())
+            next.Remove(old.ThreadId);
+        try { await documents.WriteAsync(Document, JsonSerializer.SerializeToUtf8Bytes(next.Values, ApiJson.Wire)).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw StorageUnavailable(error); }
+        watches = next;
+    }
+
+    private static ApiFault Busy() => new(409, "usage_limit_continuation_busy", "The PC is already starting this continuation. Refresh the chat.", true);
+    private static ApiFault StorageUnavailable(Exception error) => new(503, "usage_limit_storage_unavailable",
+        "The PC could not read or save usage-limit continuations. Check PC storage and retry.", true, error);
+}

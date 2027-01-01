@@ -86,6 +86,10 @@ class HttpApi(serverUrl: String, ioDispatcher: CoroutineDispatcher,
     override suspend fun editMessage(token: String, id: String, body: MessageEditRequest): CommandResult = transport.editMessage(token, id, body)
     override suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult =
         transport.continueInterruptedTurn(token, id, turnId)
+    override suspend fun usageLimitContinuation(token: String, id: String): UsageLimitContinuationResponse =
+        transport.usageLimitContinuation(token, id)
+    override suspend fun setUsageLimitContinuation(token: String, id: String, turnId: String, enabled: Boolean): UsageLimitContinuationResponse =
+        transport.setUsageLimitContinuation(token, id, turnId, enabled)
     override suspend fun stop(token: String, id: String, operationId: String): CommandResult = transport.stop(token, id, operationId)
 
     override suspend fun dictationAvailable(token: String): Boolean = transport.dictationAvailable(token)

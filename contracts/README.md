@@ -974,6 +974,9 @@ phone may use the host's current account; logout from Codex is not device revoca
 | GET `/v1/threads/{id}/turns/{turnId}/items/{itemId}/attachments/{attachmentId}/system-download` | `Authorization: Download <ticket>` | Stream matching the issued ticket with `Content-Length` and `Content-Disposition` |
 | GET `/v1/threads/{id}/activity?view=compact` | Bearer access | Current turn, owner phase, optional published progress, verified participants, goal, and a bounded terminal failure. The `items` array is empty. |
 | POST `/v1/threads/{id}/retry-turn` | Bearer access | Continue an exact latest turn after an interruption or a Desktop capacity error |
+| GET `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Read the continuation record for this chat and source |
+| PUT `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Schedule continuation of the exact latest quota-failed `{turnId}` |
+| DELETE `/v1/threads/{id}/usage-limit-continuation?turnId=…` | Bearer access | Cancel a waiting continuation for that turn |
 | GET `/v1/threads/{id}/edit-message?turnId=…&messageId=…` | Bearer access | Read-only confirmation revision and later-turn count for a supported initiating message |
 | POST `/v1/threads/{id}/edit-message` | Bearer access + operation UUID | Revert from the confirmed turn and start the corrected prompt in the same chat. Returns a journaled `CommandResult`. |
 | GET `/v1/threads/{id}/activity/detail?turnId=…&itemId=…` | Bearer access | On-demand command/output text for the exact selected source item, at most 64 KiB |
@@ -1041,6 +1044,26 @@ return a journaled `retry_turn` receipt. The interruption request has a separate
 identity from capacity retry, and repeating it returns the same accepted or
 uncertain receipt without redispatch. Omitting `continueInterrupted` retains
 capacity retry behavior.
+
+The optional `capabilities.usageLimitContinuation` advertises the quota
+continuation routes. GET takes no query parameters. PUT takes a JSON object
+with `turnId`. DELETE takes only `turnId` in the query. A successful response
+is `200` with `{continuation: null | {threadId, turnId, status, resetAt}}`.
+`resetAt` is the available source-reported reset estimate in Unix milliseconds
+or null. A deadline alone cannot authorize continuation.
+
+A paired device explicitly schedules the latest native `usage_limit` failure
+for one chat. `waiting` means the Bridge has durably saved the request and
+checks the account in the background. Dispatch requires the current OpenAI
+account to explicitly report `ordinaryUsageAllowed: true` and the existing
+owner to confirm the same latest eligible turn. The Bridge starts one empty
+turn with inherited settings in the same chat. No original prompt or attachment
+is resubmitted. `resumed` records native acceptance of the new turn. `stale`
+means the target is no longer eligible. `uncertain` means the owner outcome
+could not be confirmed, and that turn is not automatically dispatched again.
+Cancellation applies only to the exact waiting turn. A new qualifying turn
+can replace an older record. The status route still reports quota measurements
+for other supported providers such as Codex LB.
 
 History messages with `editableStart: true` identify a native prompt that started
 its turn. The flag is advisory and absent for unsupported history. Current

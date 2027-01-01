@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -23,11 +24,22 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 @Composable internal fun HistoryScreen(state: ScreenState, controller: MobileController, headerInset: Dp,
     predictionsVisible: Boolean = true, conversationVisible: Boolean = true,
     historyTool: HistoryTool? = null, closeHistoryTool: () -> Unit = {}) {
     val chatId = state.selectedId
+    val keyboard = LocalSoftwareKeyboardController.current
+    val usageLimitTarget = state.usageLimitContinuationTarget().takeIf { conversationVisible }
+    LaunchedEffect(controller, usageLimitTarget) {
+        if (usageLimitTarget != null) {
+            while (true) {
+                controller.refreshUsageLimitContinuation(usageLimitTarget)
+                delay(15_000)
+            }
+        }
+    }
     var expandedWork by rememberSaveable(chatId) { mutableStateOf(state.historyPosition.expandedWork) }
     val projection = rememberHistoryProjection(state, expandedWork.toSet())
     val rowPresentation = rememberHistoryRowPresentation(state, projection.source)
@@ -123,7 +135,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     val showPredictionStatus = (composer.predictionBusy || (showPrediction && composer.predictionUnavailable)) &&
                         activity.failure == null && activity.phase != "running" && activity.phase != "waiting"
                     if (showPredictionStatus) ComposerPredictionFeedback(busy = composer.predictionBusy)
-                    else ChatActivityProgress(activity, controller::refreshActivity, controller::retryTurn)
+                    else ChatActivityProgress(activity, controller::refreshActivity, controller::retryTurn,
+                        onCheckUsageLimits = { keyboard?.hide(); controller.openSessionStatus() },
+                        onRefreshUsageContinuation = controller::refreshUsageLimitContinuation,
+                        onChangeUsageContinuation = controller::changeUsageLimitContinuation)
                     if (savedActivity != null && savedActivity.turnId !in projection.serverProjectedTurnIds)
                         LiveSubagents(state.subagentsUi(), controller.subagentsUiActions)
                     if (!state.isSubagent) {

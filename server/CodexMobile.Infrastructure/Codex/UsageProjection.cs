@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using CodexMobile.Contracts;
+using CodexMobile.Core.Commands;
 
 namespace CodexMobile.Infrastructure.Codex;
 
@@ -57,6 +58,25 @@ public static class UsageProjection
             limits.Add(new(Slice(key), Slice(Truthy(name) ? JsString(name) : key), primary, secondary));
         }
         return new(limits.ToArray(), limits.Count == 0 ? "The account did not return usage limit measurements." : null, rows.Count > 8);
+    }
+
+    internal static UsageLimitContinuationReadiness ContinuationReadiness(JsonElement source, string accountId, long now)
+    {
+        // The native permission is distinct from quota display. A past reset
+        // or a displayed balance cannot authorize a continuation.
+        if (Text(Field(source, "accountId")) != accountId) return new(null, null);
+        switch (Field(source, "ordinaryUsageAllowed").ValueKind)
+        {
+            case JsonValueKind.True: return new(true, null);
+            case JsonValueKind.False:
+                var ordinary = Limits(source).Limits.FirstOrDefault(bucket => bucket.Id == "codex");
+                var exhausted = new[] { ordinary?.Primary, ordinary?.Secondary }.OfType<LimitWindow>()
+                    .Where(window => window.RemainingPercent == 0).ToArray();
+                var reset = exhausted.Length > 0 && exhausted.All(window => window.ResetsAt > now)
+                    ? exhausted.Max(window => window.ResetsAt) : null;
+                return new(false, reset);
+            default: return new(null, null);
+        }
     }
     internal static bool Truthy(JsonElement value) => value.ValueKind switch
     {

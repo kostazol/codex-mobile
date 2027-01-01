@@ -143,6 +143,160 @@ public sealed class NativeTurnRetryTests
         JsonSerializer.SerializeToElement(new { data = new[] { new { id, status } } });
 
     [Fact(Timeout = 30000)]
+    public async Task UsageLimitContinuationRequiresAccountPermissionAndChecksAgainBeforeDispatch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new RetryPeer { Latest = FailedUsageTurn("limited-turn") };
+        peer.Native.Thread = JsonSerializer.SerializeToElement(new { id = "chat", ephemeral = false, modelProvider = "openai" });
+        var visible = true;
+        var queued = false;
+        peer.Native.ExtraSend = (stream, request) =>
+        {
+            var method = request.GetProperty("method").GetString();
+            if (method == "thread/turns/list") { stream.Reply(request, peer.Latest); return; }
+            if (method == "thread/goal/get") { stream.Reply(request, new { goal = (object?)null }); return; }
+            if (method == "thread/queue/list")
+            {
+                stream.Reply(request, new { data = queued ? new[] { new { id = "queued" } } : [], nextCursor = (string?)null });
+                return;
+            }
+            Assert.Equal("thread/list", method);
+            var parameters = request.GetProperty("params");
+            Assert.True(parameters.GetProperty("currentAccountOnly").GetBoolean());
+            Assert.False(parameters.GetProperty("archived").GetBoolean());
+            Assert.Equal("chat", Assert.Single(parameters.GetProperty("includedThreadIds").EnumerateArray()).GetString());
+            stream.Reply(request, new { data = visible ? new[] { new { id = "chat" } } : [], nextCursor = (string?)null });
+        };
+        var epoch = await peer.Start();
+        var reset = peer.Native.Clock.GetUtcNow().AddHours(1).ToUnixTimeSeconds();
+        peer.Native.Rate = Rate(false, reset);
+        var blocked = await peer.Source.CheckUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        Assert.False(blocked.Allowed);
+        Assert.Equal(reset * 1000, blocked.ResetAt);
+        peer.Native.Clock.Now = peer.Native.Clock.Now.AddHours(2);
+        var expired = await peer.Source.CheckUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        Assert.False(expired.Allowed);
+        Assert.Null(expired.ResetAt);
+
+        // A displayed balance and past reset are not a native grant.
+        peer.Native.Rate = Rate(null, reset - 7200);
+        Assert.Null((await peer.Source.CheckUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct)).Allowed);
+        Assert.Equal("usage_limit_waiting", (await Assert.ThrowsAsync<ApiFault>(() =>
+            peer.Source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct))).Code);
+
+        peer.Native.Rate = Rate(true, reset, "other-workspace");
+        Assert.Null((await peer.Source.CheckUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct)).Allowed);
+        peer.Native.Rate = Rate(true, reset);
+        var dispatch = await peer.Source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        peer.Native.Rate = Rate(false, reset);
+        Assert.Equal("usage_limit_waiting", (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+        Assert.Empty(peer.Commands);
+
+        peer.Native.Rate = Rate(true, reset);
+        dispatch = await peer.Source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        visible = false;
+        Assert.Equal("turn_continuation_stale", (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+        Assert.Empty(peer.Commands);
+
+        visible = true;
+        dispatch = await peer.Source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        peer.Latest = LatestTurn("newer-turn", "completed");
+        Assert.Equal("turn_continuation_stale", (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+        Assert.Empty(peer.Commands);
+
+        peer.Latest = FailedUsageTurn("limited-turn");
+        dispatch = await peer.Source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+        queued = true;
+        Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+        Assert.Empty(peer.Commands);
+        queued = false;
+        await dispatch(() => { });
+        var command = Assert.Single(peer.Commands)["params"]!["turnStart"]!;
+        Assert.Empty(command["request"]!["input"]!.AsArray());
+        Assert.Null(command["request"]!["turnTrigger"]);
+        Assert.True(command["context"]!["inheritThreadSettings"]!.GetValue<bool>());
+    }
+
+    [Theory(Timeout = 30000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedUsageLimitContinuationUsesTheLoadedThreadsQuotaAndExistingWriter(bool initiallyLoaded)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        await using var sessions = new NativeSessionConnection(peer.Context, peer.Rpc, peer.Observations, sharedDesktop: true);
+        await using var source = new NativeCodexSource(peer.Context, peer.Observations, peer.Clock,
+            retry: new NativeTurnRetry(peer.Context, null, sharedSessions: sessions));
+        peer.Thread = Thread(initiallyLoaded);
+        peer.Rate = Rate(true, 0);
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/list":
+                    stream.Reply(request, new { data = new[] { new { id = "chat" } }, nextCursor = (string?)null });
+                    break;
+                case "thread/turns/list":
+                    stream.Reply(request, FailedUsageTurn("limited-turn"));
+                    break;
+                case "thread/goal/get":
+                    stream.Reply(request, new { goal = (object?)null });
+                    break;
+                case "thread/queue/list":
+                    stream.Reply(request, new { data = Array.Empty<object>(), nextCursor = (string?)null });
+                    break;
+                case "thread/resume":
+                    peer.Thread = Thread(true);
+                    stream.Reply(request, new { thread = peer.Thread, model = "inherited" });
+                    break;
+                case "turn/start":
+                    stream.Reply(request, new { turn = new { id = "new-turn" } });
+                    break;
+                default: throw new InvalidOperationException("Unexpected usage-limit continuation request.");
+            }
+        };
+        var epoch = await source.IdentityAsync(ct);
+        Assert.True((await source.CheckUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct)).Allowed);
+        var dispatch = await source.PrepareUsageLimitContinuationAsync("chat", "limited-turn", epoch, ct);
+
+        using (sessions.HoldOwnerMutation("chat"))
+            Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAsync<PreDispatchRetry>(() => dispatch(() => { }))).Code);
+        await dispatch(() => { });
+
+        var usageReads = peer.Requests.Where(request => request.GetProperty("method").GetString() == "account/rateLimits/read").ToArray();
+        Assert.Equal(initiallyLoaded ? 3 : 4, usageReads.Length);
+        Assert.All(usageReads, request =>
+        {
+            var parameters = request.GetProperty("params");
+            Assert.True(parameters.GetProperty("excludeResetCreditDetails").GetBoolean());
+            Assert.False(parameters.TryGetProperty("supportsLunaReserve", out _));
+        });
+        var scopedReads = usageReads.Where(request => request.GetProperty("params").TryGetProperty("threadId", out _)).ToArray();
+        Assert.Equal(initiallyLoaded ? 3 : 1, scopedReads.Length);
+        Assert.All(scopedReads, request => Assert.Equal("chat", request.GetProperty("params").GetProperty("threadId").GetString()));
+        var start = Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start").GetProperty("params");
+        Assert.Equal("chat", start.GetProperty("threadId").GetString());
+        Assert.Empty(start.GetProperty("input").EnumerateArray());
+        Assert.Equal(initiallyLoaded ? 0 : 1, peer.Requests.Count(request => request.GetProperty("method").GetString() == "thread/resume"));
+
+        static JsonElement Thread(bool loaded) => JsonSerializer.SerializeToElement(new
+        {
+            id = "chat", ephemeral = false, modelProvider = "openai", status = new { type = loaded ? "idle" : "notLoaded" }
+        });
+    }
+
+    private static JsonElement FailedUsageTurn(string id) => JsonSerializer.SerializeToElement(new
+    {
+        data = new[] { new { id, status = "failed", error = new { codexErrorInfo = "usageLimitExceeded" } } }
+    });
+
+    private static JsonElement Rate(bool? allowed, long reset, string accountId = "workspace-one") => JsonSerializer.SerializeToElement(new
+    {
+        accountId, ordinaryUsageAllowed = allowed,
+        rateLimits = new { limitId = "codex", primary = new { usedPercent = allowed == false ? 100 : 75, resetsAt = reset } }
+    });
+
+    [Fact(Timeout = 30000)]
     public async Task SourceFacadeClosesReadAndCommandAdmissionBeforeReturningItsDisposal()
     {
         var ct = TestContext.Current.CancellationToken; await using var peer = new RetryPeer(); var epoch = await peer.Start();

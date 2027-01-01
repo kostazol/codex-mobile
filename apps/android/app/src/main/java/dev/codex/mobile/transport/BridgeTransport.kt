@@ -151,7 +151,8 @@ internal class BridgeTransport(serverUrl: String, val ioDispatcher: CoroutineDis
         cursor: String? = null, revision: String? = null, jsonBody: String? = null,
         projectId: String? = null, projectless: Boolean = false, turnId: String? = null,
         itemId: String? = null, budget: HttpBudget = HttpBudget.Default, query: String? = null,
-        responseBytes: Int = DEFAULT_BYTES, rawHttpErrors: Boolean = false, messageId: String? = null): HttpReply {
+        responseBytes: Int = DEFAULT_BYTES, rawHttpErrors: Boolean = false, messageId: String? = null,
+        method: String = if (body != null || jsonBody != null) "POST" else "GET"): HttpReply {
         require(projectId == null || !projectless)
         val url = (base + route).toHttpUrl().newBuilder().apply {
             if (cursor != null) addQueryParameter("cursor", cursor)
@@ -166,7 +167,7 @@ internal class BridgeTransport(serverUrl: String, val ioDispatcher: CoroutineDis
         if (token != null) builder.header("Authorization", "Bearer $token")
         if (revision != null) builder.header("If-None-Match", "\"$revision\"")
         val payload = jsonBody ?: body?.let { JsonObject(it.mapValues { item -> JsonPrimitive(item.value) }).toString() }
-        if (payload != null) builder.post(JsonPost(payload))
+        builder.method(method, payload?.let(::JsonPost))
         return exchange(builder.build(), budget) { response ->
             val code = response.code
             if (code == 304 || code == 204) return@exchange HttpReply("", code == 304, code)

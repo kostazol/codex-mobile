@@ -142,9 +142,13 @@ import kotlinx.coroutines.delay
 }
 
 @Composable internal fun ChatActivityProgress(state: ActivityProgressUiState, retry: () -> Unit) =
-    ChatActivityProgress(state, retry) {}
+    ChatActivityProgress(state, retry, retryTurn = {})
 
-@Composable internal fun ChatActivityProgress(state: ActivityProgressUiState, retry: () -> Unit, retryTurn: (String) -> Unit) {
+@Composable internal fun ChatActivityProgress(state: ActivityProgressUiState, retry: () -> Unit, retryTurn: (String) -> Unit,
+    onCheckUsageLimits: (() -> Unit)? = null,
+    onRefreshUsageContinuation: (UsageLimitContinuationTarget) -> Unit = {},
+    onChangeUsageContinuation: (UsageLimitContinuationTarget, Boolean) -> Unit = { _, _ -> },
+) {
     val failure = state.failure
     if (failure != null) {
         val attempt = state.retry
@@ -168,6 +172,8 @@ import kotlinx.coroutines.delay
                 if (failure.canRetry && attempt?.locked != true) TextButton(
                     onClick = { retryTurn(failure.turnId) }, enabled = attempt?.busy != true,
                     modifier = Modifier.testTag("turn-retry")) { Text(stringResource(R.string.ui_retry)) }
+                if (failure.kind == "usage_limit") UsageLimitContinuationControls(state.usageLimitContinuation,
+                    onCheckUsageLimits.takeIf { state.usageStatusAvailable }, onRefreshUsageContinuation, onChangeUsageContinuation)
             }
         }
         return

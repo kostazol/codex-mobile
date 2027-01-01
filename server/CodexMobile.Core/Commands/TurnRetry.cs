@@ -54,29 +54,54 @@ public interface ITurnRetrySource
 /// <summary>Durable receipts for capacity retries and interrupted continuations across paired devices.</summary>
 public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
 {
+    private const string UsageLimitContinuation = "continue_after_usage_limit";
+
     public static void Validate(string id, string turnId) => ActivityDetailQuery.Validate(id, turnId, "_");
-    public async Task<CommandResult> ExecuteAsync(string id, string turnId, CommandContext context, CancellationToken ct, bool continueInterrupted = false)
+    public Task<CommandResult> ExecuteAsync(string id, string turnId, CommandContext context, CancellationToken ct, bool continueInterrupted = false) =>
+        ExecuteAsync(id, turnId, context, ct, continueInterrupted ? "continue_interrupted_turn" : "retry_turn", continueInterrupted
+            ? source.PrepareTurnContinuationAsync : source.PrepareTurnRetryAsync);
+
+    public Task<CommandResult> ContinueAfterUsageLimitAsync(string id, string turnId, CommandContext context, IUsageLimitContinuationSource usage, CancellationToken ct) =>
+        ExecuteAsync(id, turnId, context, ct, UsageLimitContinuation, usage.PrepareUsageLimitContinuationAsync);
+
+    public Task<CommandResult?> ReadUsageLimitContinuationReceiptAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
+        ReplayAsync(id, turnId, context, ct, UsageLimitContinuation);
+
+    private static JsonElement Intent(string id, string turnId, string kind)
     {
         Validate(id, turnId);
-        var intent = JsonSerializer.SerializeToElement(new { thread = id, turnId, kind = continueInterrupted ? "continue_interrupted_turn" : "retry_turn" }, ApiJson.Wire);
-        var operation = LegacyJson.Revision(intent); var scope = context.Epoch + ":turn-retry";
-        async Task<CommandResult?> Replay()
-        {
-            var result = await journal.ReplayTurnRetryAsync(scope, operation, intent, context.Admit, ct).ConfigureAwait(false);
-            await context.Admit().ConfigureAwait(false); return result;
-        }
-        if (await Replay().ConfigureAwait(false) is { } prior) return prior;
+        return JsonSerializer.SerializeToElement(new { thread = id, turnId, kind }, ApiJson.Wire);
+    }
+
+    private Task<CommandResult?> ReplayAsync(string id, string turnId, CommandContext context, CancellationToken ct, string kind)
+    {
+        var intent = Intent(id, turnId, kind);
+        return ReplayAsync(context.Epoch + ":turn-retry", LegacyJson.Revision(intent), intent, context, ct);
+    }
+
+    private async Task<CommandResult?> ReplayAsync(string scope, string operation, JsonElement intent, CommandContext context, CancellationToken ct)
+    {
+        var result = await journal.ReplayTurnRetryAsync(scope, operation, intent, context.Admit, ct).ConfigureAwait(false);
+        await context.Admit().ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<CommandResult> ExecuteAsync(string id, string turnId, CommandContext context, CancellationToken ct, string kind,
+        Func<string, string, string, CancellationToken, Task<Func<Action, Task>>> prepare)
+    {
+        var intent = Intent(id, turnId, kind);
+        var operation = LegacyJson.Revision(intent);
+        var scope = context.Epoch + ":turn-retry";
+        if (await ReplayAsync(scope, operation, intent, context, ct).ConfigureAwait(false) is { } prior) return prior;
         Func<Action, Task> dispatch;
         try
         {
-            dispatch = await (continueInterrupted
-                ? source.PrepareTurnContinuationAsync(id, turnId, context.Epoch, ct)
-                : source.PrepareTurnRetryAsync(id, turnId, context.Epoch, ct)).ConfigureAwait(false);
+            dispatch = await prepare(id, turnId, context.Epoch, ct).ConfigureAwait(false);
         }
         catch
         {
             // Another device may have admitted the same intent during preparation.
-            if (await Replay().ConfigureAwait(false) is { } concurrent) return concurrent;
+            if (await ReplayAsync(scope, operation, intent, context, ct).ConfigureAwait(false) is { } concurrent) return concurrent;
             throw;
         }
         return await journal.ExecuteAsync(scope, operation, intent, CommandAction.RetryTurn, async () =>

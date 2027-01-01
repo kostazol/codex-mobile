@@ -29,6 +29,7 @@ internal const val ACTIVITY_PROJECTION_VERSION = 5
     val scheduledTasks: Boolean = false,
     val composerPredictions: Boolean = false,
     val liveEvents: Boolean = false,
+    val usageLimitContinuation: Boolean = false,
 )
 @Serializable data class Identity(val apiVersion: Int, val serverId: String, val accountEpoch: String, val capabilities: Capabilities)
 @Serializable data class Session(
@@ -373,6 +374,10 @@ interface MobileApi {
         throw ApiFailure(501, "Editing a sent message is unavailable.")
     suspend fun retryTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Retry is unavailable.")
     suspend fun continueInterruptedTurn(token: String, id: String, turnId: String): CommandResult = throw ApiFailure(501, "Continuation is unavailable.")
+    suspend fun usageLimitContinuation(token: String, id: String): UsageLimitContinuationResponse =
+        throw ApiFailure(501, "Usage limit continuation is unavailable.")
+    suspend fun setUsageLimitContinuation(token: String, id: String, turnId: String, enabled: Boolean): UsageLimitContinuationResponse =
+        throw ApiFailure(501, "Usage limit continuation is unavailable.")
     suspend fun stop(token: String, id: String, operationId: String): CommandResult = throw ApiFailure(501, "Stopping is unavailable on this backend.")
     suspend fun uploadSource(token: String, source: AttachmentSource, operationId: String, progress: (Long) -> Unit): Attachment =
         throw ApiFailure(501, "File attachments are unavailable.")

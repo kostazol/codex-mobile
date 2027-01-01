@@ -38,6 +38,7 @@ data class ScreenState(
     val projectChatsError: String? = null, val projectChatsCurrent: Boolean = false,
     val activity: ActivityPage? = null, val activityBusy: Boolean = false, val activityError: String? = null, val activityCurrent: Boolean = false,
     internal val activitySync: ActivitySync? = null,
+    internal val usageLimitContinuation: UsageLimitContinuationObservation? = null,
     val goalPage: GoalPage? = null, val goalBusy: Boolean = false, val goalError: String? = null, val goalPending: Boolean = false, val goalVisible: Boolean = false,
     internal val goalErrorCode: String? = null,
     val goalEditor: GoalComposerDraft? = null, val goalReplacementVisible: Boolean = false,

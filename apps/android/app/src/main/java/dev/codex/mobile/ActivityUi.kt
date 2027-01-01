@@ -33,7 +33,8 @@ internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiS
 
 internal data class ActivityProgressUiState(val phase: String?, val activityCurrent: Boolean,
     val currentItem: ActivityItem?, val progress: ActivityProgress?, val activityError: String?, val failure: TurnFailure? = null,
-    val retry: TurnRetryState? = null, val timing: ActivityTiming? = null, val lastKnownPhase: String? = null)
+    val retry: TurnRetryState? = null, val timing: ActivityTiming? = null, val lastKnownPhase: String? = null,
+    val usageLimitContinuation: UsageLimitContinuationObservation? = null, val usageStatusAvailable: Boolean = false)
 
 internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
     val activity = this.activity?.takeIf { it.threadId == selectedId }
@@ -50,7 +51,7 @@ internal fun ScreenState.activityProgressUi(): ActivityProgressUiState {
         activity?.progress?.takeIf { it.text.isNotBlank() }, activityError,
         activity?.failure?.takeUnless { phase == "running" }?.let { it.copy(canRetry = it.canRetry && activityCurrent && !isSubagent) },
         turnRetry?.takeIf { it.threadId == selectedId && it.turnId == activity?.failure?.turnId && !it.continuingInterrupted },
-        activeTiming(), lastKnownPhase)
+        activeTiming(), lastKnownPhase, usageLimitContinuationUi(), !isSubagent && session?.capabilities?.sessionStatus == true)
 }
 
 internal interface ActivityUiActions {

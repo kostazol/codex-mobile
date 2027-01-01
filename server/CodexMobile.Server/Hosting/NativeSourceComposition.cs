@@ -120,12 +120,12 @@ public static class NativeSourceComposition
             var sessions = new NativeSessionConnection(context, rpc, observations, desktop is null ? null : clock, sharedDesktop: sharedMode);
             var ownerCommands = desktop is null ? null : new DesktopOwnerCommands(ipc!, id => sessions.HoldOwnerMutation(id));
             var commands = desktop is null ? null : new NativeDesktopCommandOwner(owners!, desktop, ownerCommands!);
-            var retry = commands is null && !sharedMode ? null : new NativeTurnRetry(context, commands, Invalidate, sharedMode ? sessions : null);
+            var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
+            var retry = commands is null && !sharedMode ? null : new NativeTurnRetry(context, commands, Invalidate, sharedMode ? sessions : null, desktopQueue);
             var edit = sharedMode ? new NativeEditMessage(context, sessions, Invalidate) : null;
             var messageOwner = desktop is null ? null : new NativeMessageOwner(owners!, ownerCommands!);
             var metadataGeneration = new NativeTitleGeneration(context, rpc, observations);
             var titles = new NativeThreadTitles(context, metadataGeneration, Invalidate);
-            var desktopQueue = DesktopPendingQueue.ForProfile(settings.CodexHome);
             var messages = new NativeMessages(context, observations, choices, sessions, messageOwner, Invalidate, clock, titles, wake, desktopQueue,
                 preferLoadedSession: sharedMode, predictionContext: sharedMode ? storedContext : null,
                 desktopSpeed: sharedMode && OperatingSystem.IsWindows() ? projectTools : null,

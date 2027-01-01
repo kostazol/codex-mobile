@@ -2,6 +2,7 @@ using CodexMobile.Contracts;
 using CodexMobile.Core.Authorization;
 using CodexMobile.Core.Codex;
 using CodexMobile.Core.Persistence;
+using CodexMobile.Core.Status;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Persistence;
 using CodexMobile.Server.Endpoints;
@@ -45,6 +46,9 @@ public static class ServerApplication
         builder.Services.AddHostedService(provider => provider.GetRequiredService<ServerLifetime>());
         builder.Services.AddNativeProjectWorker();
         builder.Services.AddStorageMaintenance();
+        builder.Services.AddSingleton<UsageLimitContinuations>();
+        builder.Services.AddSingleton<UsageLimitContinuationWorker>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<UsageLimitContinuationWorker>());
         builder.Services.AddPush();
         builder.Services.AddDesktopApplication();
         if (hosted) builder.Services.AddHostedService(provider => new HostedParentLifetime(CodexMobile.Infrastructure.Hosting.ParentInput.Open(), provider.GetRequiredService<IHostApplicationLifetime>()));
@@ -70,6 +74,7 @@ public static class ServerApplication
         app.UseMiddleware<RequestSourceCapture>();
         app.MapHost(); app.MapAuthorization(); app.MapStatus(); app.MapCatalog(); app.MapScheduledTasks(); app.MapSubagents(); app.MapActivityDetails(); app.MapAttachmentUploads(); app.MapHistoricalMedia(); app.MapHistory(); app.MapObservations(); app.MapTurnRetry(); app.MapEditMessage(); app.MapQuestionAnswers(); app.MapComposer(); app.MapChatCommands(); app.MapGoals(); app.MapChatLifecycle(); app.MapChatArchive(); app.MapPcQueue(); app.MapStorage(); app.MapDiagnostics();
         app.MapDictation();
+        app.MapUsageLimitContinuations();
         app.MapPush();
         app.MapPushDiagnostics();
         app.MapDiagnosticChats();

@@ -23,7 +23,7 @@ using CodexMobile.Infrastructure.Codex.Chats;
 namespace CodexMobile.Infrastructure.Codex;
 
 /// <summary>Feature composition over the portable source context; unrelated features remain in their owning modules.</summary>
-public sealed partial class NativeCodexSource(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, NativeCatalog? catalog = null, NativeSubagents? subagents = null, NativeActivityDetails? details = null, NativeHistoricalMedia? media = null, bool uploads = false, NativeTimeline? timeline = null, NativeHistory? history = null, NativeActivity? activity = null, NativeQuestions? questions = null, NativeTurnRetry? retry = null, NativeQuestionAnswers? answers = null, NativeMessages? messages = null, NativeQueues? queues = null, NativeGoals? goals = null, NativeChatLifecycle? chats = null, NativeDictation? dictation = null, Func<CodexMobile.Core.Push.IPushSubscriptions>? pushSubscriptions = null, Action? startProjectMemberships = null, NativeChatArchive? archive = null, NativeEditMessage? edit = null, NativeComposerPredictions? composerPredictions = null) : ICodexSource, IScheduledTaskHost, ISourceSnapshotProvider, ISessionStatusSource, IProjectCatalogSource, IThreadCatalogSource, ISubagentSource, IActivityDetailSource, IHistoricalAttachmentSource, ITimelineSource, IHistorySource, IThreadWorkingDirectorySource, IActivitySource, IQuestionSource, ITurnRetrySource, IQuestionAnswerSource, IComposerOptionsSource, IComposerSpeedSource, IComposerPredictionSource, IConnectSessionSource, ILegacyQueueRecoveryPolicy, IEditMessageSource
+public sealed partial class NativeCodexSource(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, NativeCatalog? catalog = null, NativeSubagents? subagents = null, NativeActivityDetails? details = null, NativeHistoricalMedia? media = null, bool uploads = false, NativeTimeline? timeline = null, NativeHistory? history = null, NativeActivity? activity = null, NativeQuestions? questions = null, NativeTurnRetry? retry = null, NativeQuestionAnswers? answers = null, NativeMessages? messages = null, NativeQueues? queues = null, NativeGoals? goals = null, NativeChatLifecycle? chats = null, NativeDictation? dictation = null, Func<CodexMobile.Core.Push.IPushSubscriptions>? pushSubscriptions = null, Action? startProjectMemberships = null, NativeChatArchive? archive = null, NativeEditMessage? edit = null, NativeComposerPredictions? composerPredictions = null) : ICodexSource, IScheduledTaskHost, ISourceSnapshotProvider, ISessionStatusSource, IProjectCatalogSource, IThreadCatalogSource, ISubagentSource, IActivityDetailSource, IHistoricalAttachmentSource, ITimelineSource, IHistorySource, IThreadWorkingDirectorySource, IActivitySource, IQuestionSource, ITurnRetrySource, IUsageLimitContinuationSource, IQuestionAnswerSource, IComposerOptionsSource, IComposerSpeedSource, IComposerPredictionSource, IConnectSessionSource, ILegacyQueueRecoveryPolicy, IEditMessageSource
 {
     private readonly object disposalGate = new();
     private NativeSourceContext HookContext => context;
@@ -34,6 +34,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public IScheduledTasks? Scheduler { get; init; }
     public bool LocalCodexLb { private get; init; }
     private bool UsesLocalCodexLb => LocalCodexLb || context.VerifiedLocalCodexLb;
+    private bool SupportsUsageLimitContinuation => retry is not null && !UsesLocalCodexLb;
     bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !UsesLocalCodexLb;
     // The host starts recovery only after acquiring its private-state lease.
     public void StartProjectMemberships()
@@ -43,7 +44,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     }
     // This is a partial migration candidate, never a claim that unavailable
     // legacy features have been ported. The cutover manifest remains pending.
-    public Capabilities Capabilities => new() { SessionStatus = true, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !UsesLocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
+    public Capabilities Capabilities => new() { SessionStatus = true, UsageLimitContinuation = SupportsUsageLimitContinuation, Projects = catalog is not null, ScheduledTasks = Scheduler is not null, RenameThreads = chats is not null, CreateThreads = chats is not null, ArchiveThreads = archive is not null, MessageBranching = chats is not null, Subagents = subagents is not null, ActivityDetails = details is not null, Attachments = uploads, HistoricalAttachments = media is not null, Timeline = timeline is not null && history is not null, Activity = activity is not null, Questions = questions is not null, Composer = messages is not null, ComposerPredictions = composerPredictions is not null, SessionConnect = messages is not null, Commands = messages is not null && queues is not null, MessageQueue = queues is not null, Plugins = messages is not null, Dictation = !UsesLocalCodexLb && dictation is not null, LiveEvents = catalog is not null || history is not null || activity is not null };
     public SourceHealth Health => context.Health;
     public async Task<string> IdentityAsync(CancellationToken cancellationToken)
     {
@@ -89,18 +90,42 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
             return CodexLbUsage is { } usage && scope.CodexLbBaseUri is { } route
                 ? await usage.ReadAsync(route, ct => context.RequireAsync(scope, ct), cancellationToken).ConfigureAwait(false)
                 : new([], "Usage limits are unavailable for the active Codex LB provider.", false);
+        var rate = await ReadOpenAiLimitsAsync(scope, cancellationToken).ConfigureAwait(false);
+        return rate.ValueKind == JsonValueKind.Undefined ? MissingLimits() : UsageProjection.Limits(rate);
+    }
+    private async Task<JsonElement> ReadOpenAiLimitsAsync(NativeReadScope scope, CancellationToken cancellationToken, string? threadId = null)
+    {
         try
         {
-            var rate = await context.ReadAsync(scope, "account/rateLimits/read", new { excludeResetCreditDetails = true }, cancellationToken).ConfigureAwait(false);
+            object parameters = threadId is null ? new { excludeResetCreditDetails = true } : new { excludeResetCreditDetails = true, threadId };
+            var rate = await context.ReadAsync(scope, "account/rateLimits/read", parameters, cancellationToken).ConfigureAwait(false);
             var accountId = UsageProjection.Field(rate, "accountId");
-            if (rate.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array) || Bytes(rate) > 131072 || UsageProjection.Truthy(accountId) && !string.IsNullOrEmpty(scope.AccountId) && UsageProjection.Text(accountId) != scope.AccountId) return MissingLimits();
-            return UsageProjection.Limits(rate);
+            if (rate.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array) || Bytes(rate) > 131072 || UsageProjection.Truthy(accountId) && !string.IsNullOrEmpty(scope.AccountId) && UsageProjection.Text(accountId) != scope.AccountId) return default;
+            return rate;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (ApiFault error) when (error.Code == "source_changed") { throw; }
-        catch { return MissingLimits(); }
+        catch { return default; }
     }
     private static LimitMeasurements MissingLimits() => new([], "Usage limits could not be read from the current Codex account. Retry.", false);
+
+    public Task<UsageLimitContinuationReadiness> CheckUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
+        UsageLimitRetry().CheckUsageLimitContinuationAsync(threadId, turnId, epoch, ReadUsageLimitReadinessAsync, ct);
+
+    public Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct) =>
+        UsageLimitRetry().PrepareUsageLimitContinuationAsync(threadId, turnId, epoch, ReadUsageLimitReadinessAsync, ct);
+
+    private NativeTurnRetry UsageLimitRetry() => SupportsUsageLimitContinuation
+        ? retry! : throw NativeTurnRetry.UsageLimitUnsupported();
+
+    private async Task<UsageLimitContinuationReadiness> ReadUsageLimitReadinessAsync(NativeReadScope scope, string? threadId, CancellationToken ct)
+    {
+        if (UsesLocalCodexLb || scope.VerifiedLocalCodexLb || string.IsNullOrEmpty(scope.AccountId))
+            throw NativeTurnRetry.UsageLimitUnsupported();
+        var quota = await ReadOpenAiLimitsAsync(scope, ct, threadId).ConfigureAwait(false);
+        await context.RequireAsync(scope, ct).ConfigureAwait(false);
+        return UsageProjection.ContinuationReadiness(quota, scope.AccountId, clock.GetUtcNow().ToUnixTimeMilliseconds());
+    }
     public Task<ProjectPage> ProjectsAsync(string expectedEpoch, string? cursor, string query, CancellationToken cancellationToken) => catalog?.ProjectsAsync(expectedEpoch, cursor, query, cancellationToken)
         ?? Task.FromException<ProjectPage>(new ApiFault(501, "not_supported", "Projects are not supported by this backend."));
     public void ObserveCatalog(string expectedEpoch) => catalog?.ObserveCatalog(expectedEpoch);

@@ -4141,6 +4141,16 @@
           "layer": "jvm",
           "suite": "dev.codex.mobile.SessionStatusModelTest",
           "test": "lastKnownSpeedIsOnlyAStatusHintForAnUnknownChatSpeed"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.HistoryUiPortsTest",
+          "test": "usageLimitContinuationReadsAndChangesOnlyTheCurrentFailedTurn"
+        },
+        {
+          "layer": "jvm",
+          "suite": "dev.codex.mobile.CommandTransportTest",
+          "test": "usageLimitContinuationRequiresAnAdvertisedCapabilityAndPreservesAnUnknownReset"
         }
       ]
     },
