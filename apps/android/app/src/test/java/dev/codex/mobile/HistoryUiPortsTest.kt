@@ -49,6 +49,8 @@ class HistoryUiPortsTest {
         assertNull(state.copy(selectedId = "other").composerUi().continueAction)
         assertNull(state.copy(isSubagent = true).composerUi().continueAction)
         assertNull(state.copy(activity = activity.copy(phase = "running")).composerUi().continueAction)
+        assertTrue(state.copy(activity = activity.copy(phase = "unknown")).composerUi().continueAction!!.enabled)
+        assertNull(state.copy(activity = activity.copy(phase = "unknown", canContinue = false)).composerUi().continueAction)
         assertNull(state.copy(activity = activity.copy(turnId = null)).composerUi().continueAction)
         assertNull(state.copy(activity = activity.copy(canContinue = false)).composerUi().continueAction)
         assertNull(state.copy(pendingStop = true).composerUi().continueAction)

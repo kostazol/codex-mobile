@@ -58,7 +58,8 @@ public sealed class NativeActivity : IActivitySource, IAsyncDisposable
         var idleOwner = owner is { ActiveTurnId: null } && DesktopStatusProjection.Text(owner.Settings["resumeState"]) == "resumed";
         var sharedIdle = sharedContinuation && !SubagentProjection.IsSubagent(metadata) &&
             (NativeThreadReads.QuietRuntime(metadata, "idle") || NativeThreadReads.QuietRuntime(metadata, "notLoaded"));
-        var canContinue = phase == "idle" && ActivityProjection.InterruptedTurnId(turn) is not null && (idleOwner || sharedIdle) ||
+        var stoppedOwner = phase == "idle" && idleOwner || phase is ("idle" or "unknown") && sharedIdle;
+        var canContinue = stoppedOwner && ActivityProjection.InterruptedTurnId(turn) is not null ||
             phase is not ("running" or "waiting") && failure?.Kind == "usage_limit" &&
             (idleOwner || sharedIdle || sharedContinuation && !SubagentProjection.IsSubagent(metadata) && NativeThreadReads.QuietRuntime(metadata, "systemError"));
         var canEditMessages = sharedMessageEditing && NativeEditInput.SupportedThread(metadata) && !SubagentProjection.IsSubagent(metadata) &&

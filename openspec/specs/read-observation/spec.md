@@ -502,6 +502,8 @@ The status view SHALL retain available quota measurements and reset estimates.
 - **THEN** the Bridge starts an empty turn with a native continuation cue
 - **AND** the app accepts this action with either value of the machine setting
   and preserves the existing transcript without replaying the user input.
+- **AND** a verified quiet, unloaded shared session keeps the action available
+  when the user reopens the chat.
 
 ### Requirement: Distinguish reply settings from current chat speed
 Android SHALL place a read-only **Model and speed** section before context

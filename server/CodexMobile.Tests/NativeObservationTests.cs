@@ -76,10 +76,11 @@ public sealed class NativeObservationTests
 {
     [Theory]
     [InlineData("idle", "interrupted", true)]
-    [InlineData("notLoaded", "interrupted", false)]
+    [InlineData("notLoaded", "interrupted", true)]
     [InlineData("active", "interrupted", false)]
+    [InlineData("systemError", "interrupted", false)]
     [InlineData("idle", "completed", false)]
-    public async Task ContinuedActivityRequiresAnInterruptedTailFromTheLoadedIdleWriter(string runtime, string status, bool canContinue)
+    public async Task ContinuedActivityRequiresAnInterruptedTailFromAQuietSession(string runtime, string status, bool canContinue)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var peer = new ObservationPeer(desktop: false);

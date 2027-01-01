@@ -8,6 +8,7 @@ eligible quota failures through the active provider's catalog. The exact
 manual continuation action remains in the empty composer and shares the
 automatic receipt. Native application context tells the model to continue the
 remaining task while the input array stays empty.
+Reopening a quiet, unloaded stopped chat still offers the empty continuation.
 An older paired client's cancellation remains effective for the exact turn
 across Bridge restarts. Manual continuation stays available.
 

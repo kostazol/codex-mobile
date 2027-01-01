@@ -26,7 +26,8 @@ internal fun ScreenState.interruptedContinuationUi(): InterruptedContinuationUiS
     if (!capabilities.commands || isSubagent) return null
     val afterUsageLimit = page.failure?.kind == "usage_limit"
     if (afterUsageLimit && (!capabilities.usageLimitAutoSettings || page.failure?.turnId != turnId)) return null
-    if (page.phase != "idle" && !(afterUsageLimit && page.phase == "unknown")) return null
+    // The Bridge can confirm continuation for an unloaded chat whose phase is unknown.
+    if (page.phase != "idle" && page.phase != "unknown") return null
     val attempt = turnRetry?.takeIf { it.threadId == page.threadId && it.turnId == turnId && it.continuingInterrupted }
     val enabled = attempt?.let { it.busy || it.locked } != true && !continuingInterruptedTurn &&
         !sending && !settingsBusy && !pendingSend && !pendingStop && !commandUncertain &&
