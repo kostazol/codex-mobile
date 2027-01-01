@@ -490,6 +490,12 @@ The status view SHALL retain available quota measurements and reset estimates.
 - **THEN** the Bridge SHALL NOT automatically dispatch again for that turn
 - **AND** disabling automatic continuation cannot retract an admitted dispatch.
 
+#### Scenario: An older paired client cancels its scheduled continuation
+- **WHEN** an older paired client cancels the exact waiting turn
+- **THEN** automatic discovery SHALL respect the cancellation for that turn
+  across a Bridge restart and keep later turns eligible
+- **AND** the user can still continue the canceled turn manually.
+
 #### Scenario: Continue an interrupted chat manually
 - **WHEN** the user activates the empty composer continuation for the exact
   latest interrupted or quota-failed turn and the native writer is eligible

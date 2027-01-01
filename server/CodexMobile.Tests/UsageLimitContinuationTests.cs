@@ -131,23 +131,34 @@ public sealed class UsageLimitContinuationTests
     public async Task CancelIsExactAndSourceChangesRetireOldWatches()
     {
         var ct = TestContext.Current.CancellationToken;
+        using var directory = new TestDirectory();
+        var state = Path.Combine(directory.Root, "state");
         var source = new UsageSource();
-        await using var server = new ServerFixture { OverrideSource = source };
+        await using (var original = new ServerFixture { StateDirectory = state, OverrideSource = source })
+        {
+            var (originalPhone, _) = await original.Phone();
+            using var phoneClient = originalPhone;
+            await ScheduleAsync(phoneClient, Turn, ct);
+            using var wrong = await phoneClient.DeleteAsync(Route + "?turnId=other", ct);
+            wrong.EnsureSuccessStatusCode();
+            Assert.Equal(Turn, (await ReadAsync(phoneClient, ct))?.TurnId);
+            using var cancel = await phoneClient.DeleteAsync(Route + "?turnId=" + Turn, ct);
+            cancel.EnsureSuccessStatusCode();
+            Assert.Null(await ReadAsync(phoneClient, ct));
+        }
+
+        await using var server = new ServerFixture { StateDirectory = state, OverrideSource = source };
         var (phone, _) = await server.Phone();
         using var client = phone;
-        await ScheduleAsync(client, Turn, ct);
-        using var wrong = await client.DeleteAsync(Route + "?turnId=other", ct);
-        wrong.EnsureSuccessStatusCode();
-        Assert.Equal(Turn, (await ReadAsync(client, ct))?.TurnId);
-        using var cancel = await client.DeleteAsync(Route + "?turnId=" + Turn, ct);
-        cancel.EnsureSuccessStatusCode();
-        Assert.Null(await ReadAsync(client, ct));
         var worker = server.Services.GetRequiredService<UsageLimitContinuations>();
+        source.DiscoveredChat = "chat";
         source.Allowed = true;
         await worker.ProcessAsync(ct);
+        Assert.Null(await ReadAsync(client, ct));
         Assert.Equal(0, source.Dispatched);
 
-        await ScheduleAsync(client, Turn, ct);
+        Assert.Equal("waiting", (await ScheduleAsync(client, Turn, ct)).Status);
+        source.DiscoveredChat = null;
         source.Epoch = "new-account";
         await worker.ProcessAsync(ct);
         Assert.Null(await ReadAsync(client, ct));
@@ -227,6 +238,7 @@ public sealed class UsageLimitContinuationTests
         public long? ResetAt { get; set; }
         public bool LoseAcknowledgement { get; init; }
         public bool FindUnopened { get; init; }
+        public string? DiscoveredChat { get; set; }
         public int DiscoveryReads { get; private set; }
         public Func<Task>? BeforeAutomatic { get; set; }
         public List<string> DispatchedChats { get; } = [];
@@ -242,6 +254,8 @@ public sealed class UsageLimitContinuationTests
         public Task<UsageLimitCandidates> DiscoverUsageLimitFailuresAsync(string epoch, string? cursor, CancellationToken ct)
         {
             DiscoveryReads++;
+            if (DiscoveredChat is { } chat && cursor is null)
+                return Task.FromResult(new UsageLimitCandidates([new(chat, Turn)], null));
             return Task.FromResult(!FindUnopened ? new UsageLimitCandidates([], null) : cursor is null
                 ? new UsageLimitCandidates([new("unopened-first", Turn)], "next")
                 : new UsageLimitCandidates([new("unopened-older", Turn)], null));

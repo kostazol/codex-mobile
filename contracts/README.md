@@ -976,7 +976,7 @@ phone may use the host's current account; logout from Codex is not device revoca
 | POST `/v1/threads/{id}/retry-turn` | Bearer access | Continue an exact latest turn after an interruption or a Desktop capacity error |
 | GET `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Read the continuation record for this chat and source |
 | PUT `/v1/threads/{id}/usage-limit-continuation` | Bearer access | Schedule continuation of the exact latest quota-failed `{turnId}` |
-| DELETE `/v1/threads/{id}/usage-limit-continuation?turnId=…` | Bearer access | Cancel a waiting continuation for that turn |
+| DELETE `/v1/threads/{id}/usage-limit-continuation?turnId=…` | Bearer access | Cancel a waiting continuation for that turn and suppress its automatic rediscovery |
 | GET, PUT `/v1/settings/usage-limit-continuation` | Bearer access | Read or change this PC's automatic continuation setting |
 | GET, PUT `/internal/settings/usage-limit-continuation` | PC-administrator, loopback | Use the same PC setting from Windows Bridge |
 | GET `/v1/threads/{id}/edit-message?turnId=…&messageId=…` | Bearer access | Read-only confirmation revision and later-turn count for a supported initiating message |

@@ -62,7 +62,9 @@ internal sealed partial class StatusWindow
             if (owner == CurrentUsageLimitOwner())
             {
                 usageLimitEnabled = null;
-                usageLimitNotice = UiText.Get(enabled.HasValue ? "UsageLimitPreferenceSaveUnconfirmed" : "UsageLimitPreferenceUnavailable");
+                usageLimitNotice = enabled.HasValue
+                    ? UiText.Get("UsageLimitPreferenceSaveUnconfirmed")
+                    : UiText.Get("UsageLimitPreferenceUnavailable");
             }
         }
         finally

@@ -22,7 +22,7 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
 
     private sealed record Watch(string ThreadId, string TurnId, string Epoch, string AccountEpoch,
         string Status, long? ResetAt, long UpdatedAt, bool Attempted = false, string? QuotaAuthority = null,
-        bool ObservedExhaustion = false, bool RequireObservedExhaustion = false);
+        bool ObservedExhaustion = false, bool RequireObservedExhaustion = false, bool Canceled = false);
 
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     public bool CanWatch => source is IUsageLimitContinuationSource;
@@ -46,7 +46,7 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
             throw new ApiFault(501, "not_supported", "Continuing after a usage limit is unavailable for this source.");
         var setting = await settings.ReadAsync(ct).ConfigureAwait(false);
         settings.RequireCurrent(setting);
-        return Page(await TrackAsync(new(id, turnId), context, setting, usage, ct).ConfigureAwait(false));
+        return Page(await TrackAsync(new(id, turnId), context, setting, usage, ct, explicitlyScheduled: true).ConfigureAwait(false));
     }
 
     public async Task<UsageLimitContinuationPage> CancelAsync(string id, string turnId, CommandContext context, CancellationToken ct)
@@ -60,7 +60,9 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
             var current = Current(all, id, context.Epoch);
             if (current is null || current.TurnId != turnId || current.Status != "waiting") return Page(current);
             if (dispatching.Contains(id)) throw Busy();
-            await SaveAsync(all, id, null).ConfigureAwait(false);
+            // Stale stays readable by an older Bridge after a rollback. The private
+            // cancellation flag keeps discovery from starting this exact turn again.
+            await SaveAsync(all, id, current with { Status = "stale", Canceled = true, ResetAt = null, UpdatedAt = Now }).ConfigureAwait(false);
             return new(null);
         }
         finally { gate.Release(); }
@@ -124,14 +126,15 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
     }
 
     private async Task<Watch> TrackAsync(UsageLimitCandidate target, CommandContext context, UsageLimitAutoSetting setting,
-        IUsageLimitContinuationSource usage, CancellationToken ct)
+        IUsageLimitContinuationSource usage, CancellationToken ct, bool explicitlyScheduled = false)
     {
         var (id, turnId) = target;
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var all = await LoadAsync(ct).ConfigureAwait(false);
-            if (Current(all, id, context.Epoch) is { } prior && prior.TurnId == turnId) return prior;
+            if (Current(all, id, context.Epoch) is { } prior && prior.TurnId == turnId &&
+                (!prior.Canceled || !explicitlyScheduled)) return prior;
         }
         finally { gate.Release(); }
 
@@ -144,10 +147,11 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
             settings.RequireCurrent(setting);
             var all = await LoadAsync(ct).ConfigureAwait(false);
             var prior = Current(all, id, context.Epoch);
-            if (prior?.TurnId == turnId) return prior;
+            if (prior?.TurnId == turnId && (!prior.Canceled || !explicitlyScheduled)) return prior;
             if (dispatching.Contains(id)) throw Busy();
             var next = new Watch(id, turnId, context.Epoch, authorization.Identity.AccountEpoch, "waiting",
-                FutureReset(readiness.ResetAt), Now, QuotaAuthority: readiness.QuotaAuthority,
+                FutureReset(readiness.ResetAt), Now, Attempted: prior?.TurnId == turnId && prior.Attempted,
+                QuotaAuthority: readiness.QuotaAuthority,
                 ObservedExhaustion: readiness.Allowed == false,
                 RequireObservedExhaustion: prior?.Status is "resumed" or "uncertain" || prior?.Attempted == true);
             await SaveAsync(all, id, next).ConfigureAwait(false);
@@ -258,7 +262,7 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
 
     private bool InScope(Watch watch, string epoch) => watch.Epoch == epoch && watch.AccountEpoch == authorization.Identity.AccountEpoch;
     private long? FutureReset(long? resetAt) => resetAt > Now ? resetAt : null;
-    private UsageLimitContinuationPage Page(Watch? watch) => new(watch is null ? null :
+    private UsageLimitContinuationPage Page(Watch? watch) => new(watch is null || watch.Canceled ? null :
         new(watch.ThreadId, watch.TurnId, watch.Status, FutureReset(watch.ResetAt)));
 
     private async Task<Dictionary<string, Watch>> LoadAsync(CancellationToken ct)
@@ -283,11 +287,10 @@ public sealed class UsageLimitContinuations(IPrivateDocuments documents, ICodexS
     private static bool ValidId(string? value) => value is { Length: > 0 and <= 128 } &&
         value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
-    private async Task SaveAsync(Dictionary<string, Watch> all, string id, Watch? watch)
+    private async Task SaveAsync(Dictionary<string, Watch> all, string id, Watch watch)
     {
-        var next = new Dictionary<string, Watch>(all, StringComparer.Ordinal);
-        if (watch is null) next.Remove(id); else next[id] = watch;
-        foreach (var old in next.Values.Where(row => row.Status != "waiting").OrderByDescending(row => row.UpdatedAt)
+        var next = new Dictionary<string, Watch>(all, StringComparer.Ordinal) { [id] = watch };
+        foreach (var old in next.Values.Where(row => row.Status != "waiting" && !row.Canceled).OrderByDescending(row => row.UpdatedAt)
             .Skip(TerminalLimit).ToArray())
             next.Remove(old.ThreadId);
         try { await documents.WriteAsync(Document, JsonSerializer.SerializeToUtf8Bytes(next.Values, ApiJson.Wire)).ConfigureAwait(false); }

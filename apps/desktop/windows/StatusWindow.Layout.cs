@@ -57,6 +57,8 @@ internal sealed partial class StatusWindow
         int netHeight = ArrangeConnection(cardWidth, roomy);
         int releaseHeight = HasVersionPanel ? ArrangeUpdates(cardWidth, roomy) : 0;
         int bottom = P(14);
+        if (roomy && HasVersionPanel && y + netHeight + gap + releaseHeight + bottom > available)
+            releaseHeight = ArrangeUpdates(cardWidth, false);
         var height = Math.Max(P(255), available - y - bottom);
         devices.Padding = new Padding(P(12));
         foreach (var fold in folds) fold.Visible = false;
@@ -162,17 +164,25 @@ internal sealed partial class StatusWindow
         portValue.SetBounds(right - P(96), y, P(96) - row, row);
         editPort.SetBounds(right - row, y, row, row);
         network.Divider = y + row;
-        login.SetBounds(pad, y + row + P(2), w, Math.Max(row, TextHeight(login, w - P(43)) + P(8)));
-        y = login.Bottom;
+        int switchesTop = y + row + P(2);
+        int columnGap = roomy ? P(18) : 0;
+        int startupWidth = roomy ? (w - columnGap) / 2 : w;
+        int continuationWidth = roomy ? w - startupWidth - columnGap : w;
+        void ArrangeSwitch(CheckBox control, int x, int top, int span) =>
+            control.SetBounds(x, top, span, Math.Max(row, TextHeight(control, span - P(43)) + P(8)));
+
+        ArrangeSwitch(login, pad, switchesTop, startupWidth);
+        int startupBottom = login.Bottom;
         if (desktopStartup is not null)
         {
-            desktopLogin.SetBounds(pad, y, w, Math.Max(row, TextHeight(desktopLogin, w - P(43)) + P(8)));
-            y = desktopLogin.Bottom;
+            ArrangeSwitch(desktopLogin, pad, startupBottom, startupWidth);
+            startupBottom = desktopLogin.Bottom;
         }
-        usageLimitContinuation.SetBounds(pad, y, w, Math.Max(row, TextHeight(usageLimitContinuation, w - P(43)) + P(8)));
-        y = usageLimitContinuation.Bottom;
-        usageLimitPreferenceStatus.SetBounds(pad, y, w, TextHeight(usageLimitPreferenceStatus, w));
-        return usageLimitPreferenceStatus.Bottom + P(9);
+        int continuationLeft = roomy ? pad + startupWidth + columnGap : pad;
+        ArrangeSwitch(usageLimitContinuation, continuationLeft, roomy ? switchesTop : startupBottom, continuationWidth);
+        usageLimitPreferenceStatus.SetBounds(continuationLeft, usageLimitContinuation.Bottom, continuationWidth,
+            TextHeight(usageLimitPreferenceStatus, continuationWidth));
+        return Math.Max(startupBottom, usageLimitPreferenceStatus.Bottom) + P(9);
     }
 
     private int ArrangeUpdates(int width, bool roomy)

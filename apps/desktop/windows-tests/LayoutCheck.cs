@@ -299,6 +299,8 @@ internal static class LayoutCheck
         Field("phoneAddress").Text = "https://mobile.example.com";
         Field("copyPhone").Enabled = true;
         var desktopLogin = (CheckBox)Field("desktopLogin");
+        var usageLimitContinuation = (CheckBox)Field("usageLimitContinuation");
+        var usageLimitPreferenceStatus = Field("usageLimitPreferenceStatus");
         if (visible)
         {
             form.AllowClose = true;
@@ -351,6 +353,10 @@ internal static class LayoutCheck
         Assert(Field("devices").Visible && Field("network").Visible && Field("releases").Visible,"overview hides a section");
         Assert(desktopLogin.Visible && desktopLogin.Enabled && !desktopLogin.Checked && desktopLogin.Top >= Field("login").Bottom,
             "Desktop sign-in state is visible and separate from Bridge sign-in");
+        Assert(usageLimitContinuation.Visible && !usageLimitContinuation.Enabled &&
+            usageLimitPreferenceStatus.Visible && usageLimitPreferenceStatus.Top >= usageLimitContinuation.Bottom &&
+            !desktopLogin.Bounds.IntersectsWith(usageLimitContinuation.Bounds),
+            "quota continuation and its disconnected state are visible without overlapping Desktop sign-in");
         Assert(Field("status").Text == UiText.Phase(BridgePhase.Ready, true), "shared server status");
         Assert(Field("switchCodex").Visible && !Field("startCodex").Visible && form.Shared, "shared action");
         Assert(Field("switchCodex").Text == UiText.RestartDesktop && Field("switchCodex").Enabled, "direct restart");
@@ -413,6 +419,8 @@ internal static class LayoutCheck
         Call(form, "SelectSection", Enum.Parse(form.GetType().GetNestedType("Section", BindingFlags.NonPublic)!, "Connection"));
         Render("compact-connection");
         Assert(desktopLogin.Visible, "Desktop sign-in state is discoverable in compact Connection");
+        Assert(usageLimitContinuation.Visible && usageLimitContinuation.Top >= desktopLogin.Bottom && usageLimitPreferenceStatus.Visible,
+            "quota continuation follows the sign-in options in compact Connection");
         form.ShowConnection();
         Assert(Field("releases").Visible && !Field("devices").Visible && Field("startCodex").Visible, "compact section");
         Render("compact-updates");
