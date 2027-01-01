@@ -104,14 +104,24 @@ class ImagePreviewScenarioTest {
             override suspend fun save(value: SavedState) { this.value = value }
         }
         val controller = MobileController({ api }, store, scope)
+        val execution = MobileExecution(computation = Dispatchers.Main.immediate)
         try {
             compose.waitUntil(5000) { controller.state.value.ready }
             compose.runOnIdle { controller.foreground() }
             compose.waitUntil(5000) { controller.state.value.history != null && controller.state.value.mediaActive }
-            compose.setFixtureContent { val state by controller.state.collectAsState(); ChatTheme("dark") { Surface { Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-                MessageView(message, "turn", state, controller)
-                MessageAttachmentPreview(state.messageMediaUi(includePreview = true), controller.messageMediaUiActions)
-            } } } }
+            compose.setFixtureContent {
+                val state by controller.state.collectAsState()
+                CompositionLocalProvider(LocalMobileExecution provides execution) {
+                    ChatTheme("dark") {
+                        Surface {
+                            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                                MessageView(message, "turn", state, controller)
+                                MessageAttachmentPreview(state.messageMediaUi(includePreview = true), controller.messageMediaUiActions)
+                            }
+                        }
+                    }
+                }
+            }
             compose.onNodeWithText("View PNG").performTouchInput { click(center) }
             compose.onNodeWithTag("file-link-preview").assertIsEnabled().performTouchInput { click(center) }
             try {
