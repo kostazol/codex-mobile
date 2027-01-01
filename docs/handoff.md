@@ -7,6 +7,14 @@ the thread ID. Bridge now verifies that filename and the exact thread ID in
 its header. Prediction and history reads can recover the recorded model
 and reasoning effort from the resumed rollout. The Android APK is unchanged.
 
+Impact validation passed for `bd5fd130`. Windows Bridge 0.11.171 installed
+with the existing Desktop, App Server, startup and permanent pairing. Live
+compatibility passed and the installed history endpoint returned the exact
+recorded pairs for the affected chat, including Astra Ultra. Temporary
+pairings were revoked and the diagnostic chat archived. The Windows and
+Apple silicon packages are retained under `v0.11.171`. Receipts are in
+`.local/bridge-resumed-rollout-171`.
+
 ## Machine-wide automatic continuation in 0.11.170
 
 Windows Bridge and Android computer settings share a default-off value stored
