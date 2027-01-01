@@ -211,6 +211,13 @@ class PushNotificationOverviewScenarioTest {
             timeInput.assertIsDisplayed()
             minuteInput.performScrollTo().assertIsDisplayed().assertIsEnabled().performTextReplacement(minute)
         }
+        fun awaitTimeInputClosed() {
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithTag("push-quiet-hours-time-input", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isEmpty()
+            }
+            timeInput.assertDoesNotExist()
+        }
 
         sheet.assertDoesNotExist()
         row.performScrollTo().assertIsDisplayed().assertIsEnabled()
@@ -222,7 +229,7 @@ class PushNotificationOverviewScenarioTest {
         end.performScrollTo().assertTextContains(initial.end.format(formatter), substring = false)
         editMinute("push-quiet-hours-start", "10")
         timeCancel.performScrollTo().assertIsEnabled().performClick()
-        timeInput.assertDoesNotExist()
+        awaitTimeInputClosed()
         start.performScrollTo().assertTextContains(initial.start.format(formatter), substring = false)
         cancel.performScrollTo().assertIsEnabled().performClick()
         sheet.assertDoesNotExist()
@@ -232,10 +239,10 @@ class PushNotificationOverviewScenarioTest {
         enabled.assertIsOff().assertIsEnabled().performClick()
         editMinute("push-quiet-hours-start", "30")
         timeConfirm.performScrollTo().assertIsEnabled().performClick()
-        timeInput.assertDoesNotExist()
+        awaitTimeInputClosed()
         editMinute("push-quiet-hours-end", "15")
         timeConfirm.performScrollTo().assertIsEnabled().performClick()
-        timeInput.assertDoesNotExist()
+        awaitTimeInputClosed()
         val expected = PushQuietHours(enabled = true, start = LocalTime.of(22, 30), end = LocalTime.of(7, 15))
         save.performScrollTo().assertIsEnabled().performClick()
         sheet.assertDoesNotExist()

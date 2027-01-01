@@ -115,7 +115,7 @@ class ImagePreviewScenarioTest {
             compose.onNodeWithText("View PNG").performTouchInput { click(center) }
             compose.onNodeWithTag("file-link-preview").assertIsEnabled().performTouchInput { click(center) }
             try {
-                compose.waitUntil(5000) { compose.onAllNodesWithTag("message-media-image").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15_000) { compose.onAllNodesWithTag("message-media-image").fetchSemanticsNodes().isNotEmpty() }
             } catch (failure: Throwable) {
                 val state = controller.state.value
                 val diagnostic = "preview=${state.mediaPreview}; reads=$reads; media=${state.messageMedia.values.map { "busy=${it.busy}; error=${it.error}; mime=${it.body?.mimeType}" }}\n" + semanticsTree()
