@@ -9,6 +9,20 @@ drafts, pending operations and notifications. The previous address can be offlin
 Windows reads the origin from the managed Setup descriptor. The Mac launcher
 accepts `CODEX_MOBILE_PUBLIC_ORIGIN` for the same check.
 
+Impact validation passed for `fb8be315`, including the address-only editor on
+the Android emulator. The signed `artifacts/codex-mobile-0.11.173.apk` has
+version code 174 and verifies against the 0.11.172 signature. Windows Setup
+installed 0.11.173 while preserving Desktop, App Server, startup and pairing.
+The installed public HTTPS route confirmed the address and refreshed the same
+diagnostic device. Temporary diagnostic access was revoked and live Desktop
+qualification passed. The laptop and phone with the changed domain were
+outside these checks.
+
+The local APK, Windows Setup and Apple silicon packages are retained under
+`v0.11.173`. Activation and readback are in `.local/address-change-without-code`.
+On a publication request, run `node scripts/mobile.mjs deliver begin --targets
+apk,bridge,macos` for the complete set.
+
 ## Edit a saved computer address in Android 0.11.172
 
 The computer details screen lets users change the HTTPS address with a QR code,
