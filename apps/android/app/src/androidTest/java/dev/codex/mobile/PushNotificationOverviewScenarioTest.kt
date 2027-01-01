@@ -8,6 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -211,7 +214,11 @@ class PushNotificationOverviewScenarioTest {
             timeInput.assertIsDisplayed()
             minuteInput.performScrollTo().assertIsDisplayed().assertIsEnabled().performTextReplacement(minute)
         }
-        fun awaitTimeInputClosed() {
+        fun closeTimeInput(button: SemanticsNodeInteraction) {
+            // Text replacement can still be moving the keyboard inset. Invoke
+            // the visible button's accessibility action without a moving tap target.
+            button.performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick) { click -> assertTrue(click()) }
             compose.waitUntil(5000) {
                 compose.onAllNodesWithTag("push-quiet-hours-time-input", useUnmergedTree = true)
                     .fetchSemanticsNodes().isEmpty()
@@ -228,8 +235,7 @@ class PushNotificationOverviewScenarioTest {
         start.performScrollTo().assertTextContains(initial.start.format(formatter), substring = false)
         end.performScrollTo().assertTextContains(initial.end.format(formatter), substring = false)
         editMinute("push-quiet-hours-start", "10")
-        timeCancel.performScrollTo().assertIsEnabled().performClick()
-        awaitTimeInputClosed()
+        closeTimeInput(timeCancel)
         start.performScrollTo().assertTextContains(initial.start.format(formatter), substring = false)
         cancel.performScrollTo().assertIsEnabled().performClick()
         sheet.assertDoesNotExist()
@@ -238,11 +244,9 @@ class PushNotificationOverviewScenarioTest {
         row.performScrollTo().assertIsEnabled().performClick()
         enabled.assertIsOff().assertIsEnabled().performClick()
         editMinute("push-quiet-hours-start", "30")
-        timeConfirm.performScrollTo().assertIsEnabled().performClick()
-        awaitTimeInputClosed()
+        closeTimeInput(timeConfirm)
         editMinute("push-quiet-hours-end", "15")
-        timeConfirm.performScrollTo().assertIsEnabled().performClick()
-        awaitTimeInputClosed()
+        closeTimeInput(timeConfirm)
         val expected = PushQuietHours(enabled = true, start = LocalTime.of(22, 30), end = LocalTime.of(7, 15))
         save.performScrollTo().assertIsEnabled().performClick()
         sheet.assertDoesNotExist()
