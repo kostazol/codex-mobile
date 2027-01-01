@@ -165,7 +165,7 @@ internal sealed partial class StatusWindow
         editPort.SetBounds(right - row, y, row, row);
         network.Divider = y + row;
         int switchesTop = y + row + P(2);
-        int columnGap = roomy ? P(18) : 0;
+        int columnGap = roomy ? P(14) : 0;
         int startupWidth = roomy ? (w - columnGap) / 2 : w;
         int continuationWidth = roomy ? w - startupWidth - columnGap : w;
         void ArrangeSwitch(CheckBox control, int x, int top, int span) =>
@@ -182,7 +182,7 @@ internal sealed partial class StatusWindow
         ArrangeSwitch(usageLimitContinuation, continuationLeft, roomy ? switchesTop : startupBottom, continuationWidth);
         usageLimitPreferenceStatus.SetBounds(continuationLeft, usageLimitContinuation.Bottom, continuationWidth,
             TextHeight(usageLimitPreferenceStatus, continuationWidth));
-        return Math.Max(startupBottom, usageLimitPreferenceStatus.Bottom) + P(9);
+        return Math.Max(startupBottom, usageLimitPreferenceStatus.Bottom) + P(roomy ? 6 : 9);
     }
 
     private int ArrangeUpdates(int width, bool roomy)
