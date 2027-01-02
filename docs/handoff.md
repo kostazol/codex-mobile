@@ -27,11 +27,18 @@ acceptance are in `.local/model-overload-retry-175/`.
 The signed Android APK is `artifacts/codex-mobile-0.11.175.apk`, versionCode
 176, SHA-256 `c66d74e78dcc1f536e3df855e30b85be9af4f7ed15e2254a53a34783dd90437f`.
 APK, Windows Bridge and Apple silicon macOS packages are retained locally under
-`v0.11.175`; this release has not been published. The owner's phone and a live
-model overload were not part of acceptance. Release notes are in
-`.local/release-notes-0.11.175.md`. On a publication request, start with
-`node scripts/mobile.mjs deliver begin --targets apk,bridge,macos` and reuse
-the retained release admission.
+`v0.11.175` and published as the latest stable GitHub Release with nine verified
+assets and bilingual notes. Main includes the release links and verified shared
+compatibility catalog row for Bridge 0.11.175, Desktop 26.1218.20922.0 and
+App Server 0.180.0. The public Quick Start and Push Notifications Wiki pages
+link to the matching 0.11.175 assets. Publication readback is in the retained
+delivery request `7c73f8d9-593d-4f8e-912b-164c8aaceb97`; release notes are
+in `.local/release-notes-0.11.175.md`.
+
+The installed Bridge reports version 0.11.175 and the public catalog lists its
+current shared combination as verified. The Updates UI label was not observed
+because Computer Use access to the Bridge app was denied. The owner's phone,
+Mac installation and a live model overload were not part of acceptance.
 
 ## Change a saved computer address without an enrollment code in 0.11.173
 
