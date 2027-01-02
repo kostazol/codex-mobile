@@ -759,6 +759,13 @@
       "status": "verified",
       "checks": [
         "NativeCapacityRetryMatchesActualLegacyPreparationAndEmptyContinuation",
+        "SharedCapacityRetryRequiresTheSameLatestFailureAndStartsAnEmptyTurn",
+        "NativeOverloadDiscoveryFollowsOnlyTheAdjacentRetryTurn",
+        "AutomaticCapacityRetryWaitsForEachBackoffAndStopsAfterSuccess",
+        "AutomaticCapacityRetryPreservesTheDeadlineAndAcceptedReceiptAcrossRestart",
+        "AutomaticCapacityRetrySharesManualReceiptsAndDoesNotReplayAnUnknownOutcome",
+        "ManualAcceptedRetryJoinsTheChainButAChangedWriterStopsIt",
+        "DisablingTheSharedSettingBeforeDispatchLeavesTheTurnUnsent",
         "RetryJournalKeepsLostAcknowledgementsAndRetriesOnlyKnownPreDispatchRefusals",
         "RetryCancellationAfterHeaderAdmissionKeepsUnknownOutcomeAndRetiresOnlyItsConnection",
         "node: turn-retry.test.mjs / terminal capacity failure is visible with bounded codes and no upstream details",

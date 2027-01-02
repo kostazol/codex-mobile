@@ -87,6 +87,9 @@ public sealed class TurnRetry(ITurnRetrySource source, CommandJournal journal)
     public Task<CommandResult?> ReadUsageLimitContinuationReceiptAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
         ReplayAsync(id, turnId, context, ct, UsageLimitContinuation);
 
+    public Task<CommandResult?> ReadCapacityRetryReceiptAsync(string id, string turnId, CommandContext context, CancellationToken ct) =>
+        ReplayAsync(id, turnId, context, ct, "retry_turn");
+
     private static JsonElement Intent(string id, string turnId, string kind)
     {
         Validate(id, turnId);

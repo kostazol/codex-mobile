@@ -20,8 +20,18 @@ public sealed partial class NativeTurnRetry(NativeSourceContext context, INative
 
     private enum TurnAction { CapacityRetry, InterruptedContinuation, UsageLimitContinuation }
     private readonly NativeActionLifetime actions = new();
-    public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct) =>
-        PrepareDesktopAsync(id, turnId, epoch, TurnAction.CapacityRetry, ct);
+    public async Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct)
+    {
+        if (sharedSessions is null) return await PrepareDesktopAsync(id, turnId, epoch, TurnAction.CapacityRetry, ct).ConfigureAwait(false);
+        TurnRetry.Validate(id, turnId);
+        var scope = context.Capture(epoch);
+        var metadata = await NativeThreadReads.Metadata(context, scope, id, ct).ConfigureAwait(false);
+        var owner = ownerSource is null ? null : await ownerSource.OwnerAsync(id, scope, metadata, ct).ConfigureAwait(false);
+        context.Check(scope);
+        return owner is null
+            ? await PrepareSharedContinuationAsync(sharedSessions, id, turnId, epoch, ct, capacityRetry: true).ConfigureAwait(false)
+            : await PrepareDesktopAsync(id, turnId, epoch, TurnAction.CapacityRetry, ct).ConfigureAwait(false);
+    }
 
     public Task<Func<Action, Task>> PrepareTurnContinuationAsync(string id, string turnId, string epoch, CancellationToken ct) => sharedSessions is null
         ? PrepareDesktopAsync(id, turnId, epoch, TurnAction.InterruptedContinuation, ct)
@@ -119,5 +129,6 @@ public sealed partial class NativeTurnRetry(NativeSourceContext context, INative
     }
 
     private static ApiFault ContinuationStale() => new(409, "turn_continuation_stale", "The stopped turn is no longer the latest idle turn. Refresh the chat.");
+    private static ApiFault CapacityStale() => new(409, "turn_retry_stale", "This is no longer the current retryable failure. Refresh the chat.");
     public ValueTask DisposeAsync() => actions.DisposeAsync();
 }

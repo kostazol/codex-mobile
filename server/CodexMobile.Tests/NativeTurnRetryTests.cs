@@ -6,8 +6,11 @@ using System.Net;
 using System.Net.Http.Json;
 using CodexMobile.Contracts;
 using CodexMobile.Core;
+using CodexMobile.Core.Authorization;
+using CodexMobile.Core.Codex;
 using CodexMobile.Core.Commands;
 using CodexMobile.Core.Persistence;
+using CodexMobile.Core.Status;
 using CodexMobile.Infrastructure.Codex;
 using CodexMobile.Infrastructure.Codex.Composer;
 using Xunit;
@@ -70,6 +73,243 @@ internal sealed class RetryPeer : INativeCommandOwner, IAsyncDisposable
 
 public sealed class NativeTurnRetryTests
 {
+    [Fact(Timeout = 30000)]
+    public async Task AutomaticCapacityRetryWaitsForEachBackoffAndStopsAfterSuccess()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = new AutomaticRetryFixture();
+        await fixture.RestartAsync(ct);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+
+        var delays = new[] { 30, 60, 180, 300, 300 };
+        for (var index = 0; index < delays.Length; index++)
+        {
+            var failure = fixture.Source.TurnId;
+            fixture.Clock.Now += TimeSpan.FromSeconds(delays[index] - 1);
+            await fixture.Worker.ProcessAsync(ct);
+            Assert.Equal(index, fixture.Source.Dispatched.Count);
+            fixture.Clock.Now += TimeSpan.FromSeconds(1);
+            await Task.WhenAll(fixture.Worker.ProcessAsync(ct), fixture.Worker.ProcessAsync(ct));
+            Assert.Equal(index + 1, fixture.Source.Dispatched.Count);
+            Assert.Equal(failure, fixture.Source.Dispatched[index]);
+
+            fixture.Clock.Now += TimeSpan.FromSeconds(15);
+            fixture.Source.Phase = index + 1 == delays.Length ? "completed" : "capacity";
+            await fixture.Worker.ProcessAsync(ct);
+        }
+
+        fixture.Clock.Now += TimeSpan.FromHours(1);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(delays.Length, fixture.Source.Dispatched.Distinct().Count());
+        Assert.Equal(delays.Length, fixture.Source.Dispatched.Count);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task AutomaticCapacityRetryPreservesTheDeadlineAndAcceptedReceiptAcrossRestart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = new AutomaticRetryFixture();
+        await fixture.RestartAsync(ct);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromSeconds(15);
+        await fixture.RestartAsync(ct);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Empty(fixture.Source.Dispatched);
+        fixture.Clock.Now += TimeSpan.FromSeconds(15);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal("initial-failure", Assert.Single(fixture.Source.Dispatched));
+
+        await fixture.RestartAsync(ct);
+        fixture.Source.Phase = "capacity";
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromSeconds(59);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Single(fixture.Source.Dispatched);
+        fixture.Clock.Now += TimeSpan.FromSeconds(1);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(new[] { "initial-failure", "retry-1" }, fixture.Source.Dispatched.ToArray());
+
+        fixture.Source.Phase = "interrupted";
+        await fixture.Worker.ProcessAsync(ct);
+        await fixture.RestartAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromHours(1);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(2, fixture.Source.Dispatched.Count);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task AutomaticCapacityRetrySharesManualReceiptsAndDoesNotReplayAnUnknownOutcome()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = new AutomaticRetryFixture();
+        await fixture.RestartAsync(ct);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Source.LoseAcknowledgement = true;
+        var manual = await fixture.Retry.ExecuteAsync("chat", fixture.Source.TurnId,
+            fixture.Admission.CaptureHost(fixture.Source.Epoch, () => { }), ct);
+        Assert.Equal(CommandState.Uncertain, manual.Status);
+        fixture.Clock.Now += TimeSpan.FromSeconds(30);
+        await fixture.Worker.ProcessAsync(ct);
+        await fixture.RestartAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromHours(1);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal("initial-failure", Assert.Single(fixture.Source.Dispatched));
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task ManualAcceptedRetryJoinsTheChainButAChangedWriterStopsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = new AutomaticRetryFixture();
+        await fixture.RestartAsync(ct);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(0, fixture.Source.DiscoveryReads);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        await fixture.SetEnabledAsync(false, ct);
+        fixture.Clock.Now += TimeSpan.FromSeconds(30);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Empty(fixture.Source.Dispatched);
+        var receipt = await fixture.Retry.ExecuteAsync("chat", fixture.Source.TurnId,
+            fixture.Admission.CaptureHost(fixture.Source.Epoch, () => { }), ct);
+        Assert.Equal(CommandState.Accepted, receipt.Status);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Source.Phase = "capacity";
+        fixture.Clock.Now += TimeSpan.FromSeconds(15);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromMinutes(1);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(new[] { "initial-failure", "retry-1" }, fixture.Source.Dispatched.ToArray());
+
+        fixture.Source.Phase = "capacity";
+        fixture.Clock.Now += TimeSpan.FromSeconds(15);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Source.Owner = "another-writer";
+        fixture.Clock.Now += TimeSpan.FromMinutes(3);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal(2, fixture.Source.Dispatched.Count);
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task DisablingTheSharedSettingBeforeDispatchLeavesTheTurnUnsent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var fixture = new AutomaticRetryFixture();
+        await fixture.RestartAsync(ct);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        fixture.Clock.Now += TimeSpan.FromSeconds(30);
+        fixture.Source.BeforeDispatch = async () =>
+        {
+            fixture.Source.BeforeDispatch = null;
+            await fixture.SetEnabledAsync(false, ct);
+        };
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Empty(fixture.Source.Dispatched);
+        await fixture.SetEnabledAsync(true, ct);
+        await fixture.Worker.ProcessAsync(ct);
+        Assert.Equal("initial-failure", Assert.Single(fixture.Source.Dispatched));
+    }
+
+    private sealed class AutomaticRetryFixture : IAsyncDisposable
+    {
+        private readonly MemoryDocuments documents = new();
+        private readonly MemoryArchive archive = new();
+        private CommandJournal? journal;
+        public TestClock Clock { get; } = new();
+        public AutomaticRetrySource Source { get; } = new();
+        public CommandAdmission Admission { get; private set; } = null!;
+        public TurnRetry Retry { get; private set; } = null!;
+        public CapacityRetries Worker { get; private set; } = null!;
+        public UsageLimitAutoSettings Settings { get; private set; } = null!;
+
+        public async Task SetEnabledAsync(bool enabled, CancellationToken ct) =>
+            await Settings.SetAsync(enabled, () => { }, ct);
+
+        public async Task RestartAsync(CancellationToken ct)
+        {
+            if (journal is not null) await journal.DisposeAsync();
+            var authorization = new DeviceAuthorization(documents, Clock);
+            await authorization.InitializeAsync(Source.Epoch, ct);
+            var boundary = new SourceBoundary(Source, authorization);
+            await boundary.EnsureAsync(ct);
+            Admission = new(boundary, authorization);
+            journal = new(documents, archive);
+            Retry = new(Source, journal);
+            Settings = new(documents);
+            Worker = new(documents, Source, boundary, authorization, Admission, Retry, Clock, Settings);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (journal is not null) await journal.DisposeAsync();
+            await archive.DisposeAsync();
+        }
+    }
+
+    private sealed class AutomaticRetrySource : ICodexSource, ITurnRetrySource, ICapacityRetrySource
+    {
+        public string Epoch => "source";
+        public bool SupportsCapacityRetry => true;
+        public Capabilities Capabilities => new();
+        public SourceHealth Health => new("ready", null);
+        public string TurnId { get; private set; } = "initial-failure";
+        public string? PreviousTurnId { get; private set; }
+        public string Phase { get; set; } = "capacity";
+        public bool LoseAcknowledgement { get; set; }
+        public string Owner { get; set; } = "owner";
+        public int DiscoveryReads { get; private set; }
+        public Func<Task>? BeforeDispatch { get; set; }
+        public List<string> Dispatched { get; } = [];
+
+        public Task<string> IdentityAsync(CancellationToken ct) => Task.FromResult(Epoch);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        public Task<CapacityRetryCandidates> DiscoverCapacityFailuresAsync(string epoch, string? cursor, CancellationToken ct)
+        {
+            DiscoveryReads++;
+            return Task.FromResult(new CapacityRetryCandidates(Phase == "capacity" ? [new("chat", TurnId, Owner)] : [], null));
+        }
+
+        public Task<CapacityRetryObservation> ObserveCapacityRetryAsync(string id, string failedTurnId, string epoch, CancellationToken ct)
+        {
+            Assert.Equal("chat", id);
+            Assert.Equal(Epoch, epoch);
+            var state = failedTurnId == TurnId && Phase == "capacity" ? CapacityRetryState.SameFailure :
+                failedTurnId != PreviousTurnId ? CapacityRetryState.Stale : Phase switch
+                {
+                    "running" => CapacityRetryState.Awaiting,
+                    "capacity" => CapacityRetryState.Overloaded,
+                    "completed" => CapacityRetryState.Succeeded,
+                    _ => CapacityRetryState.Stopped
+                };
+            return Task.FromResult(new CapacityRetryObservation(state, TurnId, Owner));
+        }
+
+        public Task<Func<Action, Task>> PrepareTurnRetryAsync(string id, string turnId, string epoch, CancellationToken ct)
+        {
+            Assert.Equal("chat", id);
+            Assert.Equal(Epoch, epoch);
+            Assert.Equal("capacity", Phase);
+            Assert.Equal(TurnId, turnId);
+            return Task.FromResult<Func<Action, Task>>(async check =>
+            {
+                if (BeforeDispatch is { } before) await before();
+                try { check(); }
+                catch (ApiFault error) { throw PreDispatchRetry.From(error); }
+                Dispatched.Add(turnId);
+                if (LoseAcknowledgement) throw new ApiFault(504, "command_outcome_unknown", "Synthetic lost acknowledgement.");
+                PreviousTurnId = turnId;
+                TurnId = "retry-" + Dispatched.Count;
+                Phase = "running";
+            });
+        }
+    }
+
     [Fact(Timeout = 30000)]
     public async Task DesktopContinuationStartsOneEmptyTurnAndReplaysAcrossPairedDevices()
     {
@@ -144,8 +384,119 @@ public sealed class NativeTurnRetryTests
         Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "thread/resume");
     }
 
+    [Fact(Timeout = 30000)]
+    public async Task SharedCapacityRetryRequiresTheSameLatestFailureAndStartsAnEmptyTurn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        await using var sessions = new NativeSessionConnection(peer.Context, peer.Rpc, peer.Observations, sharedDesktop: true);
+        await using var retry = new NativeTurnRetry(peer.Context, null, sharedSessions: sessions);
+        peer.Thread = JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = "idle" } });
+        var latest = JsonSerializer.SerializeToElement(new { data = new[]
+        {
+            new { id = "failed-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } }
+        } });
+        var queued = false;
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/turns/list": stream.Reply(request, latest); break;
+                case "thread/goal/get": stream.Reply(request, new { goal = (object?)null }); break;
+                case "thread/queue/list": stream.Reply(request, new { data = queued ? new[] { new { id = "waiting" } } : [], nextCursor = (string?)null }); break;
+                case "turn/start": stream.Reply(request, new { turn = new { id = "continued-turn" } }); break;
+                default: throw new InvalidOperationException("Unexpected capacity retry operation.");
+            }
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var stale = await retry.PrepareTurnRetryAsync("chat", "failed-turn", epoch, ct);
+        latest = JsonSerializer.SerializeToElement(new { data = new[] { new { id = "later-turn", status = "completed" } } });
+        Assert.Equal("turn_retry_stale", (await Assert.ThrowsAsync<PreDispatchRetry>(() => stale(() => { }))).Code);
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start");
+
+        latest = JsonSerializer.SerializeToElement(new { data = new[]
+        {
+            new { id = "failed-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } }
+        } });
+        var blocked = await retry.PrepareTurnRetryAsync("chat", "failed-turn", epoch, ct);
+        queued = true;
+        Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAsync<PreDispatchRetry>(() => blocked(() => { }))).Code);
+        Assert.Equal("turn_continuation_busy", (await Assert.ThrowsAnyAsync<ApiFault>(() => retry.PrepareTurnRetryAsync("chat", "failed-turn", epoch, ct))).Code);
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start");
+        queued = false;
+        var dispatch = await retry.PrepareTurnRetryAsync("chat", "failed-turn", epoch, ct);
+        await dispatch(() => { });
+        var start = Assert.Single(peer.Requests, request => request.GetProperty("method").GetString() == "turn/start").GetProperty("params");
+        Assert.Equal("chat", start.GetProperty("threadId").GetString());
+        Assert.Empty(start.GetProperty("input").EnumerateArray());
+        Assert.Equal("application", start.GetProperty("additionalContext")
+            .GetProperty("codex-mobile/continue/failed-turn").GetProperty("kind").GetString());
+        Assert.DoesNotContain(peer.Requests, request => request.GetProperty("method").GetString() == "thread/resume");
+    }
+
     private static JsonElement LatestTurn(string id, string status) =>
         JsonSerializer.SerializeToElement(new { data = new[] { new { id, status } } });
+
+    [Fact(Timeout = 30000)]
+    public async Task NativeOverloadDiscoveryFollowsOnlyTheAdjacentRetryTurn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new NativeSourcePeer();
+        await using var retry = new NativeTurnRetry(peer.Context, null);
+        peer.Thread = JsonSerializer.SerializeToElement(new
+        {
+            id = "chat", source = "appServer", modelProvider = "openai", ephemeral = false, archived = false,
+            status = new { type = "idle" }
+        });
+        var turns = JsonSerializer.SerializeToElement(new { data = new[]
+        {
+            new { id = "failed-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } }
+        } });
+        peer.ExtraSend = (stream, request) =>
+        {
+            switch (request.GetProperty("method").GetString())
+            {
+                case "thread/list": stream.Reply(request, new { data = new[] { peer.Thread }, nextCursor = (string?)null }); break;
+                case "thread/turns/list": stream.Reply(request, turns); break;
+                default: throw new InvalidOperationException("Unexpected overload observation operation.");
+            }
+        };
+        var epoch = await peer.Source.IdentityAsync(ct);
+        var discovered = await retry.DiscoverCapacityFailuresAsync(epoch, null, ct);
+        Assert.Equal("failed-turn", Assert.Single(discovered.Candidates).TurnId);
+        Assert.Equal(CapacityRetryState.SameFailure,
+            (await retry.ObserveCapacityRetryAsync("chat", "failed-turn", epoch, ct)).State);
+
+        turns = JsonSerializer.SerializeToElement(new { data = new object[]
+        {
+            new { id = "retry-turn", status = "inProgress" },
+            new { id = "failed-turn", status = "failed" }
+        } });
+        Assert.Equal(CapacityRetryState.Awaiting,
+            (await retry.ObserveCapacityRetryAsync("chat", "failed-turn", epoch, ct)).State);
+        turns = JsonSerializer.SerializeToElement(new { data = new object[]
+        {
+            new { id = "retry-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } },
+            new { id = "failed-turn", status = "failed" }
+        } });
+        var again = await retry.ObserveCapacityRetryAsync("chat", "failed-turn", epoch, ct);
+        Assert.Equal(CapacityRetryState.Overloaded, again.State);
+        Assert.Equal("retry-turn", again.TurnId);
+        turns = JsonSerializer.SerializeToElement(new { data = new object[]
+        {
+            new { id = "retry-turn", status = "completed" },
+            new { id = "failed-turn", status = "failed" }
+        } });
+        Assert.Equal(CapacityRetryState.Succeeded,
+            (await retry.ObserveCapacityRetryAsync("chat", "failed-turn", epoch, ct)).State);
+        turns = JsonSerializer.SerializeToElement(new { data = new object[]
+        {
+            new { id = "manual-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } },
+            new { id = "other-turn", status = "completed" }
+        } });
+        Assert.Equal(CapacityRetryState.Stale,
+            (await retry.ObserveCapacityRetryAsync("chat", "failed-turn", epoch, ct)).State);
+    }
 
     [Fact(Timeout = 30000)]
     public async Task UsageLimitContinuationRequiresAccountPermissionAndChecksAgainBeforeDispatch()

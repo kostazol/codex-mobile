@@ -1077,12 +1077,28 @@ progress, cancellation and understandable provider/permission/upload failures.
 The conversation SHALL show the latest failed run above the composer even
 when its tool history is collapsed. Error copy SHALL use the app locale.
 
-#### Scenario: Retry a current Desktop capacity failure
-- **WHEN** the Desktop owner reports a current terminal capacity failure
+#### Scenario: Retry a current capacity failure
+- **WHEN** the Desktop owner or a shared native session reports a current terminal capacity failure
 - **THEN** the app SHALL offer an explicit Retry that requests an empty
   continuation in the same chat without resending the original input
 - **AND** the BFF SHALL reject stale and blocked requests and SHALL admit at
   most one continuation per failed turn across paired devices
+
+#### Scenario: Automatically recover repeated model overloads
+- **WHEN** the machine-wide automatic continuation setting is enabled and an
+  interactive unarchived chat ends with a confirmed model overload
+- **THEN** Bridge SHALL retry that exact failed turn after 30 seconds, then
+  after 1, 3 and 5 minutes for successive overloads, and every 5 minutes
+  thereafter until a turn succeeds
+- **AND** retries SHALL use empty input and the existing chat context, including
+  for chats that were not opened on the phone
+- **AND** the schedule SHALL survive a Bridge restart and share the manual
+  Retry receipt so a failed turn is dispatched at most once
+- **AND** an interrupted turn, a different failure, changed source or writer,
+  an archived chat or an uncertain dispatch SHALL stop that chain; a known
+  refusal before dispatch MAY be retried after the same deadline
+- **AND** disabling the setting SHALL close automatic dispatch admission while
+  the manual Retry remains available for an eligible failed turn
 
 #### Scenario: Read a retry receipt after the latest turn changes
 - **WHEN** a paired device repeats Retry for a failed turn with an existing

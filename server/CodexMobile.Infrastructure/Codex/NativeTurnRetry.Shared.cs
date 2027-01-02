@@ -11,7 +11,7 @@ namespace CodexMobile.Infrastructure.Codex;
 public sealed partial class NativeTurnRetry
 {
     private Task<Func<Action, Task>> PrepareSharedContinuationAsync(NativeSessionConnection sessions, string id, string turnId, string epoch, CancellationToken ct,
-        UsageLimitQuotaReader? readQuota = null, bool manualUsageLimit = false) => actions.Run(async owned =>
+        UsageLimitQuotaReader? readQuota = null, bool manualUsageLimit = false, bool capacityRetry = false) => actions.Run(async owned =>
     {
         TurnRetry.Validate(id, turnId);
         var scope = context.Capture(epoch);
@@ -55,6 +55,20 @@ public sealed partial class NativeTurnRetry
 
         async Task<bool> RequireCurrent(CancellationToken token)
         {
+            if (capacityRetry)
+            {
+                var currentThread = await NativeThreadReads.Metadata(context, scope, id, token).ConfigureAwait(false);
+                SubagentProjection.RequireWritable(currentThread);
+                if (ownerSource is not null && await ownerSource.OwnerAsync(id, scope, currentThread, token).ConfigureAwait(false) is not null)
+                    throw CapacityStale();
+                var runtime = await RequireUsageLimitRuntimeAsync(id, currentThread, scope, token).ConfigureAwait(false);
+                var failure = ActivityProjection.Failure(await LatestAsync(id, scope, token, exact: true).ConfigureAwait(false));
+                if (failure?.Kind != "capacity" || failure.TurnId != turnId) throw CapacityStale();
+                await RequireUsageLimitWorkSettledAsync(id, scope, token).ConfigureAwait(false);
+                failure = ActivityProjection.Failure(await LatestAsync(id, scope, token, exact: true).ConfigureAwait(false));
+                if (failure?.Kind != "capacity" || failure.TurnId != turnId) throw CapacityStale();
+                return runtime != "notLoaded";
+            }
             if (readQuota is not null || manualUsageLimit)
             {
                 var target = await RequireUsageLimitTargetAsync(id, turnId, scope, token).ConfigureAwait(false);

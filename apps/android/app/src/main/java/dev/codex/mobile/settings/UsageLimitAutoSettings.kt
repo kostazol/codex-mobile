@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
                         if (reply.isSuccess) updateUnconfirmed = false
                     }
                 }
-                delay(15_000)
+                delay(5_000)
             }
         }
     }

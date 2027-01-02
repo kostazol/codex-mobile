@@ -399,7 +399,7 @@
     },
     {
       "id": "chat.turn-failure-retry",
-      "behavior": "Terminal failures remain visible above the composer. A current Desktop capacity failure can be continued once with no duplicate user input or attachments.",
+      "behavior": "Terminal failures remain visible above the composer. A current Desktop or shared-session capacity failure can be continued once with no duplicate user input or attachments. When automatic continuation is enabled, Bridge retries confirmed overloads with a durable increasing delay until recovery or a different outcome.",
       "checks": [
         {
           "layer": "node",

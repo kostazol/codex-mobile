@@ -23,7 +23,7 @@ using CodexMobile.Infrastructure.Codex.Chats;
 namespace CodexMobile.Infrastructure.Codex;
 
 /// <summary>Feature composition over the portable source context; unrelated features remain in their owning modules.</summary>
-public sealed partial class NativeCodexSource(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, NativeCatalog? catalog = null, NativeSubagents? subagents = null, NativeActivityDetails? details = null, NativeHistoricalMedia? media = null, bool uploads = false, NativeTimeline? timeline = null, NativeHistory? history = null, NativeActivity? activity = null, NativeQuestions? questions = null, NativeTurnRetry? retry = null, NativeQuestionAnswers? answers = null, NativeMessages? messages = null, NativeQueues? queues = null, NativeGoals? goals = null, NativeChatLifecycle? chats = null, NativeDictation? dictation = null, Func<CodexMobile.Core.Push.IPushSubscriptions>? pushSubscriptions = null, Action? startProjectMemberships = null, NativeChatArchive? archive = null, NativeEditMessage? edit = null, NativeComposerPredictions? composerPredictions = null) : ICodexSource, IScheduledTaskHost, ISourceSnapshotProvider, ISessionStatusSource, IProjectCatalogSource, IThreadCatalogSource, ISubagentSource, IActivityDetailSource, IHistoricalAttachmentSource, ITimelineSource, IHistorySource, IThreadWorkingDirectorySource, IActivitySource, IQuestionSource, ITurnRetrySource, IUsageLimitContinuationSource, IQuestionAnswerSource, IComposerOptionsSource, IComposerSpeedSource, IComposerPredictionSource, IConnectSessionSource, ILegacyQueueRecoveryPolicy, IEditMessageSource
+public sealed partial class NativeCodexSource(NativeSourceContext context, IThreadObservations observations, TimeProvider clock, NativeCatalog? catalog = null, NativeSubagents? subagents = null, NativeActivityDetails? details = null, NativeHistoricalMedia? media = null, bool uploads = false, NativeTimeline? timeline = null, NativeHistory? history = null, NativeActivity? activity = null, NativeQuestions? questions = null, NativeTurnRetry? retry = null, NativeQuestionAnswers? answers = null, NativeMessages? messages = null, NativeQueues? queues = null, NativeGoals? goals = null, NativeChatLifecycle? chats = null, NativeDictation? dictation = null, Func<CodexMobile.Core.Push.IPushSubscriptions>? pushSubscriptions = null, Action? startProjectMemberships = null, NativeChatArchive? archive = null, NativeEditMessage? edit = null, NativeComposerPredictions? composerPredictions = null) : ICodexSource, IScheduledTaskHost, ISourceSnapshotProvider, ISessionStatusSource, IProjectCatalogSource, IThreadCatalogSource, ISubagentSource, IActivityDetailSource, IHistoricalAttachmentSource, ITimelineSource, IHistorySource, IThreadWorkingDirectorySource, IActivitySource, IQuestionSource, ITurnRetrySource, IUsageLimitContinuationSource, ICapacityRetrySource, IQuestionAnswerSource, IComposerOptionsSource, IComposerSpeedSource, IComposerPredictionSource, IConnectSessionSource, ILegacyQueueRecoveryPolicy, IEditMessageSource
 {
     private readonly object disposalGate = new();
     private NativeSourceContext HookContext => context;
@@ -35,6 +35,7 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
     public bool LocalCodexLb { private get; init; }
     private bool UsesLocalCodexLb => LocalCodexLb || context.VerifiedLocalCodexLb;
     private bool SupportsUsageLimitContinuation => retry is not null && (!UsesLocalCodexLb || CodexLbUsage is not null);
+    public bool SupportsCapacityRetry => retry is not null && catalog is not null;
     bool ILegacyQueueRecoveryPolicy.AllowUnscopedRecovery => !UsesLocalCodexLb;
     // The host starts recovery only after acquiring its private-state lease.
     public void StartProjectMemberships()
@@ -114,6 +115,11 @@ public sealed partial class NativeCodexSource(NativeSourceContext context, IThre
 
     public Task<UsageLimitCandidates> DiscoverUsageLimitFailuresAsync(string epoch, string? cursor, CancellationToken ct) =>
         UsageLimitRetry().DiscoverUsageLimitFailuresAsync(epoch, cursor, ct);
+    public Task<CapacityRetryCandidates> DiscoverCapacityFailuresAsync(string epoch, string? cursor, CancellationToken ct) =>
+        retry?.DiscoverCapacityFailuresAsync(epoch, cursor, ct) ?? Task.FromResult(new CapacityRetryCandidates([], null));
+    public Task<CapacityRetryObservation> ObserveCapacityRetryAsync(string threadId, string failedTurnId, string epoch, CancellationToken ct) =>
+        retry?.ObserveCapacityRetryAsync(threadId, failedTurnId, epoch, ct) ??
+        Task.FromException<CapacityRetryObservation>(new ApiFault(501, "not_supported", "Capacity retry is unavailable for this source."));
 
     public async Task<Func<Action, Task>> PrepareUsageLimitContinuationAsync(string threadId, string turnId, string epoch, CancellationToken ct,
         string? quotaAuthority = null)

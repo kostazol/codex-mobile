@@ -54,7 +54,12 @@ public sealed class NativeActivity : IActivitySource, IAsyncDisposable
             catch (ApiFault error) when (error.Code == "source_changed") { throw; }
             catch { context.Check(scope); participants = participants with { ParticipantsTruncated = true }; }
         }
-        var more = UsageProjection.Truthy(Field(source, "nextCursor")); var failure = ActivityProjection.Failure(turn); if (failure?.Kind == "capacity" && phase != "running" && owner is not null) failure = failure with { CanRetry = true };
+        var more = UsageProjection.Truthy(Field(source, "nextCursor")); var failure = ActivityProjection.Failure(turn);
+        var sharedRetry = sharedContinuation && owner is null && !SubagentProjection.IsSubagent(metadata) &&
+            (NativeThreadReads.QuietRuntime(metadata, "idle") || NativeThreadReads.QuietRuntime(metadata, "notLoaded") ||
+                NativeThreadReads.QuietRuntime(metadata, "systemError"));
+        if (failure?.Kind == "capacity" && phase is not ("running" or "waiting") && (owner is not null || sharedRetry))
+            failure = failure with { CanRetry = true };
         var idleOwner = owner is { ActiveTurnId: null } && DesktopStatusProjection.Text(owner.Settings["resumeState"]) == "resumed";
         var sharedIdle = sharedContinuation && !SubagentProjection.IsSubagent(metadata) &&
             (NativeThreadReads.QuietRuntime(metadata, "idle") || NativeThreadReads.QuietRuntime(metadata, "notLoaded"));

@@ -1,6 +1,7 @@
 using CodexMobile.Contracts;
 using CodexMobile.Core.Authorization;
 using CodexMobile.Core.Codex;
+using CodexMobile.Core.Commands;
 using CodexMobile.Core.Persistence;
 using CodexMobile.Core.Status;
 using CodexMobile.Infrastructure.Codex;
@@ -50,6 +51,9 @@ public static class ServerApplication
         builder.Services.AddSingleton<UsageLimitContinuations>();
         builder.Services.AddSingleton<UsageLimitContinuationWorker>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<UsageLimitContinuationWorker>());
+        builder.Services.AddSingleton<CapacityRetries>();
+        builder.Services.AddSingleton<CapacityRetryWorker>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<CapacityRetryWorker>());
         builder.Services.AddPush();
         builder.Services.AddDesktopApplication();
         if (hosted) builder.Services.AddHostedService(provider => new HostedParentLifetime(CodexMobile.Infrastructure.Hosting.ParentInput.Open(), provider.GetRequiredService<IHostApplicationLifetime>()));

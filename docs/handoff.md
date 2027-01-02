@@ -1,5 +1,25 @@
 # Local operation
 
+## Model overload retry in 0.11.174
+
+The shared machine-wide automatic continuation setting now governs confirmed
+model overloads as well as usage-limit recovery. While enabled, Bridge scans
+eligible interactive chats and retries the exact latest overload after 30
+seconds, then 1, 3 and 5 minutes, and every 5 minutes thereafter. The schedule
+and exact-turn command receipt survive a Bridge restart. A successful turn,
+user Stop, other failure, changed source/writer or uncertain dispatch ends the
+chain. Manual Retry remains available while the setting is off, including in
+a quiet shared native session. Android settings describe the expanded switch.
+
+Focused `NativeTurnRetryTests`, `NativeObservationTests`, `server-history` and
+the isolated Android computer-setting scenario passed during implementation.
+The first full impact run timed out while that scenario waited for an external
+setting change; the open settings screen now refreshes every 5 seconds and the
+same scenario passed in a focused native rerun. Version 0.11.174 passed local
+delivery preflight for APK, Windows Bridge and Apple silicon macOS packages.
+Final impact validation, package retention and installed Bridge activation are pending.
+The next command is `node scripts/mobile.mjs validation plan --summary`.
+
 ## Change a saved computer address without an enrollment code in 0.11.173
 
 The Android address editor only asks for the new HTTPS origin. Bridge verifies

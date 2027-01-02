@@ -1045,7 +1045,17 @@ composer and suggestion editing remain available if direct delivery is unavailab
 
 Retry-turn receipts are shared by paired devices for the same source, chat and
 failed turn. An existing accepted or uncertain receipt remains readable after
-the latest turn changes. Only a new dispatch checks the current Desktop failure.
+the latest turn changes. A new dispatch checks the exact current Desktop or
+shared-session capacity failure, quiet writer, queue and source again. The
+Bridge also discovers terminal model overloads in the active interactive chat
+catalog, including unopened chats, when the machine-wide automatic continuation
+setting is enabled. It retries the exact failed turn with empty
+input after 30 seconds, then waits 1, 3 and 5 minutes after successive overloads
+and repeats every 5 minutes until a turn succeeds. This private per-machine
+schedule survives Bridge restarts and shares the manual retry receipt. A user
+Stop, other failure, changed source or writer, archived chat, or uncertain
+dispatch ends the chain. Disabling the default-off setting closes automatic
+dispatch; manual Retry remains available for an eligible failed turn.
 
 Compact activity adds the optional `canContinue: true` for the latest
 `turnId` when the supported owner reports an idle chat and native history

@@ -92,6 +92,27 @@ public sealed class NativeObservationTests
         Assert.Equal(canContinue, page.CanContinue);
     }
 
+    [Theory]
+    [InlineData("idle", true)]
+    [InlineData("notLoaded", true)]
+    [InlineData("systemError", true)]
+    [InlineData("active", false)]
+    public async Task SharedCapacityFailureOffersTheExactRetryWhenTheSessionIsQuiet(string runtime, bool canRetry)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new ObservationPeer(desktop: false);
+        await using var activity = new NativeActivity(peer.Native.Context, peer.Native.Observations, peer.Clock, sharedContinuation: true);
+        peer.Native.Thread = JsonSerializer.SerializeToElement(new { id = "chat", status = new { type = runtime } });
+        peer.Latest = JsonSerializer.SerializeToElement(new { data = new[]
+        {
+            new { id = "failed-turn", status = "failed", error = new { codexErrorInfo = "serverOverloaded" } }
+        } });
+        peer.Tail = JsonSerializer.SerializeToElement(new { data = Array.Empty<object>() });
+        var page = await activity.ActivityAsync("chat", await peer.Start(), ct);
+        Assert.Equal("failed-turn", page.Failure?.TurnId);
+        Assert.Equal(canRetry, page.Failure?.CanRetry == true);
+    }
+
     [Fact(Timeout = 30000)]
     public async Task ScopedObservationInvalidationPreservesOtherChatsAndCannotRecacheAnOldWorker()
     {

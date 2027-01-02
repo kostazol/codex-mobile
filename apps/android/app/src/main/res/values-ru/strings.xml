@@ -136,7 +136,7 @@
     <string name="turn_failure_usage_limit">Достигнут лимит использования Codex.</string>
     <string name="usage_continuation_check_limits">Посмотреть лимиты</string>
     <string name="settings_usage_limit_auto_title">Автоматически продолжать после сброса лимитов</string>
-    <string name="settings_usage_limit_auto_summary">Bridge продолжит прерванные из-за лимита чаты на этом компьютере, когда Codex подтвердит, что квота доступна.</string>
+    <string name="settings_usage_limit_auto_summary">Bridge продолжит чаты после восстановления квоты и будет повторять сбои из-за перегрузки модели через 30 секунд, 1, 3 и 5 минут, затем каждые 5 минут.</string>
     <string name="settings_usage_limit_auto_loading">Проверяем настройку компьютера…</string>
     <string name="settings_usage_limit_auto_saving">Сохраняем настройку компьютера…</string>
     <string name="settings_usage_limit_auto_unavailable">Не удалось прочитать настройку компьютера.</string>

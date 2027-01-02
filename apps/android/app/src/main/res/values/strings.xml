@@ -134,7 +134,7 @@
     <string name="turn_failure_usage_limit">Codex reached its usage limit.</string>
     <string name="usage_continuation_check_limits">Check limits</string>
     <string name="settings_usage_limit_auto_title">Automatically continue after usage limits reset</string>
-    <string name="settings_usage_limit_auto_summary">The Bridge resumes chats interrupted by a usage limit on this computer when Codex confirms available quota.</string>
+    <string name="settings_usage_limit_auto_summary">The Bridge resumes chats after quota recovers and retries model overloads after 30 seconds, then 1, 3 and 5 minutes, and every 5 minutes thereafter.</string>
     <string name="settings_usage_limit_auto_loading">Checking the computer setting…</string>
     <string name="settings_usage_limit_auto_saving">Saving the computer setting…</string>
     <string name="settings_usage_limit_auto_unavailable">Could not read the computer setting.</string>
