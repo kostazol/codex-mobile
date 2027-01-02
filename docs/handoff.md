@@ -1,5 +1,31 @@
 # Local operation
 
+## Model overload retry and provider-scoped archiving in 0.11.175
+
+Bridge retries confirmed model overloads only while the shared machine setting
+is enabled: after 30 seconds, then 1, 3 and 5 minutes, then every 5 minutes.
+The schedule and exact-turn receipt survive restart. Manual Retry remains
+available with the setting off, including for quiet shared sessions. Android
+explains the setting and refreshes an open settings screen every 5 seconds.
+
+The first candidate, 0.11.174, passed impact validation and was installed on
+the owner's Windows PC with the existing Desktop, App Server, startup and
+pairing preserved. Live qualification confirmed four distinct Luna/low turns,
+queue edit and move, ordered Desktop consumption and empty final queue. Archive
+then returned `archive_state_unavailable`: the current native provider is
+`openai`, which its catalog lists only with an explicit provider selector.
+Bridge archive now selects the exact provider from native thread metadata for
+both membership reads. The focused archive check passed with the local SDK
+10.0.405. The 0.11.174 build is an intermediate installed candidate, not a
+retained or published release.
+
+Two quiet test chats remain registered without Push in
+`.local/model-overload-retry-174/` pending positive native archive readback.
+One has no turns; the other has four completed turns and an empty queue. Their
+temporary pairings were revoked and permanent pairing was preserved. Reconcile
+only their recorded exact IDs after installing the corrected Bridge. The next
+command is `node scripts/mobile.mjs validation plan --summary` for 0.11.175.
+
 ## Model overload retry in 0.11.174
 
 The shared machine-wide automatic continuation setting now governs confirmed

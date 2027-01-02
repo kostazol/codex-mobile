@@ -109,13 +109,20 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
         return Text(Field(status, "type")) switch { "idle" => "idle", "notLoaded" => "notLoaded", "active" or "waiting" => throw Busy(), _ => throw Unavailable() };
     }
 
-    private async Task<bool> Listed(string id, string cwd, bool archived, NativeReadScope scope, CancellationToken ct)
+    private async Task<bool> Listed(string id, string cwd, string? provider, bool archived, NativeReadScope scope, CancellationToken ct)
     {
-        var result = await source.ReadAsync(scope, "thread/list", new
+        // Native thread/list can omit a provider's rows when no selector is supplied.
+        // The provider comes from this exact thread's native metadata, not the phone.
+        object parameters = provider is { Length: > 0 } ? new
+        {
+            archived, cwd, limit = 100, includedThreadIds = new[] { id }, modelProviders = new[] { provider },
+            currentAccountOnly = scope.LimitCatalogToCurrentAccount, useStateDbOnly = true
+        } : new
         {
             archived, cwd, limit = 100, includedThreadIds = new[] { id },
             currentAccountOnly = scope.LimitCatalogToCurrentAccount, useStateDbOnly = true
-        }, ct).ConfigureAwait(false);
+        };
+        var result = await source.ReadAsync(scope, "thread/list", parameters, ct).ConfigureAwait(false);
         var data = Field(result, "data");
         if (Bytes(result) > 4 * 1024 * 1024 || data.ValueKind != JsonValueKind.Array ||
             data.GetArrayLength() > 1 || Field(result, "nextCursor").ValueKind != JsonValueKind.Null)
@@ -127,8 +134,10 @@ public sealed class NativeChatArchive(NativeSourceContext source, NativeSessionC
     private async Task<bool?> ArchiveState(string id, NativeReadScope scope, CancellationToken ct)
     {
         var thread = await Metadata(id, scope, ct).ConfigureAwait(false); var cwd = Text(Field(thread, "cwd"))!;
-        var archived = await Listed(id, cwd, true, scope, ct).ConfigureAwait(false);
-        var visible = await Listed(id, cwd, false, scope, ct).ConfigureAwait(false);
+        var provider = Text(Field(thread, "modelProvider"));
+        if (provider is { Length: > 128 }) throw Unavailable();
+        var archived = await Listed(id, cwd, provider, true, scope, ct).ConfigureAwait(false);
+        var visible = await Listed(id, cwd, provider, false, scope, ct).ConfigureAwait(false);
         return archived != visible ? archived : null;
     }
 

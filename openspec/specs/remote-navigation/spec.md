@@ -207,7 +207,8 @@ uncertain operations SHALL NOT replay a potentially dispatched archive command.
   absence from the unarchived catalog, and returns the saved result on an exact
   retry or after a server restart.
 - **AND** both membership checks use the same PC history scope as the feed,
-  including after a login change. Both lists select the exact ID regardless
+  including after a login change. Both lists select the exact ID and its native
+  model provider regardless
   of folder size. A missing, partial or ambiguous match cannot authorize an
   archive.
 

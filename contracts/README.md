@@ -218,7 +218,8 @@ A Bridge-owned idle writer can release its native subscription. A verified idle
 Desktop owner archives through the documented local app-tools
 `set_thread_archived` command. Released writers use `thread/archive`. Both paths
 require positive native catalog confirmation and share the same chat exclusion
-with Bridge mutations. Without the follower connection, fresh matching unloaded
+with Bridge mutations. Both archived and unarchived native reads select the
+exact chat's recorded model provider. Without the follower connection, fresh matching unloaded
 readings for the exact terminal chat allow the native route. An intervening
 foreign writer causes a known native refusal. A missing connection or target
 returns `archive_unavailable`.

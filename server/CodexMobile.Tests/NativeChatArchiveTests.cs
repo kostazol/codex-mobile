@@ -68,6 +68,8 @@ public sealed class NativeChatArchiveTests
         internal int Resumes, Starts;
         internal bool HoldArchiveAcknowledgement, HoldArchiveVerification;
         internal string? CatalogFault;
+        internal string ModelProvider = "openai";
+        internal bool RequireExplicitProvider;
         internal Channel<JsonElement> HeldArchive { get; } = Channel.CreateUnbounded<JsonElement>();
         internal Channel<JsonElement> HeldVerification { get; } = Channel.CreateUnbounded<JsonElement>();
         internal readonly List<string> ArchivedIds = [];
@@ -91,15 +93,20 @@ public sealed class NativeChatArchiveTests
                 desktopActivity: externalDesktop ? new ExternalActivity(this) : null,
                 useSharedDesktop: sharedDesktop ? () => SharedDesktopQualified : null);
             if (desktopArchive) DesktopReply = "owner";
-            Native.ThreadForId = id => JsonSerializer.SerializeToElement(new { id, cwd = Cwd, ephemeral = false, status = new { type = Runtime, activeFlags = Flags } });
+            Native.ThreadForId = id => JsonSerializer.SerializeToElement(new { id, cwd = Cwd, modelProvider = ModelProvider, ephemeral = false, status = new { type = Runtime, activeFlags = Flags } });
             Native.ExtraSend = (stream, request) =>
             {
                 switch (request.GetProperty("method").GetString())
                 {
                     case "thread/list":
-                        var archived = request.GetProperty("params").GetProperty("archived").GetBoolean();
+                        var parameters = request.GetProperty("params");
+                        var archived = parameters.GetProperty("archived").GetBoolean();
                         if (Archived && archived && HoldArchiveVerification) { HeldVerification.Writer.TryWrite(request); break; }
-                        var found = !MissingCatalog && (Contradictory || archived == Archived);
+                        var selectedProvider = parameters.TryGetProperty("modelProviders", out var providers)
+                            && providers.ValueKind == JsonValueKind.Array && providers.GetArrayLength() == 1
+                            ? providers[0].GetString() : null;
+                        var found = !MissingCatalog && (Contradictory || archived == Archived)
+                            && (!RequireExplicitProvider || selectedProvider == ModelProvider);
                         if (CatalogFault == "large" && !request.GetProperty("params").TryGetProperty("includedThreadIds", out _))
                             stream.Reply(request, new { data = new[] { new { id = "unrelated", cwd = Cwd } }, nextCursor = Guid.NewGuid().ToString() });
                         else if (CatalogFault == "partial" && found)
@@ -676,6 +683,23 @@ public sealed class NativeChatArchiveTests
     private static void AssertNoNativeTakeover(Peer peer) =>
         Assert.DoesNotContain(peer.Native.Requests, request => request.GetProperty("method").GetString() is
             "thread/resume" or "thread/unsubscribe" or "turn/start" or "turn/interrupt");
+
+    [Fact(Timeout = 10000)]
+    public async Task ArchiveSelectsTheExactNativeProviderForReadinessAndConfirmation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var peer = new Peer(desktopArchive: true) { RequireExplicitProvider = true };
+        var authority = await peer.Authority(ct);
+
+        await peer.Archive.EnsureArchiveReadyAsync(Id, authority, ct);
+        await peer.Archive.ArchiveThreadAsync(Id, authority, ct);
+
+        Assert.True(await peer.Archive.IsArchivedAsync(Id, authority.Epoch, ct));
+        var catalogReads = peer.Native.Requests.Where(request => request.GetProperty("method").GetString() == "thread/list").ToArray();
+        Assert.NotEmpty(catalogReads);
+        Assert.All(catalogReads, request => Assert.Equal(peer.ModelProvider,
+            Assert.Single(request.GetProperty("params").GetProperty("modelProviders").EnumerateArray()).GetString()));
+    }
 
     [Fact(Timeout = 10000)]
     public async Task SettledDesktopOwnerArchivesThroughTheAuditedAppToolAndNativeCatalog()
