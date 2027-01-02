@@ -4,47 +4,34 @@
 
 Bridge retries confirmed model overloads only while the shared machine setting
 is enabled: after 30 seconds, then 1, 3 and 5 minutes, then every 5 minutes.
-The schedule and exact-turn receipt survive restart. Manual Retry remains
-available with the setting off, including for quiet shared sessions. Android
-explains the setting and refreshes an open settings screen every 5 seconds.
+The schedule and exact-turn receipt survive restart. A successful turn, user
+Stop, other failure, changed source or writer, or uncertain dispatch ends the
+chain. Manual Retry remains available with the setting off, including for quiet
+shared sessions. Android explains the setting and refreshes an open settings
+screen every 5 seconds.
 
-The first candidate, 0.11.174, passed impact validation and was installed on
-the owner's Windows PC with the existing Desktop, App Server, startup and
-pairing preserved. Live qualification confirmed four distinct Luna/low turns,
-queue edit and move, ordered Desktop consumption and empty final queue. Archive
-then returned `archive_state_unavailable`: the current native provider is
-`openai`, which its catalog lists only with an explicit provider selector.
-Bridge archive now selects the exact provider from native thread metadata for
-both membership reads. The focused archive check passed with the local SDK
-10.0.405. The 0.11.174 build is an intermediate installed candidate, not a
-retained or published release.
+Bridge now selects the exact chat provider from native thread metadata when
+checking archive membership. This corrects the `archive_state_unavailable`
+result observed with provider `openai` on the intermediate 0.11.174 candidate.
+The two quiet test chats left by that diagnosis were archived and confirmed by
+exact native ID after installing 0.11.175. Temporary access was revoked.
 
-Two quiet test chats remain registered without Push in
-`.local/model-overload-retry-174/` pending positive native archive readback.
-One has no turns; the other has four completed turns and an empty queue. Their
-temporary pairings were revoked and permanent pairing was preserved. Reconcile
-only their recorded exact IDs after installing the corrected Bridge. The next
-command is `node scripts/mobile.mjs validation plan --summary` for 0.11.175.
+Impact validation passed for source `c3301e0e` (attempt
+`2985a4b6-3a0c-4b67-a365-6b47f3228421`) with no pending checks. Windows
+Bridge 0.11.175 is installed with pairing, startup, Desktop 26.1218.20922.0
+and App Server 0.180.0 preserved. Live qualification confirmed authenticated
+reads, four distinct Luna/low turns, queue edit and move, ordered Desktop
+consumption, archive and temporary access revocation. Installed readback and
+acceptance are in `.local/model-overload-retry-175/`.
 
-## Model overload retry in 0.11.174
-
-The shared machine-wide automatic continuation setting now governs confirmed
-model overloads as well as usage-limit recovery. While enabled, Bridge scans
-eligible interactive chats and retries the exact latest overload after 30
-seconds, then 1, 3 and 5 minutes, and every 5 minutes thereafter. The schedule
-and exact-turn command receipt survive a Bridge restart. A successful turn,
-user Stop, other failure, changed source/writer or uncertain dispatch ends the
-chain. Manual Retry remains available while the setting is off, including in
-a quiet shared native session. Android settings describe the expanded switch.
-
-Focused `NativeTurnRetryTests`, `NativeObservationTests`, `server-history` and
-the isolated Android computer-setting scenario passed during implementation.
-The first full impact run timed out while that scenario waited for an external
-setting change; the open settings screen now refreshes every 5 seconds and the
-same scenario passed in a focused native rerun. Version 0.11.174 passed local
-delivery preflight for APK, Windows Bridge and Apple silicon macOS packages.
-Final impact validation, package retention and installed Bridge activation are pending.
-The next command is `node scripts/mobile.mjs validation plan --summary`.
+The signed Android APK is `artifacts/codex-mobile-0.11.175.apk`, versionCode
+176, SHA-256 `c66d74e78dcc1f536e3df855e30b85be9af4f7ed15e2254a53a34783dd90437f`.
+APK, Windows Bridge and Apple silicon macOS packages are retained locally under
+`v0.11.175`; this release has not been published. The owner's phone and a live
+model overload were not part of acceptance. Release notes are in
+`.local/release-notes-0.11.175.md`. On a publication request, start with
+`node scripts/mobile.mjs deliver begin --targets apk,bridge,macos` and reuse
+the retained release admission.
 
 ## Change a saved computer address without an enrollment code in 0.11.173
 
