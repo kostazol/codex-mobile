@@ -154,6 +154,17 @@
       "status": "verified",
       "verifiedOn": "2027-01-01",
       "evidence": "https://github.com/kostazol/codex-mobile/blob/6cf5ef90e0e85e62fe1a61348bc7a88292951f1a/docs/reference/shared-compatibility-bridge-0-11-173.md"
+    },
+    {
+      "platform": "win-x64",
+      "mode": "shared",
+      "bridgeVersion": "0.11.175",
+      "desktopVersion": "26.1218.20922.0",
+      "appServerVersion": "0.180.0",
+      "appServerSha256": "1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2",
+      "status": "verified",
+      "verifiedOn": "2027-01-02",
+      "evidence": "https://github.com/kostazol/codex-mobile/blob/63e1a3fb1b4e18cbe9512d41d1f194b458072fa4/docs/reference/shared-compatibility-bridge-0-11-175.md"
     }
   ]
 }
